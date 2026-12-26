@@ -133,7 +133,7 @@
   import { chatArtworkPrewarmSelections } from '@/utils/chatArtworkPrewarm';
   import { stopRouteArtworkPrewarm, trackNavigationActivity } from '@/utils/routePrefetch';
   import { scheduleAppStartupPrewarm } from '@/utils/appStartupPrewarm';
-  import { scheduleManorPrewarm } from '@/utils/manorPrewarm';
+  import { beginManorEntrance, endManorEntrance, scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { showManorEntry } from '@/utils/manorAccess';
   import { resolveRouteAuthDecision } from '@/utils/authNavigationIntent.ts';
   import { RESOURCE_LOGIN_REPORTER } from '@/composables/useResourceLoginPrompt';
@@ -984,14 +984,21 @@
     disposeManorPrewarm = scheduleManorPrewarm(bookmark.isMobile);
   }
   // Stop at navigation intent, before an async guard or the next route starts loading.
-  const removeNavigationActivity = trackNavigationActivity(router);
-  const removeManorPrewarmBefore = router.beforeEach(() => {
+  // Transfer ownership before the global navigation lease aborts background work.
+  const removeManorPrewarmBefore = router.beforeEach(to => {
+    if (to.name === 'knowledgeManor' && disposeManorPrewarm) beginManorEntrance(bookmark.isMobile);
+    else endManorEntrance();
     stopRouteArtworkPrewarm();
     stopManorPrewarm();
   });
-  const removeManorPrewarmAfter = router.afterEach(syncManorPrewarm);
+  const removeNavigationActivity = trackNavigationActivity(router);
+  const removeManorPrewarmAfter = router.afterEach((_to, _from, failure) => {
+    if (failure) endManorEntrance();
+    syncManorPrewarm();
+  });
+  const removeManorPrewarmError = router.onError(endManorEntrance);
   watch(() => [appStartupReady.value, user.id, user.adminContext, manorGrowth.growth.value?.features?.manor, locale.value, bookmark.isMobile], syncManorPrewarm, { immediate: true });
-  onBeforeUnmount(() => { stopManorPrewarm(); removeNavigationActivity(); stopRouteArtworkPrewarm(); removeManorPrewarmBefore(); removeManorPrewarmAfter(); disposeStaticPrewarm(); });
+  onBeforeUnmount(() => { endManorEntrance(); stopManorPrewarm(); removeNavigationActivity(); stopRouteArtworkPrewarm(); removeManorPrewarmBefore(); removeManorPrewarmAfter(); removeManorPrewarmError(); disposeStaticPrewarm(); });
 
   let stopArtworkPrewarm: (() => void) | undefined;
   watch(() => [appStartupReady.value, router.currentRoute.value.name, user.id, user.adminContext,

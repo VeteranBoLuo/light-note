@@ -1,0 +1,265 @@
+/* 图鉴、详情、成就用同一尺寸。沿用庄园自己的密度及可视高度，画框与操作栏不参与滚动。 */
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog),.catch-reveal .reveal-card {
+  font:600 calc(15px * var(--d))/1.4 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  position:relative;overflow:visible;background:var(--oak);box-shadow:var(--oak-shadow);
+  border:.2em solid #b58043;border-radius:1.75em;color:var(--g-ink);text-align:center;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) {
+  width:min(63em,94vw);height:min(40em,calc(var(--manor-viewport-height) - 4.2em));
+  min-height:0;padding:0 1.15em .95em;animation:none;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-head {
+  position:relative;display:block;padding:0;flex:none;height:3.4em;border:none;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .game-title,.spec-sign {
+  display:flex;justify-content:center;align-items:center;width:max-content;position:absolute;top:-1em;left:50%;transform:translateX(-50%) rotate(-.6deg);
+  height:3.45em;padding:0 2.4em;margin:0;background:var(--leaf-sign);border:.18em solid #ffebad;border-radius:1.25em;
+  box-shadow:0 0 0 .11em #b78440,0 .23em #aa773b,inset 0 .2em #d8eb87;color:#fff9dd;
+  text-shadow:0 .15em #304d1c,0 .2em .25em #17300c88;letter-spacing:.07em;font-size:1em;white-space:nowrap;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) #dialogTitle,.spec-sign b {
+  font-weight:900;line-height:1.2;font-size:1.66em;color:inherit;text-shadow:inherit;letter-spacing:inherit;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .title-leaves,.spec-sign .game-icon {
+  position:absolute;width:3.8em;height:3.8em;top:50%;translate:none;transform:translateY(-50%);left:-1.85em;right:auto;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .title-leaves:last-child,.spec-sign .game-icon:last-child {right:-1.85em;left:auto}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-close,.spec-close {
+  position:absolute;right:-1.15em;top:-.9em;width:3em;height:3em;display:grid;place-items:center;z-index:2;
+  color:transparent;text-shadow:none;border-radius:50%;font-size:1em;cursor:pointer;
+  background:linear-gradient(#ffb385,#fb8554 45%,#f67445 50%,#ec5c32);border:.2em solid #fff1bb;
+  box-shadow:0 0 0 .1em #bf633b,0 .24em #bd5832,0 .36em .5em #7d431b59;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-close::after,.spec-close::after {
+  content:"×";position:absolute;inset:0;display:grid;place-items:center;color:#fffef0;font:900 2.05em/1 system-ui;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-body {
+  padding:0;min-height:0;display:flex;flex-direction:column;gap:.8em;scrollbar-gutter:auto;overflow:hidden;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog) .dialog-foot {
+  flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;
+  padding:.8em .2em .15em;gap:.3em;background:none;border:none;box-shadow:none;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog) .button,.spec-tabs button,.reveal-actions .reveal-btn {
+  display:inline-flex;align-items:center;justify-content:center;gap:.36em;min-width:0;
+  font-family:inherit;font-weight:800;font-size:.95em;line-height:1.2;
+  padding:.4em .8em;min-height:3em;white-space:nowrap;cursor:pointer;
+  border:.11em solid #c58947;border-radius:.8em;color:#623e1d;text-shadow:none;
+  background:linear-gradient(#fffdf3,#ffedc8);box-shadow:inset 0 .15em #fffceb,0 .19em #bd883e;
+}
+#modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog) .button.primary,.reveal-actions .reveal-btn.primary {
+  background:var(--leaf-button);color:#fffef0;text-shadow:0 .1em .16em #2d520e;
+  border-color:#53862b;box-shadow:inset 0 0 0 .14em #dcf18e,0 .22em #4b7422;
+}
+#modal #dialog .spec-tabs button[aria-pressed=true],.reveal-actions .reveal-btn[data-choice=again] {
+  background:var(--wheat-button);color:#634014;border-color:#c78224;box-shadow:0 .19em #bf8632,inset 0 0 0 .15em #fff0b6;
+}
+.spec-paper,.reveal-paper {background:var(--ivory);border:.14em solid #c48d4a;box-shadow:inset 0 0 0 .16em #fff,0 .13em #ffdf9d;border-radius:1.2em;min-height:0;min-width:0}
+.spec-tabs,.spec-ranks,.spec-head,.spec-head>div,.spec-steps,.spec-badge {display:flex;align-items:center;gap:.5em}
+.spec-tabs {margin:0 .18em}
+.spec-tabs button {flex:1;padding:.4em .1em;position:relative}
+.spec-tabs button :is(svg,img,.game-icon),.reveal-card button :is(img,.game-icon),.spec-notes .game-icon,#modal .atlas-dialog .dialog-foot .game-icon {display:inline-block;width:1.75em;height:1.75em;object-fit:contain;flex:none;max-width:none}
+.spec-tabs button .fish-art {width:2em}
+#modal #dialog .spec-tabs .atlas-tab-dot {position:absolute;right:.25em;top:.2em;left:auto;transform:none}
+#modal #dialog.atlas-dialog .spec-paper {display:flex;flex-direction:column;flex:1;padding:.75em .6em .45em}
+.spec-head {flex:none;justify-content:space-between;padding:0 .35em .45em;min-height:2.9em;color:#80572c;font-size:.94em;white-space:nowrap}
+.spec-head>div:first-child {flex:auto;margin-right:.65em}
+.spec-head progress {flex:1;width:0;min-width:1em;height:.65em;appearance:none;border:none;border-radius:1em;background:#ecdfc1;overflow:hidden;accent-color:#73a941}
+.spec-head progress::-webkit-progress-bar {background:#ecdfc1}
+.spec-head progress::-webkit-progress-value {background:linear-gradient(#a6d56d,#609e31);border-radius:1em}
+.spec-head b {color:#487826;font-size:1.15em}
+[data-rank="0"],.catch-reveal.common {--lineage:#95b66e;--deep:#386020;--wash:#edf8d9;--jewel:#79b44a}
+[data-rank="1"],.catch-reveal.rare {--lineage:#79aeda;--deep:#255888;--wash:#e1f4ff;--jewel:#479fe9}
+[data-rank="2"],.catch-reveal.precious {--lineage:#bb8bd7;--deep:#724096;--wash:#f5e9ff;--jewel:#ae72df}
+[data-rank="3"],.catch-reveal.legend {--lineage:#dfa234;--deep:#905011;--wash:#fff0b9;--jewel:#ffb323}
+.spec-ranks button,.spec-badge {
+  display:inline-flex;align-items:center;justify-content:center;gap:.35em;line-height:1.3;
+  background:var(--wash,#fff5db);color:var(--deep,#714b24);border:1px solid var(--lineage,#dcb47c);
+  padding:.35em .62em;font-size:.85em;font-weight:800;border-radius:.7em;
+}
+.spec-ranks button {cursor:pointer;min-height:2.6em;font-size:.9em}
+.spec-ranks button[aria-pressed=true] {box-shadow:inset 0 0 0 .12em currentColor;border-color:currentColor}
+.spec-ranks .spec-badge {font-size:1em;padding:0;border:0}
+.spec-badge::before {content:"";width:.69em;height:.69em;rotate:45deg;background:linear-gradient(115deg,#fff8,var(--jewel) 47%,var(--deep) 50%,var(--jewel));border-radius:.12em;margin-right:.12em}
+#modal #dialog .atlas-grid {
+  position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.85em .72em;grid-auto-rows:max-content;
+  flex:1;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;align-content:start;
+  margin:0;padding:.35em .4em .7em;scrollbar-gutter:stable;
+}
+#modal #dialog .atlas-card {
+  position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;justify-content:start;
+  aspect-ratio:auto;min-width:0;min-height:0;width:100%;height:auto;font-size:1em;gap:0;
+  background:linear-gradient(#fffdf7,var(--wash));border:.14em solid var(--lineage);border-radius:1em;
+  padding:.21em;color:var(--deep);box-shadow:0 .18em #98643140,inset 0 0 0 .12em #fff;
+}
+.spec-well {position:relative;display:block;overflow:hidden;border-radius:.72em;aspect-ratio:1.22;background:radial-gradient(ellipse at 50% 60%,#fff,transparent 75%),linear-gradient(145deg,#c2ecf9,var(--wash))}
+[data-atlas-entry="crop"] .spec-well,[data-atlas-entry="wildlife"] .spec-well {background:radial-gradient(#fffef1,#f3e4b7)}
+[data-rank="3"] .spec-well {background:repeating-conic-gradient(#fff8 0deg 12deg,transparent 12deg 28deg),radial-gradient(#fff7cf,#ffd779)}
+#modal #dialog .spec-well>:is(img,svg) {position:absolute;inset:21% 3% 3%;width:94%;height:76%;object-fit:contain;background:none;padding:0}
+#modal #dialog .unseen .spec-well {background:#eeeada}
+.unseen .spec-well>:is(svg,img),.spec-crop.silhouette {filter:brightness(0);opacity:.32}
+.spec-well .spec-badge {position:absolute;left:.25em;top:.25em;font-size:.76em;border:none;background:#fffdeaed;padding:.15em .42em}
+.spec-new {position:absolute;top:.24em;right:.24em;background:#e76033;border-radius:.53em;color:white;padding:.08em .36em;font-size:.76em}
+#modal #dialog .atlas-card strong {display:block;text-align:center;line-height:1.3;padding:.35em 0 .14em;font-size:.92em}
+#modal #dialog .atlas-card small {font-size:.84em;margin-left:.24em}
+#modal #dialog .atlas-grid .farm-empty {grid-column:1/-1}
+@media(hover:hover){.spec-tabs button:hover,.spec-ranks button:hover,#modal #dialog .atlas-card:hover,.reveal-actions button:hover{filter:brightness(1.045)}}
+
+.spec-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);gap:.8em;flex:1;min-height:0}
+.spec-portrait {display:grid;grid-template-rows:minmax(0,1fr) auto;gap:.6em;min-height:0}
+.spec-portrait .spec-paper {padding:.7em}
+.spec-portrait strong {font-size:1.35em}
+.spec-portrait small {display:block;color:#7c542b;margin-top:.3em;font-size:.94em}
+.spec-portrait .spec-badge {vertical-align:middle;font-size:.65em}
+.spec-pool {
+  isolation:isolate;position:relative;min-height:0;overflow:hidden;
+  border:.14em solid #c28a49;border-radius:1.12em;
+  background:radial-gradient(ellipse at 52% 4%,#fffddaf5,transparent 62%),linear-gradient(#a6ebf8,#69cee1 50%,#279dc6);
+  box-shadow:inset 0 0 0 .16em #fff7d5;
+}
+.spec-pool::before,.spec-pool::after {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+.spec-pool.deep-water::before {opacity:.32}
+.spec-pool::before {background:repeating-conic-gradient(from 124deg at 50% -10%,#fff8df55 0deg 7deg,transparent 8deg 19deg);mask-image:linear-gradient(#000,transparent 85%)}
+.spec-pool::after {background:radial-gradient(ellipse 75% 23% at 0 103%,#efcc8d 98%,transparent),radial-gradient(ellipse 78% 15% at 87% 105%,#ffe5a0 98%,transparent)}
+.spec-pool.land {background:radial-gradient(#fffdf0,#ffedbf 76%,#f8d497)}
+.land::before,.land::after {display:none}
+#modal #dialog .spec-pool>:is(svg,img),.reveal-fish>.fish-art {position:absolute;inset:9% 6% 13%;width:88%;height:78%;object-fit:contain;filter:drop-shadow(0 .28em .24em #24453a38)}
+.spec-crop {position:absolute;inset:0;display:grid;place-items:center;grid-template-rows:minmax(0,1fr)}
+.spec-crop .crop-preview {height:100%;width:auto;aspect-ratio:1;max-width:100%}
+.spec-notes {display:flex;flex-direction:column;justify-content:space-evenly;gap:.68em;padding:1.1em 1.4em;text-align:left;overflow:auto;overscroll-behavior:contain}
+#modal #dialog .spec-notes :is(h3,p) {margin:0;line-height:1.55;color:#76512c;font-size:1em}
+#modal #dialog .spec-notes h3 {display:flex;align-items:center;gap:.6em;font-weight:850;font-size:1.18em}
+.spec-notes h3::before,.spec-notes h3::after {content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,#d99b41)}
+.spec-notes h3::after {rotate:180deg}
+.spec-notes>div {display:flex;align-items:center;gap:.5em}
+.spec-notes>* {flex:none}
+.spec-notes b {margin-left:auto}
+.spec-note {background:#fff0ca;border-radius:.7em;padding:.65em}
+.spec-stages {justify-content:space-evenly;color:#8b602e;text-align:center;font-size:.85em}
+.spec-stages .crop-preview {height:4em;width:4em}
+#modal #dialog.atlas-page .dialog-foot {display:grid;grid-template-columns:1fr auto 1fr}
+#modal .atlas-page .dialog-foot>.button:first-child {justify-self:start}
+#modal .atlas-page .dialog-foot>.button:last-child {grid-column:3;justify-self:end}
+.spec-steps span {min-width:5em;white-space:nowrap;font-variant-numeric:tabular-nums}
+#modal #dialog.atlas-page .spec-steps .button {width:1.7em;min-height:1.7em;padding:0;font-size:1.5em;border-radius:50%}
+.spec-steps .button:disabled {opacity:.52}
+
+.catch-reveal {overflow:hidden;background:radial-gradient(ellipse,#29474342,#18333677)}
+html .catch-reveal .reveal-card {
+  display:flex;flex-direction:column;height:min(35.4em,calc(var(--manor-viewport-height) - 4.5em));
+  width:min(24.3em,92vw);padding:2.3em .72em .85em;
+}
+.reveal-card .spec-sign {height:3em;padding:0 1.9em}
+.reveal-card .spec-close {right:0}
+.reveal-paper {flex:1;display:grid;grid-template-rows:minmax(6em,1fr) auto;padding:.64em;gap:.6em;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:auto}
+.reveal-specimen,.reveal-outcome {display:grid;min-width:0;gap:.5em}
+.reveal-specimen {grid-template-rows:minmax(0,1fr) auto auto}
+.reveal-outcome {align-content:center}
+.reveal-paper .spec-pool {border-color:var(--lineage)}
+.legend .reveal-paper .spec-pool {background:radial-gradient(ellipse at 50% 27%,#fffddd,#ffe79980 30%,transparent 70%),linear-gradient(#f5c16d,#7cd1d9 52%,#2697bd)}
+.discovered .spec-well.deep-water,.spec-portrait .spec-pool.deep-water,.farm-shop-dialog .spec-pool.deep-water,.catch-reveal .reveal-paper .spec-pool.deep-water {
+  background:radial-gradient(ellipse at 50% 0,#7edce5,transparent 60%),linear-gradient(#479cc9,#176498 80%,#167188);
+}
+.reveal-fish {position:absolute;inset:0}
+.reveal-token {position:absolute;width:4.5em;height:3em;translate:-50% -50%;pointer-events:none;filter:drop-shadow(0 .15em .2em #00394855)}
+.reveal-token .fish-art {width:100%;height:100%}
+.reveal-stamp {position:absolute;top:.65em;right:.5em;rotate:5deg;padding:.25em .7em;background:var(--wheat-button);color:#783908;border:1px solid #cb8a2e;border-radius:.38em;font:bold .81em/1.35 system-ui;box-shadow:0 .17em .25em #9a6f433f}
+.reveal-name,.reveal-card button {display:flex;align-items:center;justify-content:center;gap:.48em}
+.reveal-name h3 {font-size:1.38em;line-height:1.3;margin:0}
+.reveal-card p {font-size:.9em;margin:0;color:#795633}
+.reveal-card .reveal-detail {padding:.55em .25em;border-radius:.7em;background:var(--wash);color:var(--deep)}
+.reveal-actions {display:grid;gap:.52em}
+.reveal-card .reveal-book {justify-self:center;background:none;color:#754720;border:none;cursor:pointer;font-size:.92em;font-weight:750;min-height:2.3em}
+.reveal-actions .reveal-btn {padding:.3em;min-height:2.94em}
+@keyframes spec-in {from{opacity:0;translate:0 .65em}}
+@keyframes spec-pop {from{scale:.7;opacity:.3}70%{scale:1.08}}
+@keyframes spec-glint {35%{filter:brightness(1.25);scale:.95}}
+@media(prefers-reduced-motion:no-preference){
+ .reveal-card {animation:spec-in .28s ease-out}
+ .reveal-fish>.fish-art,.spec-pool:not(.land)>.fish-art {animation:spec-pop .47s ease-out}
+ .reveal-stamp {animation:spec-pop .3s .28s backwards}
+ .spec-arrival {animation:spec-glint .72s}
+ .reveal-card .reveal-book {animation:spec-glint .58s .8s}
+}
+@media (max-width:900px){
+ #modal #dialog .atlas-grid {grid-template-columns:repeat(5,minmax(0,1fr))}
+ .spec-head {font-size:.85em}
+ .spec-ranks {gap:.28em}
+ .spec-tabs button {font-size:.86em}
+}
+@media (max-width:720px){
+ #modal #dialog .atlas-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+ .spec-tabs button :is(svg,img,.game-icon) {display:none}
+ .spec-head {flex-wrap:wrap}
+ .spec-head>div:first-child {flex-basis:100%}
+ .spec-ranks {flex:1}
+ .spec-ranks button {flex:1}
+}
+html.light-note-mobile-rendering #modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) {
+  width:min(96vw,40em);height:min(46em,calc(var(--manor-viewport-height) - 4.5em));
+  max-width:calc(100vw - 1.7em);font-size:14px;padding:0 .68em .84em;border-radius:1.35em;
+}
+html.light-note-mobile-rendering #modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-head {height:2.75em;font-size:.92em}
+html.light-note-mobile-rendering #modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog) .dialog-close {right:-.73em}
+html.light-note-mobile-rendering #modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog) .dialog-foot {padding:.66em .12em .16em}
+html.light-note-mobile-rendering #modal #dialog:is(.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog) .dialog-foot .button:not(.spec-steps button){padding:.3em .63em;min-height:3.24em}
+html.light-note-mobile-rendering #modal #dialog .atlas-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:.62em .43em;padding:.31em .28em .6em}
+html.light-note-mobile-rendering #modal #dialog .atlas-card strong {font-size:.83em}
+html.light-note-mobile-rendering .atlas-card small {display:none}
+html.light-note-mobile-rendering .spec-well {aspect-ratio:1.12}
+html.light-note-mobile-rendering .spec-well .spec-badge {font-size:.74em}
+html.light-note-mobile-rendering #modal #dialog.atlas-dialog .spec-paper {padding:.5em .25em .3em}
+html.light-note-mobile-rendering .spec-tabs {display:grid;grid-template-columns:repeat(3,1fr);gap:.45em}
+html.light-note-mobile-rendering .spec-tabs button {font-size:.94em;min-height:3.15em}
+html.light-note-mobile-rendering .spec-tabs button :is(svg,img,.game-icon){display:inline-block;width:1.45em;height:1.45em}
+html.light-note-mobile-rendering .spec-head {min-height:6.4em;align-content:start;flex-wrap:wrap;font-size:.89em}
+html.light-note-mobile-rendering .spec-head>div:first-child {flex-basis:100%}
+html.light-note-mobile-rendering .spec-ranks {flex:auto}
+html.light-note-mobile-rendering .spec-ranks button {flex:1;flex-direction:column;padding:.24em .12em;gap:.12em;font-size:.94em;min-height:3.55em}
+html.light-note-mobile-rendering .spec-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,42%) minmax(0,1fr);gap:.55em}
+html.light-note-mobile-rendering .spec-portrait {gap:.4em}
+html.light-note-mobile-rendering .spec-portrait .spec-paper {padding:.36em}
+html.light-note-mobile-rendering .spec-notes {padding:.6em .85em;gap:.44em;font-size:.94em}
+html.light-note-mobile-rendering .spec-steps {font-size:.9em;gap:.32em}
+html.light-note-mobile-rendering .reveal-card {font-size:14px}
+@media(max-width:390px){
+ #modal #dialog.atlas-page .dialog-foot .action-art,.reveal-card .reveal-btn img {display:none}
+ .spec-ranks .spec-badge::before {display:none}
+ .spec-steps span {min-width:4.1em}
+ .reveal-card .reveal-btn {font-size:.9em;min-height:3.35em}
+}
+@media(max-width:355px){
+ html.light-note-mobile-rendering .spec-tabs button :is(svg,img,.game-icon),.reveal-card .reveal-btn .game-icon {display:none}
+ .spec-tabs button {font-size:.85em}
+ .spec-head .spec-ranks {gap:.22em}
+ #modal #dialog.atlas-page .spec-steps .button {width:1.5em;min-height:1.7em}
+}
+@media(max-height:490px) and (min-width:500px) {
+ html .catch-reveal .reveal-card {width:min(44em,92vw);padding-top:2em}
+ .reveal-paper {grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:minmax(13em,1fr)}
+ .reveal-outcome {gap:.25em}
+ .reveal-actions .reveal-btn {min-height:2.55em}
+ .reveal-card .reveal-detail {padding:.25em}
+ .spec-head {min-height:0;flex-wrap:nowrap}
+}
+/* 横屏要能看清完整一排图鉴，先缩短插画区，保留名称与点击区域。 */
+@media(max-height:490px) and (min-width:500px) {
+ #modal #dialog.atlas-dialog .dialog-body {gap:.46em}
+ #modal #dialog.atlas-dialog .spec-paper {padding:.35em}
+ #modal #dialog.atlas-dialog .spec-tabs {display:flex}
+ #modal #dialog.atlas-dialog .spec-tabs button :is(img,svg,.game-icon) {display:none}
+ #modal #dialog.atlas-dialog .spec-tabs button {font-size:.85em;min-height:2.7em}
+ #modal #dialog.atlas-dialog .spec-head {min-height:0;padding-bottom:.16em;flex-wrap:nowrap;font-size:.8em}
+ #modal #dialog.atlas-dialog .spec-head>div:first-child {flex:1 0 auto}
+ #modal #dialog.atlas-dialog .spec-ranks {flex:0 0 auto;gap:.3em}
+ #modal #dialog.atlas-dialog .spec-ranks button {min-height:2.7em;flex-flow:row;gap:.24em;padding:.22em .5em;font-size:1em}
+ #modal #dialog.atlas-dialog .spec-ranks .spec-badge::before {display:none}
+ #modal #dialog.atlas-dialog .atlas-grid {grid-template-columns:repeat(6,minmax(0,1fr));gap:.4em}
+ #modal #dialog.atlas-dialog .spec-well {aspect-ratio:auto;height:clamp(3em,calc(var(--manor-viewport-height) - 21.6em),5.2em)}
+ #modal #dialog.atlas-dialog .atlas-card strong {font-size:.8em}
+ #modal #dialog.atlas-page .spec-layout {grid-template-columns:1fr 1.1fr;grid-template-rows:minmax(0,1fr)}
+}
+html.light-note-mobile-rendering .spec-summary {width:100%;padding:.8em;text-align:center;border-radius:.65em;background:#fff1cb}
+@media(max-height:490px) {
+ html.light-note-mobile-rendering .spec-summary {width:auto;padding:.3em}
+}

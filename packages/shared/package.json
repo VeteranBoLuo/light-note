@@ -146,6 +146,7 @@
       "types": "./manor.d.ts",
       "default": "./manor.js"
     },
+    "./manor-v8-migration": "./manorV8Migration.js",
     "./manor-model": "./manorModel.js",
     "./note-templates": {
       "types": "./noteTemplates.d.ts",

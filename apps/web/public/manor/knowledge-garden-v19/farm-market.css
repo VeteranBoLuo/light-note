@@ -1,0 +1,235 @@
+/* 共用庄园木框。模式、商品与确认步骤只改变框内内容。 */
+#modal #dialog.farm-shop-dialog {
+  --ink:#563316;--soft:#825326;--grass:#416b1c;
+  --paper:linear-gradient(#fffcf3,#fff6de);--mint:linear-gradient(#a6d950,#8ac23e 46%,#7ab435 48%,#61982c);
+  --lift:inset 0 0 0 2px #fff7c9ab,0 2px #b47b3c;
+  width:min(67em,94vw);height:min(43em,calc(var(--manor-viewport-height) - 4em));max-height:none;
+  padding:0 .9em 1em;color-scheme:light;color:var(--ink);
+}
+#modal #dialog.farm-shop-dialog .dialog-body {
+  display:grid;flex:1;grid-template-rows:auto minmax(0,1fr);position:static;overflow:visible;
+  font-size:.94em;gap:.8em;line-height:1.35;text-align:left;
+}
+#modal .farm-shop-dialog *{box-sizing:border-box}
+#modal .farm-shop-dialog [hidden]{display:none!important}
+#modal .farm-shop-dialog :where(.dialog-body button){appearance:none;position:relative;display:inline-flex;justify-content:center;align-items:center;gap:calc(5px * var(--d));min-width:0;letter-spacing:0;font:inherit;font-weight:800;color:inherit;white-space:nowrap;border:0;padding:0;margin:0;background:none;text-decoration:none;transition:transform .12s,filter .12s}
+#modal .farm-shop-dialog :where(.dialog-body button):active:not(:disabled){transform:translateY(2px)}
+#modal .farm-shop-dialog :where(.dialog-body button):hover:not(:disabled){filter:brightness(1.045)}
+#modal .farm-shop-dialog :where(.dialog-body button):disabled{cursor:default}
+#modal .farm-shop-dialog .ico{width:1.65em;height:1.65em;flex:none;background-repeat:no-repeat;display:inline-block;vertical-align:middle}
+#modal .farm-shop-dialog .ico-coin{width:1.42em;height:1.42em}
+#modal .farm-shop-dialog header,#modal .farm-shop-dialog nav,#modal .farm-shop-dialog .money,#modal .farm-shop-dialog .bill,#modal .farm-shop-dialog .adjust,#modal .farm-shop-dialog .cost{display:flex;align-items:center;gap:calc(7px * var(--d))}
+#modal .farm-shop-dialog .wood{background:linear-gradient(#fff9e1,#fae4b4);border:1.5px solid #c48b46;box-shadow:var(--lift);border-radius:calc(11px * var(--d));color:#73451d;height:calc(42px * var(--d));padding:0 calc(10px * var(--d))}
+#modal .farm-shop-dialog .wood[aria-pressed=true]{background:linear-gradient(#fff4a4,#ffdc73 47%,#ffd15b 50%,#ffc343);border-color:#bb7922;box-shadow:inset 0 0 0 2px #fff3a6,0 3px #af7020;color:#623609}
+#modal .farm-shop-dialog header .wood{width:23%;font-size:calc(16px * var(--d))}
+#modal .farm-shop-dialog .money{margin-left:auto;background:#fff3d1;color:#684018;border:2px solid #c4873d;border-radius:calc(21px * var(--d));box-shadow:inset 0 2px 3px #ba742333,0 1px #ffe5a5;padding:4px calc(13px * var(--d)) 4px calc(7px * var(--d));gap:calc(5px * var(--d));font-size:calc(16px * var(--d));font-weight:900;font-variant-numeric:tabular-nums}
+#modal .farm-shop-dialog .money small{font-size:calc(12px * var(--d))}
+#modal .farm-shop-dialog .count{font-size:calc(11px * var(--d));border-radius:calc(11px * var(--d));padding:1px calc(5px * var(--d));background:#a45622;color:#fffceb}
+#modal .farm-shop-dialog .trade{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:calc(10px * var(--d));min-height:0}
+#modal .farm-shop-dialog .goods,#modal .farm-shop-dialog .counter{border:2px solid #bd8543;box-shadow:inset 0 0 0 2px #fffdf2,0 2px 0 #ffe4a4;min-height:0;min-width:0;overflow:hidden;background:var(--paper);border-radius:calc(16px * var(--d))}
+#modal .farm-shop-dialog .goods{display:grid;grid-template-rows:calc(42px * var(--d)) minmax(0,1fr);gap:calc(7px * var(--d));padding:calc(8px * var(--d)) calc(5px * var(--d)) calc(6px * var(--d));background:linear-gradient(#fffae9,#fff3d4 55%,#fae2b2)}
+#modal .farm-shop-dialog nav{gap:4px;margin:0 calc(5px * var(--d))}
+#modal .farm-shop-dialog nav button{flex:1;height:calc(39px * var(--d));color:var(--soft);border-radius:calc(10px * var(--d));border:1px solid #dec28a;background:#fffae9;font-size:calc(13px * var(--d));gap:3px}
+#modal .farm-shop-dialog nav button[aria-pressed=true]{background:linear-gradient(#90bc4b,#618f2d);color:#fffdf1;border-color:#548129;text-shadow:0 1px 2px #344917;box-shadow:inset 0 1px #caf072,0 2px #487221}
+#modal .farm-shop-dialog nav .bulk{background:#ffe199;color:#7c3e10;border-color:#d9993c;font-size:calc(12px * var(--d));flex:.86}
+#modal .farm-shop-dialog nav .bulk:disabled{opacity:.55}
+#modal .farm-shop-dialog .stock{overflow-y:auto;min-height:0;padding:3px calc(5px * var(--d)) calc(6px * var(--d));overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dbac6b transparent}
+#modal .farm-shop-dialog .shelves{display:grid;gap:calc(8px * var(--d));grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max(calc(116px * var(--d)),calc((100% - calc(16px * var(--d))) / 3));height:100%;align-content:start}
+#modal .farm-shop-dialog .shelves.big{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max(calc(135px * var(--d)),calc((100% - calc(8px * var(--d))) / 2))}
+#modal .farm-shop-dialog .item{display:grid;gap:1px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;justify-items:center;line-height:1.2;font-size:calc(13px * var(--d));padding:calc(5px * var(--d)) 2px calc(7px * var(--d));box-shadow:inset 0 0 0 2px #fffdf5,0 2px #d5a868;border-radius:calc(12px * var(--d));border:1.5px solid #deb878;background:radial-gradient(ellipse at 50% 35%,#fffef6,#fffaed 68%,#ffebc4);overflow:hidden}
+#modal .farm-shop-dialog .item[aria-pressed=true]{background:radial-gradient(ellipse at 50% 32%,#fffff4,#ffe79a);border-color:#d88912;box-shadow:inset 0 0 0 2px #ffda63,0 0 0 1px #d78d23,0 3px #b97529}
+#modal .farm-shop-dialog .item[aria-pressed=true]:after{z-index:2;content:"✓";position:absolute;right:0;top:0;width:calc(20px * var(--d));height:calc(19px * var(--d));color:#fff;background:#d9820c;border-radius:0 0 0 calc(11px * var(--d));font-size:calc(14px * var(--d))}
+#modal .farm-shop-dialog .item .tag{z-index:1;position:absolute;top:calc(5px * var(--d));left:calc(5px * var(--d));padding:2px 4px;border-radius:calc(6px * var(--d));background:#f6e7c1;font-size:calc(11px * var(--d));font-weight:700;color:#744718}
+#modal .farm-shop-dialog .item strong{font-weight:850}
+#modal .farm-shop-dialog .item[data-image-status]:not([data-image-status=""]) .object:after {
+  content:"图片暂未加载";position:absolute;font-size:.86em;color:var(--soft);
+}
+#modal .farm-shop-dialog .cost{gap:2px;justify-content:center;font-size:calc(13px * var(--d));font-weight:850;color:#934b10;min-height:calc(19px * var(--d))}
+#modal .farm-shop-dialog .cost .ico{height:calc(18px * var(--d));width:calc(18px * var(--d))}
+#modal .farm-shop-dialog .cost .each{color:var(--soft);font-size:calc(11px * var(--d));font-weight:600}
+#modal .farm-shop-dialog .dim .object{filter:saturate(.25);opacity:.75}
+#modal .farm-shop-dialog .object{display:flex;align-items:center;justify-content:center;position:relative;min-height:0;min-width:0;width:92%;height:100%;filter:drop-shadow(0 3px 2px #55260525)}
+#modal .farm-shop-dialog .counter{display:grid;grid-template-rows:minmax(calc(100px * var(--d)),1fr) auto auto auto auto;gap:calc(10px * var(--d));padding:calc(10px * var(--d)) calc(12px * var(--d)) calc(13px * var(--d));position:relative}
+#modal .farm-shop-dialog .showcase:not(.spec-pool){position:relative;isolation:isolate;display:grid;place-items:center;border:1.5px solid #c49756;border-radius:calc(10px * var(--d));overflow:hidden;background:#fff3cc;min-height:0}
+#modal .farm-shop-dialog .showcase:not(.spec-pool):before{content:"";position:absolute;inset:-3px;z-index:-2;background:linear-gradient(#ffefc230,#ffefbf7a),url(farm/facility-garden-r1.webp) center/cover;filter:blur(1.8px)}
+#modal .farm-shop-dialog .showcase:not(.spec-pool):after{content:"";position:absolute;inset:auto 0 0;height:24%;background:var(--oak);border-top:3px solid #fff0ae;z-index:-1;box-shadow:0 -1px #a26930,inset 0 -calc(5px * var(--d)) #be8444}
+#modal .farm-shop-dialog .showcase .canopy{position:absolute;inset:0 0 auto;height:12%;background:repeating-linear-gradient(90deg,#5b963b 0 9.09%,#fffae0 9.09% 18.18%);box-shadow:0 2px 4px #4d402c6b;z-index:1}
+#modal .farm-shop-dialog .canopy i{display:flex;position:absolute;inset:0 0 calc(-8px * var(--d))}
+#modal .farm-shop-dialog .canopy b{flex:1;border-radius:0 0 49% 49%;background:linear-gradient(#fff6,transparent 45%,#2f551626 76%,#fff3);box-shadow:0 2px 1px #57371849;background-color:#76a843}
+#modal .farm-shop-dialog .canopy b:nth-child(even){background-color:#fff6da}
+#modal .farm-shop-dialog .showcase.spec-pool{display:grid;place-items:center}
+#modal .farm-shop-dialog .showcase .object{position:absolute;bottom:6%;height:74%;width:82%;filter:drop-shadow(0 calc(5px * var(--d)) 3px #532b205c)}
+#modal .farm-shop-dialog .showcase .pair{left:5%;width:64%;height:66%;transform:rotate(-7deg)}
+#modal .farm-shop-dialog .showcase .fruit{right:3%;width:51%;height:54%;bottom:1%}
+#modal .farm-shop-dialog .caption{min-width:0;text-align:center}
+#modal .farm-shop-dialog .caption h3{display:flex;gap:calc(6px * var(--d));align-items:center;justify-content:center;color:#693910;font-size:calc(19px * var(--d));font-weight:900;line-height:1.25;letter-spacing:.3px;margin:0}
+#modal .farm-shop-dialog .caption h3:before,#modal .farm-shop-dialog .caption h3:after{content:"";width:13%;height:1px;background:#daa258}
+#modal .farm-shop-dialog .caption p{color:var(--soft);margin:4px 0 0;font-size:calc(12px * var(--d))}
+#modal .farm-shop-dialog .facts{display:grid;align-content:center;min-height:calc(69px * var(--d));padding:calc(7px * var(--d)) 1px;gap:calc(5px * var(--d));border-block:1px dashed #dcb673;font-size:calc(13px * var(--d));color:#825022}
+#modal .farm-shop-dialog .facts div{display:flex;align-items:center;justify-content:space-between;gap:4px}
+#modal .farm-shop-dialog .facts b{color:var(--grass);text-align:right}
+#modal .farm-shop-dialog .facts .ico{width:calc(21px * var(--d));height:calc(21px * var(--d));margin-right:4px}
+#modal .farm-shop-dialog .adjust{justify-content:space-between;min-height:calc(39px * var(--d));gap:calc(5px * var(--d));font-size:calc(13px * var(--d))}
+#modal .farm-shop-dialog .adjust .wood{min-width:calc(36px * var(--d));height:calc(36px * var(--d));padding:0 calc(7px * var(--d));font-size:calc(13px * var(--d))}
+#modal .farm-shop-dialog .adjust .step{font-size:calc(19px * var(--d))}
+#modal .farm-shop-dialog .adjust output{min-width:calc(25px * var(--d));text-align:center;font-size:calc(16px * var(--d))}
+#modal .farm-shop-dialog .adjust .wood:disabled{opacity:.52}
+#modal .farm-shop-dialog .adjust .which{margin-right:auto}
+#modal .farm-shop-dialog .note{font-size:calc(12px * var(--d));line-height:1.45;color:#7f5025;text-align:center;align-content:center}
+#modal .farm-shop-dialog .alert{color:#9b4217}
+#modal .farm-shop-dialog .checkout{display:grid;gap:calc(6px * var(--d))}
+#modal .farm-shop-dialog .bill{justify-content:space-between;font-size:calc(12px * var(--d));line-height:1.45;color:var(--soft)}
+#modal .farm-shop-dialog .bill strong{font-weight:850;color:var(--grass)}
+#modal .farm-shop-dialog .bill .alert{color:#a34018}
+#modal .farm-shop-dialog .pay{display:flex;gap:calc(7px * var(--d))}
+#modal .farm-shop-dialog .pay button{height:calc(45px * var(--d));font-size:calc(14px * var(--d));padding:0 calc(8px * var(--d));flex:1}
+#modal .farm-shop-dialog .pay .main,#modal .farm-shop-dialog .main{flex:2;border:2px solid #568424;box-shadow:inset 0 1px 2px #f6ffac,0 3px #4c751e,0 calc(5px * var(--d)) calc(7px * var(--d)) #91602927;color:#fffef8;background:var(--mint);text-shadow:0 1px 2px #31511b;font-size:calc(16px * var(--d));font-weight:850}
+#modal .farm-shop-dialog .main:disabled{color:#86694a;background:#ebddbf;text-shadow:none;border-color:#c8a673;box-shadow:inset 0 1px #fff9dc,0 2px #ac8a59}
+#modal .farm-shop-dialog .pay .ico{height:calc(22px * var(--d));width:calc(22px * var(--d))}
+#modal .farm-shop-dialog .empty{grid-row:1/-1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:calc(10px * var(--d));height:100%;font-size:calc(13px * var(--d));text-align:center;color:var(--soft);padding:calc(14px * var(--d))}
+#modal .farm-shop-dialog .empty .ico{width:calc(60px * var(--d));height:calc(60px * var(--d))}
+#modal .farm-shop-dialog .empty strong{color:var(--ink);font-size:calc(16px * var(--d))}
+#modal .farm-shop-dialog .ttl{display:flex;justify-content:space-between;align-items:center;gap:calc(5px * var(--d));width:100%;padding:0 4px;font-size:calc(12px * var(--d));color:var(--soft)}
+#modal .farm-shop-dialog .ttl b{font-size:calc(14px * var(--d))}
+#modal .farm-shop-dialog .receipt{font-size:calc(12px * var(--d));height:calc(72px * var(--d));display:grid;grid-template-columns:27% 1fr auto;gap:calc(7px * var(--d));width:100%;text-align:left;justify-items:start;padding:4px calc(11px * var(--d)) 4px 3px;margin-bottom:calc(8px * var(--d))}
+#modal .farm-shop-dialog .receipt strong{display:block;font-size:calc(14px * var(--d))}
+#modal .farm-shop-dialog .receipt small{font-size:calc(11px * var(--d));color:var(--soft)}
+#modal .farm-shop-dialog .receipt .cost{justify-self:end}
+#modal .farm-shop-dialog .checklist{display:grid;grid-template-columns:1fr 1fr;gap:calc(8px * var(--d))}
+#modal .farm-shop-dialog .checklist div{display:flex;align-items:center;gap:calc(6px * var(--d));background:#fffdf1;border-radius:calc(10px * var(--d));padding:calc(7px * var(--d));font-size:calc(12px * var(--d));border:1px solid #e3bc7c}
+#modal .farm-shop-dialog .checklist .object{width:calc(30px * var(--d));height:calc(32px * var(--d));flex:none}
+#modal .farm-shop-dialog .checklist b{margin-left:auto}
+@media (max-width:700px){
+ #modal .farm-shop-dialog header{gap:calc(5px * var(--d))}
+ #modal .farm-shop-dialog .money{position:absolute;left:calc(8px * var(--d));top:calc(5px * var(--d));font-size:calc(12px * var(--d));gap:2px;padding:1px calc(5px * var(--d)) 1px 2px;border-width:1px}
+ #modal .farm-shop-dialog .money small{display:none}
+ #modal .farm-shop-dialog header .wood{flex:1;width:auto;font-size:calc(14px * var(--d));gap:4px;padding:0 3px;height:calc(42px * var(--d))}
+ #modal .farm-shop-dialog .count{font-size:calc(10px * var(--d));padding:1px 4px}
+ #modal .farm-shop-dialog .trade{grid-template-columns:minmax(0,1fr);gap:calc(8px * var(--d))}
+ #modal .farm-shop-dialog .goods{padding:calc(5px * var(--d)) 3px 4px;grid-template-rows:calc(42px * var(--d)) minmax(0,1fr);gap:3px}
+ #modal .farm-shop-dialog nav{gap:4px;margin:0 4px}
+ #modal .farm-shop-dialog nav button{height:calc(42px * var(--d));font-size:calc(13px * var(--d))}
+ #modal .farm-shop-dialog .shelves{grid-auto-rows:calc(110px * var(--d));gap:calc(7px * var(--d))}
+ #modal .farm-shop-dialog .shelves.big{grid-auto-rows:max(calc(122px * var(--d)),calc((100% - 7px) / 2))}
+ #modal .farm-shop-dialog .item{font-size:calc(12px * var(--d));gap:0;padding-bottom:calc(5px * var(--d))}
+ #modal .farm-shop-dialog .item .tag{font-size:calc(10px * var(--d));left:3px;top:3px}
+ #modal .farm-shop-dialog .item .cost{font-size:calc(12px * var(--d))}
+ #modal .farm-shop-dialog .counter{grid-template-columns:30% minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(45px * var(--d)) calc(42px * var(--d)) auto;gap:4px calc(8px * var(--d));padding:calc(7px * var(--d)) calc(9px * var(--d)) calc(9px * var(--d));border-radius:calc(14px * var(--d))}
+ #modal .farm-shop-dialog .counter .showcase{grid-area:1/1;height:100%;width:100%}
+ #modal .farm-shop-dialog .showcase .canopy{display:none}
+ #modal .farm-shop-dialog .showcase .object{height:86%}
+ #modal .farm-shop-dialog .showcase .fruit{height:64%}
+ #modal .farm-shop-dialog .counter .caption{grid-area:1/2;align-self:center;text-align:left}
+ #modal .farm-shop-dialog .caption h3{justify-content:flex-start;font-size:calc(16px * var(--d))}
+ #modal .farm-shop-dialog .caption h3:before,#modal .farm-shop-dialog .caption h3:after{display:none}
+ #modal .farm-shop-dialog .caption p{font-size:calc(12px * var(--d));margin-top:3px}
+ #modal .farm-shop-dialog .counter .facts,#modal .farm-shop-dialog .counter .adjust,#modal .farm-shop-dialog .counter .checkout,#modal .farm-shop-dialog .counter .empty,#modal .farm-shop-dialog .counter .note{grid-column:1/-1}
+ #modal .farm-shop-dialog .counter .facts{min-height:0;padding:3px 0;gap:0;display:flex;justify-content:space-between;font-size:calc(12px * var(--d))}
+ #modal .farm-shop-dialog .facts div{flex-direction:column;gap:1px;justify-content:center;min-width:0}
+ #modal .farm-shop-dialog .facts .ico{display:none}
+ #modal .farm-shop-dialog .facts b{font-size:calc(12px * var(--d))}
+ #modal .farm-shop-dialog .counter .adjust{justify-content:center;gap:calc(6px * var(--d))}
+ #modal .farm-shop-dialog .adjust .wood{height:calc(42px * var(--d));min-width:calc(44px * var(--d))}
+ #modal .farm-shop-dialog .counter .checkout{gap:3px;align-content:end}
+ #modal .farm-shop-dialog .pay button{height:calc(43px * var(--d))}
+ #modal .farm-shop-dialog .pay .main{font-size:calc(15px * var(--d))}
+ #modal .farm-shop-dialog .receipt{height:calc(65px * var(--d))}
+}
+@media (max-width:358px){
+ #modal .farm-shop-dialog .money{font-size:calc(11px * var(--d));left:calc(5px * var(--d));padding-right:4px}
+ #modal .farm-shop-dialog nav button .ico{display:none}
+ #modal .farm-shop-dialog .item .each{font-size:calc(10px * var(--d))}
+ #modal .farm-shop-dialog .counter{padding-inline:calc(6px * var(--d));gap:4px}
+ #modal .farm-shop-dialog .adjust .wood{min-width:calc(39px * var(--d));padding:0 calc(5px * var(--d))}
+ #modal .farm-shop-dialog .adjust .which{font-size:calc(12px * var(--d))}
+ #modal .farm-shop-dialog .caption p,#modal .farm-shop-dialog .counter .note,#modal .farm-shop-dialog .counter .facts b,#modal .farm-shop-dialog .bill{font-size:calc(11px * var(--d))}
+ #modal .farm-shop-dialog .checklist{grid-template-columns:1fr}
+ #modal .farm-shop-dialog .ttl b{font-size:calc(12px * var(--d))}
+ #modal .farm-shop-dialog .ttl{font-size:calc(11px * var(--d))}
+}
+
+#modal .farm-shop-dialog .object.deep-water{background:radial-gradient(ellipse,#155781,#2c83a7 36%,transparent 72%)}
+#modal .farm-shop-dialog .empty .object{height:calc(88px * var(--d));width:calc(113px * var(--d))}
+#modal .farm-shop-dialog .adjust .which{white-space:nowrap}
+#modal .farm-shop-dialog .pay .wood{min-width:0}
+#modal .farm-shop-dialog .item .cost .each{font-variant-numeric:tabular-nums}
+@media (max-width:358px){
+ #modal .farm-shop-dialog .adjust .which{display:none}
+ #modal .farm-shop-dialog header .wood{font-size:calc(13px * var(--d));gap:2px}
+ #modal .farm-shop-dialog header .wood .ico{width:calc(18px * var(--d));height:calc(18px * var(--d))}
+ #modal .farm-shop-dialog .pay .main{font-size:calc(14px * var(--d))}
+ #modal .farm-shop-dialog .counter .facts{font-size:calc(11px * var(--d))}
+ #modal .farm-shop-dialog .receipt{grid-template-columns:22% 1fr auto;padding-right:calc(6px * var(--d));gap:4px}
+ #modal .farm-shop-dialog .receipt strong{font-size:calc(13px * var(--d))}
+}
+#modal .farm-shop-dialog .supply{display:grid;height:100%;grid-template-rows:repeat(2,minmax(calc(116px * var(--d)),1fr));gap:calc(10px * var(--d));padding-bottom:2px}
+#modal .farm-shop-dialog .supply .item{padding:calc(7px * var(--d)) calc(10px * var(--d)) calc(7px * var(--d)) 2px;grid-template-columns:42% minmax(0,1fr);grid-template-rows:auto;gap:calc(6px * var(--d));white-space:normal}
+#modal .farm-shop-dialog .supply .object{height:87%;max-height:calc(138px * var(--d))}
+#modal .farm-shop-dialog .offer{display:flex;gap:calc(7px * var(--d));text-align:left;align-items:start;flex-direction:column;width:100%;font-size:calc(16px * var(--d))}
+#modal .farm-shop-dialog .offer small{font-size:calc(12px * var(--d));line-height:1.4;font-weight:600;color:#815124}
+#modal .farm-shop-dialog .offer em{font:700 calc(12px * var(--d))/1.35 system-ui;color:#894114;background:#ffdf99;border-radius:calc(6px * var(--d));padding:3px calc(7px * var(--d))}
+#modal .farm-shop-dialog .offer .cost{font-size:calc(15px * var(--d))}
+@media (max-width:700px){
+ #modal .farm-shop-dialog .supply .item{grid-template-columns:36% minmax(0,1fr);padding:4px calc(5px * var(--d));gap:3px}
+ #modal .farm-shop-dialog .offer{font-size:calc(14px * var(--d));gap:4px}
+ #modal .farm-shop-dialog .offer .cost{font-size:calc(13px * var(--d))}
+ #modal .farm-shop-dialog .offer small,#modal .farm-shop-dialog .offer em{font-size:calc(11px * var(--d))}
+}
+@media(prefers-reduced-motion:reduce){#modal .farm-shop-dialog :where(.dialog-body button){transition:none}}
+#modal .farm-shop-dialog .object > :is(.bag-art,.r18-sprite,.purifier-grade,.bait-art) {flex:none;height:100%;width:auto;aspect-ratio:1;max-width:100%}
+#modal .farm-shop-dialog .object > :is(img,.fish-art) {width:100%;height:100%;object-fit:contain;display:block}
+#modal .farm-shop-dialog .object > .composter-art {scale:1.28}
+#modal .farm-shop-dialog .object > .workshop-native-art {scale:1.24}
+#modal .farm-shop-dialog .showcase .object > .workshop-native-art {scale:1.38}
+#modal .farm-shop-dialog .stock .empty {min-height:fit-content;padding:.3em;gap:.3em}
+#modal .farm-shop-dialog .counter {overflow-y:auto;overscroll-behavior:contain}
+#modal .farm-shop-dialog .dialog-body button:focus-visible {outline:2px solid #835119;outline-offset:1px}
+#modal .farm-shop-dialog .counter .facts span {flex:none}
+@media (max-width:700px) {
+  #modal #dialog.farm-shop-dialog,html.light-note-mobile-rendering #modal #dialog.farm-shop-dialog {
+    width:min(96vw,34em);max-width:calc(100vw - 1.55em);height:min(50em,calc(var(--manor-viewport-height) - 3.9em));
+    max-height:none;font-size:calc(14px * var(--d));padding:0 .5em .7em;
+  }
+  #modal #dialog.farm-shop-dialog .dialog-head {height:2.8em;font-size:.87em}
+  #modal #dialog.farm-shop-dialog .game-title {padding:0 1.5em}
+  #modal #dialog.farm-shop-dialog .dialog-body {gap:.55em}
+  #modal .farm-shop-dialog .money {z-index:1}
+  #modal .farm-shop-dialog .trade {grid-template-rows:minmax(0,1fr) min(19em,54%)}
+  #modal .farm-shop-dialog .counter .facts div:last-child {text-align:right;align-items:flex-end}
+  #modal .farm-shop-dialog .counter .facts div:first-child {text-align:left;align-items:flex-start}
+  #modal .farm-shop-dialog .counter .facts b {line-height:1.18}
+  #modal .farm-shop-dialog .pay button {padding:0 .22em;gap:.15em}
+  #modal .farm-shop-dialog .facts > div {max-width:60%}
+}
+@media (max-height:610px) and (min-width:701px), (max-height:495px) {
+  #modal .farm-shop-dialog .counter {grid-template-rows:minmax(0,1fr) auto auto auto auto;gap:.32em;padding:.5em .65em .7em}
+  #modal .farm-shop-dialog .facts {min-height:0;gap:0;padding:.15em 0}
+  #modal .farm-shop-dialog .showcase .canopy {display:none}
+  #modal .farm-shop-dialog .caption p {margin:0}
+}
+
+/* 横屏手机用并排货架，给结算留出触控空间。 */
+@media (min-width:701px) {
+  html.light-note-mobile-rendering #modal #dialog.farm-shop-dialog {width:min(67em,95vw)}
+}
+@media (max-height:495px) and (min-width:520px) {
+  #modal #dialog.farm-shop-dialog,html.light-note-mobile-rendering #modal #dialog.farm-shop-dialog {
+    height:calc(var(--manor-viewport-height) - 3em);width:95vw;max-width:95vw;padding-bottom:.6em;
+  }
+  #modal #dialog.farm-shop-dialog .dialog-head {height:2.75em;font-size:.76em}
+  #modal #dialog.farm-shop-dialog .dialog-body {gap:.5em}
+  #modal .farm-shop-dialog .trade {grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);grid-template-rows:minmax(0,1fr)}
+  #modal .farm-shop-dialog header .wood {height:2.5em;font-size:.92em}
+  #modal .farm-shop-dialog .money {position:absolute;left:1em;top:.2em;font-size:.9em}
+  #modal .farm-shop-dialog .counter {grid-template-columns:24% minmax(0,1fr);grid-template-rows:minmax(2.65em,1fr) auto auto auto;gap:.2em .5em}
+  #modal .farm-shop-dialog .counter .showcase {grid-area:1/1;height:100%}
+  #modal .farm-shop-dialog .counter .caption {grid-area:1/2;align-self:center}
+  #modal .farm-shop-dialog .caption h3 {font-size:1.1em}
+  #modal .farm-shop-dialog .caption p,#modal .farm-shop-dialog .counter .note {font-size:.82em}
+  #modal .farm-shop-dialog .counter :is(.facts,.adjust,.note,.checkout,.empty) {grid-column:1/-1}
+  #modal .farm-shop-dialog .counter .facts {display:flex;justify-content:space-between;font-size:.85em}
+  #modal .farm-shop-dialog .facts div {flex-direction:column;gap:0}
+  #modal .farm-shop-dialog .facts .ico,#modal .farm-shop-dialog nav button .ico {display:none}
+  #modal .farm-shop-dialog .pay button {height:2.65em;font-size:1em}
+  #modal .farm-shop-dialog .checkout {gap:.2em}
+}

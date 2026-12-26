@@ -60,6 +60,17 @@ try {
   } else {
     console.log('[schema-check] all assertions passed');
     if (args[0] === '--release') {
+      if (process.env.KNOWLEDGE_MANOR_ENABLED === 'true') {
+        const { MANOR_VERSION } = await import('@lightnote/shared/manor');
+        const [pendingManors] = await pool.query(
+          "SELECT 1 FROM knowledge_manors WHERE NOT (BINARY JSON_UNQUOTE(JSON_EXTRACT(state_json, '$.version')) <=> ?) LIMIT 1",
+          [MANOR_VERSION],
+        );
+        if (pendingManors.length) {
+          console.error('[release-check] incompatible manor saves, check scripts/migrateManorV8.js before release');
+          process.exitCode = 1;
+        }
+      }
       if (await hasUnsupportedPendingAiBilling(pool)) {
         console.error('[release-check] unsupported pending AI billing, reconcile with the original version first');
         process.exitCode = 1;

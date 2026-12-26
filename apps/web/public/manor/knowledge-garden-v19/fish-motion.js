@@ -7,7 +7,6 @@ const FishMotion = (() => {
     const v = clamp(n);
     return v * v * (3 - 2 * v);
   };
-  const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
   const FLIP_SECONDS = 2.6;
   const NX = 48,
     NY = 28; // 网格：头尾方向 48 段、上下 28 段
@@ -23,24 +22,24 @@ const FishMotion = (() => {
     clown: { tail: 0.5, fin: 0.008, hinge: 0.25, beat: 1.6, thick: 0.5 },
     tang: { tail: 0.45, fin: 0.008, hinge: 0.24, beat: 1.3, thick: 0.3 },
     butterfly: { tail: 0.4, fin: 0.008, hinge: 0.22, beat: 1.2, thick: 0.25 },
-    discus: { tail: 0.38, fin: 0.01, hinge: 0.2, beat: 1, thick: 0.2 },
-    angel: { tail: 0.35, fin: 0.012, hinge: 0.22, beat: 0.9, thick: 0.18 },
+    discus: { tail: 0.38, fin: 0.01, hinge: 0.2, beat: 1, thick: .42, arc: .72, roll: .38, cruise: .22, turn: 2.8 },
+    angel: { tail: 0.35, fin: 0.012, hinge: 0.22, beat: 0.9, thick: .38, arc: .8, roll: .43, turn: 2.7 },
     amber: { tail: 0.5, fin: 0.008, hinge: 0.3, beat: 1.1, thick: 0.6 },
     pearl: { tail: 0.6, fin: 0.014, hinge: 0.36, beat: 1, thick: 0.7 },
     ink: { tail: 0.6, fin: 0.014, hinge: 0.36, beat: 1, thick: 0.7 },
     moon: { tail: 0.65, fin: 0.016, hinge: 0.38, beat: 0.9, thick: 0.7 },
     guppy: { tail: 0.7, fin: 0.012, hinge: 0.4, beat: 1.4, thick: 0.4 },
     betta: { tail: 0.55, fin: 0.018, hinge: 0.42, beat: 0.8, thick: 0.4 },
-    arowana: { tail: 0.35, fin: 0.006, hinge: 0.24, beat: 0.8, thick: 0.45 },
+    arowana: { tail: 0.35, fin: 0.009, hinge: 0.24, beat: 0.8, thick: 0.5, arc: .85, head: .76 },
     lion: { tail: 0.35, fin: 0.014, hinge: 0.22, beat: 0.8, thick: 0.45 },
     turtlefish: { tail: 0.45, fin: 0.008, hinge: 0.26, beat: 1.1, thick: 0.5 },
     puffer: { tail: 0.45, fin: 0.01, hinge: 0.2, beat: 1.4, thick: 0.85 },
     tuna: { tail: 0.35, fin: 0.003, hinge: 0.25, beat: 1.2, thick: 0.75 },
     reef: { tail: 0.4, fin: 0.003, hinge: 0.3, beat: 0.6, thick: 0.7 },
     hammer: { tail: 0.4, fin: 0.003, hinge: 0.3, beat: 0.6, thick: 0.65 },
-    whale: { tail: 0.3, fin: 0.002, hinge: 0.3, beat: 0.45, thick: 0.85 },
-    ray: { tail: 0, fin: 0, hinge: 0, beat: 0.5, thick: 0.15 },
-    seahorse: { tail: 0, fin: 0, hinge: 0, beat: 1.2, thick: 0.35 },
+    whale: { tail: 0.3, fin: 0.005, hinge: 0.3, beat: 0.45, thick: 0.85, arc: .86, head: .68 },
+    ray: { tail: 0, fin: 0, hinge: 0, beat: .55, thick: .15, dorsal: true, lane: "bottom", cruise: .21, turn: 3.2 },
+    seahorse: { tail: 0, fin: 0, hinge: 0, beat: 1.2, thick: .35, upright: true, cruise: .17, turn: 2.4, hover: .6 },
   };
   // 第三批：每种鱼明确配置体型、摆尾与巡游节奏，鳗形鱼和鳐用独立身体形变。
   Object.assign(SPECIES, {
@@ -55,7 +54,7 @@ const FishMotion = (() => {
     trout: { tail: 0.4, fin: 0.006, hinge: 0.25, beat: 1.5, thick: 0.62, cruise: 0.42, turn: 1.8, hover: 0.12 },
     char: { tail: 0.42, fin: 0.007, hinge: 0.25, beat: 1.3, thick: 0.62, cruise: 0.36, turn: 2, hover: 0.18 },
     salmon: { tail: 0.4, fin: 0.005, hinge: 0.26, beat: 1, thick: 0.65, cruise: 0.26, turn: 2.4, hover: 0.08 },
-    sturgeon: { tail: 0.42, fin: 0.008, hinge: 0.26, beat: 0.75, thick: 0.55, cruise: 0.2, turn: 2.6, hover: 0.1 },
+    sturgeon: { tail: 0.42, fin: 0.008, hinge: 0.26, beat: 0.75, thick: 0.6, cruise: 0.2, turn: 2.6, hover: 0.1, arc: 1.14, head: .68 },
     rummy: { tail: 0.6, fin: 0.006, hinge: 0.26, beat: 2.4, thick: 0.4, cruise: 0.56, turn: 1.4, hover: 0.2 },
     ram: { tail: 0.45, fin: 0.012, hinge: 0.25, beat: 1.6, thick: 0.36, cruise: 0.33, turn: 1.7, hover: 0.4 },
     oscar: { tail: 0.42, fin: 0.01, hinge: 0.24, beat: 1, thick: 0.55, cruise: 0.25, turn: 2.1, hover: 0.35 },
@@ -65,7 +64,7 @@ const FishMotion = (() => {
     damsel: { tail: 0.54, fin: 0.01, hinge: 0.24, beat: 2, thick: 0.4, cruise: 0.46, turn: 1.5, hover: 0.3 },
     chromis: { tail: 0.6, fin: 0.007, hinge: 0.26, beat: 2.2, thick: 0.35, cruise: 0.5, turn: 1.5, hover: 0.18 },
     boxfish: { tail: 0.3, fin: 0.014, hinge: 0.21, beat: 2.1, thick: 0.9, cruise: 0.19, turn: 2.3, hover: 0.55 },
-    moorish: { tail: 0.36, fin: 0.018, hinge: 0.2, beat: 1, thick: 0.24, cruise: 0.28, turn: 2.2, hover: 0.3 },
+    moorish: { tail: 0.36, fin: 0.018, hinge: 0.2, beat: 1, thick: .39, cruise: .28, turn: 2.6, hover: .3, arc: .78, roll: .38 },
     parrot: { tail: 0.4, fin: 0.01, hinge: 0.25, beat: 1, thick: 0.62, cruise: 0.24, turn: 2.3, hover: 0.4 },
     mandarin: { tail: 0.4, fin: 0.016, hinge: 0.27, beat: 1.4, thick: 0.55, cruise: 0.17, turn: 2.2, hover: 0.6, lane: "bottom" },
     flyingfish: { tail: 0.45, fin: 0.016, hinge: 0.24, beat: 1.8, thick: 0.5, cruise: 0.48, turn: 1.7, hover: 0.12, lane: "upper" },
@@ -73,26 +72,50 @@ const FishMotion = (() => {
     swordfish: { tail: 0.32, fin: 0.004, hinge: 0.18, finRig:'sword', beat: 1.1, thick: 0.65, cruise: 0.24, turn: 2.6, hover: 0.04 },
     angler: { tail: 0.28, fin: 0.012, hinge: 0.22, beat: 0.85, thick: 0.95, cruise: 0.13, turn: 2.6, hover: 0.6 },
     sunfish: { tail: 0, fin: 0.012, hinge: 0, finRig:'sun', beat: 0.7, thick: 0.34, cruise: 0.16, turn: 2.6, hover: 0.25 },
-    oarfish: { tail: 0, fin: 0.006, hinge: 0, beat: 0.45, thick: 0.28, cruise: 0.14, turn: 4, hover: 0.12, serpentine: true },
+    oarfish: { tail: 0, fin: 0.006, hinge: 0, beat: 0.45, thick: 0.28, cruise: 0.14, turn: 4, hover: 0.12, serpentine: true, arc: 1.48, head: .9 },
     seabream: { tail: 0.44, fin: 0.009, hinge: 0.23, beat: 1.2, thick: 0.4, cruise: 0.32, turn: 1.9, hover: 0.25 },
     mackerel: { tail: 0.45, fin: 0.005, hinge: 0.25, beat: 1.7, thick: 0.58, cruise: 0.46, turn: 1.6, hover: 0.08 },
-    flounder: { tail: 0.34, fin: 0.016, hinge: 0.2, beat: 0.85, thick: 0.18, cruise: 0.16, turn: 2.4, hover: 0.6, lane: "bottom" },
+    flounder: { tail: 0.34, fin: 0.016, hinge: 0.2, beat: 0.85, thick: 0.18, cruise: 0.16, turn: 2.9, hover: 0.6, lane: "bottom", dorsal: true },
     garibaldi: { tail: 0.44, fin: 0.012, hinge: 0.24, beat: 1.2, thick: 0.42, cruise: 0.31, turn: 2, hover: 0.4 },
-    seadragon: { tail: 0, fin: 0, hinge: 0, beat: 0.9, thick: 0.3, cruise: 0.16, turn: 2.5, hover: 0.55 },
-    manta: { tail: 0, fin: 0, hinge: 0, beat: 0.4, thick: 0.24, cruise: 0.18, turn: 2.6, hover: 0.08 },
+    seadragon: { tail: 0, fin: 0, hinge: 0, beat: 0.9, thick: 0.3, cruise: 0.16, turn: 2.5, hover: 0.55, upright: true },
+    manta: { tail: 0, fin: 0, hinge: 0, beat: 0.4, thick: 0.24, cruise: 0.18, turn: 3.6, hover: 0.08, frontal: true },
     rasbora: { tail:.48, fin:.008, hinge:.26, beat:2.1, thick:.42, cruise:.46, turn:1.6, hover:.22 },
     galaxy: { tail:.52, fin:.014, hinge:.28, beat:2.4, thick:.48, cruise:.42, turn:1.5, hover:.3 },
     killifish: { tail:.42, fin:.018, hinge:.31, beat:1.3, thick:.38, cruise:.28, turn:2, hover:.4, lane:"upper" },
     glasscat: { tail:.34, fin:.006, hinge:.24, beat:1.6, thick:.32, cruise:.25, turn:2.2, hover:.5 },
     bichir: { tail:0, fin:.012, hinge:0, beat:.72, thick:.72, cruise:.19, turn:3.1, hover:.35, serpentine:true, lane:"bottom" },
-    paddlefish: { tail:.65, fin:.010, hinge:.18, finRig:'paddle', beat:.9, thick:.56, cruise:.23, turn:3.3, hover:.05 },
+    paddlefish: { tail:.65, fin:.010, hinge:.18, finRig:'paddle', beat:.9, thick:.56, cruise:.23, turn:3.3, hover:.05, arc: 1.1, head: .53 },
     frogfish: { tail:.12, fin:.022, hinge:.22, beat:.7, thick:1.1, cruise:.11, turn:3, hover:.7, lane:"bottom" },
     flashlight: { tail:.38, fin:.009, hinge:.26, beat:1.5, thick:.65, cruise:.28, turn:2, hover:.4 },
     jawfish: { tail:.4, fin:.014, hinge:.27, beat:1.2, thick:.7, cruise:.22, turn:2.1, hover:.55 },
     batfish: { tail:.22, fin:.025, hinge:.19, beat:.65, thick:.3, cruise:.16, turn:3, hover:.45 },
-    sawfish: { tail:.75, fin:.012, hinge:.11, finRig:'saw', beat:.8, thick:.25, cruise:.19, turn:3.6, hover:.04 },
+    sawfish: { tail:.75, fin:.012, hinge:.11, finRig:'saw', beat:.8, thick:.42, cruise:.19, turn:3.6, hover:.04, arc: .95, head: .49 },
     ribboneel: { tail:0, fin:.004, hinge:0, beat:.65, thick:.35, cruise:.2, turn:3.6, hover:.2, serpentine:true },
   });
+  // arc 是入弯时头尾各自偏离中轴的角度，head 是吻部开始保持刚性的位置。
+  // 同体型共享转弯方式，摆尾、鳍根、巡游速度仍使用各物种原有的参数。
+  const turns = {
+    slender: {arc: 1.12, head: .73, roll: .16},
+    deep: {arc: .8, head: .72, roll: .36},
+    round: {arc: .56, head: .64, roll: .17},
+    flowing: {arc: .87, head: .76, roll: .28, veil: true},
+    long: {arc: 1.39, head: .88},
+  };
+  const bodyTurns = {
+    slender: ["blue","neon","medaka","zebra","bitterling","rummy","mackerel","rasbora","galaxy","killifish","glasscat","lantern","chromis","damsel","flyingfish"],
+    deep: ["tang","butterfly","lion","gourami","ram","oscar","batfish","garibaldi","mandarin","parrot","sunfish"],
+    round: ["puffer","boxfish","angler","frogfish","jawfish"],
+    flowing: ["moon","betta","guppy","ryukin","ink","pearl"],
+    long: ["eel","bichir","ribboneel"],
+  };
+  for (const [profile, names] of Object.entries(bodyTurns))
+    for (const name of names) Object.assign(SPECIES[name], turns[profile]);
+  Object.assign(SPECIES.swordfish, {arc: 1.05, head: .55});
+  Object.assign(SPECIES.hammer, {arc: 1, head: .62, roll: .23});
+  Object.assign(SPECIES.reef, {arc: 1.04, head: .67});
+  Object.assign(SPECIES.arapaima, {arc: 1.16, head: .76});
+  Object.assign(SPECIES.tuna, {arc: .88, head: .66});
+
   // cruise：巡游速度（体长/秒）；turn：掉头用时（秒）；hover：到点后悬停的概率
   function gait(kind) {
     if (typeof CreatureMotion !== "undefined" && CreatureMotion.PROFILES[kind]) return CreatureMotion.gait(kind);
@@ -101,7 +124,8 @@ const FishMotion = (() => {
       : ["betta", "moon", "guppy", "pearl", "ink", "angel", "discus", "puffer", "butterfly", "lion"].includes(kind)
         ? { cruise: 0.3, turn: 1.9, hover: 0.4 }
         : { cruise: 0.5, turn: 1.5, hover: 0.25 };
-    const g={ ...group, ...(SPECIES[kind] || SPECIES.blue) };
+    const g={ ...group, head: .72, ...(SPECIES[kind] || SPECIES.blue) };
+    if (!g.upright && !g.frontal && !g.dorsal) g.arc ??= .96;
     return {...g,cruise:g.cruise*.62,turn:Math.max(g.turn,group.cruise===.18?3.8:2.2)};
   }
 
@@ -262,7 +286,7 @@ const FishMotion = (() => {
   }
   // 在透明轮廓附近把正反表面焊到同一圈零厚度顶点。
   // 外侧保留单层原画，薄鳍与抗锯齿边缘不会因背面重叠形成第二道轮廓。
-  function sealMesh(rgba,w,h,body) {
+  function sealMesh(rgba,w,h,body,g) {
     const cols=NX+1,points=[],front=[],back=[],solidFront=[],lookup=new Map();
     const alpha=(u,v)=>rgba[(clamp(Math.round(v*(h-1)),0,h-1)*w+clamp(Math.round(u*(w-1)),0,w-1))*4+3];
     const sample=(values,u,v)=>{
@@ -306,6 +330,25 @@ const FishMotion = (() => {
         if(inner.some(p=>p.thick>1e-7)){fan(inner,1,solidFront);fan(inner,-1,back);}
       }
     }
+    // 锯鳐原画只有一侧的完整胸鳍。沿鳍根共用顶点，复制外缘三角形到对侧，
+    // 两翼沿深度方向展开，使用同一贴图、同一次绘制。静态模式仍只画原图。
+    if (g?.finRig === "saw") {
+      const opposite = new Map(), {minU,maxU,minV,maxV} = body.bind;
+      points.forEach((p, i) => {
+        const u = (p.u - minU) / (maxU - minU), v = (p.v - minV) / (maxV - minV);
+        if (u < .19 || u > .5) return;
+        const reach = clamp((v - .66 - .52 * (u - .3)) / .34) * smooth((.5 - u) / .1);
+        if (!reach) return;
+        p.wing = -reach;
+        opposite.set(i, points.length);
+        points.push({...p, wing: reach});
+      });
+      for (let i=0; i<front.length; i+=3) {
+        const a=front[i], b=front[i+1], c=front[i+2];
+        if (opposite.has(a) || opposite.has(b) || opposite.has(c))
+          back.push(opposite.get(c) ?? c, opposite.get(b) ?? b, opposite.get(a) ?? a);
+      }
+    }
     return {points,indices:new Uint16Array([...front,...back]),frontCount:front.length,solidIndices:new Uint16Array([...solidFront,...back]),data:new Float32Array(points.length*6)};
   }
   // 尾鳍此刻绕尾柄转过的角度（弧度）：尾柄之前为 0
@@ -315,7 +358,17 @@ const FishMotion = (() => {
     return g.tail * (s.vary || 1) * s.amp * Math.sin(s.phase) * smooth((g.hinge - q) / 0.08);
   }
   // 魟鱼扇翅、海马背鳍（贴图比例位移）
-  function special(kind, u, v, phase, intensity) {
+  function special(kind, u, v, phase, intensity, g) {
+    if (g?.veil && u < g.hinge) {
+      // 长尾的鳍缘慢于尾柄，尾根不位移。
+      const trail = smooth((g.hinge - u) / g.hinge);
+      const beat = phase - trail * 1.9 + v * 2;
+      return [0, .029 * trail * Math.sin(beat), .043 * trail * intensity * Math.cos(beat)];
+    }
+    if (kind === "angler" && v < .27 && u > .48) {
+      const lure = smooth((.27 - v) / .21) * smooth((u - .48) / .36);
+      return [.017 * lure * Math.sin(phase), .025 * lure * Math.cos(phase), 0];
+    }
     if(kind==="frogfish") {
       const paw=smooth((v-.55)/.35)*smooth((u-.2)/.25)*(1-smooth((u-.85)/.12));
       return [.012*paw*Math.cos(phase+u*12),.026*paw*Math.sin(phase+u*12),.016*paw*Math.cos(phase+u*12)];
@@ -327,47 +380,111 @@ const FishMotion = (() => {
     }
     if (kind === "seahorse" || kind === "seadragon") {
       const fin = Math.exp(-Math.pow((u - 0.29) / 0.16, 2) - Math.pow((v - 0.48) / 0.22, 2));
-      return [0.013 * fin * Math.sin(phase * 3 + v * 6), 0.004 * fin * Math.cos(phase * 3)];
+      const curl = smooth((v - .62) / .35);
+      const leaf = kind === "seadragon" ? smooth((Math.abs(u - .5) - .12) / .3) : 0;
+      return [.014 * fin * Math.sin(phase * 4 + v * 6) + .018 * curl * Math.sin(phase - v * 4),
+        .025 * leaf * Math.sin(phase + u * 10 - v * 5) + .012 * curl * Math.cos(phase - u * 4),
+        .022 * fin * Math.cos(phase * 4)];
     }
-    if (kind === "ray" || kind === "manta") {
-      const wing = smooth((Math.abs(v - 0.5) - 0.1) / 0.35) * smooth((u - 0.15) / 0.25);
-      const a = phase - u * 3;
-      return [0.01 * wing * Math.cos(a) * intensity, 0.05 * wing * Math.sin(a) * intensity, .05 * wing * Math.cos(a) * intensity];
+    if (kind === "manta") {
+      // 原画为斜前视角，翼尖分布在左下和右上，口部保持稳定。
+      const wing = smooth((Math.abs(u - v) - .22) / .54);
+      const wave = phase - 1.4 * wing;
+      return [0, .11 * wing * Math.sin(wave) * intensity, .15 * wing * Math.cos(wave) * intensity];
+    }
+    if (kind === "ray") {
+      const wing = smooth((Math.abs(v - .5) - .08) / .4) * smooth((u - .13) / .27);
+      const a = phase + u * 6 - wing * 1.1;
+      const stroke = wing * Math.sin(a) * intensity;
+      return [0, .045 * smooth((.45 - u) / .4) * Math.sin(phase + u * 5) - (v - .5) * .14 * stroke * stroke,
+        .06 * stroke];
+    }
+    if (kind === "flounder") {
+      const rim = smooth((Math.abs(v - .5) - .22) / .22) * smooth((u - .1) / .23);
+      return [0, .016 * rim * Math.sin(phase + u * 11), .025 * rim * Math.cos(phase + u * 11)];
+    }
+    if (kind === "angel" || kind === "moorish") {
+      const tip = kind === "angel" ? smooth((v - .63) / .36) : smooth((.3 - v) / .28);
+      if (tip) return [.039 * tip * Math.sin(phase * 1.4 + u * 5 - v * 4), 0, .03 * tip * Math.cos(phase + v * 5)];
     }
     return null;
   }
   // 直身素材沿等长脊柱蒙皮。波从头传向尾，摆幅经历舒展/弯曲周期；
   // 掉头时后半身滞后形成弧线，而不是把一张固定 S 形图片整体旋转。
-  function serpentineFrames(s) {
-    const frames = new Array(NX + 1);
+  function serpentineFrames(s, g, frames = Array.from({length: NX + 1}, () => ({p: [], t: [], up: [], front: []}))) {
     const envelope = 0.12 + 0.88 * Math.pow(Math.sin(s.phase / 2), 2);
     const amp = Math.min(1.35, s.amp) * (s.vary || 1) * envelope;
     const turn = s.mode === "turn" ? Math.sin(Math.PI * clamp(s.turnT)) * Math.sign(s.yawFrom - s.yawTo) : 0;
-    function axes(u) {
+    const bend = turn * Math.abs(turn);
+    // 沿原画从尾到头计量。普通鱼只让尾柄和尾鳍推进，长尾鱼给裙边留出行程。
+    // 躯干较厚时，转弯内侧比中轴更容易挤折，减小弧度但不改变航向和掉头时长。
+    const tailDriven = g?.arc && !g.serpentine && g.tail > 0;
+    const root = tailDriven ? (g.veil ? g.hinge + .07 : clamp(g.hinge + .16, .35, .40)) : 0;
+    const turnArc = tailDriven ? g.arc * (1 - .22 * smooth((g.thick - .3) / .5)) : g?.arc;
+    // 整段躯干随推进轻转一个小角度，表面的花纹不会逐列伸缩。
+    const sway = tailDriven ? .11 * g.tail * s.amp * Math.sin(s.phase + .5) : 0;
+    function axes(u, t, frame) {
       const tail = 1 - u;
-      const wave = Math.sin(s.phase - tail * 5.5) * Math.pow(tail, 0.85);
-      const yaw = 0.62 * amp * wave + turn * 0.95 * tail * tail;
+      const wave = !g || g.serpentine ? .62 * amp * Math.sin(s.phase - tail * 5.5) * Math.pow(tail, .85) : 0;
+      let yaw = wave + turn * .95 * tail * tail;
+      if (g?.arc) {
+        // 等长弧线的头尾切向相反。头部以后的长吻共用同一切向，转向不折弯。
+        const q = g.bind ? (u - g.bind.minU) / (g.bind.maxU - g.bind.minU) : u;
+        const tangent = 2 * clamp((q - .06) / (g.head - .06)) - 1;
+        const stroke = g.serpentine ? wave : tailDriven && q < root
+          ? 1.12 * g.tail * s.amp * Math.sin(s.phase + 3 * q) * smooth((root - q) / .24)
+          : 0;
+        yaw = bend * turnArc * tangent + (sway + stroke) * (1 - .86 * Math.abs(bend));
+      }
       // 鳗形鱼主要沿水平侧向推进；不把侧摆复制成同幅度的上下折叠。
-      const pitch = 0.025 * amp * Math.sin(s.phase*.5) * tail * tail;
+      const pitch = !g || g.serpentine ? .025 * amp * Math.sin(s.phase*.5) * tail * tail : 0;
       const c = Math.cos(yaw), sn = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-      return { t: [c * cp, sp, sn * cp], up: [-c * sp, cp, -sn * sp], front: [-sn, 0, c] };
-    }
-    let p = [50, 0, 0];
-    for (let i = NX; i >= 0; i--) {
-      frames[i] = { p: [...p], ...axes(i / NX) };
-      if (i) {
-        const t = axes((i - 0.5) / NX).t;
-        p = p.map((n, j) => n - (100 / NX) * t[j]);
+      t[0] = c * cp; t[1] = sp; t[2] = sn * cp;
+      if (frame) {
+        const {up, front} = frame;
+        up[0] = -c * sp; up[1] = cp; up[2] = -sn * sp;
+        front[0] = -sn; front[1] = 0; front[2] = c;
       }
     }
-    const center = frames[NX / 2].p;
-    for (const frame of frames) frame.p = frame.p.map((n, j) => n - center[j]);
+    // 复用各列坐标系，按相邻列中点的单位切向积分，换向不改变节长。
+    const mid = frames[NX / 2].p, tangent = [];
+    frames[NX].p[0] = 50;
+    frames[NX].p[1] = frames[NX].p[2] = 0;
+    for (let i = NX; i >= 0; i--) {
+      axes(i / NX, frames[i].t, frames[i]);
+      if (i) {
+        axes((i - .5) / NX, tangent);
+        for (let j = 0; j < 3; j++) frames[i-1].p[j] = frames[i].p[j] - (100 / NX) * tangent[j];
+      }
+    }
+    for (let j = 0; j < 3; j++) {
+      const center = mid[j];
+      for (const frame of frames) frame.p[j] -= center;
+    }
     return frames;
   }
   // 略俯视的正交镜头，让左右摆尾在侧身时也有可见行程，转身仍使用真实厚度。
-  function cameraPoint(p){const a=.32,c=Math.cos(a),s=Math.sin(a);return [p[0],p[1]*c-p[2]*s,p[1]*s+p[2]*c];}
+  function cameraPoint(p, c = Math.cos(.32), s = Math.sin(.32), out = []) {
+    const y = p[1], z = p[2];
+    out[0] = p[0]; out[1] = y*c - z*s; out[2] = y*s + z*c;
+    return out;
+  }
+  function orientation(s, g) {
+    // 直立鱼靠背鳍倒游。移动航向仍完整掉头，身体只随水流倾斜。
+    let yaw = s.yaw, pitch = clamp(s.pitch || 0, -.26, .26);
+    if (g.upright) {
+      yaw = .23 * Math.cos(s.yaw) + .06 * Math.sin(s.phase * .5);
+      pitch = .1 * Math.cos(s.yaw) + .046 * Math.sin(s.phase);
+    } else if (g.frontal) {
+      yaw = .58 * Math.cos(s.yaw);
+      pitch += .44 * (1 - Math.cos(s.yaw)) + .08 * Math.sin(s.phase);
+    }
+    // 左右入弯时向弯内侧倾，直游时回正。
+    const sy = Math.sin(yaw), roll = -(s.dir || -1) * (g.roll || 0) * sy;
+    return { cp: Math.cos(pitch), sp: Math.sin(pitch), cy: Math.cos(yaw), sy, cr: Math.cos(roll), sr: Math.sin(roll) };
+  }
   // 绕竖直轴转身，有厚度的正反面在正面朝镜头时仍保持可见宽度。
-  function place(s, g, x, y, z, u, skinned=false) {
+  function place(s, g, x, y, z, u, skinned=false, rotation=orientation(s,g), out=[]) {
     const theta = skinned?0:tailAngle(u, s, g);
     if (theta) {
       const hinge=g.bind?g.bind.minU+g.hinge*(g.bind.maxU-g.bind.minU):g.hinge;
@@ -375,12 +492,32 @@ const FishMotion = (() => {
       x = hx + dx * Math.cos(theta) + z * Math.sin(theta);
       z = -dx * Math.sin(theta) + z * Math.cos(theta);
     }
-    const pitch = clamp(s.pitch || 0, -.26, .26);
-    const pitchedX = x * Math.cos(pitch) - y * Math.sin(pitch);
-    const py = x * Math.sin(pitch) + y * Math.cos(pitch);
-    return [pitchedX * Math.cos(s.yaw) + z * Math.sin(s.yaw), py,
-      -pitchedX * Math.sin(s.yaw) + z * Math.cos(s.yaw)];
+    const {cp, sp, cy, sy, cr, sr} = rotation;
+    // 背面朝上的水族在水底平面回旋，展翼方向始终与前进方向垂直。
+    if (g.dorsal) {
+      out[0] = x * cy - y * sy;
+      out[1] = x * sy + y * cy;
+      out[2] = z;
+      return out;
+    }
+    if (sr) {
+      const vertical = y * cr - z * sr;
+      z = y * sr + z * cr;
+      y = vertical;
+    }
+    const pitchedX = x * cp - y * sp;
+    out[0] = pitchedX * cy + z * sy;
+    out[1] = x * sp + y * cp;
+    out[2] = -pitchedX * sy + z * cy;
+    return out;
   }
+  // 只改变展示比例。小型住客增幅最大，体长越大补偿越少，超大鱼沿用原尺度。
+  function tankDisplayScale(base, mobile, kind) {
+    const boost = Math.pow(clamp((5 - base) / 4), 1.25);
+    const extra = kind === "moonjelly" ? .48 : 0;
+    return base + boost * ((mobile ? 1.1 : .86) + extra);
+  }
+
   // 镜头变化后，当前路线与转身必须连续；缩放只改变坐标和速度单位。
   function remapSwimmer(s, from, to, bodyLength) {
     const map = (v, lo, hi) => to[lo] + clamp((v-from[lo])/Math.max(1e-9,from[hi]-from[lo]))*(to[hi]-to[lo]);
@@ -457,7 +594,7 @@ const FishMotion = (() => {
     }
     if (s.mode === "turn") {
       s.turnT += dt / g.turn;
-      const p = ease(Math.min(1, s.turnT));
+      const p = smooth(s.turnT);
       s.yaw = s.yawFrom + (s.yawTo - s.yawFrom) * p;
       if (s.turnT >= 1) {
         s.yaw = s.yawTo;
@@ -481,6 +618,7 @@ const FishMotion = (() => {
     const v = s.speed * surge;
     s.vx = v * Math.cos(s.yaw) * Math.cos(s.pitch);
     s.vy = v * Math.sin(s.pitch);
+    if (g.upright) s.vy += .035 * s.BL * Math.sin(s.phase);
     s.x = clamp(s.x + s.vx * dt, bounds.minX, bounds.maxX);
     s.y = clamp(s.y + s.vy * dt, bounds.minY, bounds.maxY);
     s.drift += dt * 0.13;
@@ -603,8 +741,12 @@ const FishMotion = (() => {
     // 以文件方式打开时浏览器禁止把本地图片作为 WebGL 纹理，保留静态插画
     if (!art || location.protocol === "file:") return;
     // 鱼和水族共用单面局部动作网格和深度排序；路线及解剖形变仍各自配置。
-    // 空鱼缸也建好画布，之后放进来的鱼直接投放
     const residents = Array.from(art.querySelectorAll(".tank-resident")).filter((el) => FISH_SPRITES[el.dataset.species] || CreatureMotion.PROFILES[el.dataset.species]);
+    // 空舱暂不创建 WebGL 上下文。空快照标记已进过场景，第一位住客仍需播放入水。
+    if (!residents.length && !memory?.size) {
+      memory ??= new Map();
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.className = "tank-swim-canvas";
     canvas.dataset.motion = "volume-continuous-v19";
@@ -674,7 +816,8 @@ const FishMotion = (() => {
       const camera = Math.min(stage ? 1.05 : .7, height / width * 2.1);
       const waterWidth=Math.max(...poly.map(p=>p[0]))-Math.min(...poly.map(p=>p[0]));
       for (const f of fish) {
-        let scale = Math.min(f.scale*camera,waterWidth*VW*.28/130), box = null;
+        const visual = tankDisplayScale(f.scale, mobile, f.kind);
+        let scale = Math.min(visual * camera, waterWidth*VW*.28/130), box = null;
         const halfY = (+f.element.dataset.halfHeight / f.scale || 36) + 10;
         for (let n = 0; n < 70; n++) {
           box = habitat.swimField(poly, 65 * scale / VW, halfY * scale * width / (VW * height));
@@ -689,6 +832,8 @@ const FishMotion = (() => {
         const rx = ratio("x","minX","maxX","homeX");
         // 入舱的终点取槽位深度。途中重排时，当前位置还在下落，不能拿来当新终点。
         const ry = f.transfer?.direction === "in" ? Number(f.element.dataset.homeY ?? .5) : ratio("y","minY","maxY","homeY");
+        // 按放大后的轮廓避障，巡游和转向仍使用原速度单位。
+        const paceScale = Math.min(f.scale * camera, scale);
         f.displayScale = scale;
         f.waterPolygon = poly;
         f.waterField = box;
@@ -699,16 +844,16 @@ const FishMotion = (() => {
         f.layoutBounds = {...f.bounds};
         if(previous) {
           const depth = f.swim.y;
-          remapSwimmer(f.swim,previous,f.bounds,86*scale);
+          remapSwimmer(f.swim,previous,f.bounds,86*paceScale);
           if (f.transfer) f.swim.y = depth;
         }
         else {
-          const seededX=clamp(rx+(Math.random()-.5)*.16,.04,.96);
-          const seededY=clamp(ry+(Math.random()-.5)*.12,.04,.96);
-          Object.assign(f.swim,{x:f.bounds.minX+seededX*(f.bounds.maxX-f.bounds.minX),y:f.bounds.minY+seededY*(f.bounds.maxY-f.bounds.minY),BL:86*scale,bounds:f.bounds});
+          const seededX=clamp(rx+(Math.random()-.5)*.08,.04,.96);
+          const seededY=clamp(ry+(Math.random()-.5)*.08,.04,.96);
+          Object.assign(f.swim,{x:f.bounds.minX+seededX*(f.bounds.maxX-f.bounds.minX),y:f.bounds.minY+seededY*(f.bounds.maxY-f.bounds.minY),BL:86*paceScale,bounds:f.bounds});
           f.swim.homeY=f.swim.y;f.swim.goal=f.swim.x;
         }
-        if(f.creature) f.swim.scale=scale;
+        if(f.creature) f.swim.scale=paceScale;
         f.cx=x; f.cy=y;
         // 无 WebGL 或单种纹理失败时，同样保持静态备用图的比例与位置。
         const sy=scale*850*width/(VW*height),point=habitat.fieldPoint(box,x/VW,(y-100)/850);
@@ -784,12 +929,22 @@ const FishMotion = (() => {
       ready = false,
       raf = 0,
       last = 0,
+      lastPaint = 0,
       visible = true,
       frame = 0;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    function syncVisibility() {
+      if (destroyed) return;
+      if (!visible || document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = last = 0;
+      } else if (!raf && fish.length) raf = requestAnimationFrame(draw);
+    }
     const observer = new IntersectionObserver(([e]) => {
       visible = e.isIntersecting;
+      syncVisibility();
     });
+    document.addEventListener("visibilitychange", syncVisibility);
     observer.observe(art);
     async function load(f) {
       try {
@@ -797,7 +952,7 @@ const FishMotion = (() => {
         if (destroyed || f.gone) return;
         const rgba=image.getContext("2d").getImageData(0,0,image.width,image.height).data;
         f.body = inflate(rgba,image.width,image.height,f.gait);
-        f.mesh=sealMesh(rgba,image.width,image.height,f.body);
+        f.mesh=sealMesh(rgba,image.width,image.height,f.body,f.gait);
         f.mesh.elements=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,f.mesh.elements);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,f.mesh.indices,gl.STATIC_DRAW);
         f.rigGait={...f.gait,bind:f.body.bind};
@@ -862,13 +1017,6 @@ const FishMotion = (() => {
       }
       layoutFish(width, height);
       if (still && frame && !resized && !fish.some(f => f.body && f.transfer && (f.transfer.direction === "out" || f.transfer.t >= 0 || !dialog))) return;
-      gl.viewport(0, 0, width, drawHeight);
-      gl.uniform1f(tankFractionLoc, height / (drawHeight || 1));
-      gl.disable(gl.SCISSOR_TEST);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.SCISSOR_TEST);
-      if(courtyard || crossing) gl.scissor(0,0,width,drawHeight);
-      else gl.scissor(Math.floor((80 / VW) * width), Math.floor(((950 - waterBottom) / 850) * height), Math.ceil(((glassRight - 80) / VW) * width), Math.ceil(((waterBottom - waterTop) / 850) * height));
       for (const f of fish) {
         const transfer = f.transfer;
         if (!transfer || !f.body || f.gone) continue;
@@ -905,6 +1053,23 @@ const FishMotion = (() => {
         rx:42*(f.displayScale||f.scale)/VW,ry:(+f.element.dataset.halfHeight/f.scale||30)*(f.displayScale||f.scale)*width/(VW*height),
         free:!(f.creature&&(CreatureMotion.PROFILES[f.kind].anchored||CreatureMotion.PROFILES[f.kind].habitat==='bottom'))&&f.gait.lane!=='bottom',
       })),dt);
+      // 弹框后的模糊背景约 15 帧绘制一次，巡游与避让仍逐帧推进。进出水、重排、首帧不降频。
+      if (dialog && !still && frame && !crossing && !resized && fish.length && now-lastPaint < 65) return;
+      lastPaint = now;
+      gl.viewport(0, 0, width, drawHeight);
+      gl.uniform1f(tankFractionLoc, height / (drawHeight || 1));
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (!fish.length) {
+        // 最后一条离舱后只清屏一次，新增住客由 sync 恢复。
+        cancelAnimationFrame(raf);
+        raf = 0;
+        last = 0;
+        return;
+      }
+      gl.enable(gl.SCISSOR_TEST);
+      if(courtyard || crossing) gl.scissor(0,0,width,drawHeight);
+      else gl.scissor(Math.floor((80 / VW) * width), Math.floor(((950 - waterBottom) / 850) * height), Math.ceil(((glassRight - 80) / VW) * width), Math.ceil(((waterBottom - waterTop) / 850) * height));
       const order = live.filter((f) => !f.gone).sort((a, b) => a.pose.z - b.pose.z);
       for (const f of order) {
         const s = f.swim,
@@ -914,11 +1079,22 @@ const FishMotion = (() => {
         const k = f.displayScale || f.scale;
         const depth=(s.y-100)/850+(s.avoidDepth||0);
         const position=f.waterField ? habitat.fieldPoint(f.waterField,s.x/VW,f.transfer?depth:clamp(depth)) : {x:s.x/VW,y:(s.y-100)/850};
-        const spine = !still && g.serpentine ? serpentineFrames(s) : null;
+        const spine = !still && g.arc && (!f.creature || s.mode === "turn") ? serpentineFrames(s, f.rigGait, f.spine) : null;
+        if (spine) f.spine = spine;
+        // 入弯时略向深水下潜，保留前后方向的投影，出弯回到原来的巡游角度。
+        const rotation = orientation(s, g), placed = [];
+        const bank = (g.arc || g.dorsal) && !still ? rotation.sy : 0;
+        const elevation = f.creature ? bank * .82 : .32 + bank * (g.serpentine ? .48 : g.dorsal ? .45 : .31);
+        const ca = Math.cos(elevation), sa = Math.sin(elevation);
+        // 鲸鲨侧画的嘴角止于轮廓内，正对镜头时取口腔中部纹理衔接两侧。
+        const mouth = f.kind === "whale" && spine
+          ? smooth((Math.abs(rotation.sy * spine[NX].t[0] - rotation.cy * spine[NX].t[2]) - .6) / .4) : 0;
         for(let n=0;n<count;n++) {
               const point=mesh.points[n],u=point.u,v=point.v,i=Math.round(u*NX),o=n*6;
               const qu=(u-body.bind.minU)/(body.bind.maxU-body.bind.minU),qv=(v-body.bind.minV)/(body.bind.maxV-body.bind.minV);
-              const extra = still || g.serpentine ? null : f.creature ? CreatureMotion.deform(f.kind, u, v, s.time + s.t0, s.amp,body.bind) : special(f.kind, qu, qv, s.phase, s.amp);
+              const extra = still || g.serpentine ? null : f.creature
+                ? point.active && CreatureMotion.deform(f.kind, u, v, s.time + s.t0, s.amp, body.bind)
+                : special(f.kind, qu, qv, s.phase, s.amp, g);
               let x = (u - 0.5) * 100,
                 y = (v - 0.5) * 60,
                 z = point.thick * point.side;
@@ -926,6 +1102,10 @@ const FishMotion = (() => {
                 x += extra[0] * 100;
                 y += extra[1] * 60;
                 z += (extra[2] || 0) * 100;
+              } else if (!still && point.wing) {
+                const span = Math.abs(point.wing);
+                y += span * (-7 + 1.8 * Math.sin(s.phase - span * 1.4));
+                z += point.wing * 17;
               } else if (!still && point.fin) {
                 // 鳍尖前后轻摆，起伏来自侧摆的透视，背腹之间的高度保持不变。
                 const a = s.phase * 1.2 - u * 7,
@@ -934,18 +1114,31 @@ const FishMotion = (() => {
                 z += amp * 50 * Math.sin(a + 1.6);
               }
               if (spine) {
-                const b = spine[i];
-                const local=x-(i/NX-.5)*100;
-                [x, y, z] = b.p.map((p, axis) => p + b.t[axis]*local+b.up[axis] * y + b.front[axis] * z);
+                // 两侧胸鳍跟随鳍根一起滑翔，鳍尖不随尾柄卷回。
+                const joint = point.wing ? Math.round(i + (.4 * NX - i) * Math.abs(point.wing)) : i;
+                const b = spine[joint];
+                const local=x-(joint/NX-.5)*100;
+                const bx = b.p[0] + b.t[0]*local + b.up[0]*y + b.front[0]*z;
+                const by = b.p[1] + b.t[1]*local + b.up[1]*y + b.front[1]*z;
+                z = b.p[2] + b.t[2]*local + b.up[2]*y + b.front[2]*z;
+                x = bx;
+                y = by;
               }
-              const placed=still ? [x * (Math.cos(s.yaw) >= 0 ? 1 : -1), y, 0] : place(s, f.rigGait, x, y, z, u,!!spine);
-              const [px,py,pz]=still||f.creature?placed:cameraPoint(placed);
+              if (still) {
+                placed[0] = x * (rotation.cy >= 0 ? 1 : -1); placed[1] = y; placed[2] = 0;
+              } else {
+                place(s, f.rigGait, x, y, z, u, !!spine, rotation, placed);
+                if (elevation) cameraPoint(placed, ca, sa, placed);
+              }
+              const [px,py,pz] = placed;
               data[o] = position.x + px * k / VW;
               data[o + 1] = courtyard ? position.y + py * k * width / (VW * height) : (s.y + py * k - 100) / 850;
               data[o + 2] = clamp(-pz / 300, -0.99, 0.99);
-              data[o + 3] = u;
+              data[o + 3] = mouth && qu > .84 && point.a >= 100
+                ? u - mouth * (u - body.bind.minU - .84 * (body.bind.maxU - body.bind.minU)) * .69
+                : u;
               data[o + 4] = v;
-              data[o + 5] = .93 + .07 * Math.abs(Math.cos(s.yaw));
+              data[o + 5] = .93 + .07 * Math.abs(rotation.cy);
             }
         if (f.waterPolygon && !f.transfer) {
           let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
@@ -1034,7 +1227,7 @@ const FishMotion = (() => {
       current?.destroy();
       current = null;
     });
-    raf = requestAnimationFrame(draw);
+    syncVisibility();
     current = {
       art,
       // 同一鱼缸里增减住客：已有的鱼继续游，新来的投放，被收回的游走
@@ -1063,6 +1256,7 @@ const FishMotion = (() => {
             load(addFish(el, i, null, entry()));
           }
         });
+        syncVisibility();
         if (!ready && fish.length) {
           ready = true;
           art.after(canvas);
@@ -1075,6 +1269,7 @@ const FishMotion = (() => {
           if (!f.gone) memory.set(f.key, { swim: f.swim, bounds: f.bounds, transfer: f.transfer, element: f.element.cloneNode(false) });
         });
         destroyed = true;
+        document.removeEventListener("visibilitychange", syncVisibility);
         cancelAnimationFrame(raf);
         observer.disconnect();
         art.classList.remove("fish-motion-ready");
@@ -1091,6 +1286,6 @@ const FishMotion = (() => {
       },
     };
   }
-  return { mount, forget, splash, remapSwimmer, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
+  return { mount, forget, splash, tankDisplayScale, remapSwimmer, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
 })();
 if (typeof module !== "undefined") module.exports = FishMotion;

@@ -1,0 +1,271 @@
+/* 与图鉴共用木框、标题和可视高度。三页只更换纸面内容和底部操作。 */
+#modal #dialog.growth-dialog {
+  --gr-edge:#dfb774;--gr-ink:#583619;--gr-muted:#83562b;--gr-leaf:#477020;
+  color-scheme:light;font-variant-numeric:tabular-nums;
+}
+#modal #dialog.growth-dialog .dialog-body {flex:1;gap:.9em;font-size:1em;border-radius:0}
+#modal #dialog.growth-dialog .dialog-foot {
+  background:linear-gradient(#fff7e3,#ffedc5);color:var(--gr-ink);height:3.8em;gap:.75em;
+  border:.14em solid #bf8b4d;border-top:.07em solid #e3c183;border-radius:0 0 1.1em 1.1em;
+  box-shadow:inset 0 .13em .14em #fffdf6,0 .12em #ffe7ae;padding:.2em 1.2em .52em;
+  font-size:1em;text-align:left;
+}
+#modal #dialog.growth-dialog .dialog-foot .button {flex:none;font-size:1em;white-space:nowrap}
+#modal #dialog.growth-dialog .dialog-foot .primary {min-width:32%;font-size:1.17em;min-height:2.6em}
+#modal #dialog.growth-dialog .button:disabled {cursor:default;background:#f3e7c9;border-color:#ceaf75;color:#856437;box-shadow:0 .15em #c8a567;text-shadow:none;opacity:1}
+#modal #dialog.growth-dialog .dialog-foot .button :is(.game-icon,img) {width:1.52em;height:1.52em;object-fit:contain}
+#modal #dialog.growth-dialog .dialog-foot .button:disabled .action-art {display:none}
+#modal #dialog.growth-dialog .gr-paper {
+  flex:1;overflow:auto;min-height:0;min-width:0;background:var(--ivory);color:var(--gr-ink);
+  border:.14em solid #bf8b4d;border-bottom:none;border-radius:1.1em 1.1em 0 0;box-shadow:inset 0 .18em .48em #efc88661;
+}
+.growth-dialog .gr-page {height:100%;box-sizing:border-box;padding:1em 1.4em;display:grid;gap:1em;line-height:1.35}
+.growth-dialog .gr-page * {min-width:0;min-height:0;box-sizing:border-box}
+#modal .growth-dialog .gr-page h3 {margin:0;font-size:1.23em;color:inherit;line-height:1.35;font-weight:850}
+#modal .growth-dialog :is(.gr-page,.dialog-foot) small {font-size:.91em;color:var(--gr-muted);line-height:1.4}
+.growth-dialog .gr-note,.growth-dialog .gr-level-note {flex:1;min-width:0}
+.growth-dialog .gr-note strong {font-size:1.1em;display:block;margin-bottom:.15em}
+.growth-dialog .gr-art {display:grid;place-items:center;position:relative;width:3.6em;height:3.25em}
+#modal .growth-dialog .gr-art > :is(img,svg,.game-icon,.fert-sack,.r18-sprite) {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+.growth-dialog .gr-art .fert-sack img {width:100%;height:100%;object-fit:contain}
+.growth-dialog .gr-track {height:.72em;background:#f0daae;border-radius:1em;overflow:hidden;box-shadow:inset 0 .12em .2em #73401942}
+.growth-dialog .gr-track i {display:block;height:100%;background:linear-gradient(#b4d557,#639b25);border-radius:inherit}
+.growth-dialog .growth-tabs {display:grid;grid-template-columns:repeat(3,1fr);gap:.72em;flex:none}
+.growth-dialog :is(.growth-tabs button,.gr-stop,.gr-seals button) {
+  position:relative;display:flex;justify-content:center;align-items:center;gap:.48em;
+  border:.13em solid var(--gr-edge);border-radius:.86em;background:linear-gradient(#fffef8,#fff0cb);color:var(--gr-ink);
+  font-family:inherit;font-size:1em;font-weight:800;line-height:1.3;cursor:pointer;text-align:center;
+  padding:.3em 0;box-shadow:inset 0 0 0 .14em #fffcf3,0 .16em #cfa364;
+}
+.growth-dialog .growth-tabs button {height:2.93em;font-size:1.06em;border-color:#c58c47;background:linear-gradient(#fffbe9,#fae2ae)}
+.growth-dialog .growth-tabs .game-icon {width:1.7em;height:1.7em}
+.growth-dialog :is(.growth-tabs,.gr-route,.gr-seals) [aria-pressed=true] {
+  background:linear-gradient(#fff4a7,#ffe38c);border-color:#ce8415;box-shadow:0 .2em #b86f14,inset 0 0 0 .13em #fff8c2;
+}
+.growth-dialog .growth-tabs [aria-pressed=true] {background:var(--wheat-button)}
+.growth-dialog .growth-tabs [aria-pressed=true]::after {
+  content:"";position:absolute;bottom:-.45em;width:.8em;height:.8em;transform:rotate(45deg);background:#fac150;box-shadow:.15em .15em #b86f14;
+}
+.growth-dialog .gr-dot,.growth-dialog .gr-tick {
+  display:grid;place-items:center;position:absolute;right:.32em;top:.3em;width:.78em;height:.78em;border-radius:50%;
+  background:#f15830;border:.12em solid #fff9ec;box-shadow:0 .12em .24em #7b431755;
+}
+.growth-dialog .gr-tick {top:auto;right:-.2em;bottom:0;width:1.5em;height:1.5em;background:linear-gradient(#a4d349,#4f871d);color:#fff;font-weight:900;font-size:.92em}
+
+/* 每日任务 */
+.gr-daily {grid-template-rows:30% 1fr;min-height:16.7em}
+.gr-summary {display:flex;align-items:center;justify-content:space-between;text-align:left}
+.gr-summary h3 b {color:var(--gr-leaf);font-size:1.32em;margin-left:.2em}
+.gr-summary small {display:block;margin-top:.2em}
+.gr-steps {display:flex;justify-content:space-between;width:60%;position:relative}
+.gr-steps .gr-track {position:absolute;left:15%;right:15%;top:1.52em}
+.gr-steps .gr-track i {background:linear-gradient(#77e0f7,#1396d6)}
+.gr-step {width:30%;display:grid;justify-items:center;gap:.52em;text-align:center}
+.gr-step > span {
+  display:grid;place-items:center;position:relative;width:3.8em;height:3.8em;border-radius:50%;background:#f2e6cb;
+  box-shadow:0 0 0 .12em #d7bf99,inset 0 0 0 .18em #fff9df,0 .2em #ba9465;
+}
+.gr-step .game-icon {width:2.7em;height:2.7em}
+.gr-step:not(.reached) .game-icon {opacity:.55;filter:saturate(.45)}
+.gr-step.reached > span {background:linear-gradient(#ffe3a0,#fff9d3);box-shadow:0 0 0 .12em #ce933a,inset 0 0 0 .18em #fffbe5,0 .2em #b77e37}
+.gr-step b {font-size:.9em;white-space:nowrap}
+.gr-step em {font-style:normal}
+.gr-step em::before {content:"· "}
+.gr-tasks {display:grid;grid-template-columns:repeat(3,1fr);gap:.95em}
+.gr-tasks article {
+  overflow:hidden;display:grid;justify-items:center;align-items:center;grid-template-rows:1fr auto auto;gap:.9em;
+  background:linear-gradient(#fff2cf,#fffdf3 60%,#fff5da);border:.13em solid var(--gr-edge);box-shadow:0 .18em #d7a868,inset 0 0 0 .15em #fffcf3;
+  border-radius:1em;padding:0 0 1.15em;
+}
+#modal .growth-dialog .gr-tasks h3 {font-size:1.12em}
+#modal #dialog.growth-dialog .gr-tasks :is(.button,.gr-done) {display:flex;align-items:center;justify-content:center;width:77%;min-height:2.9em;font-size:1em}
+.gr-done {background:#ecf0c5;color:var(--gr-leaf);border-radius:.8em;border:.08em solid #d0d998;font-weight:800}
+.gr-illustration {
+  display:grid;place-items:center;position:relative;width:100%;height:100%;isolation:isolate;
+  background:radial-gradient(ellipse,#fff8cb,transparent 73%),linear-gradient(#fff6dc8a,#fffdf3),url(farm/facility-garden-r1.webp) center 46%/cover;
+}
+.gr-illustration > * {position:absolute;height:76%;width:76%;max-height:6em;object-fit:contain;filter:drop-shadow(0 .22em .16em #80401340)}
+.gr-illustration .gr-calendar,.gr-illustration .gr-notebook {
+  width:auto;aspect-ratio:1.1;height:62%;display:grid;place-items:end center;border:.2em solid #954519;border-radius:14%;transform:rotate(-8deg);
+  background:linear-gradient(#fc9260,#e85224 27%,#ab4018 28%,#fff1be 31%,#fffce7);box-shadow:inset 0 0 .15em #ffecaa,0 .19em #89401b;
+}
+.gr-calendar .game-icon {height:65%;width:65%}
+.gr-calendar::before,.gr-notebook::before {content:"";position:absolute;width:76%;height:25%;top:-12%;background:repeating-linear-gradient(90deg,transparent 0 12%,#8d511e 12% 15%,#ffdf8f 15% 21%,#8d511e 21% 25%,transparent 25% 33%)}
+.gr-illustration .gr-notebook {aspect-ratio:.79;height:72%;transform:rotate(10deg);border-radius:10%;background:repeating-linear-gradient(0deg,transparent 0 12%,#bf946a 12% 15%,transparent 15% 20%) center 60%/66% 76% no-repeat,linear-gradient(105deg,#ffe39a,#fff7dd 40%,#fff4c3)}
+.gr-notebook::after {content:"";position:absolute;right:-8%;top:3%;width:22%;height:112%;transform:rotate(25deg);clip-path:polygon(6% 0,94% 0,100% 76%,50% 100%,0 76%);background:linear-gradient(0deg,#4c2d14 9%,#ffdf9e 10% 22%,transparent 23% 78%,#986123 79%,#ffdb79 84%,#8f4217 87%,#f06732 88%,#ffa658 99%),linear-gradient(90deg,#995014,#ffdd3b 28%,#ffb91e 42%,#ca6818 79%,#904b11);border-radius:18%}
+
+/* 等级奖励 */
+.gr-level {grid-template-rows:2.45em 6.1em minmax(0,1fr);min-height:20em}
+.gr-xp {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:1em;color:var(--gr-leaf)}
+.gr-route {display:grid;grid-template-columns:2.5em repeat(5,1fr) 2.5em;gap:.6em;align-items:center}
+#modal #dialog.growth-dialog .button.gr-arrow {font-size:1.9em;min-height:1.5em;padding:0;border-radius:.42em}
+.growth-dialog .gr-stop {height:100%;flex-direction:column;gap:.12em}
+.growth-dialog .gr-stop .gr-art {width:90%;height:48%}
+#modal .growth-dialog .gr-stop.ready small {color:var(--gr-leaf)}
+.gr-reward {display:grid;grid-template-columns:29% 1fr;gap:1em;align-items:center}
+.gr-shine {position:relative;isolation:isolate;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse closest-side,#fffacb,#ffe49b70 60%,transparent)}
+.gr-shine::before {content:"";position:absolute;inset:0;z-index:-1;background:repeating-conic-gradient(#ffca45aa 0deg 8deg,transparent 9deg 20deg);mask-image:radial-gradient(closest-side,#000,transparent)}
+.gr-shine::after {content:"✦";position:absolute;color:#ffc32c;font-size:1.6em;text-shadow:0 .1em #c48413;top:12%;left:12%}
+#modal .gr-reward .gr-shine > :is(.game-icon,img) {position:absolute;width:auto;height:80%;max-width:100%;aspect-ratio:1;object-fit:contain}
+.gr-chest {position:absolute;width:min(73%,9em);aspect-ratio:1.28;filter:drop-shadow(0 .28em .22em #80360966)}
+.gr-chest::before,.gr-chest i {
+  content:"";position:absolute;inset:36% 3% 0;border:.15em solid #763211;border-radius:5% 5% 12% 12%;
+  background:linear-gradient(90deg,#652d1655,#fff6b511 45%,#9b4d2a55),repeating-linear-gradient(0deg,#753816 0%,#ec9e41 5%,#d07727 26%,#9a430b 31%,#692e12 33%);box-shadow:inset 0 -.36em #ef9935,inset 0 -.5em #8e461c;
+}
+.gr-chest i {inset:4% 0 54%;border-radius:20% 20% 4% 4%/64% 64% 13% 13%;background:linear-gradient(#e6bd54,#fff1a0 7%,#a26b22 11%,#92b440 13%,#547a27 38%,#698c32 41%,#355319 72%,#f9ac31 75%,#ffea83 87%,#b5710c 99%);box-shadow:0 .24em .2em #552306aa;transform-origin:50% 0}
+.gr-chest::after {content:"";position:absolute;inset:6% 12% 3%;background:linear-gradient(90deg,#a45a09,#ffe27d 4%,#ffc644 10%,#9b5311 14%,transparent 14% 86%,#a45a09 86%,#ffe27d 90%,#ffc644 96%,#9b5311);border-radius:9%}
+.gr-chest .game-icon {position:absolute;z-index:1;width:39%;height:46%;top:19%;left:30.5%;filter:drop-shadow(0 .12em .06em #602903)}
+.gr-chest.opening i {animation:gr-open .48s ease-out forwards}
+.gr-chest.opening::before {box-shadow:0 -.9em 1em #ffbf11,inset 0 .6em .8em #fffaca}
+.gr-chest.opening .game-icon,.gr-chest.opening::after {opacity:0}
+@keyframes gr-open {to{transform:translateY(-45%) scaleY(.65)}}
+.gr-items {display:flex;justify-content:center;gap:.55em;margin:.57em 0}
+.gr-item {position:relative;display:grid;justify-items:center;flex:1;max-width:13em;padding:.3em 0 .45em;gap:.2em;font-size:.9em;border:.1em solid #e7c285;border-radius:.8em;background:linear-gradient(#fffef7,#fff0ce)}
+.growth-dialog .gr-item .gr-art {width:85%;height:4.4em}
+.gr-item b {position:absolute;top:.25em;right:.25em;background:#8f562b;color:#fffbd8;font-size:.89em;border-radius:.6em;padding:.05em .4em}
+
+/* 庄园成就 */
+.gr-medals {grid-template-columns:1.42fr 1fr;min-height:17em}
+.gr-medals > section:first-child {display:grid;grid-template-rows:auto 1fr;gap:.75em}
+.gr-medals h3 {display:flex;justify-content:space-between}
+.gr-medals h3 b {color:var(--gr-leaf)}
+.gr-seals {display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr);gap:.76em}
+.growth-dialog .gr-seals button {flex-direction:column;white-space:nowrap}
+.gr-medal {flex:none;display:grid;place-items:center;position:relative;isolation:isolate;aspect-ratio:1;width:68%;max-width:5.1em;margin-bottom:.28em;background:radial-gradient(circle at 40% 35%,#fffde6,#ffda78 64%,#f3ad3e 69%);border-radius:50%;box-shadow:0 0 0 .14em #ce7819,inset 0 0 0 .2em #ffe48c,inset 0 0 0 .33em #e4a43c,0 .25em #a96226}
+.growth-dialog .gr-medal .gr-art {width:78%;height:78%}
+.gr-medal .gr-tick {font-size:.88em}
+.gr-medal .gr-dot {right:0;top:0}
+.gr-medal .gr-lock {width:38%;height:38%;position:absolute;right:-6%;bottom:-5%}
+.gr-seals .gr-medal.dim {filter:grayscale(.7) sepia(.2);opacity:.74}
+.gr-detail {display:grid;grid-template-rows:minmax(0,1fr) auto auto auto auto;justify-items:center;gap:.6em;background:radial-gradient(ellipse at center top,#fffee1,#ffedbf);border:.13em solid #e5bd7b;border-radius:1em;padding:.6em .7em .9em;box-shadow:inset 0 0 0 .2em #fff8df}
+.gr-detail .gr-medal {width:auto;height:75%;max-width:none;max-height:7em}
+.gr-detail .gr-medal > :not(.gr-art) {display:none}
+.gr-detail .gr-shine > .game-icon {width:25%;height:auto;aspect-ratio:1;margin:0 -5%;transform:translateY(15%);z-index:1}
+.gr-detail > b {color:#74410d;padding:.2em 1em;background:linear-gradient(#ffdf79,#f5bc4b);clip-path:polygon(0 0,100% 0,94% 50%,100% 100%,0 100%,6% 50%)}
+.gr-detail .gr-track {width:86%}
+@media (hover:hover) {
+  .growth-dialog button:not(:disabled):hover {filter:brightness(1.05)}
+}
+
+/* 将贴图限制在正方形内，避免材质、肥料圆点随格子宽度拉伸。 */
+#modal .growth-dialog .gr-art > :is(.game-icon,.fert-sack) {width:auto;max-width:100%;aspect-ratio:1;margin:auto}
+html.light-note-mobile-rendering #modal #dialog.growth-dialog .dialog-foot {height:auto;padding:.34em .54em .48em;gap:.45em;border-block:0;box-shadow:inset 0 .07em #e3c183,inset 0 -.13em #bf8b4d,0 .12em #ffe7ae}
+html.light-note-mobile-rendering #modal #dialog.growth-dialog .dialog-foot .button:not(.spec-steps button) {font-size:.95em;padding:0 .46em}
+@media(max-width:850px) {
+  .growth-dialog .gr-page {padding:.8em;font-size:.95em;gap:.8em}
+  .gr-medals {grid-template-columns:1.58fr 1fr}
+  .gr-level {grid-template-rows:2.15em 5.85em minmax(0,1fr)}
+}
+@media(max-width:670px) and (min-height:511px), (max-width:539px) {
+  #modal #dialog.growth-dialog .dialog-body {gap:.7em}
+  .growth-dialog .growth-tabs {gap:.34em}
+  .growth-dialog .growth-tabs button {gap:.2em;font-size:1em;height:3.1em}
+  .growth-dialog .growth-tabs .game-icon {height:1.35em;width:1.35em}
+  .growth-dialog .gr-page {padding:.75em .58em;gap:.75em;grid-template-columns:minmax(0,1fr);font-size:1em}
+  #modal .growth-dialog .gr-page h3 {font-size:1.06em}
+  .gr-daily {grid-template-rows:8.6em minmax(0,1fr);min-height:23em}
+  .gr-summary {display:grid;grid-template-columns:1fr;gap:.72em;align-content:center}
+  .gr-summary > div:first-child {display:flex;gap:.4em;align-items:center;justify-content:space-between}
+  .gr-summary small {margin:0}
+  .gr-steps {width:100%}
+  .gr-step {width:31%}
+  .gr-step > span {width:3.4em;height:3.4em}
+  .gr-step b {font-size:.84em}
+  .gr-tasks {grid-template-columns:1fr;grid-template-rows:repeat(3,1fr);gap:.7em}
+  .gr-tasks article {grid-template-columns:24% 1fr 28%;grid-template-rows:1fr;gap:.2em;padding:0 .45em 0 0}
+  .gr-illustration {background:linear-gradient(90deg,#fff6d688,#fff8e4),url(farm/facility-garden-r1.webp) center/cover}
+  .gr-illustration .gr-calendar,.gr-illustration .gr-notebook {height:min(63%,3.55em)}
+  #modal #dialog.growth-dialog .gr-tasks :is(.button,.gr-done) {width:100%;min-height:3.3em;font-size:.93em;padding:0}
+  .growth-dialog .gr-note strong {font-size:1em;margin:0}
+  .growth-dialog .dialog-foot>.gr-art {width:2.75em;height:2.75em}
+  #modal #dialog.growth-dialog .dialog-foot .primary {min-width:37%}
+  #modal #dialog.growth-dialog[data-sync-view="level"] .dialog-foot .primary {flex:1}
+  .gr-level-note {display:none}
+  #modal #dialog.growth-dialog .dialog-foot .button .action-art {display:none}
+  .gr-level {min-height:22.5em;grid-template-rows:2.2em 5.5em minmax(0,1fr)}
+  .gr-xp {gap:.55em}
+  .gr-route {grid-template-columns:1.9em repeat(5,minmax(0,1fr)) 1.9em;gap:.29em}
+  #modal #dialog.growth-dialog .button.gr-arrow {min-height:1.85em;font-size:1.7em}
+  .growth-dialog .gr-stop {font-size:.9em;white-space:nowrap}
+  .gr-stop .gr-dot {right:0;top:0}
+  .gr-reward {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;gap:.4em}
+  .gr-reward .gr-shine {width:60%;justify-self:center}
+  .gr-chest {width:auto;height:83%;max-height:6.3em}
+  .gr-items {gap:.3em}
+  .gr-item {font-size:.87em}
+  .growth-dialog .gr-item .gr-art {height:4em}
+  .gr-item b {right:.12em;top:.12em}
+  .gr-medals {grid-template-rows:55% minmax(0,1fr);min-height:23em}
+  .gr-medals > section:first-child {gap:.5em}
+  .gr-seals {gap:.58em .35em}
+  .growth-dialog .gr-seals button {font-size:.87em;gap:.35em}
+  .gr-medal {max-width:4.3em}
+  .gr-detail {gap:.3em;padding:.46em .44em .62em}
+  .gr-detail .gr-medal {height:86%;max-height:5em}
+  .gr-detail .gr-shine > .game-icon {height:70%;width:auto;margin:0 -.75em}
+  .gr-detail > b {font-size:.9em}
+}
+@media(max-width:380px) {
+  .growth-dialog .growth-tabs .game-icon {display:none}
+  .growth-dialog .gr-page {padding:.65em .42em}
+  #modal .growth-dialog .gr-page h3 {font-size:.97em}
+  #modal .growth-dialog :is(.gr-page,.dialog-foot) small {font-size:.82em}
+  .gr-step em {display:block}
+  .gr-summary h3 b {font-size:1.18em}
+  .gr-step em::before {content:none}
+  .gr-daily {grid-template-rows:9.1em minmax(0,1fr)}
+  .gr-route {gap:.14em;grid-template-columns:1.5em repeat(5,1fr) 1.5em}
+  .gr-xp {gap:.3em}
+  .gr-seals {gap:.46em .22em}
+  .growth-dialog .gr-seals button {font-size:.82em}
+  .gr-medal {max-width:3.6em}
+  .gr-item,.gr-note {font-size:.84em}
+  .growth-dialog .dialog-foot>.gr-art {width:2.15em}
+  html.light-note-mobile-rendering #modal #dialog.growth-dialog .dialog-foot .button:not(.spec-steps button) {padding:0 .4em;font-size:.95em}
+}
+/* 横屏把路线和礼包并排，避免缩放素材或挤压底部操作。 */
+@media(max-height:510px) and (min-width:540px) {
+  #modal #dialog.growth-dialog .dialog-body {gap:.52em}
+  .growth-dialog .growth-tabs button {height:2.6em}
+  .growth-dialog .gr-page {padding:.45em .6em;gap:.54em;font-size:.86em}
+  #modal .growth-dialog .gr-page h3 {font-size:1.08em}
+  .gr-daily {grid-template-rows:3.8em 1fr;min-height:10.8em}
+  .gr-step {gap:.18em}
+  .gr-step > span {height:2.44em;width:2.44em}
+  .gr-step .game-icon {height:1.85em;width:1.85em}
+  .gr-steps {width:67%}
+  .gr-steps .gr-track {top:.85em}
+  .gr-tasks {gap:.6em}
+  .gr-tasks article {grid-template-columns:30% 1fr;grid-template-rows:auto 1fr;padding:0 .55em 0 0;gap:0 .4em}
+  .gr-illustration {grid-row:1/3}
+  .gr-illustration > * {height:76%;max-height:3.3em}
+  .gr-tasks h3 {padding-top:.52em}
+  #modal #dialog.growth-dialog .gr-tasks :is(.button,.gr-done) {width:98%}
+  .gr-level {grid-template-columns:52% 1fr;grid-template-rows:2.5em 1fr;min-height:10.8em}
+  .gr-route {gap:.28em;grid-template-columns:2em repeat(5,1fr) 2em}
+  .growth-dialog .gr-stop {height:95%;font-size:.92em;gap:.25em}
+  .gr-reward {grid-column:2;grid-row:1/3;grid-template-columns:1fr}
+  .gr-reward .gr-shine {display:none}
+  .growth-dialog .gr-stop .gr-art {height:min(45%,2.85em)}
+  .gr-items {margin:.3em 0;gap:.3em}
+  .gr-item {font-size:.94em}
+  .growth-dialog .gr-item .gr-art {height:3.5em}
+  .gr-medals {min-height:10.8em}
+  .gr-medals > section:first-child {gap:.32em}
+  .gr-seals {gap:.46em}
+  .growth-dialog .gr-seals button {font-size:.92em;gap:.12em}
+  .gr-medal {width:3em}
+  .gr-detail {gap:.22em;padding:.22em .46em}
+  .gr-detail .gr-shine > .game-icon {height:70%;width:auto;margin:0 -.65em}
+}
+/* 矮横屏将每档水滴和文字并排，给任务按钮留出完整一行。 */
+@media (max-height: 350px) and (min-width: 540px) {
+  .growth-dialog .gr-daily {min-height:0;grid-template-rows:auto minmax(5em,1fr);gap:.28em;padding-block:.2em .35em}
+  .gr-summary small {margin-top:0}
+  .gr-steps .gr-track {opacity:0}
+  .gr-step {display:flex;align-items:center;justify-content:center;gap:.4em;width:33.33%}
+  .gr-step b {text-align:left}
+  .gr-step em {display:block}
+  .gr-step em::before {content:none}
+  .gr-tasks h3 {padding-top:.15em}
+}

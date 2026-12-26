@@ -3,7 +3,7 @@
     <SettingsPreferenceField
       pref-key="manorEntryDot"
       :label="t('settings.manorEntryDot')"
-      :description="t(game ? 'manor.reminders.entryDotDesc' : 'settings.manorEntryDotDesc')"
+      :description="description('manorEntryDot')"
       kind="switch"
       :default-value="true"
       :selected-value="user.preferences.manorEntryDot !== false"
@@ -17,7 +17,7 @@
     <SettingsPreferenceField
       pref-key="notifyManor"
       :label="t('settings.notifyManor')"
-      :description="t(game ? 'manor.reminders.notifyManorDesc' : 'settings.notifyManorDesc')"
+      :description="description('notifyManor')"
       kind="switch"
       :default-value="false"
       :selected-value="manorEnabled"
@@ -28,25 +28,37 @@
         }}</span>
       </template>
     </SettingsPreferenceField>
-    <div v-if="manorEnabled" class="manor-reminder-options" role="group" :aria-label="t('settings.manorReminderTypes')">
-      <h3>{{ t('settings.manorReminderTypes') }}</h3>
+    <div
+      v-if="game || manorEnabled"
+      class="manor-reminder-options"
+      role="group"
+      :aria-label="t('settings.manorReminderTypes')"
+    >
+      <h3 v-if="!game">{{ t('settings.manorReminderTypes') }}</h3>
       <SettingsPreferenceField
         v-for="key in ['notifyManorDigest', 'notifyManorWater']"
         :key="key"
         :pref-key="key"
-        :label="t(`settings.${key}`)"
-        :description="t(`${game ? 'manor.reminders' : 'settings'}.${key}Desc`)"
+        :label="t(`${game ? 'manor.reminders' : 'settings'}.${key}`)"
+        :description="description(key)"
         kind="switch"
         :default-value="true"
-        :disabled="pending('notifyManor')"
+        :disabled="!manorEnabled || pending('notifyManor')"
       >
         <template v-if="game" #switch-label="{ checked }">
           <span class="manor-reminder-status" :class="{ 'is-on': checked }" aria-hidden="true">{{
-            t(checked ? 'settings.switchOn' : 'settings.switchOff')
+            t(!manorEnabled ? 'manor.reminders.inactive' : checked ? 'settings.switchOn' : 'settings.switchOff')
           }}</span>
         </template>
       </SettingsPreferenceField>
     </div>
+    <footer v-if="game">
+      <span v-if="manorEnabled && user.preferences.notificationsInApp === false" role="status">{{
+        t('manor.reminders.inAppOff')
+      }}</span>
+      <span v-else>{{ t('manor.reminders.schedule') }}</span>
+      <strong>{{ t('manor.reminders.sync') }}</strong>
+    </footer>
   </div>
 </template>
 
@@ -61,7 +73,13 @@
   const props = withDefaults(defineProps<{ appearance?: 'settings' | 'game' }>(), { appearance: 'settings' });
   const game = computed(() => props.appearance === 'game');
   const user = useUserStore();
-  const { pending } = usePreferenceSaveState();
+  const { pending, states } = usePreferenceSaveState();
+  function description(key: string) {
+    if (!game.value) return t(`settings.${key}Desc`);
+    // In the fixed-size menu, retry feedback takes the description's place.
+    if (states[key]?.phase === 'failed') return '';
+    return t(`manor.reminders.${key === 'manorEntryDot' ? 'entryDot' : key}Desc`);
+  }
   const manorEnabled = computed(() => user.preferences.notifyManor === true);
 </script>
 
@@ -81,58 +99,150 @@
     font-weight: 500;
   }
   .is-game {
-    --text-color: #634929;
-    --desc-color: #806238;
-    --primary-color: #65842e;
     --card-border-color: #c7b792;
     --primary-btn-bg-color: #f0e2bf;
     --primary-btn-h-bg-color: #e8d5a9;
-    --error-color: #a03925;
     display: grid;
-    gap: var(--ui-space-12, 12px);
+    height: 100%;
+    grid-template-rows: 1fr 1fr 1.9fr auto;
+    gap: var(--ui-space-6, 6px);
   }
   .is-game :deep(.settings-field-row) {
-    gap: var(--ui-space-14, 14px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    min-height: var(--ui-layout-82, 82px);
-    border: 1px solid #d9bf87;
-    border-radius: var(--ui-space-14, 14px);
-    background: #fff9e9;
+    gap: var(--ui-space-10, 10px);
+    padding: 0 var(--ui-space-10, 10px);
+    min-height: min-content;
+    border-bottom: 1px dashed #dbb57c;
+  }
+  .is-game :deep(.settings-save-error) {
+    display: flex;
+    flex-wrap: nowrap;
+    margin-top: 0;
+  }
+  .is-game :deep(.settings-save-error .b_btn) {
+    flex: none;
+    min-height: var(--ui-control-44, 44px);
+    padding-inline: var(--ui-space-6, 6px);
+  }
+  .is-game :deep(.settings-field-row::before) {
+    content: '';
+    flex: none;
+    width: var(--ui-layout-36, 36px);
+    aspect-ratio: 1;
+    background: url('/manor/knowledge-garden-v19/farm/game-ui-r53.webp') no-repeat;
+    background-size: 633.57% 316.79%;
+    background-position: 59.97% 11.53%;
+  }
+  .is-game :deep([data-pref='notifyManor']::before) {
+    background-size: 649.82% 324.91%;
+    background-position: 1.93% 56.68%;
+  }
+  .is-game :deep([data-pref='notifyManorDigest']::before) {
+    background-size: 624.65% 312.32%;
+    background-position: 20.54% 11.61%;
+  }
+  .is-game :deep([data-pref='notifyManorWater']::before) {
+    background-size: 657.04% 328.52%;
+    background-position: 20.74% 56.73%;
   }
   .is-game :deep(.settings-field-row__control) {
+    flex-direction: row-reverse;
     gap: var(--ui-space-6, 6px);
     max-width: none;
   }
   .is-game :deep(.settings-field-row strong) {
     font-size: var(--ui-font-16, 16px);
-    line-height: 1.4;
+    font-weight: 800;
+    line-height: 1.3;
   }
   .is-game :deep(.settings-field-row p) {
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.6;
+    margin-top: var(--ui-space-3, 3px);
+    line-height: 1.4;
+    font-weight: 550;
   }
   .is-game .manor-reminder-options {
     display: grid;
-    gap: var(--ui-space-12, 12px);
+    grid-template-rows: 1fr 1fr;
     padding: 0;
+    background: #f9eccf;
+    border: 1px solid #e9cc93;
+    border-radius: var(--ui-space-12, 12px);
   }
-  .is-game .manor-reminder-options h3 {
-    margin: 0;
-    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
-    border-radius: var(--ui-space-8, 8px);
-    background: #f3e4bd;
-    color: #77552b;
+  .is-game .manor-reminder-options :deep(strong) {
     font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
+  }
+  .is-game .manor-reminder-options :deep(.settings-field-row:last-child) {
+    border: 0;
+  }
+  .is-game footer {
+    text-align: center;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.5;
+  }
+  .is-game footer [role='status'] {
+    color: var(--error-color);
+  }
+  .is-game footer strong {
+    display: block;
+    color: #496420;
   }
   .manor-reminder-status {
-    min-width: calc(2 * var(--ui-font-14, 14px));
-    color: #795a30;
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
+    min-width: calc(3 * var(--ui-font-13, 13px));
+    text-align: right;
     white-space: nowrap;
+    color: #795a30;
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 700;
   }
   .manor-reminder-status.is-on {
     color: #496420;
+  }
+  .is-game :deep(.b-switch.is-disabled + .manor-reminder-status) {
+    color: #806142;
+  }
+  @media (max-width: 540px) {
+    .is-game :deep(.settings-field-row) {
+      gap: var(--ui-space-6, 6px);
+      padding: 0 var(--ui-space-4, 4px);
+    }
+    .is-game :deep(.settings-save-error) {
+    display: flex;
+    flex-wrap: nowrap;
+    margin-top: 0;
+  }
+  .is-game :deep(.settings-save-error .b_btn) {
+    flex: none;
+    min-height: var(--ui-control-44, 44px);
+    padding-inline: var(--ui-space-6, 6px);
+  }
+  .is-game :deep(.settings-field-row::before) {
+      width: var(--ui-layout-28, 28px);
+    }
+    .is-game :deep(.settings-field-row strong) {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .is-game :deep(.settings-field-row__control) {
+      flex-direction: column;
+      gap: 0;
+    }
+    .manor-reminder-status {
+      text-align: center;
+      font-size: var(--ui-font-12, 12px);
+    }
+  }
+  @media (max-height: 480px) {
+    .is-game {
+      gap: var(--ui-space-2, 2px);
+    }
+    .is-game footer strong {
+      display: inline;
+      margin-left: var(--ui-space-8, 8px);
+    }
+    .is-game :deep(.settings-field-row strong) {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .is-game :deep(.settings-field-row p) {
+      margin-top: 0;
+    }
   }
 </style>

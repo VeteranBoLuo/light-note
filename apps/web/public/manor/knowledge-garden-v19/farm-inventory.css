@@ -1,0 +1,200 @@
+/* 背包与选种共用木框和固定详情。物品栏独立滚动，场景缩放不参与 UI 尺寸。 */
+#modal #dialog.inventory-dialog {
+  --sat-paper:linear-gradient(#fffcf4,#fff8e7 75%,#ffedc8);
+  --sat-text:#553417;
+  --sat-soft:#825326;
+  --sat-green:#416b1c;
+  --sat-gap:.7em;
+  --sat-rows:3;
+  width:min(63em,94vw);
+  height:min(41em,calc(var(--manor-viewport-height) - 4em));
+  max-height:none;
+  color:var(--sat-text);
+  color-scheme:light;
+}
+#modal #dialog.inventory-dialog .dialog-body {
+  flex:1;
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  gap:var(--sat-gap);
+  font-size:1em;
+  text-align:left;
+  line-height:1.32;
+}
+.inventory-dialog * {box-sizing:border-box}
+.inventory-dialog :is(.sat-btn,.sat-slot) {
+  position:relative;appearance:none;min-width:0;margin:0;padding:0;font:inherit;
+  color:inherit;font-weight:800;transition:transform .12s,filter .12s;
+}
+.inventory-dialog .sat-btn {
+  display:inline-flex;justify-content:center;align-items:center;gap:.32em;
+  border:.12em solid #c48b46;border-radius:.78em;background:linear-gradient(#fff9e1,#fae4b4);
+  color:#73451d;box-shadow:inset 0 0 0 .1em #fff7c9ab,0 .16em #b47b3c;
+  min-height:2.85em;padding:.3em .5em;white-space:nowrap;
+}
+.inventory-dialog .sat-btn[aria-pressed=true] {
+  background:var(--wheat-button);border-color:#bb7922;color:#623609;
+  box-shadow:inset 0 0 0 .12em #fff3a6,0 .18em #af7020;
+}
+.inventory-dialog .sat-btn.main {
+  background:var(--leaf-button);border-color:#548027;box-shadow:inset 0 0 0 .11em #ceec7c,0 .2em #436819;
+  color:#fffce1;text-shadow:0 .1em .12em #376324;
+}
+.inventory-dialog .sat-actions :disabled,.inventory-dialog .sat-qty :disabled {opacity:.62;filter:grayscale(.7)}
+.inventory-dialog :is(.sat-btn,.sat-slot):hover:not(:disabled) {filter:brightness(1.045)}
+.inventory-dialog :is(.sat-btn,.sat-slot):active:not(:disabled) {transform:translateY(.13em)}
+.inventory-dialog .sat-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55em}
+.inventory-dialog .sat-tabs :is(.game-icon,.fert-sack),.inventory-dialog .sat-actions .game-icon {width:1.52em;height:1.52em}
+.inventory-dialog .sat-layout {display:grid;min-height:0;grid-template-columns:minmax(0,1.44fr) minmax(0,1fr);gap:var(--sat-gap)}
+.inventory-dialog :is(.sat-shelf,.sat-detail) {
+  display:grid;min-height:0;min-width:0;overflow:hidden;border:.14em solid #bd8543;
+  box-shadow:inset 0 0 0 .12em #fffdf2,0 .13em #ffe4a4;border-radius:1em;
+  background:var(--sat-paper);
+}
+.inventory-dialog .sat-shelf {
+  grid-template-rows:auto minmax(0,1fr);padding:.42em .32em;
+  background:linear-gradient(#fffae9,#fff3d4 55%,#fae2b2);
+}
+.inventory-dialog .sat-summary,.inventory-dialog .sat-summary strong {
+  display:flex;align-items:center;gap:.38em;white-space:nowrap;
+}
+.inventory-dialog .sat-summary {min-height:2.65em;padding:0 .5em;gap:.85em;font-size:.9em}
+.inventory-dialog .sat-summary .dock-art {width:1.8em;height:1.8em;object-fit:contain}
+.inventory-dialog .sat-summary span {margin-left:auto;color:var(--sat-green)}
+.inventory-dialog .sat-summary .sat-btn {min-height:2em;font-size:.93em;padding:.2em .55em}
+.inventory-dialog .sat-stock {
+  --space:.6em;display:grid;align-content:start;min-height:0;gap:var(--space);
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-auto-rows:calc((100% + var(--space))/var(--sat-rows) - var(--space));
+  overflow:auto;overscroll-behavior:contain;padding:.42em .5em .52em;
+}
+.inventory-dialog .sat-stock.rooms {grid-template-columns:repeat(3,minmax(0,1fr));--sat-rows:2}
+.inventory-dialog :is(.sat-slot,.sat-blank) {
+  display:grid;justify-items:center;grid-template-rows:minmax(0,1fr) auto;min-height:0;overflow:hidden;
+  border:.1em solid #d9ac6b;border-radius:.86em;padding:.3em .16em .48em;gap:.1em;
+  box-shadow:inset 0 0 0 .14em #fffcf4,0 .16em #d5a868;
+  background:radial-gradient(ellipse at 50% 35%,#fffef6,#fffaed 68%,#ffebc4);
+  font-size:.93em;line-height:1.24;
+}
+.inventory-dialog .sat-blank {background:#eace954f;border:1px dashed #d5ab6c;box-shadow:inset 0 .15em .3em #bc7d3419}
+.inventory-dialog .sat-slot.rare {border-color:#70b4db}
+.inventory-dialog .sat-slot.precious {border-color:#bd94df}
+.inventory-dialog .sat-slot.legend {border-color:#e6ad36}
+.inventory-dialog .sat-slot[aria-pressed=true] {
+  background:radial-gradient(ellipse at 50% 32%,#fffff4,#ffe79a);border-color:#d88912;
+  box-shadow:inset 0 0 0 .15em #ffda63,0 0 0 .075em #d78d23,0 .2em #b97529;
+}
+.inventory-dialog .sat-slot[aria-pressed=true]::after {
+  content:"✓";position:absolute;right:0;top:0;width:1.5em;height:1.42em;
+  color:white;background:#c97407;border-radius:0 0 0 .82em;
+}
+.inventory-dialog .sat-art {position:relative;width:100%;height:100%;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center}
+.inventory-dialog .sat-art.deep {background:radial-gradient(ellipse,#4597bc,#98dde3 46%,transparent 74%)}
+.inventory-dialog .sat-art :is(.bag-art,.fert-sack) {height:96%;width:auto;aspect-ratio:1;max-width:100%}
+.inventory-dialog .sat-art .fish-art {position:absolute;width:96%;height:94%}
+.inventory-dialog .sat-art b {
+  position:absolute;bottom:0;right:.12em;min-width:2em;border:1px solid #fff5cc;background:#77431e;color:#fffcde;
+  padding:.06em .35em;border-radius:1em;font-size:.9em;font-variant-numeric:tabular-nums;
+}
+.inventory-dialog .sat-slot small {color:var(--sat-soft)}
+.inventory-dialog .sat-empty {grid-column:1/-1;grid-row:span var(--sat-rows);display:grid;place-content:center;justify-items:center;gap:.6em;color:var(--sat-soft)}
+.inventory-dialog .sat-empty img {width:5em;height:5em;object-fit:contain}
+.inventory-dialog .sat-detail {
+  grid-template-rows:minmax(0,1fr) auto auto auto;text-align:center;gap:.8em;padding:.75em .8em .95em;
+}
+.inventory-dialog .sat-display {
+  display:flex;align-items:center;justify-content:center;min-height:0;position:relative;isolation:isolate;
+  overflow:hidden;border-radius:.8em;background:#ffecbe;border:.12em solid #c58b48;
+}
+.inventory-dialog .sat-display:not(.spec-pool)::before {
+  content:"";position:absolute;inset:-.2em;z-index:-2;
+  background:linear-gradient(#ffefc230,#ffefbf7a),url(farm/facility-garden-r1.webp) center/cover;filter:blur(.14em);
+}
+.inventory-dialog .sat-display:not(.spec-pool)::after {
+  content:"";position:absolute;inset:auto 0 0;height:24%;background:var(--oak);
+  border-top:.2em solid #fff0ae;z-index:-1;box-shadow:0 -.08em #a26930,inset 0 .15em #c68239;
+}
+.inventory-dialog .sat-display.spec-pool {background:radial-gradient(ellipse,#e3fff8,#74c7d4)}
+.inventory-dialog .sat-display.deep-water {background:radial-gradient(ellipse,#398fc1,#144e82)}
+.inventory-dialog .sat-display > :is(.bag-art,.fert-sack,img,.sat-pair,.fish-art) {height:85%;width:auto;max-width:95%;aspect-ratio:1;object-fit:contain;filter:drop-shadow(0 .2em .2em #52230543)}
+.inventory-dialog .sat-display > .fish-art {width:90%}
+.inventory-dialog .sat-display .sat-pair {position:relative;aspect-ratio:1.28}
+.inventory-dialog .sat-pair .bag-art {position:absolute;height:82%;width:auto;aspect-ratio:1;bottom:10%;left:0;transform:rotate(-7deg)}
+.inventory-dialog .sat-pair .bag-art + .bag-art {height:54%;bottom:0;right:0;left:auto;transform:none}
+.inventory-dialog .sat-caption h3 {display:flex;align-items:center;justify-content:center;gap:.35em;font-size:1.32em;font-weight:900;color:#714318;margin:0}
+.inventory-dialog .sat-caption h3::before,.inventory-dialog .sat-caption h3::after {content:"";width:13%;height:1px;background:linear-gradient(90deg,transparent,#be8030)}
+.inventory-dialog .sat-caption h3::after {transform:rotate(180deg)}
+.inventory-dialog .sat-caption span {display:block;color:var(--sat-soft);margin-top:.24em;font-size:.89em}
+.inventory-dialog .sat-facts {display:grid;gap:.54em;padding:.76em 0;border-block:1px dashed #e6b469}
+.inventory-dialog .sat-facts > div,.inventory-dialog .sat-facts span,.inventory-dialog .sat-qty {display:flex;align-items:center;gap:.4em}
+.inventory-dialog .sat-facts b {margin-left:auto;color:var(--sat-green)}
+.inventory-dialog .sat-facts .game-icon {width:1.55em;height:1.55em;flex:none}
+.inventory-dialog .sat-note {align-self:center;padding:.58em .7em;background:#fff3ca;border:1px solid #e5be77;border-radius:.7em;color:var(--sat-soft);line-height:1.55}
+.inventory-dialog .sat-qty {justify-content:center}
+.inventory-dialog .sat-qty button {min-width:2.3em;min-height:2.4em}
+.inventory-dialog .sat-actions {display:flex;gap:.5em}
+.inventory-dialog .sat-actions button {flex:1;padding-inline:.25em}
+.inventory-dialog .sat-actions .main {flex:1.34}
+.farm-tool-mode button:last-child {color:white;background:var(--leaf-button,linear-gradient(#95ca44,#609630));border-color:#557c2d}
+@media (max-width:760px), (max-height:570px) {
+  #modal #dialog.inventory-dialog {--sat-gap:.48em;font-size:calc(13px * var(--d));padding:0 .65em .8em}
+  .inventory-dialog .sat-detail {gap:.5em;padding:.55em .62em .75em}
+  .inventory-dialog .sat-summary {gap:.45em}
+  .inventory-dialog .sat-stock {--space:.43em}
+}
+@media (max-width:700px) and (min-height:501px), (max-width:530px) {
+  html #modal #dialog.inventory-dialog {width:95vw;max-width:calc(100vw - 1.7em);height:min(50em,calc(var(--manor-viewport-height) - 4.2em));padding:0 .65em .8em;--sat-gap:.6em}
+  .inventory-dialog .sat-layout {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) 15em}
+  .inventory-dialog .sat-detail {grid-template-columns:32% minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:.35em .65em}
+  .inventory-dialog .sat-display {grid-row:1/3}
+  .inventory-dialog .sat-display > .fert-sack {width:89%;height:auto;max-height:90%}
+  .inventory-dialog .sat-display .sat-pair {width:100%;height:auto;max-height:96%;aspect-ratio:.84;align-self:end;margin-bottom:10%}
+  .inventory-dialog .sat-pair .bag-art {width:80%;height:auto;bottom:23%;left:7%}
+  .inventory-dialog .sat-pair .bag-art + .bag-art {height:auto;width:56%;right:4%}
+  .inventory-dialog .sat-caption h3 {font-size:1.15em}
+  .inventory-dialog .sat-facts,.inventory-dialog .sat-note {font-size:.9em;gap:.14em}
+  .inventory-dialog .sat-facts {padding:.28em 0 0;border-bottom:none}
+  .inventory-dialog .sat-facts span {gap:.18em}
+  .inventory-dialog .sat-qty .sat-btn {min-height:3em}
+  .inventory-dialog .sat-actions {grid-column:1/-1}
+  .inventory-dialog .sat-summary .sat-btn {min-height:2.45em}
+  .inventory-dialog .sat-summary .dock-art {width:1.5em;height:1.5em}
+  .inventory-dialog .sat-tabs {gap:.32em}
+  .inventory-dialog .sat-tabs .sat-btn {padding:0;font-size:.94em;gap:.1em}
+  .inventory-dialog :is(.sat-tabs,.sat-actions) button {min-height:44px}
+  .inventory-dialog .sat-art b {font-size:.91em}
+  .inventory-dialog .sat-slot {font-size:clamp(11px,3.08vw,14px);padding:.2em .1em .36em}
+  .inventory-dialog .sat-shelf {padding:.14em .06em}
+}
+@media (max-width:530px) and (max-height:710px) {
+  html #modal #dialog.inventory-dialog {--sat-rows:2}
+}
+@media (max-width:360px) {
+  .inventory-dialog .sat-slot strong {font-size:11px;letter-spacing:-.04em}
+  .inventory-dialog .sat-detail {grid-template-columns:26% minmax(0,1fr);column-gap:.36em}
+  .inventory-dialog .sat-caption span {font-size:.82em}
+  .inventory-dialog .sat-summary .dock-art {display:none}
+  .inventory-dialog .sat-summary {font-size:.84em}
+}
+@media (max-height:500px) and (min-width:531px) {
+  html.light-note-mobile-rendering #modal #dialog.inventory-dialog,html #modal #dialog.inventory-dialog {
+    width:min(95vw,64em);height:calc(var(--manor-viewport-height) - 3em);font-size:12px;--sat-rows:2;--sat-gap:.5em
+  }
+  #modal #dialog.inventory-dialog .dialog-head {height:2.5em}
+  .inventory-dialog .sat-facts {gap:.12em;padding:.3em 0}
+  .inventory-dialog .sat-caption h3 {font-size:1.15em}
+  .inventory-dialog .sat-caption span {margin:0}
+  .inventory-dialog .sat-detail {gap:.35em}
+  .inventory-dialog .sat-summary .dock-art {display:none}
+}
+@media (prefers-reduced-motion:reduce) {
+  .inventory-dialog :is(.sat-slot,.sat-btn) {transition:none}
+}
+.farm-tool-mode {width:max-content;white-space:nowrap;background:linear-gradient(#fff9e6,#ffe9bd);border-color:#be864d;box-shadow:0 .2em #925422}
+.farm-tool-mode button {flex:none}
+@media (max-width:440px) {
+  .light-note-mobile-rendering .game-hud.has-test-control ~ .farm-tool-mode {
+    left:calc(50% - 26px);max-width:calc(100% - 72px);padding-inline:.45em;gap:.35em;
+  }
+  .light-note-mobile-rendering .game-hud.has-test-control ~ .farm-tool-mode > .farm-tool-icon {display:none}
+}

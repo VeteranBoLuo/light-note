@@ -144,6 +144,28 @@ describe.skipIf(!socketPath)('庄园后台只读、维护并发与统计（隔�
     const operationPlan = plan.find((r) => r.table === 'o');
     expect(operationPlan.possible_keys).toMatch(/idx_manor_ops_(time|user_time)/);
   });
+  it('空库存出售不算活跃，复收补水与会员补给分组统计且总人数去重', async () => {
+    const member = createKnowledgeManorService({
+      db,
+      now: () => clock,
+      context: async () => ({ now: clock, calendar, points: 60, memberActive: true }),
+    });
+    const { state } = await member.execute('a', request(0, 'adopt'));
+    // 模拟统计窗口开始前已开通、番茄进入复收期的玩家。
+    await db.query("UPDATE knowledge_manor_operations SET created_at='2026-10-28 10:00:00' WHERE user_id='a'");
+    Object.assign(state.plots[0], { crop: 'tomato', planted: state.now, watered: state.now, done: 1, next: state.now + 6 });
+    await db.query("UPDATE knowledge_manors SET state_json=JSON_SET(state_json,'$.plots',CAST(? AS JSON)) WHERE user_id='a'", [
+      JSON.stringify(state.plots),
+    ]);
+    await member.execute('a', request(1, 'sellAllCrops'));
+    expect((await admin.summary()).activeToday).toBe(0);
+    expect((await admin.overview()).activity.all).toBe(0);
+    await member.execute('a', request(2, 'waterRegrowth', [[0]]));
+    expect((await admin.overview()).activity).toMatchObject({ all: 1, plant: 1, resource: 0 });
+    await member.execute('a', request(3, 'claimMemberSupply', ['all']));
+    expect((await admin.overview()).activity).toMatchObject({ all: 1, plant: 1, resource: 1 });
+    expect((await admin.summary()).activeToday).toBe(1);
+  });
   it('维护拒绝新操作，但已结算收据和已有钓鱼可恢复', async () => {
     const adopt = request(0, 'adopt');
     await game.execute('a', adopt);

@@ -12,6 +12,7 @@
 .scene-facility[data-state="spent"] .fixture-state,.scene-facility[data-state="idle"] .fixture-state {opacity:0;}
 .scene-facility:hover .fixture-state,
 .kbd-nav .scene-facility:focus-visible .fixture-state {opacity:1;}
+.scene-facility:not([data-state="idle"],[data-state="spent"],.hide-caption) .fixture-state {pointer-events:auto;}
 .scene-facility.hide-caption .fixture-state {visibility:hidden;}
 .facility-bees {position:absolute;inset:0;pointer-events:none;}
 .facility-bees .bee-art {position:absolute;left:27%;top:26%;width:calc(20px * var(--d));height:calc(16px * var(--d));object-fit:contain;animation:facility-bee-flight 7s ease-in-out infinite;}
@@ -21,457 +22,42 @@
 @keyframes facility-bee-flight {0%,100%{transform:translate(0,0) rotate(-5deg);}30%{transform:translate(35%,-50%) rotate(9deg);}70%{transform:translate(-40%,15%) rotate(-12deg);}}
 @keyframes facility-reveal {from{opacity:.2;filter:brightness(1.3);}to{opacity:1;filter:brightness(1);}}
 
-/* 设施卡沿用商店暖色底板，保留与种子卡一致的浅色卡面和金边。 */
-#modal .shop-facilities .facility-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: calc(12px * var(--d));
-}
-.game-facility-card {
-  --facility-muted: #755938;
-  --facility-green: #456632;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(33%, calc(112px * var(--d)));
-  grid-template-rows: 1fr auto;
-  gap: calc(7px * var(--d)) calc(12px * var(--d));
-  min-width: 0;
-  padding: calc(11px * var(--d)) calc(13px * var(--d));
-  border: calc(1px * var(--d)) solid var(--g-frame);
-  border-radius: calc(12px * var(--d));
-  background: linear-gradient(var(--g-tile), #fff3d7);
-  box-shadow: inset 0 0 0 calc(1px * var(--d)) #fffaf0, 0 calc(2px * var(--d)) #b78a4c45;
-  color: var(--g-ink);
-}
-.facility-card-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: calc(5px * var(--d));
-}
-.facility-card-copy header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: calc(4px * var(--d)) calc(8px * var(--d));
-}
-.game-facility-card h3 {
-  margin: 0;
-  color: inherit;
-  font-size: calc(19px * var(--d));
-  line-height: 1.25;
-}
-.facility-card-badge {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: calc(3px * var(--d));
-  padding: calc(2px * var(--d)) calc(7px * var(--d));
-  border: calc(1px * var(--d)) solid #dabe89;
-  border-radius: calc(7px * var(--d));
-  background: #f6ead0;
-  color: #73512c;
-  font-size: calc(12px * var(--d));
-  font-weight: 700;
-  line-height: 1.4;
-}
-.facility-card-badge.built {
-  border-color: #a0b77c;
-  background: #e8efd6;
-  color: var(--facility-green);
-}
-.facility-card-badge.tier {
-  border-color: #d7b275;
-  background: #f6e3b8;
-  color: #755024;
-}
-.facility-card-metric {
-  color: var(--facility-green);
-  font-size: calc(16px * var(--d));
-  line-height: 1.35;
-}
-.facility-card-copy p {
-  margin: 0;
-  color: var(--facility-muted);
-  font-size: calc(13px * var(--d));
-  line-height: 1.45;
-}
-.facility-card-status {
-  display: grid;
-  gap: calc(5px * var(--d));
-  margin-top: auto;
-  padding-top: calc(3px * var(--d));
-  color: var(--facility-muted);
-  font-size: calc(13px * var(--d));
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-.facility-card-status.ready { color: var(--facility-green); font-weight: 700; }
-.facility-card-progress {
-  display: block;
-  height: calc(6px * var(--d));
-  overflow: hidden;
-  border-radius: calc(7px * var(--d));
-  background: #ead9b3;
-}
-.facility-card-progress > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #759951;
-}
-.facility-card-art {
-  display: grid;
-  place-items: center;
-  align-self: center;
-  justify-self: end;
-  width: 100%;
-  aspect-ratio: 1;
-  overflow: hidden;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 50% 62%, #ebc78055, transparent 72%);
-}
-.facility-card-art > :is(.r18-sprite, .purifier-grade) {
-  width: 100%;
-  height: 100%;
-}
-/* 堆肥箱原图有透明留边，放大画面以对齐其他设施的可见体量。 */
-.facility-card-art > .composter-art { scale: 1.35; }
-.facility-card-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  grid-column: 1 / -1;
-  gap: calc(7px * var(--d));
-  padding-top: calc(7px * var(--d));
-  border-top: calc(1px * var(--d)) solid var(--g-well-line);
-}
-.facility-card-price {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(4px * var(--d));
-  color: #795524;
-  font-size: calc(13px * var(--d));
-}
-.facility-card-price b { font-size: calc(16px * var(--d)); font-variant-numeric: tabular-nums; }
-.facility-card-price .game-icon {
-  width: calc(20px * var(--d));
-  height: calc(20px * var(--d));
-}
-#modal .game-facility-card .facility-card-actions .tile-btn {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 0;
-  min-height: calc(36px * var(--d));
-  padding: calc(4px * var(--d)) calc(13px * var(--d));
-  border: calc(1px * var(--d)) solid #d4b47c;
-  background: #fff8e5;
-  color: var(--g-ink);
-  box-shadow: 0 calc(2px * var(--d)) #e3c999;
-  text-shadow: none;
-}
-#modal .game-facility-card .facility-card-actions .facility-details {
-  transition: background-color .14s ease-out, border-color .14s ease-out, color .14s ease-out, box-shadow .14s ease-out;
-}
-#modal .game-facility-card .facility-card-actions .facility-details:is(:hover, :active):enabled {
-  filter: none;
-}
-@media (hover: hover) {
-  #modal .game-facility-card .facility-card-actions .facility-details:hover:enabled {
-    background-color: #e7efcf;
-    border-color: #78964e;
-    color: #3b582a;
-    box-shadow: 0 calc(2px * var(--d)) #bdcf8c;
-  }
-}
-#modal .game-facility-card .facility-card-actions .facility-details:active:enabled {
-  background-color: #d9e7bc;
-  border-color: #668248;
-  color: #345026;
-  box-shadow: inset 0 calc(1px * var(--d)) #adbf80;
-}
-#modal .game-facility-card .facility-card-actions .tile-btn.primary {
-  border-color: #527438;
-  background: linear-gradient(#4f7837, #41652c);
-  color: #fffaf0;
-  box-shadow: inset 0 calc(1px * var(--d)) #9fbc72, 0 calc(2px * var(--d)) #3e5b2b;
-}
-#modal .game-facility-card .facility-card-actions .tile-btn:focus-visible {
-  outline: calc(2px * var(--d)) solid #496c32 !important;
-  outline-offset: calc(2px * var(--d));
-}
-#modal .game-facility-card .facility-card-actions .action-art { display: none; }
-
-@media (max-height: 780px) {
-  html:not(.light-note-mobile-rendering) #modal .shop-facilities .dialog-body {
-    padding-block: calc(8px * var(--d));
-  }
-  html:not(.light-note-mobile-rendering) #modal .shop-facilities .facility-grid {
-    row-gap: calc(10px * var(--d));
-  }
-  html:not(.light-note-mobile-rendering) .shop-facilities .game-facility-card {
-    padding-block: calc(8px * var(--d));
-    row-gap: calc(4px * var(--d));
-  }
-  html:not(.light-note-mobile-rendering) .shop-facilities .facility-card-actions {
-    padding-top: calc(4px * var(--d));
-  }
-}
-
-.light-note-mobile-rendering #modal .shop-facilities .facility-grid {
-  grid-template-columns: minmax(0, 1fr);
-  gap: calc(9px * var(--d));
-}
-.light-note-mobile-rendering .game-facility-card {
-  grid-template-columns: minmax(0, 1fr) min(33%, calc(94px * var(--d)));
-  padding: calc(11px * var(--d));
-  gap: calc(7px * var(--d));
-}
-.light-note-mobile-rendering .game-facility-card h3 {
-  font-size: calc(17px * var(--d));
-}
-.light-note-mobile-rendering #modal .game-facility-card .facility-card-actions .tile-btn {
-  min-height: calc(44px * var(--d));
-}
 .facility-build-preview {display:grid;justify-items:center;gap:calc(10px * var(--d));}
 .facility-build-preview > .r18-sprite {width:calc(235px * var(--d));height:calc(210px * var(--d));}
 .facility-build-preview p {margin:0;text-align:center;line-height:1.7;color:#806038;font-size:calc(13px * var(--d));}
 .facility-build-conditions {display:flex;flex-direction:column;gap:calc(7px * var(--d));margin-top:calc(16px * var(--d));padding:calc(12px * var(--d));background:#f4e6c6;border:calc(1px * var(--d)) solid #e0c58e;border-radius:calc(9px * var(--d));font-size:calc(13px * var(--d));line-height:1.6;}
 .facility-build-conditions .met {color:#537d39;}
 .facility-build-conditions .unmet {color:#9b5d29;}
-#modal :is(.facility-build-dialog,.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-foot .button {display:inline-flex;align-items:center;justify-content:center;gap:calc(6px * var(--d));}
-#modal :is(.facility-build-dialog,.workshop-dialog,.beehive-dialog,.hive-refill-dialog) .dialog-foot :is(.r18-sprite,.farm-icon,.bee-art) {flex:none;width:calc(27px * var(--d));height:calc(27px * var(--d));object-fit:contain;}
+#modal .facility-build-dialog .dialog-foot .button {display:inline-flex;align-items:center;justify-content:center;gap:calc(6px * var(--d));}
+#modal :is(.facility-build-dialog) .dialog-foot :is(.r18-sprite,.farm-icon,.bee-art) {flex:none;width:calc(27px * var(--d));height:calc(27px * var(--d));object-fit:contain;}
 #modal .facility-build-dialog {
   --manor-dialog-base-height: 460;
   --manor-dialog-mobile-height: 500;
 }
-#modal .composter-upgrade-dialog {
-  --manor-dialog-base-height: 575;
-  --manor-dialog-mobile-height: 580;
+.pollen-tray {
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));justify-items:center;gap:calc(3px * var(--d));
+  padding:calc(5px * var(--d));border:calc(1px * var(--d)) solid #dbb677;
+  border-radius:calc(7px * var(--d));background:#f2e2bd;
 }
-.workshop-hero {display:grid;grid-template-columns:1fr 1.5fr;align-items:center;gap:calc(15px * var(--d));}
-.workshop-illustration {height:calc(132px * var(--d));}
-.recipe-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10px * var(--d));}
-.recipe-choice {min-width:0;display:grid;justify-items:center;gap:calc(5px * var(--d));padding:calc(8px * var(--d));border:calc(2px * var(--d)) solid #e3c78f;border-radius:calc(12px * var(--d));background:#fff8e3;color:#6e4e2b;cursor:pointer;}
-.recipe-choice .r18-sprite {width:calc(70px * var(--d));height:calc(70px * var(--d));max-width:100%;}
-.recipe-choice strong {font-size:calc(14px * var(--d));}
-.recipe-choice > span:last-child {font-size:calc(11px * var(--d));color:#8b734e;}
-.recipe-choice.selected,.pollination-target.selected,.pollen-refill.selected,.upgrade-creature.selected {border-color:#6a9e42;background:#f2f6dc;box-shadow:inset 0 0 0 calc(1px * var(--d)) #b7d39c;}
-.recipe-choice:disabled {opacity:.75;cursor:default;}
-.craft-formula {display:grid;grid-template-columns:1fr auto 1fr auto 1.15fr;align-items:center;gap:calc(7px * var(--d));margin-top:calc(12px * var(--d));padding:calc(9px * var(--d));border:calc(1px * var(--d)) solid #e4c68f;border-radius:calc(12px * var(--d));background:#fff9e8;}
-.craft-ingredient,.craft-output {min-width:0;display:grid;justify-items:center;gap:calc(5px * var(--d));text-align:center;}
-.craft-ingredient > span {display:block;width:calc(50px * var(--d));height:calc(50px * var(--d));}
-.craft-ingredient img {width:100%;height:100%;object-fit:contain;}
-.craft-output .r18-sprite {width:calc(54px * var(--d));height:calc(54px * var(--d));}
-.craft-ingredient strong,.craft-output strong {font-size:calc(13px * var(--d));line-height:1.5;}
-.craft-ingredient small {color:#8e7348;font-size:calc(12px * var(--d));}
-.craft-ingredient.missing small {color:#a35b25;font-weight:700;}
-.recipe-operator {color:#bd9660;font-size:calc(26px * var(--d));}
-.craft-quantity {display:flex;align-items:center;justify-content:center;gap:calc(15px * var(--d));margin-top:calc(9px * var(--d));font-size:calc(14px * var(--d));}
-.craft-time {color:#8a6032;white-space:nowrap;}
-.craft-job {display:grid;justify-items:center;gap:calc(9px * var(--d));padding:calc(10px * var(--d));text-align:center;}
-.craft-job-output {display:flex;align-items:center;gap:calc(12px * var(--d));}
-.craft-job-output .r18-sprite {width:calc(70px * var(--d));height:calc(70px * var(--d));}
-.craft-job h3,.craft-job p {margin:0;}
-.craft-job p {color:#8a704a;font-size:calc(12px * var(--d));}
-.craft-progress {width:85%;height:calc(14px * var(--d));overflow:hidden;border:calc(1px * var(--d)) solid #d9bd81;border-radius:calc(9px * var(--d));background:#e8d5af;}
-.craft-progress > i {display:block;height:100%;border-radius:inherit;background:linear-gradient(#a6cf67,#669d3e);}
-.workshop-unbuilt-dialog h3,
-:is(.beehive-dialog,.hive-refill-dialog) h3 {margin:0;color:#49341d;font-size:calc(16px * var(--d));line-height:1.35;}
-.facility-state-tag {
-  display:inline-flex;align-items:center;gap:calc(4px * var(--d));
-  padding:calc(3px * var(--d)) calc(7px * var(--d));border:calc(1px * var(--d)) solid #d3aa67;
-  border-radius:calc(6px * var(--d));background:#ffedbf;color:#74501e;
-  font-size:calc(11px * var(--d));font-weight:700;white-space:nowrap;
+.pollen-tray i {
+  display:block;width:min(100%,calc(29px * var(--d)));aspect-ratio:1.16;background:#e5cfa0;
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
 }
-.facility-state-tag .game-icon {width:calc(16px * var(--d));height:calc(16px * var(--d));}
-.workshop-locked,.beehive-hero {
-  display:grid;gap:calc(12px * var(--d));padding:calc(14px * var(--d));
-  border:calc(1px * var(--d)) solid #dcb67a;border-radius:calc(13px * var(--d));
-  background:linear-gradient(170deg,#fdfaf0,#fff5d8);
-}
-.workshop-locked {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:center;}
-.workshop-locked-title {display:flex;align-items:center;flex-wrap:wrap;gap:calc(7px * var(--d));}
-.workshop-locked-title h3 {font-size:calc(19px * var(--d));}
-.workshop-requirements {display:flex;flex-wrap:wrap;gap:calc(7px * var(--d)) calc(14px * var(--d));margin:calc(9px * var(--d)) 0 calc(5px * var(--d));}
-.workshop-requirements > div:first-child {padding-inline-end:calc(14px * var(--d));border-inline-end:calc(1px * var(--d)) solid #dfc68e;}
-.workshop-requirements dt,.workshop-requirement,.workshop-locked-facts {font-size:calc(12px * var(--d));color:#745534;line-height:1.45;}
-.workshop-requirements dd {margin:0;font-size:calc(23px * var(--d));font-weight:800;line-height:1.15;}
-.workshop-requirements small {font-size:calc(12px * var(--d));font-weight:600;}
-.workshop-requirement {margin:0;}
-.workshop-locked-facts {
-  display:flex;flex-wrap:wrap;gap:calc(3px * var(--d)) calc(12px * var(--d));
-  margin:calc(8px * var(--d)) 0 0;border-top:calc(1px * var(--d)) solid #e8d29e;padding-top:calc(7px * var(--d));
-}
-.workshop-locked-facts span {white-space:nowrap;}
-.workshop-locked-art {position:relative;height:calc(158px * var(--d));}
-.workshop-locked-art .r18-sprite {
-  position:absolute;inset:50% auto auto 50%;width:min(100%,calc(322px * var(--d)));height:auto;
-  aspect-ratio:1;translate:-50% -50%;pointer-events:none;
-}
-.workshop-manual-entry {
-  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:calc(9px * var(--d));
-  margin:calc(12px * var(--d)) 0;padding:calc(9px * var(--d));border:calc(1px * var(--d)) solid #80a353;
-  border-radius:calc(11px * var(--d));background:#e8efd5;
-}
-.workshop-dialog .workshop-manual-entry {margin-block:calc(8px * var(--d));}
-.workshop-manual-entry h3 {color:#365625;}
-.workshop-manual-entry > .manual-output-art {width:calc(42px * var(--d));height:calc(42px * var(--d));}
-.workshop-manual-entry p {margin:calc(2px * var(--d)) 0 0;color:#5e5936;font-size:calc(12px * var(--d));line-height:1.5;}
-html:not(.light-note-mobile-rendering) .workshop-manual-entry p > span + span::before {content:" · ";white-space:pre;}
-.workshop-manual-entry .tile-btn {min-height:calc(38px * var(--d));margin:0;padding:calc(6px * var(--d)) calc(10px * var(--d));white-space:nowrap;}
-.workshop-recipe-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(8px * var(--d));margin-top:calc(8px * var(--d));}
-.workshop-recipe-card {
-  min-width:0;padding:calc(8px * var(--d));border:calc(1px * var(--d)) solid #e6cc96;
-  border-radius:calc(10px * var(--d));background:#fff9e8;
-}
-.workshop-recipe-formula {
-  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1.2fr);
-  align-items:center;gap:calc(4px * var(--d));color:#8a632f;
-}
-.workshop-recipe-item {
-  display:grid;justify-items:center;align-content:center;gap:calc(3px * var(--d));min-width:0;
-  height:100%;padding:calc(4px * var(--d));text-align:center;font-size:calc(12px * var(--d));line-height:1.3;color:#49341d;
-}
-.workshop-recipe-item.is-result {border-radius:calc(7px * var(--d));background:#ffefc1;color:#65471f;}
-.workshop-recipe-item :is(.manual-output-art,.farm-icon,.r18-sprite) {width:calc(42px * var(--d));height:calc(42px * var(--d));max-width:100%;object-fit:contain;}
-.workshop-recipe-card p {margin:calc(4px * var(--d)) 0 0;text-align:right;color:#745534;font-size:calc(11px * var(--d));}
-
-.beehive-hero {grid-template-columns:minmax(0,.64fr) minmax(0,1.48fr) minmax(0,.95fr);background:#fdfaef;}
-.hive-illustration {display:grid;place-items:center;min-width:0;}
-.hive-illustration > .r18-sprite {width:min(100%,calc(145px * var(--d)));height:calc(142px * var(--d));}
-.hive-stock,.hive-quota,.hive-refill-stock {
-  display:grid;align-content:start;gap:calc(5px * var(--d));min-width:0;
-  padding:calc(10px * var(--d));border:calc(1px * var(--d)) solid #e6cc96;
-  border-radius:calc(9px * var(--d));background:#fff8e6;
-}
-.hive-quota {align-content:center;background:#f2e5c7;}
-.hive-quota.available {border-color:#80a353;background:#e8efd5;}
-.beehive-dialog :is(.hive-stock,.hive-quota) h3 {font-size:calc(13px * var(--d));color:#6f5130;}
-.hive-count,.hive-quota-note {margin:0;color:#6f5130;font-size:calc(13px * var(--d));line-height:1.15;}
-.hive-count b {font-size:calc(30px * var(--d));font-weight:800;color:#694519;font-variant-numeric:tabular-nums;}
-.hive-quota.available .hive-count b {color:#3b5b27;}
-.hive-quota-note {font-size:calc(11px * var(--d));}
-.hive-stock .tile-btn {justify-self:start;min-height:calc(34px * var(--d));margin:0;padding:calc(3px * var(--d)) calc(7px * var(--d));}
-.hive-stock .farm-icon {width:calc(22px * var(--d));height:calc(22px * var(--d));object-fit:contain;}
-.pollen-meter {display:grid;justify-items:center;gap:calc(8px * var(--d));}
-.pollen-meter > strong {font-size:calc(17px * var(--d));color:#6b4a27;}
-.pollen-tray {display:grid;grid-template-columns:repeat(6,calc(28px * var(--d)));gap:calc(4px * var(--d));padding:calc(8px * var(--d));border:calc(2px * var(--d)) solid #c39352;border-radius:calc(10px * var(--d));background:linear-gradient(#e6bc78,#b78245);box-shadow:inset 0 calc(2px * var(--d)) #e4ba7c;}
-.pollen-tray i {display:block;width:calc(28px * var(--d));height:calc(29px * var(--d));clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);background:#d3bb8f;box-shadow:inset 0 0 0 calc(3px * var(--d)) #eee1bc;}
-.pollen-tray i.filled {background:linear-gradient(#ffd663,#eea51e);box-shadow:inset 0 0 0 calc(3px * var(--d)) #ffe7a3;}
-:is(.hive-stock,.hive-refill-stock) .pollen-tray {
-  grid-template-columns:repeat(6,minmax(0,1fr));justify-items:center;gap:calc(3px * var(--d));
-  padding:calc(5px * var(--d));border-width:calc(1px * var(--d));border-color:#dbb677;
-  border-radius:calc(7px * var(--d));background:#f2e2bd;box-shadow:none;
-}
-:is(.hive-stock,.hive-refill-stock) .pollen-tray i {width:min(100%,calc(29px * var(--d)));height:auto;aspect-ratio:1.16;box-shadow:none;background:#e5cfa0;}
-:is(.hive-stock,.hive-refill-stock) .pollen-tray .filled {background:linear-gradient(#ffe09a,#e3a118);}
-.pollination-section {margin-top:calc(13px * var(--d));}
-.pollination-section-head {display:flex;align-items:baseline;justify-content:space-between;gap:calc(6px * var(--d));margin-bottom:calc(7px * var(--d));}
-.pollination-section-head > span {font-size:calc(12px * var(--d));color:#745534;white-space:nowrap;}
-.pollination-targets,.pollen-refill-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(8px * var(--d));}
-.pollination-target,.pollen-refill {
-  display:grid;grid-template-columns:calc(60px * var(--d)) minmax(0,1fr);align-items:center;gap:calc(7px * var(--d));
-  min-width:0;padding:calc(6px * var(--d));border:calc(1px * var(--d)) solid #d9b778;
-  border-radius:calc(9px * var(--d));background:#fdf9ed;color:#49341d;text-align:left;cursor:pointer;
-}
-:is(.pollination-target,.pollen-refill):hover:not(.selected):not(:disabled) {border-color:#ad864a;background:#fff5da;}
-.pollination-crop,.refill-flower-art {display:block;height:calc(51px * var(--d));}
-.pollination-crop-copy,.pollen-refill > span:last-child {display:grid;gap:calc(3px * var(--d));font-size:calc(13px * var(--d));line-height:1.35;}
-.pollination-crop-status {display:flex;align-items:center;flex-wrap:wrap;gap:calc(3px * var(--d)) calc(5px * var(--d));}
-.pollination-crop-status,.pollen-refill small {color:#745534;font-size:calc(11px * var(--d));}
-.pollination-selected {
-  display:inline-block;padding:calc(1px * var(--d)) calc(4px * var(--d));border:calc(1px * var(--d)) solid #739b4e;
-  border-radius:calc(5px * var(--d));color:#3d622a;font-size:calc(11px * var(--d));font-weight:700;white-space:nowrap;
-}
-.pollination-empty {
-  padding:calc(16px * var(--d));border:calc(1px * var(--d)) solid #e6cc96;border-radius:calc(9px * var(--d));
-  background:#fff8e6;text-align:center;font-size:calc(13px * var(--d));line-height:1.5;
-}
-.pollination-empty p {margin:calc(4px * var(--d)) 0 0;color:#745534;font-size:calc(12px * var(--d));}
-.beehive-dialog .pollination-benefit {
-  display:flex;align-items:center;flex-wrap:wrap;gap:calc(3px * var(--d)) calc(6px * var(--d));
-  margin:calc(10px * var(--d)) 0 0;padding:calc(6px * var(--d)) calc(9px * var(--d));
-  border:calc(1px * var(--d)) solid #e7ca8f;border-radius:calc(8px * var(--d));
-  background:#ffefc0;color:#65471f;font-size:calc(12px * var(--d));line-height:1.3;
-}
-.pollination-benefit > .bee-art {width:calc(20px * var(--d));height:calc(20px * var(--d));object-fit:contain;transform:scale(1.45);}
-.pollination-benefit small {font-size:calc(11px * var(--d));}
+.pollen-tray .filled {background:linear-gradient(#ffe09a,#e3a118);}
 .facility-hint {margin:calc(10px * var(--d)) 0 0;font-size:calc(12px * var(--d));line-height:1.6;text-align:center;color:#8b704a;}
-.facility-empty {padding:calc(18px * var(--d));text-align:center;font-size:calc(13px * var(--d));line-height:1.7;color:#8b704a;}
-.hive-refill-stock > div:first-child {display:flex;align-items:center;justify-content:space-between;gap:calc(5px * var(--d));}
-.pollen-refill-options {margin-top:calc(10px * var(--d));}
-.pollen-refill {min-height:calc(81px * var(--d));}
-.pollen-refill:disabled {opacity:1;background:#f2e7cc;border-color:#e2d0a8;color:#745534;cursor:default;}
-.pollen-refill:disabled .refill-flower-art {opacity:.58;}
-.refill-flower-art img {width:100%;height:100%;object-fit:contain;}
-.refill-formula {font-size:calc(14px * var(--d));color:#86571c;}
-.upgrade-selection-count {display:flex;align-items:center;gap:calc(5px * var(--d));margin:calc(8px * var(--d)) 0;font-size:calc(14px * var(--d));}
-.upgrade-selection-count > span {margin-left:auto;color:#987a50;font-size:calc(12px * var(--d));}
-.upgrade-creatures {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(9px * var(--d));}
-.upgrade-creature {min-width:0;display:grid;justify-items:center;gap:calc(5px * var(--d));padding:calc(9px * var(--d));border:calc(2px * var(--d)) solid #ddc898;border-radius:calc(9px * var(--d));background:#fff9e8;color:#72522e;cursor:pointer;}
-.upgrade-creature > span {display:flex;align-items:center;justify-content:center;width:100%;height:calc(65px * var(--d));}
-.upgrade-creature svg {max-width:100%;max-height:100%;}
-.upgrade-creature strong {font-size:calc(12px * var(--d));}
-.upgrade-creature small {font-size:calc(11px * var(--d));color:#8c794b;}
-.upgrade-creature:disabled {opacity:.6;cursor:default;}
 .plot-pollination-note {display:flex;align-items:center;justify-content:center;gap:calc(7px * var(--d));padding:calc(9px * var(--d));border:calc(1px * var(--d)) solid #deca95;border-radius:calc(8px * var(--d));background:#fff3cd;color:#87632b;font-size:calc(12px * var(--d));}
 .plot-pollination-note img {width:calc(25px * var(--d));height:calc(25px * var(--d));object-fit:contain;}
-.bait-choice > .bait-jar {width:calc(64px * var(--d));height:calc(64px * var(--d));flex:none;}
 .panel-navigation {position:relative;z-index:1;flex:none;padding:calc(4px * var(--d)) calc(24px * var(--d)) calc(7px * var(--d));background:#fff7e4;border-bottom:calc(1px * var(--d)) solid #e5d0a7;}
-#modal .farm-shop-dialog .panel-navigation .fish-tabs {margin:0;}
-.panel-navigation .shop-toolbar {margin-bottom:calc(8px * var(--d));}
 #modal .inventory-dialog .panel-navigation > .bag-tabs {margin:0 0 calc(6px * var(--d));padding-bottom:calc(5px * var(--d));}
-.panel-navigation + :is(.supply-grid,.facility-grid,.bag-fish-grid) {margin-top:calc(10px * var(--d));}
+.panel-navigation + .bag-fish-grid {margin-top:calc(10px * var(--d));}
 
 .light-note-mobile-rendering .panel-navigation {padding-inline:calc(12px * var(--d));}
 .light-note-mobile-rendering .beehive-fixture .fixture-state {bottom:-15%;}
-.light-note-mobile-rendering #modal :is(.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.facility-build-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-head {padding:calc(16px * var(--d)) calc(12px * var(--d)) calc(6px * var(--d));}
-.light-note-mobile-rendering #modal :is(.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.facility-build-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-head p {margin:calc(8px * var(--d)) 0 0;font-size:calc(11px * var(--d));line-height:1.5;}
-.light-note-mobile-rendering #modal :is(.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.facility-build-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-body {padding:calc(10px * var(--d)) calc(12px * var(--d));}
-.light-note-mobile-rendering #modal :is(.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.facility-build-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-foot {gap:calc(8px * var(--d));padding:calc(10px * var(--d)) calc(12px * var(--d));}
-.light-note-mobile-rendering #modal :is(.workshop-dialog,.beehive-dialog,.hive-refill-dialog,.facility-build-dialog,.purifier-upgrade-dialog,.composter-upgrade-dialog) .dialog-foot .button {min-width:0;min-height:calc(44px * var(--d));padding:calc(7px * var(--d)) calc(10px * var(--d));font-size:calc(12px * var(--d));}
-.light-note-mobile-rendering .workshop-hero {grid-template-columns:1fr;gap:calc(4px * var(--d));}
-.light-note-mobile-rendering .workshop-illustration {justify-self:center;width:calc(160px * var(--d));height:calc(150px * var(--d));}
-.light-note-mobile-rendering .recipe-choices {gap:calc(7px * var(--d));}
-.light-note-mobile-rendering .recipe-choice {padding:calc(6px * var(--d));gap:calc(3px * var(--d));}
-.light-note-mobile-rendering .recipe-choice .r18-sprite {width:calc(64px * var(--d));height:calc(64px * var(--d));}
-.light-note-mobile-rendering .recipe-choice strong {font-size:calc(12px * var(--d));}
-.light-note-mobile-rendering .recipe-choice > span:last-child {font-size:calc(10px * var(--d));}
-.light-note-mobile-rendering .craft-formula {gap:calc(3px * var(--d));padding:calc(9px * var(--d)) calc(5px * var(--d));}
-.light-note-mobile-rendering .craft-ingredient > span {width:calc(42px * var(--d));height:calc(42px * var(--d));}
-.light-note-mobile-rendering .craft-output .r18-sprite {width:calc(48px * var(--d));height:calc(48px * var(--d));}
-.light-note-mobile-rendering .craft-ingredient strong,.light-note-mobile-rendering .craft-output strong {font-size:calc(11px * var(--d));}
-.light-note-mobile-rendering .craft-ingredient small {font-size:calc(11px * var(--d));}
-.light-note-mobile-rendering .recipe-operator {font-size:calc(18px * var(--d));}
-.light-note-mobile-rendering .craft-quantity {flex-wrap:wrap;gap:calc(8px * var(--d));font-size:calc(12px * var(--d));}
-.light-note-mobile-rendering .pollen-meter > strong {font-size:calc(15px * var(--d));}
-.light-note-mobile-rendering .pollen-meter .pollen-tray {grid-template-columns:repeat(3,calc(23px * var(--d)));padding:calc(6px * var(--d));gap:calc(3px * var(--d));}
-.light-note-mobile-rendering .pollen-meter .pollen-tray i {width:calc(23px * var(--d));height:calc(24px * var(--d));}
-.light-note-mobile-rendering :is(.hive-stock,.hive-refill-stock) .pollen-tray i {width:min(100%,calc(26px * var(--d)));height:auto;}
-.light-note-mobile-rendering .workshop-locked {grid-template-columns:minmax(0,1fr) minmax(0,.5fr);gap:calc(4px * var(--d));padding:calc(9px * var(--d));}
-.light-note-mobile-rendering .workshop-locked-title h3 {font-size:calc(16px * var(--d));}
-.light-note-mobile-rendering .workshop-locked-art {height:calc(102px * var(--d));}
-.light-note-mobile-rendering .workshop-requirements {gap:calc(4px * var(--d)) calc(7px * var(--d));}
-.light-note-mobile-rendering .workshop-requirements > div:first-child {padding-inline-end:calc(7px * var(--d));}
-.light-note-mobile-rendering .workshop-requirements dd {font-size:calc(17px * var(--d));}
-.light-note-mobile-rendering :is(.workshop-requirements small,.workshop-requirements dt,.workshop-requirement,.workshop-locked-facts) {font-size:calc(11px * var(--d));}
-.light-note-mobile-rendering .workshop-manual-entry {grid-template-columns:auto minmax(0,1fr);gap:calc(5px * var(--d));padding:calc(7px * var(--d));}
-.light-note-mobile-rendering .workshop-manual-entry p > span {display:block;}
-.light-note-mobile-rendering .workshop-manual-entry .tile-btn {grid-column:1/-1;min-height:calc(44px * var(--d));}
-.light-note-mobile-rendering .workshop-recipe-grid {grid-template-columns:minmax(0,1fr);}
-.light-note-mobile-rendering .workshop-recipe-item :is(.manual-output-art,.farm-icon,.r18-sprite) {width:calc(36px * var(--d));height:calc(36px * var(--d));}
-.light-note-mobile-rendering .beehive-hero {grid-template-columns:minmax(0,.55fr) minmax(0,1fr);gap:calc(6px * var(--d));padding:calc(7px * var(--d));}
-.light-note-mobile-rendering .hive-illustration > .r18-sprite {height:calc(104px * var(--d));}
-.light-note-mobile-rendering :is(.hive-stock,.hive-quota) {padding:calc(6px * var(--d));}
-.light-note-mobile-rendering .hive-quota {display:flex;align-items:baseline;flex-wrap:wrap;grid-column:1/-1;}
-.light-note-mobile-rendering .hive-quota-note {margin-inline-start:auto;}
-.light-note-mobile-rendering .hive-count b {font-size:calc(23px * var(--d));}
-.light-note-mobile-rendering .hive-stock .tile-btn {min-height:calc(44px * var(--d));}
-.light-note-mobile-rendering :is(.pollination-targets,.pollen-refill-options) {grid-template-columns:minmax(0,1fr);gap:calc(5px * var(--d));}
-.light-note-mobile-rendering :is(.pollination-target,.pollen-refill) {grid-template-columns:calc(48px * var(--d)) minmax(0,1fr);}
-.light-note-mobile-rendering .pollen-refill {min-height:calc(62px * var(--d));}
-.light-note-mobile-rendering :is(.pollination-crop,.refill-flower-art) {height:calc(42px * var(--d));}
-.light-note-mobile-rendering .upgrade-creatures {grid-template-columns:repeat(2,minmax(0,1fr));}
+.light-note-mobile-rendering #modal .facility-build-dialog .dialog-head {padding:calc(16px * var(--d)) calc(12px * var(--d)) calc(6px * var(--d));}
+.light-note-mobile-rendering #modal .facility-build-dialog .dialog-head p {margin:calc(8px * var(--d)) 0 0;font-size:calc(11px * var(--d));line-height:1.5;}
+.light-note-mobile-rendering #modal .facility-build-dialog .dialog-body {padding:calc(10px * var(--d)) calc(12px * var(--d));}
+.light-note-mobile-rendering #modal .facility-build-dialog .dialog-foot {gap:calc(8px * var(--d));padding:calc(10px * var(--d)) calc(12px * var(--d));}
+.light-note-mobile-rendering #modal .facility-build-dialog .dialog-foot .button {min-width:0;min-height:calc(44px * var(--d));padding:calc(7px * var(--d)) calc(10px * var(--d));font-size:calc(12px * var(--d));}
 @media (max-height:680px) {
   .light-note-mobile-rendering .facility-build-preview > .r18-sprite {width:calc(170px * var(--d));height:calc(150px * var(--d));}
 }
@@ -479,14 +65,88 @@ html:not(.light-note-mobile-rendering) .workshop-manual-entry p > span + span::b
 
 /* The composter uses single-frame art; existing machines retain their native sprites. */
 .r18-sprite.composter-art > img {position:static;width:100%;height:100%;object-fit:contain;transform:none;}
-.compost-tier-row .composter-art {width:calc(68px * var(--d));height:calc(68px * var(--d));max-width:100%;}
-.compost-clock {color:#52773b;font-weight:700;font-size:calc(14px * var(--d));text-align:center;}
-/* 堆肥箱比其他设施多两块面板：并排放到图和数据下方，列宽与上方对齐，电脑端整页放得下不用滚动 */
-.compost-detail-panels {display:grid;grid-template-columns:42% minmax(0,1fr);gap:calc(20px * var(--d));margin-top:calc(12px * var(--d));}
-.compost-detail-panels > .facility-recipe-panel + .facility-recipe-panel {margin-top:0;}
-.compost-detail-panels > .facility-recipe-panel {display:flex;flex-direction:column;}
-.compost-detail-panels > .facility-recipe-panel > h4 + * {margin-top:auto;}
-.compost-detail-panels > .facility-recipe-panel > :last-child {margin-bottom:auto;}
-.light-note-mobile-rendering .compost-detail-panels {grid-template-columns:1fr;gap:calc(10px * var(--d));}
 
-.composter-recipe .fert-sack {width:calc(37px * var(--d));height:calc(37px * var(--d));}
+/* Keep the bay visible behind facility panels. Older engines retain the manor backdrop. */
+#modal.modal-backdrop:has(> :is(.workshop-dialog,.facility-panel,.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog)) {
+ background:radial-gradient(ellipse at 50% 45%,#29474342,#233e434d);
+ backdrop-filter:blur(calc(5px * var(--d)));
+}
+#modal #dialog:is(.workshop-dialog,.facility-panel,.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog), .catch-reveal, .first-gift, main.content .guide-book {
+ --oak:var(--grain),linear-gradient(#f7d294,#e9b572 18%,#e3ab65 88%,#edc282);
+ --grain:repeating-linear-gradient(178deg,#a0652510 0 .13em,transparent .21em .58em,#fff6d935 .63em .76em,transparent .81em 1.26em);
+ --inlay:0 0 0 .12em #bf8b4d,0 .14em .04em .09em #ffe7ae;
+ --oak-shadow:0 .35em var(--g-frame-dark),0 .9em 1.7em #34251259,inset 0 .18em .05em #fff6ce,inset 0 0 0 .24em #ffdf9d,inset 0 0 0 .31em #d49a52;
+ --leaf-sign:var(--grain),linear-gradient(#92be4e,#7aaa3c 45%,#6c9d35 48%,#53832c);
+ --leaf-button:linear-gradient(105deg,transparent 15%,#f7ffa01c 23%,transparent 50%),linear-gradient(#a9db59,#87c343 47%,#79b83a 50%,#609f31);
+ --wheat-button:linear-gradient(#ffed9e,#ffda72 50%,#ffcd59 52%,#fac150);
+ --ivory:radial-gradient(ellipse at 50% 19%,#fffefa 8%,#fff9ea 71%,#fff0d1),var(--g-panel-1);
+}
+/* The wood frame stays fixed while long material lists scroll on the paper. */
+#modal #dialog.facility-panel {
+  --facility-wash:radial-gradient(ellipse at 20% 28%,#fffefa,#fff2c4 56%,#ffdfa0);
+  --facility-line:#dab16c;
+  --facility-ink:#765021;
+  --rim:calc(13px * var(--d));
+  height:auto;max-height:min(var(--manor-dialog-available-height),calc(850px * var(--d)));
+  background:var(--oak);
+  border:calc(3px * var(--d)) solid #b58043;
+  box-shadow:var(--oak-shadow);
+  padding:0 var(--rim) var(--rim);
+  color:var(--g-ink);
+}
+#modal #dialog.facility-panel .dialog-head {padding:calc(12px * var(--d)) 0 calc(10px * var(--d));}
+#modal #dialog.facility-panel .game-title {
+  margin:0 auto;
+  background:var(--leaf-sign);
+  border-color:#ffebad;
+  border-radius:1em;
+  box-shadow:0 0 0 .09em #b78440,0 .22em #aa773b,inset 0 .16em #c6e776;
+}
+#modal #dialog.facility-panel .dialog-head p {color:#593d20;font-weight:600;}
+#modal #dialog.facility-panel .dialog-close {border-color:#ffebad;box-shadow:0 .2em #bd5832,0 .33em .4em #7d431b59;}
+#modal #dialog.facility-panel .dialog-body {
+  padding:calc(16px * var(--d));
+  background:var(--ivory);
+  border-radius:calc(14px * var(--d)) calc(14px * var(--d)) 0 0;
+  box-shadow:var(--inlay);
+}
+#modal #dialog.facility-panel .dialog-foot {
+  background:linear-gradient(#fff7e5,#ffefca);
+  border-color:#e9cc91;
+  border-radius:0 0 calc(14px * var(--d)) calc(14px * var(--d));
+  padding:calc(12px * var(--d)) calc(16px * var(--d));
+  box-shadow:0 .1em 0 .12em #bf8b4d;
+}
+#modal #dialog.facility-panel .button {
+  background:linear-gradient(#fffdf5,#ffedc8);
+  color:#614421;text-shadow:none;border-color:#d8ac6c;
+  box-shadow:inset 0 .09em white,0 .15em #c99656;
+}
+#modal #dialog.facility-panel .button.primary {
+  background:var(--leaf-button);border-color:#5a8b2e;color:#fffde5;
+  box-shadow:0 .16em #56852a,inset 0 .12em #efffaa;
+  text-shadow:0 .1em .06em #315711,0 0 .24em #3a6219;
+}
+#modal #dialog.facility-panel .button:disabled {
+  background:#f0e4cc;border-color:#d8c29a;color:#755736;box-shadow:none;text-shadow:none;
+}
+#modal #dialog.facility-panel .button:active:not(:disabled),
+#modal #dialog.facility-panel .tile-btn:active:not(:disabled) {translate:0 .1em;}
+.facility-panel :is(.facility-build-preview,.purchase-item) {
+  background:var(--facility-wash);
+  border:calc(1px * var(--d)) solid var(--facility-line);
+  border-radius:calc(14px * var(--d));
+  padding:calc(10px * var(--d));
+}
+.facility-panel .purchase-art {height:calc(72px * var(--d));}
+.light-note-mobile-rendering #modal #dialog.facility-panel {
+  --rim:calc(8px * var(--d));
+}
+.light-note-mobile-rendering #modal #dialog.facility-panel :is(.dialog-body,.dialog-foot) {
+  padding:calc(10px * var(--d));
+}
+.light-note-mobile-rendering #modal #dialog.facility-panel .dialog-foot {gap:calc(6px * var(--d));}
+.light-note-mobile-rendering #modal #dialog.facility-panel .dialog-foot .button {padding-inline:calc(6px * var(--d));}
+@media (max-width:360px) {
+  .light-note-mobile-rendering #modal #dialog.facility-panel .dialog-foot .button {padding-inline:calc(4px * var(--d));gap:calc(3px * var(--d));}
+}

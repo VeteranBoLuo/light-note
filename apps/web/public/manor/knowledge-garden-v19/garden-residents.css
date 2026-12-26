@@ -1,0 +1,230 @@
+/* 与图鉴共用木框、标题和关闭按钮。外框按视口固定，待养列表独立滚动。 */
+#modal #dialog.farm-dialog {
+  --ink:#513416; --sub:#865a2c; --grass:#39680e;
+  --cream:linear-gradient(#fffcf2,#fff6dd);
+  --green:linear-gradient(#a6d950,#8ac23e 46%,#7ab435 48%,#61982c);
+  --sh:0 2px 0 #b57b37,inset 0 0 0 2px #fff7c9ba;
+  height:min(43em,calc(var(--manor-viewport-height) - 4em));
+  width:min(67em,94vw);
+  padding:0 .92em 1em;
+  color-scheme:light;
+}
+#modal #dialog.farm-dialog .dialog-body {
+  flex:1;display:grid;grid-template-rows:auto minmax(0,1fr);gap:.8em;
+  position:static;overflow:visible;min-height:0;padding:0;color:var(--ink);
+}
+.farm-dialog {--rare:#aaa184;--badge:#78664d}
+.farm-dialog .rare {--rare:#429be1;--badge:#22699f}
+.farm-dialog .precious {--rare:#9d5cdc;--badge:#8045ac}
+.farm-dialog .legend {--rare:#efa813;--badge:#a95808}
+.farm-dialog .duo.water {background:linear-gradient(#ecfdff,#b5e4eb)}
+.farm-dialog .tools,.farm-dialog .actions {padding-bottom:.2em}
+.farm-dialog .tools .dock-art,.farm-dialog .rod img,.farm-dialog .rest .fert-sack {width:1.65em;height:1.65em}
+.farm-dialog :is(.tile,.hole):disabled {opacity:.45;cursor:default}
+.farm-dialog .tile[data-image-status]:not([data-image-status=""]) .fish-art {visibility:hidden}
+.farm-dialog .tile[data-image-status]:not([data-image-status=""])::before {content:attr(data-image-status);font-size:.75em;position:absolute;inset:12% 0 auto}
+.farm-dialog .hero {
+  position:relative;flex:1;min-height:0;overflow:hidden;border-radius:.8em;border:2px solid #ce9855;
+  background:radial-gradient(ellipse at 50% 44%,#ccf8ff80,transparent 70%),
+    var(--resident-plate,linear-gradient(#6dcddd,#1b83af)) 87% 70% / 400% 535%;
+}
+.farm-dialog .bay .hero {background-position:center 66%;background-size:158% auto}
+.farm-dialog .hero.transparent {background:radial-gradient(#30799f,#0a486c)}
+.farm-dialog .actions .mainact:first-child,.farm-dialog .actions button:only-child {grid-column:1/-1}
+.farm-dialog .actions .mainact:first-child:nth-last-child(2) {grid-column:auto;order:2}
+#modal .farm-dialog *{box-sizing:border-box}
+#modal .farm-dialog :where(.dialog-body button),#modal .farm-dialog :where(.dialog-body input),#modal .farm-dialog :where(.dialog-body select){font:inherit;color:inherit;border:none;margin:0;padding:0;background:none;text-decoration:none;min-width:0}
+#modal .farm-dialog :where(.dialog-body button){display:inline-flex;align-items:center;justify-content:center;gap:calc(5px * var(--d));position:relative;transition:transform .12s,filter .12s;white-space:nowrap;font-weight:800}
+#modal .farm-dialog :where(.dialog-body button):hover{filter:brightness(1.05)}
+#modal .farm-dialog :where(.dialog-body button):active{transform:translateY(.12em)}
+#modal .farm-dialog :where(.dialog-body img){display:block;object-fit:contain;pointer-events:none;user-select:none;max-width:100%;max-height:100%}
+#modal .farm-dialog .rod{position:absolute;z-index:1;top:.36em;left:calc(15px * var(--d));height:calc(39px * var(--d));color:#794412;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .tools,#modal .farm-dialog .fields,#modal .farm-dialog .bar,#modal .farm-dialog .actions,#modal .farm-dialog .line{display:flex;align-items:center;gap:calc(8px * var(--d));min-width:0}
+#modal .farm-dialog .wood{background:linear-gradient(#fff9e1,#f9e3ae);border:1.5px solid #c48b46;border-radius:calc(12px * var(--d));box-shadow:var(--sh);padding:0 calc(12px * var(--d));height:calc(42px * var(--d));color:#704318}
+#modal .farm-dialog .gold{background:linear-gradient(#fff5ae,#ffdc74 47%,#ffd259 49%,#ffc54a);border-color:#bd7f1e;color:#64390e;box-shadow:inset 0 0 0 2px #fff4a9,0 2px #a5671d}
+#modal .farm-dialog .green{background:var(--green);border-color:#517e1e;color:#fffefa;text-shadow:0 1.5px 2px #365c14;box-shadow:inset 0 0 0 2px #e1fa948c,0 3px #486e21}
+#modal .farm-dialog .collect{margin-left:auto;min-width:32%;font-size:calc(16px * var(--d))}
+#modal .farm-dialog .collect .fert-sack{width:calc(32px * var(--d));height:calc(32px * var(--d))}
+#modal .farm-dialog .tab{min-width:22%;font-size:calc(15px * var(--d))}
+#modal .farm-dialog .tab b{font-size:calc(13px * var(--d))}
+#modal .farm-dialog .rest{margin-left:auto;display:flex;align-items:center;gap:calc(5px * var(--d));font-size:calc(13px * var(--d));color:#633812}
+#modal .farm-dialog .resident-main{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;gap:calc(11px * var(--d))}
+#modal .farm-dialog .resident-case,#modal .farm-dialog .resident-detail{border:2px solid #c38a46;box-shadow:inset 0 0 0 2px #fffdf5,0 2px 0 #ffdf9f;border-radius:calc(17px * var(--d));min-height:0;min-width:0;position:relative;background:var(--cream);overflow:hidden}
+#modal .farm-dialog .resident-case{padding:calc(9px * var(--d)) calc(12px * var(--d)) calc(13px * var(--d));background:linear-gradient(#fff9e9,#faebc9)}
+#modal .farm-dialog .berths{height:100%;display:grid;grid-template-rows:calc(32px * var(--d)) minmax(0,2.22fr) calc(35px * var(--d)) minmax(0,1fr);gap:calc(5px * var(--d))}
+#modal .farm-dialog .bar{color:#704419;font-weight:850;font-size:calc(15px * var(--d));gap:calc(5px * var(--d))}
+#modal .farm-dialog .bar :is(.fert-sack,.fish-art){height:calc(24px * var(--d));width:calc(26px * var(--d))}
+#modal .farm-dialog .bar:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#d59748a6,transparent);margin-left:calc(6px * var(--d))}
+#modal .farm-dialog .bar small{order:2;font-size:calc(12px * var(--d));font-weight:600;color:#956232}
+#modal .farm-dialog .bar b{color:#92602b;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(9px * var(--d));min-height:0;grid-auto-rows:minmax(0,1fr)}
+#modal .farm-dialog .tile{height:100%;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:2px;padding:calc(5px * var(--d)) 3px calc(7px * var(--d));position:relative;isolation:isolate;border:1.5px solid #dfbe80;border-radius:calc(12px * var(--d));background:radial-gradient(ellipse at 50% 34%,#fffcf3 24%,#fff8e8 73%,#fce8bf);box-shadow:inset 0 0 0 2px #fffdf6,0 2px #dbb06b;color:#543616;overflow:hidden}
+#modal .farm-dialog .tile[aria-pressed=true]{background:radial-gradient(ellipse at 55% 28%,#fffdfa,#fff1b5 90%);border-color:#e49317;box-shadow:inset 0 0 0 2px #ffda63,0 0 0 1px #dc8911,0 3px #b97529}
+#modal .farm-dialog .tile[aria-pressed=true]:after{content:"✓";position:absolute;right:0;top:0;width:calc(21px * var(--d));height:calc(19px * var(--d));border-radius:0 0 0 calc(11px * var(--d));color:#fff;background:#da810a;font-size:calc(14px * var(--d))}
+#modal .farm-dialog .tile .fish-art{width:92%;height:100%;min-height:0;justify-self:center;filter:drop-shadow(0 2px 1px #64380426)}
+#modal .farm-dialog .tile.transparent:before{content:"";position:absolute;inset:0 0 30%;z-index:-1;background:radial-gradient(ellipse,#26799e,#70b4c8 38%,transparent 74%)}
+#modal .farm-dialog .tile strong{line-height:1.25;font-size:clamp(calc(12px * var(--d)),1.5vw,calc(15px * var(--d)));overflow:hidden;text-overflow:ellipsis}
+#modal .farm-dialog .tile small{font-size:clamp(calc(11px * var(--d)),1.25vw,calc(13px * var(--d)));color:var(--sub);font-weight:600;line-height:1.22}
+#modal .farm-dialog .tile .available{color:var(--grass);font-weight:850}
+#modal .farm-dialog .tile .gem{position:absolute;top:calc(8px * var(--d));left:calc(8px * var(--d));width:calc(9px * var(--d));height:calc(9px * var(--d));transform:rotate(45deg);border:1px solid #0002;border-radius:2px;background:var(--rare);box-shadow:0 0 0 1px #fffef1,0 0 0 2px #c69a593d,inset 2px 2px #fff5}
+#modal .farm-dialog .tile .qty{position:absolute;top:calc(4px * var(--d));left:calc(5px * var(--d));font-size:calc(11px * var(--d));padding:1px calc(4px * var(--d));background:#775026;color:#fffbe6;border-radius:calc(6px * var(--d))}
+#modal .farm-dialog .rail{position:absolute;bottom:3px;width:74%;left:13%;background:#eeddbc;height:3px;border-radius:calc(5px * var(--d));overflow:hidden}
+#modal .farm-dialog .rail i{display:block;height:100%;background:#91be44;border-radius:calc(5px * var(--d))}
+#modal .farm-dialog .hole{border:2px dashed #c99a59;border-radius:calc(13px * var(--d));background:#ebce9329;flex-direction:column;color:#91632c;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .hole b{font-size:calc(25px * var(--d));line-height:1}
+#modal .farm-dialog .resident-detail{display:flex;flex-direction:column;padding:calc(11px * var(--d));gap:calc(8px * var(--d));justify-content:space-between}
+#modal .farm-dialog .hero>.fish-art{position:absolute;width:80%;height:68%;top:17%;left:10%;filter:drop-shadow(0 calc(5px * var(--d)) 3px #04394a5c)}
+#modal .farm-dialog .medal{position:absolute;left:calc(7px * var(--d));top:calc(7px * var(--d));display:inline-flex;align-items:center;gap:calc(4px * var(--d));background:var(--badge);color:#fffdf5;border:1px solid #ffedbc;border-radius:calc(7px * var(--d));padding:2px calc(9px * var(--d));font-size:calc(12px * var(--d));box-shadow:0 2px calc(4px * var(--d)) #43210442}
+#modal .farm-dialog .headline{display:flex;align-items:center;gap:calc(7px * var(--d));justify-content:center;font-size:calc(20px * var(--d));font-weight:900;color:#693c14}
+#modal .farm-dialog .headline:before,#modal .farm-dialog .headline:after{content:"";width:15%;height:1px;background:#d39a47}
+#modal .farm-dialog .facts{text-align:center;display:grid;gap:calc(4px * var(--d));min-width:0}
+#modal .farm-dialog .meta{font-size:calc(13px * var(--d));font-weight:600;color:var(--sub)}
+#modal .farm-dialog .readout{display:grid;align-content:center;gap:calc(6px * var(--d));border-top:1px dashed #dab886;border-bottom:1px dashed #dab886;padding:calc(9px * var(--d)) 2px;font-size:calc(13px * var(--d));font-weight:600;color:#815125}
+#modal .farm-dialog .line{justify-content:space-between;gap:calc(4px * var(--d))}
+#modal .farm-dialog .line strong{font-size:calc(14px * var(--d));color:var(--grass)}
+#modal .farm-dialog .actions{display:grid;grid-template-columns:1fr 1fr;gap:calc(7px * var(--d));margin:2px 0}
+#modal .farm-dialog .actions button{font-size:calc(14px * var(--d));height:calc(40px * var(--d));padding:0 calc(4px * var(--d))}
+#modal .farm-dialog .actions .mainact{font-size:calc(16px * var(--d))}
+#modal .farm-dialog .actions .game-icon{width:1.22em;height:1.22em}
+#modal .farm-dialog .listbox{display:grid;height:100%;grid-template-rows:auto minmax(0,1fr);gap:calc(9px * var(--d))}
+#modal .farm-dialog .fields{flex-wrap:wrap;gap:calc(6px * var(--d))}
+#modal .farm-dialog .fields button:not(.goBack),#modal .farm-dialog .fields input,#modal .farm-dialog .fields select{padding:0 calc(8px * var(--d));min-height:calc(32px * var(--d));background:#fffdf5;border:1px solid #dcb378;border-radius:calc(9px * var(--d));color:#785427;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .fields [aria-pressed=true]{background:#6a972d;color:white;border-color:#527622}
+#modal .farm-dialog .fields input{width:100%;flex:1 1 calc(93px * var(--d));font-weight:500}
+#modal .farm-dialog .fields select{max-width:calc(112px * var(--d))}
+#modal .farm-dialog .scroll{overflow:auto;min-height:0;padding:3px calc(4px * var(--d)) calc(6px * var(--d));scrollbar-width:thin;scrollbar-color:#dfa85e transparent;overscroll-behavior:contain}
+#modal .farm-dialog .scroll .slots{grid-auto-rows:calc(111px * var(--d));gap:calc(9px * var(--d))}
+#modal .farm-dialog .goBack{color:#794513;flex:1 0 calc(126px * var(--d));justify-content:flex-start;font-size:calc(15px * var(--d))}
+#modal .farm-dialog .empty{text-align:center;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:calc(12px * var(--d));height:100%;color:#82512b}
+#modal .farm-dialog .empty :is(img,.game-icon){width:calc(105px * var(--d));height:calc(85px * var(--d))}
+#modal .farm-dialog .duo{display:flex;justify-content:space-evenly;align-items:center;gap:3px;padding:calc(10px * var(--d)) calc(5px * var(--d));background:linear-gradient(#fff0c1,#fffaee);flex:1;min-height:0;border-radius:calc(12px * var(--d));border:1px solid #e7be76}
+#modal .farm-dialog .duo>div{width:42%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:calc(4px * var(--d));font-size:calc(13px * var(--d));text-align:center}
+#modal .farm-dialog .duo .fish-art{height:52%;width:100%;min-height:0}
+#modal .farm-dialog .duo span{font-size:calc(11px * var(--d));color:var(--sub)}
+#modal .farm-dialog .duo>b{font-size:calc(21px * var(--d));color:#a4712b}
+#modal .farm-dialog .summary{display:grid;gap:calc(8px * var(--d));color:var(--sub);font-size:calc(13px * var(--d));padding:calc(8px * var(--d)) 0;border-bottom:1px dashed #d2a66e}
+#modal .farm-dialog .resident-detail .comparetitle{margin-top:calc(10px * var(--d));font-size:calc(17px * var(--d))}
+#modal .farm-dialog .notice{font-size:calc(13px * var(--d));line-height:1.65;text-align:center;color:#89491b}
+
+@media (max-width: 559px), (max-width: 700px) and (min-height: 531px) {
+  #modal #dialog.farm-dialog,html.light-note-mobile-rendering #modal #dialog.farm-dialog {
+    height:min(50em,calc(var(--manor-viewport-height) - 3.9em));max-height:none;
+    width:min(96vw,34em);max-width:calc(100vw - 1.55em);padding:0 .5em .7em;
+    font-size:calc(14px * var(--d));
+  }
+  #modal #dialog.farm-dialog .dialog-head {height:2.8em;font-size:.87em}
+  #modal #dialog.farm-dialog .dialog-body {gap:.55em}
+  #modal #dialog.farm-dialog .game-title {padding:0 1.6em}
+ #modal .farm-dialog .rod{font-size:calc(12px * var(--d));left:calc(9px * var(--d));height:calc(38px * var(--d));top:0}
+ #modal .farm-dialog .rod img{width:calc(16px * var(--d));height:calc(16px * var(--d))}
+ #modal .farm-dialog .resident-main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) calc(161px * var(--d));gap:calc(8px * var(--d))}
+ #modal .farm-dialog .tools{gap:calc(4px * var(--d))}
+ #modal .farm-dialog .tab,#modal .farm-dialog .collect{font-size:calc(13px * var(--d));gap:3px;padding:0 calc(5px * var(--d));flex:1;height:calc(44px * var(--d));border-radius:calc(10px * var(--d))}
+ #modal .farm-dialog .collect{flex:1.2}
+ #modal .farm-dialog .tab b{font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .tab .dock-art{display:none}
+ #modal .farm-dialog .collect .fert-sack{width:calc(22px * var(--d));height:calc(24px * var(--d))}
+ #modal .farm-dialog .rest{font-size:calc(12px * var(--d));gap:2px;flex:1.2;justify-content:center}
+ #modal .farm-dialog .resident-case{padding:calc(5px * var(--d)) calc(7px * var(--d)) calc(9px * var(--d))}
+ #modal .farm-dialog .berths{grid-template-rows:calc(29px * var(--d)) minmax(0,2.2fr) calc(29px * var(--d)) minmax(0,1fr);gap:3px}
+ #modal .farm-dialog .bar{font-size:calc(14px * var(--d))}
+ #modal .farm-dialog .bar small{font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .slots{gap:calc(7px * var(--d))}
+ #modal .farm-dialog .tile strong{font-size:calc(12px * var(--d))}
+ #modal .farm-dialog .tile{padding:calc(4px * var(--d)) 2px calc(8px * var(--d));gap:2px}
+ #modal .farm-dialog .tile .gem{left:calc(6px * var(--d));top:calc(6px * var(--d));width:calc(7px * var(--d));height:calc(7px * var(--d))}
+ #modal .farm-dialog .tile[aria-pressed=true]:after{width:calc(17px * var(--d));height:calc(16px * var(--d));font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .resident-detail{padding:calc(8px * var(--d));display:grid;grid-template-columns:calc(78px * var(--d)) minmax(0,1fr);grid-template-rows:calc(48px * var(--d)) calc(36px * var(--d)) calc(44px * var(--d));gap:calc(5px * var(--d)) calc(8px * var(--d));align-content:center}
+ #modal .farm-dialog .resident-detail .hero{grid-row:1;grid-column:1;height:calc(48px * var(--d));border-radius:calc(8px * var(--d))}
+ #modal .farm-dialog .hero .medal{display:none}
+ #modal .farm-dialog .hero>.fish-art{width:90%;left:5%;height:84%;top:8%}
+ #modal .farm-dialog .facts{grid-row:1;grid-column:2;align-self:center;gap:1px;text-align:left}
+ #modal .farm-dialog .headline{font-size:calc(16px * var(--d));justify-content:flex-start;gap:calc(4px * var(--d))}
+ #modal .farm-dialog .headline:before,#modal .farm-dialog .headline:after{display:none}
+ #modal .farm-dialog .meta{font-size:calc(12px * var(--d))}
+ #modal .farm-dialog .readout{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:2px;padding:3px 0;font-size:calc(12px * var(--d))}
+ #modal .farm-dialog .line{gap:3px}
+ #modal .farm-dialog .line strong{font-size:calc(12px * var(--d))}
+ #modal .farm-dialog .actions{display:flex;grid-column:1/-1;gap:calc(5px * var(--d));margin:0}
+ #modal .farm-dialog .actions button{font-size:calc(13px * var(--d));flex:1;height:calc(44px * var(--d));border-radius:calc(9px * var(--d));gap:3px}
+ #modal .farm-dialog .actions .mainact{font-size:calc(14px * var(--d));flex:1.25;order:3}
+ #modal .farm-dialog .scroll .slots{grid-auto-rows:calc(106px * var(--d))}
+ #modal .farm-dialog .fields input{flex:1 1 100%;font-size:calc(16px * var(--d));height:calc(37px * var(--d))}
+ #modal .farm-dialog .fields select{margin-left:auto}
+ #modal .farm-dialog .fields button,#modal .farm-dialog .fields select{height:calc(41px * var(--d));font-size:calc(13px * var(--d))}
+ #modal .farm-dialog .comparetitle,#modal .farm-dialog .summary{display:none}
+ #modal .farm-dialog .resident-detail .duo{grid-column:1/-1;grid-row:1/3;align-self:start;height:calc(64px * var(--d));padding:2px}
+ #modal .farm-dialog .duo>div{display:grid;grid-template-columns:42% 58%;grid-template-rows:1fr 1fr;font-size:calc(12px * var(--d));gap:1px;width:45%}
+ #modal .farm-dialog .duo .fish-art{grid-row:1/3;height:calc(46px * var(--d))}
+ #modal .farm-dialog .duo span{font-size:calc(11px * var(--d))}
+#modal .farm-dialog .notice{grid-column:1/-1;grid-row:2;font-size:calc(12px * var(--d));align-self:end;line-height:1.2}
+ #modal .farm-dialog .resident-detail .empty{grid-column:1/-1;grid-row:1/-1;gap:calc(6px * var(--d))}
+ #modal .farm-dialog .resident-detail .empty :is(img,.game-icon){max-height:calc(45px * var(--d))}
+ #modal .farm-dialog .goBack{font-size:calc(13px * var(--d))}
+ #modal .farm-dialog .resident-detail .notice.readout{display:block;line-height:1.3;font-size:calc(11px * var(--d));align-self:center}
+}
+@media (max-width:359px) {
+ #modal .farm-dialog .rod{top:3px;font-size:calc(11px * var(--d));gap:0}
+ #modal .farm-dialog .rod img,#modal .farm-dialog .collect .fert-sack,#modal .farm-dialog .rest .fert-sack{display:none}
+ #modal .farm-dialog .tab,#modal .farm-dialog .collect{padding:0 2px;font-size:calc(12px * var(--d))}
+ #modal .farm-dialog .resident-detail{grid-template-columns:calc(58px * var(--d)) minmax(0,1fr);gap:calc(5px * var(--d))}
+ #modal .farm-dialog .line,#modal .farm-dialog .line strong,#modal .farm-dialog .meta{font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .tile strong{font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .duo>div{grid-template-columns:37% 62%;font-size:calc(11px * var(--d))}
+ #modal .farm-dialog .actions .game-icon{display:none}
+}
+
+/* 窄屏保留操作区，极矮视口允许舱位单独滚动。 */
+@media (max-height:650px) {
+  #modal .farm-dialog .resident-case {overflow:auto;overscroll-behavior:contain}
+  #modal .farm-dialog .berths {min-height:calc(217px * var(--d))}
+  #modal .farm-dialog .scroll .empty {height:auto;min-height:100%;gap:.4em}
+  #modal .farm-dialog .scroll .empty img {display:none}
+}
+@media (max-width:700px) and (max-height:630px) {
+  #modal .farm-dialog .berths .tile {grid-template-columns:28% minmax(0,1fr);grid-template-rows:1fr 1fr;gap:0;padding:3px 1px 6px}
+  #modal .farm-dialog .berths .tile small {grid-column:1/-1;font-size:calc(10px * var(--d))}
+  #modal .farm-dialog .berths .tile .fish-art {grid-row:1}
+  #modal .farm-dialog .berths .tile strong {font-size:calc(11px * var(--d))}
+  #modal .farm-dialog .berths .tile .gem,#modal .farm-dialog .berths .tile:after {display:none}
+  #modal .farm-dialog .berths .tile.transparent:before {inset:0 60% 35% 0}
+  #modal .farm-dialog .berths .tile[aria-pressed=true] {background:#ffe391}
+}
+@media (min-width:701px), (min-width:560px) and (max-height:530px) {
+  html.light-note-mobile-rendering #modal #dialog.farm-dialog {width:min(67em,94vw)}
+}
+@media (min-width:560px) and (max-height:530px) {
+  #modal #dialog.farm-dialog,html.light-note-mobile-rendering #modal #dialog.farm-dialog {
+    height:calc(var(--manor-viewport-height) - 3em);max-height:none;padding:0 .65em .55em
+  }
+  #modal #dialog.farm-dialog .dialog-head {font-size:.8em;height:2.9em}
+  #modal #dialog.farm-dialog .dialog-body {gap:.48em}
+  #modal .farm-dialog .resident-main {grid-template-columns:1.38fr 1fr;gap:.45em}
+  #modal .farm-dialog .resident-detail {padding:.46em;gap:.28em;overflow:auto}
+  #modal .farm-dialog .resident-case {padding:.2em .45em .5em}
+  #modal .farm-dialog .berths {grid-template-rows:1.5em 2.1fr 1.5em 1fr;min-height:calc(195px * var(--d));gap:.22em}
+  #modal .farm-dialog .bar {font-size:.92em}
+  #modal .farm-dialog .bar small {font-size:.8em}
+  #modal .farm-dialog .slots {gap:.35em}
+  #modal .farm-dialog .tools .wood {font-size:.91em;height:2.7em}
+  #modal .farm-dialog .wood {padding:0 .32em}
+  #modal .farm-dialog .headline {font-size:1.05em}
+  #modal .farm-dialog .facts {gap:0}
+  #modal .farm-dialog .actions {display:flex;gap:.35em}
+  #modal .farm-dialog .actions button {height:calc(37px * var(--d));font-size:calc(12px * var(--d));flex:1;gap:.15em}
+  #modal .farm-dialog .actions .mainact {order:3;flex:1.28}
+  #modal .farm-dialog .summary,#modal .farm-dialog .comparetitle,#modal .farm-dialog .medal {display:none}
+  #modal .farm-dialog .duo {padding:.22em}
+  #modal .farm-dialog .duo>div,#modal .farm-dialog .readout {gap:1px}
+  #modal .farm-dialog .readout {padding:.2em}
+  #modal .farm-dialog .notice {line-height:1.35}
+  #modal .farm-dialog .hero {min-height:3.4em}
+  #modal .farm-dialog .duo {min-height:5.8em}
+  #modal .farm-dialog .hole {flex-direction:row;gap:.15em}
+}
+@media (min-width:701px) and (max-height:530px) {
+  #modal .farm-dialog .berths .tile {grid-template-columns:34% minmax(0,1fr);grid-template-rows:1fr 1fr;gap:0;padding:3px 2px 6px}
+  #modal .farm-dialog .berths .tile .fish-art {grid-row:1/3}
+  #modal .farm-dialog .berths .tile.transparent:before {inset:0 60% 0 0}
+  #modal .farm-dialog .berths .tile .gem,#modal .farm-dialog .berths .tile:after {display:none}
+}

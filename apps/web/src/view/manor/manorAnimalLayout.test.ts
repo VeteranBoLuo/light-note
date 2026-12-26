@@ -40,6 +40,7 @@ function fixture() {
   };
   context.GardenHabitat = runInNewContext(`${read('garden-habitat.js')};GardenHabitat`, context);
   context.GardenAnimalPose = runInNewContext(`${read('garden-animal-pose.js')};GardenAnimalPose`, context);
+  context.GardenAnimalSkin = runInNewContext(`${read('garden-animal-skin.js')};GardenAnimalSkin`, context);
   const critters = runInNewContext(`${read('garden-critters.js')};GardenCritters`, context);
   critters.mount(scene);
   const tick = (time: number) => nextFrame(time);
@@ -170,4 +171,50 @@ it('昆虫互动途中重排也保留当前轨迹，不跳回随机停靠点', (
   expect(after.x).toBeCloseTo(before.x);
   expect(after.y).toBeCloseTo(before.y + 160);
   c.companions.unmount();
+});
+
+it('兔子共用贴图，分帧准备的网格与一次生成一致，切区后不再挂载', async () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0, time = 0;
+  const draw = vi.fn();
+  const pixels = new Uint8ClampedArray(384 * 192 * 4);
+  pixels.fill(255, 384 * 40 * 4, 384 * 155 * 4);
+  const skin = runInNewContext(`${read('garden-animal-skin.js')};GardenAnimalSkin`, {
+    document: { createElement: () => ({ getContext: () => ({ drawImage: draw, getImageData: () => ({ data: pixels }) }) }) },
+    Image: class { naturalWidth = 384; naturalHeight = 192; decode() { return Promise.resolve(); } },
+    requestAnimationFrame: (fn: FrameRequestCallback) => { frames.set(++id, fn); return id; },
+    cancelAnimationFrame: (key: number) => frames.delete(key),
+    performance: { now: () => time += 5 },
+  });
+  const three = {
+    Group: class { add() {} },
+    Texture: class { constructor(public image: unknown) {} },
+    BufferGeometry: class { setAttribute() {} setIndex() {} },
+    BufferAttribute: class {}, MeshBasicMaterial: class {}, Mesh: class {},
+  };
+  const next = () => {
+    const [key, fn] = [...frames][0];
+    frames.delete(key);
+    fn(time);
+  };
+  const sprite = skin.rabbitFrame();
+  const cancelled = skin.build('rabbit', three);
+  await Promise.resolve();
+  next();
+  cancelled.dead = true;
+  cancelled.cancelPreparation();
+  expect(frames.size).toBe(0);
+  expect(cancelled.ready).toBe(false);
+  const model = skin.build('rabbit', three);
+  await Promise.resolve();
+  next();
+  expect(model.ready).toBe(false);
+  for (let i = 0; i < 50 && frames.size; i++) next();
+  expect(model.ready).toBe(true);
+  expect(model.texture.image).toBe(sprite);
+  expect(draw.mock.calls.every(([image]) => image === sprite)).toBe(true);
+  const reference = skin.surface(pixels, 384, 192, 'rabbit');
+  expect(model.data.index).toEqual(reference.index);
+  expect(model.data.positions).toEqual(reference.positions);
+  expect(model.data.uv).toEqual(reference.uv);
 });

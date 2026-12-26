@@ -1,3 +1,4 @@
+import { migrateManorV8 } from './manorV8Migration.js';
 import { describe, expect, it } from 'vitest';
 import { createManor, executeManorCommand, projectManor, manorModel as M, MANOR_SPECIES as F, MANOR_VERSION } from './manor.js';
 
@@ -6,6 +7,7 @@ const context = (extra = {}) => ({
   calendar: { dayKey: '20261024', weekKey: '202643', utcOffsetMinutes: 480 },
   dailyDone: [false, false, false], random: () => 0, ...extra,
 });
+const upgraded = s => migrateManorV8(s, context().now.getTime());
 const command = (s, action, args = [], ctx = context({ points: s.wallet })) => executeManorCommand(s, { action, args }, ctx);
 const adopted = () => command(createManor(context()), 'adopt').state;
 
@@ -154,7 +156,7 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     s.version = 'knowledge-manor-v6';
     s.water = 27;
     Object.assign(s.plots[0], { crop: 'tomato', planted: s.now, watered: s.now, done: 1, next: s.now + 5.1, accel: 0.9, wateredRound: 1 });
-    const projected = projectManor(s, context());
+    const projected = projectManor(upgraded(s), context());
     expect(projected).toMatchObject({ version: MANOR_VERSION, water: 27 });
     expect(projected.plots[0]).toEqual(s.plots[0]);
     expect(M.quoteRegrowthWater(projected, 0)).toBe(0);
@@ -164,6 +166,27 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     const next = command(projected, 'harvest', [[0]]).state;
     expect(command(next, 'waterRegrowth', [[0]]).state.plots[0].accel).toBe(0);
     expect(s.version).toBe('knowledge-manor-v6');
+  });
+
+  it('复收补水叠加施肥后，成熟前一毫秒不可收，到期只收一次', () => {
+    const start = context().now.getTime() + (4 * 60 + 12) * 60000;
+    const at = ms => context({ now: new Date(ms) });
+    const s = projectManor(adopted(), at(start));
+    s.fertilizers.eco = 6;
+    Object.assign(s.plots[0], { crop: 'strawberry', planted: s.now, watered: s.now, done: 1, next: s.now + 12 });
+    const watered = command(s, 'waterRegrowth', [[0]], at(start)).state;
+    const fed = command(watered, 'fertilize', [0, 'eco', 6], at(start)).state;
+    const deadline = start + (4 * 60 + 12) * 60000;
+    const early = command(fed, 'harvest', [[0]], at(deadline - 1));
+    expect(early.result).toEqual([]);
+    expect(M.remaining(early.state, 0)).toBeGreaterThan(0);
+    const ripe = projectManor(early.state, at(deadline));
+    expect(M.plotState(ripe, 0)).toBe('ripe');
+    expect(M.remaining(ripe, 0)).toBe(0);
+    expect(M.progress(ripe, 0)).toBe(1);
+    const picked = command(ripe, 'harvest', [[0]], at(deadline));
+    expect(picked.result).toHaveLength(1);
+    expect(command(picked.state, 'harvest', [[0]], at(deadline)).result).toEqual([]);
   });
 
   it('临近成熟时只结算实际缩短的时间，成熟后再点不会扣水', () => {
@@ -259,18 +282,18 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     const ctx=context({dailyDone:[true,true,true]});
     const full=adopted();full.version='knowledge-manor-v3';full.water=0;full.dailyWaterClaims=[5,5,5];full.dailyWaterBonusClaimed=5;
     const before=structuredClone(full);
-    expect(projectManor(full,ctx)).toMatchObject({version:MANOR_VERSION,dailyWaterClaims:[5,5,5],dailyWaterBonusClaimed:5});
+    expect(projectManor(upgraded(full),ctx)).toMatchObject({version:MANOR_VERSION,dailyWaterClaims:[5,5,5],dailyWaterBonusClaimed:5});
     expect(full).toEqual(before);
-    expect(command(full,'claimAllDailyWater',[],ctx).result).toBeNull();
+    expect(command(upgraded(full),'claimAllDailyWater',[],ctx).result).toBeNull();
     const partial=adopted();partial.version='knowledge-manor-v3';partial.water=0;partial.dailyWaterClaims=[5,5,5];partial.dailyWaterBonusClaimed=0;
-    expect(command(partial,'claimAllDailyWater',[],ctx).result).toEqual({water:5,pending:0});
+    expect(command(upgraded(partial),'claimAllDailyWater',[],ctx).result).toEqual({water:5,pending:0});
     const two=adopted();two.version='knowledge-manor-v3';two.water=0;two.dailyWaterClaims=[5,5,0];
-    expect(command(two,'claimAllDailyWater',[],context({dailyDone:[true,true,false]})).result).toEqual({water:5,pending:0});
+    expect(command(upgraded(two),'claimAllDailyWater',[],context({dailyDone:[true,true,false]})).result).toEqual({water:5,pending:0});
   });
   it('下调以后保留 v5 已领的 25 滴和库存，并按新额度结算后续日期', () => {
     const old = { ...adopted(), version: 'knowledge-manor-v5', water: 25, dailyWaterClaims: [25, 0, 0] };
     const dailyDone = [true, true, true];
-    const sameDay = command(old, 'claimAllDailyWater', [], context({ dailyDone }));
+    const sameDay = command(upgraded(old), 'claimAllDailyWater', [], context({ dailyDone }));
     expect(sameDay.result).toBeNull();
     expect(sameDay.state).toMatchObject({ version: MANOR_VERSION, water: 25, dailyWaterClaims: [25, 0, 0] });
     const nextDay = command(sameDay.state, 'claimAllDailyWater', [], context({
@@ -283,15 +306,15 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     const old=adopted();old.version='knowledge-manor-v2';old.water=45;
     old.dailyWaterClaims=[5,5,5];old.emptyCastStreak=3;delete old.dailyWaterBonusClaimed;
     const before=structuredClone(old),ctx=context({dailyDone:[true,true,true]});
-    const projected=projectManor(old,ctx);
+    const projected=projectManor(upgraded(old),ctx);
     expect(old).toEqual(before);
     expect(projected).toMatchObject({version:MANOR_VERSION,water:45,dailyWaterClaims:[5,5,5],dailyWaterBonusClaimed:0,emptyCastStreak:3});
-    const result=command(old,'claimAllDailyWater',[],ctx);
+    const result=command(upgraded(old),'claimAllDailyWater',[],ctx);
     expect(result.result).toEqual({water:5,pending:0});
     expect(result.state).toMatchObject({water:50,seeds:old.seeds,emptyCastStreak:3});
     expect(command(result.state,'claimAllDailyWater',[],ctx).result).toBeNull();
     const cast={...old,casting:true,castPending:true,castPity:4,castSource:'free',castId:'v2-cast'};
-    expect(projectManor(cast,ctx)).toMatchObject({castPity:4,castId:'v2-cast',emptyCastStreak:3});
+    expect(projectManor(upgraded(cast),ctx)).toMatchObject({castPity:4,castId:'v2-cast',emptyCastStreak:3});
   });
   it('任务水滴随账号日期重置，切换时区回旧日期也不能重复领取', () => {
     const a=context({now:new Date('2026-10-24T12:00:00Z'),dailyDone:[true,true,true],
@@ -415,8 +438,8 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     old.dailyUsage = {
       '20261025': {freeUsed:0,waterClaims:[0,0,0],pollinated:true},
     };
-    expect(M.beehiveStatus(projectManor(old,today))).toMatchObject({pollinationsUsed:1,pollinationsRemaining:1});
-    expect(M.beehiveStatus(projectManor(old,tomorrow))).toMatchObject({pollinationsUsed:1,pollinationsRemaining:1});
+    expect(M.beehiveStatus(projectManor(upgraded(old),today))).toMatchObject({pollinationsUsed:1,pollinationsRemaining:1});
+    expect(M.beehiveStatus(projectManor(upgraded(old),tomorrow))).toMatchObject({pollinationsUsed:1,pollinationsRemaining:1});
     expect(old.beehive).not.toHaveProperty('pollinationsUsed');
   });
   it('首钓、每日三次、25%命中及稀有度沿用原规则；强制物种入口不开放', () => {
@@ -437,9 +460,9 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     }
     expect(s).toEqual(before);
   });
-  it('111 种水族、22 种作物及设备定价保持确认版本', () => {
+  it('111 种水族、32 种作物及设备定价保持确认版本', () => {
     expect(Object.keys(F)).toHaveLength(111);
-    expect(Object.keys(M.CROPS)).toHaveLength(22);
+    expect(Object.keys(M.CROPS)).toHaveLength(32);
     expect(M.FACILITIES.workshop.cost).toBe(180);
     expect(M.FACILITIES.beehive.cost).toBe(160);
     expect(M.RULES.purifierLevels.map(p => p.cost)).toEqual([240, 180, 360]);
@@ -448,8 +471,8 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
 
 describe('新增作物沿用服务端购买、生长、续收和积分结算', () => {
   it.each([
-    ['pea',3,8,2],['potato',5,20,3],['cucumber',7,52,6],['rosemary',9,72,4],
-    ['watermelon',11,36,5],['grape',16,100,12],['tea',20,168,18],
+    ['pea',3,8,2],['potato',5,18,3],['cucumber',7,36,6],['rosemary',9,42,4],
+    ['watermelon',11,36,5],['grape',16,80,12],['tea',20,144,18],
   ])('%s 从购买到完整收获出售，刷新不换种、不跳过生长，净收益符合定位', (key, unlock, totalHours, net) => {
     let s=adopted(),hours=0;
     const start=context().now.getTime();
@@ -557,15 +580,15 @@ describe('庄园 v2 保底、花粉与旧存档兼容', () => {
     const again=cast(s,'bait',tomorrow);
     expect(again.result.fish).toBeNull();expect(again.state.emptyCastStreak).toBe(1);
   });
-  it('旧存档只读投影升级，资产保留；旧进行中的一竿不计新保底', () => {
+  it('旧存档独立升级，资产保留；旧进行中的一竿不计新保底', () => {
     const old=adopted();old.version='knowledge-manor-v1';delete old.emptyCastStreak;
     old.firstCastDone=true;old.seeds.radish=9;old.rewards['daily-pack:20261024']=old.now;
     old.beehive={purchasedAt:0,pollen:2,lastPollinatedDay:null};
-    const before=structuredClone(old),projected=projectManor(old,context());
+    const before=structuredClone(old),projected=projectManor(upgraded(old),context());
     expect(projected).toMatchObject({version:MANOR_VERSION,emptyCastStreak:0,seeds:{radish:9},beehive:{pollen:2}});
     expect(old).toEqual(before);
     old.casting=true;old.castPending=true;old.castSource='free';old.castId='old-cast';
-    const result=command(old,'resolveCast',['old-cast'],context({random:()=>.999}));
+    const result=command(upgraded(old),'resolveCast',['old-cast'],context({random:()=>.999}));
     expect(result.result.fish).toBeNull();expect(result.state.emptyCastStreak).toBe(0);
     const modern=cast(result.state);
     expect(modern.result.fish).toBeNull();expect(modern.state.emptyCastStreak).toBe(1);

@@ -75,6 +75,7 @@
   },
   "devDependencies": {
     "@iconify/vue": "^4.1.2",
+    "@napi-rs/canvas": "0.1.100",
     "@types/chrome": "0.2.7",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^22.13.10",

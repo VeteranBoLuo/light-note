@@ -4,7 +4,7 @@ const FarmFacilities = (() => {
   const keys = ["workshop", "beehive", "composter"];
   let workshopPane = "manual",workshopOrigin = "scene",basicRecipe = "corn",basicCount = 1;
   let recipe = "fruit",batch = 1,flower = "lavender",target = null,pendingBuild = null,
-    upgradeSession = null,upgradeLevel = null,selectedMaterials = [],pendingUpgrade = null,pendingCompostUpgrade = null,detailOrigin = "scene";
+    pendingUpgrade = null,pendingCompostUpgrade = null,detailOrigin = "scene";
   const config = (key) => M.FACILITIES[key];
   const img = (file, cls = "") => `<img class="${cls}" src="${BASE}${file}" alt="" draggable="false">`;
   function compostArt(phase="idle",level=1) {
@@ -18,6 +18,7 @@ const FarmFacilities = (() => {
     if (key === "beehive" && file === "hive-states-r53.webp") return `<span class="r18-sprite hive-native-art" data-frame="${sealed ? 1 : 0}" aria-hidden="true">${sealed ? img(file, "hive-sealed-img") : img("hive-built-r33.webp", "hive-built-img")}</span>`;
     return `<span class="r18-sprite${file === "workshop-states-r53.webp" ? " workshop-native-art" : ""}" data-frame="${sealed ? 1 : 0}" aria-hidden="true">${img(file)}</span>`;
   }
+  const hiveArt = () => art("beehive", false, 1, "hive-states-r53.webp");
   // Scene-only crops preserve the approved mobile viewing angle; dialogs keep their catalog art.
   function nativeSceneArt(key, sealed = false) {
     const piece = FarmStage.cal().nativePieces?.[key];if (!piece) return "";
@@ -98,54 +99,123 @@ const FarmFacilities = (() => {
     if (!state[key] && FarmStage.cal().nativePieces?.[key]) {
       const preview = new Image();preview.decoding = "async";preview.src = `${BASE}mobile-machines-built-r48.webp`;
     }
-    if (key === "workshop") {workshopOrigin = origin;workshopPane = M.workshopStatus(state).phase === "idle" || !state.workshop ? "manual" : "targeted";}
-    if (!state[key] || key === "purifier") return detailDialog(key, origin);
-    if (key === "workshop") workshopDialog();else if(key==="composter")composterDialog(origin);else beehiveDialog();
+    if (key === "workshop") return enterWorkshop(origin);
+    if (!state[key]) return detailDialog(key,origin);
+    detailOrigin=origin;
+    if (key==="purifier") return purifierDialog(null,origin);
+    if(key==="composter")composterDialog(origin);else beehiveDialog();
+  }
+  // 设施沿用工坊外框，只展示当前模型，不模拟在庄园里的位置。
+  const cap = title => `<h3 class="caption">${title}</h3>`;
+  const facts = rows => `<dl class="machine-facts">${rows.map(([icon,k,v]) => `<div><dt>${FarmArt.ui(icon)}${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  const go = (action,label,icon,disabled=false,attrs="") => `<button type="button" class="go" data-action="${action}" ${attrs} ${disabled?"disabled":""}>${FarmArt.ui(icon)}<strong>${label}</strong></button>`;
+  const withBack = (html,action="machine-home") => `<div class="machine-actions"><button type="button" data-action="${action}">返回</button>${html}</div>`;
+  function studio(key, level, rail, sheet, family) {
+    const sealed = !level;
+    const model = key === "purifier" ? purifierArt(level) : key === "composter" ? compostArt(sealed?"sealed":"idle",level)
+      : sealed ? art("beehive",true,1,"hive-states-r53.webp") : hiveArt();
+    const scrollTop = $("#dialog").dataset.family === family ? $("#dialog .machine-options")?.scrollTop : 0;
+    const picture = `<div class="vista" aria-hidden="true"><div class="machine">${model}</div></div>`;
+    showDialog(key==="purifier"?"海水过滤器":config(key).name,"",
+      `<div class="inner"><section class="studio ${sealed?"sealed":""}">${picture}${rail}</section>
+      <section class="paper"><div class="sheet">${sheet}</div></section></div>`,"",false,family);
+    const dialog = $("#dialog");
+    dialog.classList.add("workshop-dialog","machine-dialog");
+    dialog.dataset.facility = key;
+    const options = dialog.querySelector(".machine-options");
+    if (options && scrollTop) options.scrollTop = scrollTop;
+    const header = dialog.querySelector(".dialog-head");
+    header.querySelector(".info")?.remove();
+    if (family==="facility-detail-dialog" && detailOrigin==="shop" && (!state[key] || key==="composter")) {
+      header.insertAdjacentHTML("beforeend",`<button type="button" class="info" aria-label="返回商店" data-action="facility-shop">${FarmArt.ui("back")}<span>返回商店</span></button>`);
+    } else if (state[key] && key!=="composter") {
+      const info = family === "facility-detail-dialog";
+      const text = info ? "返回设施" : "设施详情";
+      header.insertAdjacentHTML("beforeend",`<button type="button" class="info" aria-label="${text}" data-action="${info?"machine-home":"machine-info"}">${FarmArt.ui(info?"back":"receipt")}<span>${text}</span></button>`);
+    }
+    return dialog;
+  }
+  function tiers(selected) {
+    return `<h4 class="machine-ribbon">过滤器等级</h4><div class="rail">${R.purifierLevels.map(t =>
+      `<button type="button" class="choice" data-action="purifier-tier" data-tier="${t.level}" aria-pressed="${selected===t.level}">
+       <span class="item">${purifierArt(t.level)}</span><strong>Lv.${t.level}</strong><small>${t.water} 滴 / 日</small></button>`).join("")}</div>`;
+  }
+  function pollenRail(b, refill) {
+    return `<div class="nectar"><div>${FarmArt.ui("pollen")}花粉仓<b>${b.pollen} / ${b.capacity} 份</b></div>
+      ${pollenCells(b.pollen,b.capacity)}
+      <button type="button" data-action="${refill?"hive-back":"hive-refill"}" ${!refill&&b.pollen>=b.capacity?"disabled":""}>
+      ${refill?FarmArt.ui("back")+"返回授粉":b.pollen>=b.capacity?"花粉仓已满":FarmArt.icon("lavender")+"补充花粉"}</button></div>`;
+  }
+  function facilityYields(water) {
+    const entries = water
+      ? R.purifierLevels.map(t=>[purifierArt(t.level), `Lv.${t.level}`, `${t.water} 滴`])
+      : Object.entries(M.FACILITY_RULES.flowerPollen).map(([key,n])=>[FarmArt.icon(key), M.CROPS[key].name, `${n} 份`]);
+    const title = water ? "每日产水" : "每束可补充的花粉";
+    return `<div class="facility-yields"><h4>${title}</h4>
+      <div>${entries.map(([art,name,amount])=>`<div class="yield-item">
+        <span class="item">${art}</span><strong>${name}</strong>
+        <small>${FarmArt.ui(water?"water":"pollen")}${amount}</small>
+      </div>`).join("")}</div></div>`;
   }
   function detailDialog(key, origin = detailOrigin) {
-    if (![...keys, "purifier"].includes(key)) return;
+    if (![...keys,"purifier"].includes(key)) return;
     detailOrigin = origin;
-    if(key==="composter")return composterDialog(origin);
-    if (key === "workshop" && !state.workshop) return lockedWorkshopDialog(origin);
-    const water = key === "purifier",p = water ? M.purifierStatus(state) : null,owned = water ? p.owned : !!state[key];
-    const def = water ? { name: "海水过滤器", cost: R.purifierCost, gardenLevel: 8 } : config(key);
-    const rows = key === "workshop" ? [["clock", "制作时间", "2 小时 / 批"], ["crate", "每批产出", "1–3 份"], ["coin", "建造价格", `${def.cost} 积分`], ["build", "建造限制", "限建 1 台"]] : key === "beehive" ? [["pollen", "每日授粉", `${M.FACILITY_RULES.pollinationDailyLimit} 次 / 天`], ["crate", "花粉容量", "最多 6 份"], ["coin", "建造价格", `${def.cost} 积分`], ["sprout", "收获加成", "下一轮 +1 份"]] : [["water", "每日产水", `${p.daily || 6} 滴`], ["coin", "建造价格", `${def.cost} 积分`], ["build", "建造限制", "限建 1 台"]];
-    const full = water && owned && p.ready > 0 && state.water >= R.waterCap;
-    const explanation = key === "workshop" ? "作物 + 普通鱼饵，研制定向鱼饵。" : key === "beehive" ? "花束补充花粉，让下一轮多收一份。" : full ? "水桶已满，先浇水腾出空间。当日余量会留在海水过滤器中。" : "每日多一份清水，点击收进水桶。";
-    const recipes = key === "workshop" ? `<section class="facility-recipe-panel"><h4>可研制的定向鱼饵</h4>${["fruit", "herb"].map((k) => `<div class="detail-recipe"><span>${FarmArt.icon(M.BAIT_RECIPES[k].crop)}<small>${M.CROPS[M.BAIT_RECIPES[k].crop].name}</small></span><b>＋</b><span>${FarmArt.ui("bait")}<small>普通鱼饵</small></span><b>→</b><span>${baitArt(k)}<small>${M.BAIT_RECIPES[k].name}</small></span></div>`).join("")}</section>` : key === "beehive" ? `<section class="facility-recipe-panel"><h4>花束变花粉</h4><div class="detail-recipe">${FarmArt.icon("lavender")}<b>→</b>${FarmArt.ui("pollen")}<span>花粉仓 ${owned ? M.beehiveStatus(state).pollen : 0}/6</span></div>${pollenTray(owned ? M.beehiveStatus(state).pollen : 0)}</section>` : `<section class="facility-recipe-panel"><h4>升级后，每日更多清水</h4><div class="purifier-tier-row">${R.purifierLevels.map((tier, i) => `<div class="${p.level === i + 1 ? "current" : ""}">${purifierArt(i + 1)}<b>Lv.${i + 1}</b><span>${FarmArt.ui("water")}${tier.water} 滴 / 日</span></div>`).join("")}</div></section>`;
-    let primary = owned ? water && (!p.ready || full) ? "" : `<button class="button primary" data-action="${water ? "purifier-focus" : "facility-open"}" data-origin="${origin}" data-facility="${key}">${water ? "去收水" : "使用设施"}</button>` : origin === "scene" ? '<button class="button primary" data-action="facility-shop">前往商店</button>' : `<button class="button primary" data-action="${water ? "buy-purifier" : "facility-build"}" data-facility="${key}" ${M.level(state) < def.gardenLevel || state.wallet < def.cost ? "disabled" : ""}>建造 · ${def.cost} 积分</button>`;
-    if (water && owned && R.purifierLevels[p.level]) primary += '<button class="button" data-action="purifier-upgrade">查看升级</button>';
-    const stateLabel = owned ? water ? `Lv.${p.level} · ${p.remaining ? `还需 ${craftClock(p.remaining)}` : p.ready ? `${p.ready} 滴待领${full ? " · 水桶已满" : ""}` : "今日已领完"}` : "已建成" : `待建造 · Lv.${def.gardenLevel} 解锁`;
-    showDialog("设施详情", "", `<h3 class="facility-detail-name">${def.name}</h3><div class="facility-detail-overview"><div class="facility-detail-hero"><div class="facility-detail-art">${water ? purifierArt(p.level) : art(key, !owned)}</div><span class="facility-detail-state">${FarmArt.ui(owned ? "house" : "lock")}${stateLabel}</span></div><div><p class="facility-detail-description">${explanation}</p><dl class="facility-detail-facts">${rows.map(([icon, label, value]) => `<div><dt>${FarmArt.ui(icon)}${label}</dt><dd>${value}</dd></div>`).join("")}</dl>${recipes}</div></div>${key === "workshop" ? `<div class="manual-entry">${FarmArt.ui("bait")}<span><b>基础鱼饵也在这里手作</b><small>玉米 / 彩虹玉米 1:1 换鱼饵 · 免费即时，无需建造</small></span><button class="tile-btn primary" data-action="manual-open" data-origin="${origin}">手工制作</button></div>` : ""}`,
-    `${origin === "workshop" ? '<button class="button" data-action="workshop-resume">返回工坊</button>' : origin === "scene" ? '<button class="button" data-action="close">返回庄园</button>' : '<button class="button" data-action="facility-shop">返回商店</button>'}${origin === "workshop" && owned ? "" : primary}`, false, "facility-detail-dialog");
-    $("#dialog").dataset.facility = key;
+    if (key==="composter") return composterDialog(origin);
+    if (key==="workshop") return enterWorkshop(origin,null,state.workshop?"shop":null);
+    const water = key==="purifier", owned = !!state[key], p = M.purifierStatus(state);
+    const def = water ? R.purifierLevels[0] : config(key), cost = water ? R.purifierCost : def.cost;
+    const level = water ? p.level : Number(owned), unlocked = M.level(state)>=def.gardenLevel;
+    const rows = water ? [["water","每日产水",`${p.daily || def.water} 滴`],["clock","首批等待","24 小时"]] :
+      [["pollen","花粉容量",`${M.FACILITY_RULES.pollenCapacity} 份`],["sprout","每日授粉",`${M.FACILITY_RULES.pollinationDailyLimit} 次`]];
+    rows.push(["coin","建造费用",`${cost} 积分`],["house","建造条件",`Lv.${def.gardenLevel} · 限建 1 台`]);
+    const hint = water ? "每天产出清水，收取后存入水桶。" : "给生长中的作物授粉，下一轮多收 1 份。";
+    const action = owned ? go("machine-home","返回设施","back") : origin==="scene" ? go("facility-shop","前往商店","house") :
+      go(water?"buy-purifier":"facility-build",`建造 · ${cost} 积分`,"build",!unlocked||state.wallet<cost,`data-facility="${key}"`);
+    const rail = owned ? (water ? tiers(level) : pollenRail(M.beehiveStatus(state),false))
+      : facilityYields(water);
+    studio(key,level,rail,cap(owned?"设施详情":unlocked?"等待建造":"设施未解锁")+facts(rows)+
+      `<p>${hint}</p>${!owned&&!unlocked?`<p>当前 Lv.${M.level(state)}，升至 Lv.${def.gardenLevel} 可建造。</p>`:!owned&&state.wallet<cost?`<p>还差 ${cost-state.wallet} 积分</p>`:""}${action}`,"facility-detail-dialog");
   }
+  function purifierDialog(level, origin=detailOrigin) {
+    detailOrigin=origin;
+    const p=M.purifierStatus(state);
+    if (!p.owned) return detailDialog("purifier",origin);
+    const tier=R.purifierLevels[(level||p.level)-1];
+    if (!tier) return;
+    pendingUpgrade=null;
+    let sheet;
+    if (tier.level===p.level) {
+      const amount=Math.min(p.ready,R.waterCap-state.water);
+      const text=p.remaining?`首批还需 ${craftClock(p.remaining)}`:p.ready?`${p.ready} 滴待领`:"今日已收完";
+      const drops=Array.from({length:p.daily},(_,i)=>FarmArt.ui("water",i<p.ready?"":"spent")).join("");
+      sheet=cap("今日清水")+`<div class="water-prize">${toolSprite("water")}</div><strong class="water-label">${text}</strong>
+        <div class="water-drops">${drops}</div><div class="bucket"><span>水桶库存</span><b>${state.water} / ${R.waterCap} 滴</b>
+        <progress max="${R.waterCap}" value="${state.water}" aria-label="水桶库存"></progress></div>`+
+        (amount?go("machine-collect",`收取 ${amount} 滴清水`,"water"):p.ready?go("facility-focus","水桶已满 · 去浇水","sprout",false,'data-facility="garden"'):
+        R.purifierLevels[p.level]?go("purifier-tier","查看升级","build",false,`data-tier="${p.level+1}"`):go("close","回到庄园","back"));
+    } else if (tier.level<p.level) {
+      sheet=cap(`Lv.${tier.level} · 已建成`)+`<p>当时每日产水 ${tier.water} 滴，当前每日 ${p.daily} 滴。</p>`+go("machine-home","返回当前等级","back");
+    } else {
+      const next=tier.level===p.level+1, locked=M.level(state)<tier.gardenLevel;
+      sheet=cap(`升级至 Lv.${tier.level}`)+facts([["water","每日产水",`${p.daily} → ${tier.water} 滴`],["house","庄园等级",`Lv.${M.level(state)} / Lv.${tier.gardenLevel}`],
+        ["fish","海水底栖水族",`${tier.material.quality} × ${tier.material.count}`],["coin","升级消耗",`${tier.cost} 积分`]])+
+        `<p>${!next?`请先升至 Lv.${p.level+1}`:locked?`庄园升至 Lv.${tier.gardenLevel} 后可以升级`:"从待养区选择材料，可混合不同种类。"}</p>`+
+        withBack(next?go("purifier-upgrade",locked?"等级不足":"选择升级材料","build",locked):
+          go("purifier-tier","查看下一级","build",false,`data-tier="${p.level+1}"`));
+    }
+    const dialog=studio("purifier",p.level,tiers(tier.level),sheet,"purifier-dialog");
+    dialog.dataset.tier=tier.level;
+    dialog.dataset.waterState=waterSignature(p);
+  }
+  const waterSignature = p => [p.level,p.ready,Math.ceil(p.remaining*60),state.water].join("|");
   function focusSite(key) {
     closeDialog(false);
     if (typeof setManorArea === "function") setManorArea(key === "workshop" ? "bay" : "garden");
     document.getElementById(`${key}Spot`)?.focus({ preventScroll: true });
   }
   function cards() {
-    const gardenLevel = M.level(state);
-    const card = ({ key, def = config(key), owned, level, illustration, metric, description, status, ready, progress, primary }) => {
-      const badge = owned ? level ? `Lv.${level}` : "已建成" : gardenLevel < def.gardenLevel ? `Lv.${def.gardenLevel} 解锁` : "待建造";
-      const tone = owned ? level ? " tier" : " built" : "";
-      const meter = progress ? `<span class="facility-card-progress" aria-hidden="true"><i style="width:${Math.min(progress[0] / progress[1], 1) * 100}%"></i></span>` : "";
-      return `<article class="game-facility-card" data-facility-card="${key}">
-        <div class="facility-card-copy">
-          <header><h3>${def.name}</h3><span class="facility-card-badge${tone}">${owned && !level ? '<span aria-hidden="true">✓</span> ' : ""}${badge}</span></header>
-          <strong class="facility-card-metric">${metric}</strong>
-          <p>${description}</p>
-          ${owned && status ? `<div class="facility-card-status${ready ? " ready" : ""}"><span>${status}</span>${meter}</div>` : ""}
-        </div>
-        <div class="facility-card-art" aria-hidden="true">${illustration}</div>
-        <div class="facility-card-actions">
-          ${owned ? primary : `<span class="facility-card-price">${FarmArt.ui("coin")}<b>${def.cost}</b> 积分</span>`}
-          <button type="button" class="tile-btn facility-details" data-action="facility-detail" data-facility="${key}" data-origin="shop">设施详情</button>
-        </div>
-      </article>`;
-    };
-    const use = (key, text) => `<button type="button" class="tile-btn primary" data-action="facility-open" data-origin="shop" data-facility="${key}">${text}</button>`;
+    const card = ({ key, def = config(key), ...data }) => ({ key, def, ...data });
+    const use = (key, text) => `<button type="button" class="wood main" data-action="facility-open" data-origin="shop" data-facility="${key}">${text}</button>`;
     const workshop = M.workshopStatus(state);
     const hive = M.beehiveStatus(state);
     const compost = M.composterStatus(state);
@@ -164,17 +234,17 @@ const FarmFacilities = (() => {
         ready: workshop.phase === "ready", primary: use("workshop", "使用工坊"),
       }),
       card({
-        key: "beehive", owned: hive.owned, illustration: art("beehive", false, 1, "hive-states-r53.webp"),
+        key: "beehive", owned: hive.owned, illustration: hiveArt(),
         metric: `每天可授粉 ${pollinationDailyLimit} 次`, description: "每株一次，下一轮多收 1 份",
         status: `花粉 ${hive.pollen} / ${hive.capacity} 份${hive.pollinationsRemaining ? "" : " · 今日授粉已用完"}`,
-        progress: [hive.pollen, hive.capacity], primary: use("beehive", "使用蜂箱"),
+        primary: use("beehive", "使用蜂箱"),
       }),
       card({
         key: "composter", owned: compost.owned, level: compost.level, illustration: compostArt("idle", compost.level),
         metric: `${fertilizer.name} · −${fertilizer.hours} 小时`,
         description: `${residuePerBatch} 份残枝换 1 份 · ${compostLevels[compost.level] ? "可升级肥料品质" : "已达最高品质"}`,
         status: compost.stock ? `${compost.stock} 份肥料可领` : compost.remaining ? `还需 ${craftClock(compost.remaining)}` : `残枝 ${compost.residue} / ${residuePerBatch} 份`,
-        ready: !!compost.stock, progress: compost.phase === "idle" ? [compost.residue, residuePerBatch] : null,
+        ready: !!compost.stock,
         primary: use("composter", "使用堆肥箱"),
       }),
       card({
@@ -185,243 +255,370 @@ const FarmFacilities = (() => {
         status: water.remaining ? `首次产水还需 ${craftClock(water.remaining)}`
           : water.ready ? `${water.ready} 滴待领${canCollectWater ? "" : " · 水桶已满"}` : "今日清水已领完",
         ready: canCollectWater,
-        primary: `<button type="button" class="tile-btn primary" data-action="purifier-focus">${canCollectWater ? "去收水" : "查看产水"}</button>`,
+        primary: `<button type="button" class="wood main" data-action="facility-open" data-origin="shop" data-facility="purifier">${canCollectWater ? "去收水" : "查看产水"}</button>`,
       }),
-    ].join("");
+    ];
   }
-  function compostTiers(level) {
-    return `<div class="purifier-tier-row compost-tier-row">${M.COMPOST_RULES.levels.map((tier,i)=>{const f=M.FERT[tier.fertilizer];return `<div class="${level===i+1?"current":""}">${compostArt("idle",i+1)}<b>Lv.${i+1}</b><span>${f.name}</span><span>催熟 −${f.hours} 小时</span></div>`;}).join("")}</div>`;
+  function compostRecipe(c) {
+    const {residuePerBatch} = M.COMPOST_RULES;
+    return `<div class="compost-recipe">
+      <div>${img("composter-residue-r64.webp","farm-icon")}<strong>${residuePerBatch} 份残枝</strong></div>
+      <span>${c.hours} 小时<b>→</b></span>
+      <div>${FarmArt.fertilizer(c.fertilizer)}<strong>${M.FERT[c.fertilizer].name} ×1</strong></div>
+    </div>`;
   }
   function composterDialog(origin=detailOrigin) {
-    detailOrigin=origin;
-    const c=M.composterStatus(state),def=config("composter"),rules=M.COMPOST_RULES,f=M.FERT[c.fertilizer];
-    const label=!c.owned?`待建造 · Lv.${def.gardenLevel} 解锁`:`Lv.${c.level} · ${c.stock>=c.storage?"肥料已满 · 领取后继续":c.remaining?`堆肥中 · 还需 ${craftClock(c.remaining)}`:c.stock?"肥料已堆好":"等待采收残枝"}`;
-    let primary=c.owned?`<button class="button primary" data-action="compost-collect" ${c.stock?"":"disabled"}>${c.stock?`领取 ${c.stock} 份肥料`:"暂无可领肥料"}</button>`:origin==="scene"?'<button class="button primary" data-action="facility-shop">前往商店</button>':`<button class="button primary" data-action="facility-build" data-facility="composter" ${M.level(state)<def.gardenLevel||state.wallet<def.cost?"disabled":""}>建造 · ${def.cost} 积分</button>`;
-    if(c.owned&&rules.levels[c.level])primary+='<button class="button" data-action="compost-upgrade">查看升级</button>';
-    const stored=Object.entries(c.stored).filter(([,n])=>n>0).map(([key,n])=>`${M.FERT[key].name} ×${n}`).join("、");
-    showDialog("堆肥箱","把采收后的残枝，留给下一轮生长。",`<div class="facility-detail-overview"><div class="facility-detail-hero"><div class="facility-detail-art">${compostArt(!c.owned?"sealed":c.stock?"ready":c.phase,c.level)}</div><span class="facility-detail-state">${label}</span></div><div><p class="facility-detail-description">建成后，每株作物完成全部采收会留下 1 份残枝；连续结果与剪花作物在最后一次采收后留下，提前铲除不获得。</p><dl class="facility-detail-facts"><div><dt>${FarmArt.ui("sprout")}产出肥料</dt><dd>${f.name} · 催熟 −${f.hours} 小时</dd></div><div><dt>${FarmArt.ui("crate")}暂存肥料</dt><dd>${c.stock} / ${c.storage} 份</dd></div><div><dt>${FarmArt.ui("sprout")}待用残枝</dt><dd>${c.residue} 份</dd></div><div><dt>${FarmArt.ui("coin")}建造价格</dt><dd>${def.cost} 积分</dd></div></dl>${stored?`<p class="facility-hint">已堆好：${stored}。升级保留这些肥料的原品质。</p>`:""}</div></div><div class="compost-detail-panels"><section class="facility-recipe-panel"><h4>采收后自动循环</h4><div class="detail-recipe composter-recipe"><span>${img("composter-residue-r64.webp", "farm-icon")}<small>${rules.residuePerBatch} 份残枝</small></span><b>→</b><span>${FarmArt.fertilizer(c.fertilizer)}<small>1 份${f.name}</small></span></div><p class="facility-hint">凑齐 ${rules.residuePerBatch} 份自动开始，每 ${c.hours} 小时产 1 份；肥料存满后暂停，领取后继续。</p>${c.remaining?`<p class="compost-clock" data-compost-clock>还需 ${clockTime(c.remaining)}</p>`:""}</section><section class="facility-recipe-panel"><h4>${c.level===rules.levels.length?"已升至最高品质":"升级后，产出更高品质肥料"}</h4>${compostTiers(c.level)}</section></div>`,`${origin==="shop"?'<button class="button" data-action="facility-shop">返回商店</button>':'<button class="button" data-action="close">回到庄园</button>'}${primary}`,false,"facility-detail-dialog");
-    $("#dialog").dataset.facility="composter";$("#dialog").dataset.compostSignature=compostSignature(c);
+    detailOrigin = origin;
+    const c=M.composterStatus(state), def=config("composter"), rules=M.COMPOST_RULES, f=M.FERT[c.fertilizer];
+    const rows = [["sprout","每份催熟",`${f.hours} 小时`],["crate","暂存肥料",`${c.stock} / ${c.storage} 份`]];
+    let heading, note, actions;
+    if (!c.owned) {
+      const locked = M.level(state) < def.gardenLevel;
+      heading = locked ? `当前 Lv.${M.level(state)} · 未解锁` : "等待建造";
+      rows.push(["house","建造条件",`庄园 Lv.${def.gardenLevel}`],["coin","建造费用",`${def.cost} 积分`]);
+      note = "每株作物最后一次采收留下 1 份残枝，凑齐后自动堆肥。提前铲除没有残枝。";
+      actions = origin==="scene" ? go("facility-shop","前往商店","house")
+        : go("facility-build",locked ? "等级不足" : state.wallet<def.cost ? "积分不足" : `建造 · ${def.cost} 积分`,"build",
+          locked || state.wallet<def.cost,'data-facility="composter"');
+    } else {
+      const full = c.stock >= c.storage;
+      heading = `Lv.${c.level} · ${full ? "肥料已满" : c.remaining ? "堆肥中" : c.stock ? "肥料待领取" : "等待残枝"}`;
+      rows.push(["sprout","待用残枝",`${c.residue} 份`]);
+      if (c.remaining) rows.push(["clock","本批剩余",`<span data-compost-clock>${clockTime(c.remaining)}</span>`]);
+      const stored = Object.entries(c.stored).filter(([,n])=>n>0).map(([key,n])=>`${M.FERT[key].name} ×${n}`).join("、");
+      note = [stored,full ? "暂存已满，领取后可继续堆肥。" : c.remaining ? "本批残枝已投入，完成后自动入库。" :
+        `还差 ${rules.residuePerBatch-c.residue} 份残枝。完成最后一轮采收可得 1 份，提前铲除没有残枝。`].filter(Boolean).join("<br>");
+      actions = go("compost-collect",c.stock ? `领取 ${c.stock} 份肥料` : "暂无可领肥料","crate",!c.stock);
+      if (rules.levels[c.level]) actions = `<div class="machine-actions"><button type="button" data-action="compost-upgrade">查看升级</button>${actions}</div>`;
+    }
+    const dialog=studio("composter",c.level,compostRecipe(c),cap(heading)+facts(rows)+`<p>${note}</p>`+actions,"facility-detail-dialog");
+    dialog.dataset.compostSignature = compostSignature(c);
   }
   function compostUpgradeDialog() {
     const c=M.composterStatus(state),tier=M.COMPOST_RULES.levels[c.level];
     if(!c.owned||!tier)return composterDialog();
-    const plan={level:c.level+1,cost:tier.cost},locked=M.level(state)<tier.gardenLevel,short=state.wallet<tier.cost,f=M.FERT[c.fertilizer],next=M.FERT[tier.fertilizer];
+    const plan={level:c.level+1,cost:tier.cost},locked=M.level(state)<tier.gardenLevel,short=state.wallet<tier.cost;
+    const f=M.FERT[c.fertilizer],next=M.FERT[tier.fertilizer];
     pendingCompostUpgrade={session:state,plan};
-    showDialog(`堆肥箱升级 Lv.${plan.level}`,"升级品质，让每份肥料更有用。",`${compostTiers(plan.level)}<dl class="facility-detail-facts"><div><dt>${FarmArt.ui("sprout")}肥料品质</dt><dd>${f.name} → ${next.name}</dd></div><div><dt>${FarmArt.ui("clock")}催熟效果</dt><dd>−${f.hours} → −${next.hours} 小时</dd></div></dl><div class="facility-build-conditions"><span class="${locked?"unmet":"met"}">庄园 Lv.${tier.gardenLevel} · 当前 Lv.${M.level(state)}</span><span class="${short?"unmet":"met"}">${tier.cost} 积分 · 当前 ${state.wallet}</span></div><p class="facility-hint">每 ${c.hours} 小时一份、暂存 ${c.storage} 份保持不变；已堆好的肥料保留原品质，在制批次保持原截止时间。</p>`,`<button class="button" data-action="compost-back">返回堆肥箱</button><button class="button primary" data-action="compost-upgrade-confirm" ${locked||short?"disabled":""}>确认升级 · ${tier.cost} 积分</button>`,false,"composter-upgrade-dialog");
+    const rows = [["sprout","肥料品质",`${f.name} → ${next.name}`],["clock","每份催熟",`${f.hours} → ${next.hours} 小时`],
+      ["house","庄园等级",`Lv.${M.level(state)} / Lv.${tier.gardenLevel}`],["coin","升级费用",`${plan.cost} 积分`]];
+    const button = go("compost-upgrade-confirm",locked ? "等级不足" : short ? `还差 ${plan.cost-state.wallet} 积分` : `确认升级 · ${plan.cost} 积分`,"build",locked||short);
+    studio("composter",c.level,compostRecipe(c),cap(`升级至 Lv.${plan.level}`)+facts(rows)+
+      `<p>每 ${c.hours} 小时产 1 份，最多暂存 ${c.storage} 份。已堆好的肥料保留原品质，本批完成时间不变。</p>`+
+      withBack(button,"compost-back"),"composter-upgrade-dialog");
   }
   function buildDialog(key) {
     const def = config(key);if (!def || state[key]) return;
     const locked = M.level(state) < def.gardenLevel,short = Math.max(0, def.cost - state.wallet);
     pendingBuild = { key, session: state };
+    if (key === "composter") {
+      const c = M.composterStatus(state);
+      const rows = [["coin","建造费用",`${def.cost} 积分`],["pouch","建造后剩余",short ? `还差 ${short} 积分` : `${state.wallet-def.cost} 积分`]];
+      const confirm = go("facility-build-confirm", "确认建造", "build", locked || short > 0);
+      studio(key, 0, compostRecipe(c), cap("确认建造堆肥箱？") + facts(rows) +
+        "<p>限建 1 台，建成后永久拥有。<br>从下一次完成采收起，自动收集残枝。</p>" +
+        withBack(confirm, "compost-back"), "facility-build-dialog");
+      return;
+    }
+    const preview = key === "beehive" ? hiveArt() : art(key);
     showDialog(`建造${def.name}`, "每种限建一台，建成后永久拥有。",
-    `<div class="facility-build-preview">${art(key)}<p>${key === "composter" ? "建成后，每株作物完成全部采收会留下 1 份残枝。凑齐 3 份自动堆肥，12 小时后得到生态肥，最多暂存 2 份。" : key === "workshop" ? "用小番茄或生菜和普通鱼饵，制作更易遇见指定类别的鱼饵。" : `放入${Object.keys(M.FACILITY_RULES.flowerPollen).map(k=>M.CROPS[k].name).join("、")}补充花粉，选择生长中的作物授粉。`}</p></div><div class="facility-build-conditions"><span class="${locked ? "unmet" : "met"}">${locked ? "◇" : "✓"} 庄园 Lv.${def.gardenLevel} · 当前 Lv.${M.level(state)}</span><span class="${short ? "unmet" : "met"}">${short ? "◇" : "✓"} ${def.cost} 积分 · 当前 ${state.wallet}${short ? `，还差 ${short}` : ""}</span></div>`,
-    `<button class="button" data-action="facility-shop">返回商店</button><button class="button primary" data-action="facility-build-confirm" ${locked || short ? "disabled" : ""}>${art(key)}建造 · ${def.cost} 积分</button>`, false, "facility-build-dialog");
+    `<div class="facility-build-preview">${preview}<p>${key === "workshop" ? "用小番茄或生菜和普通鱼饵，制作更易遇见指定类别的鱼饵。" : `放入${Object.keys(M.FACILITY_RULES.flowerPollen).map(k=>M.CROPS[k].name).join("、")}补充花粉，选择生长中的作物授粉。`}</p></div><div class="facility-build-conditions"><span class="${locked ? "unmet" : "met"}">${locked ? "◇" : "✓"} 庄园 Lv.${def.gardenLevel} · 当前 Lv.${M.level(state)}</span><span class="${short ? "unmet" : "met"}">${short ? "◇" : "✓"} ${def.cost} 积分 · 当前 ${state.wallet}${short ? `，还差 ${short}` : ""}</span></div>`,
+    `<button class="button" data-action="facility-shop">返回商店</button><button class="button primary" data-action="facility-build-confirm" ${locked || short ? "disabled" : ""}>${preview}建造 · ${def.cost} 积分</button>`, false, "facility-build-dialog");
+    $("#dialog").dataset.facility = key;
+    if (key === "beehive") $("#dialog").classList.add("facility-panel");
   }
-  function workshopTabs() {
-    const tabs = [["manual", "基础手作", "bait"], ["targeted", "定向研制", "build"]];
-    return `<div class="workshop-navigation">
-      <div class="workshop-tabs" aria-label="工坊制作分类">${tabs.map(([key, label, icon]) => `<button type="button" data-action="workshop-pane" data-pane="${key}" aria-pressed="${workshopPane === key}" class="${workshopPane === key ? "selected" : ""}">${FarmArt.ui(icon)}${label}</button>`).join("")}</div>
-      <button type="button" class="workshop-detail-link" data-action="workshop-detail">${FarmArt.ui("house")}设施详情</button>
-    </div>`;
+  // The local selection and receipt are presentation only. Stock, job identity and
+  // the two-hour deadline always come from the synchronized manor snapshot.
+  let workshopDetails = null, refill = false, receipt = null;
+  const baitRecipe = kind => kind === "bait" ? "corn" : kind === "rainbow" ? "rainbowcorn" : kind;
+  function baitInfo(kind) {
+    const key = baitRecipe(kind);
+    return { name: baitName(key), count: baitCount(key), art: itemArt(key) };
   }
-  function showWorkshopPane(body, foot) {
-    showDialog("诱饵工坊", `基础手作免费即时 · 定向研制每批 ${M.FACILITY_RULES.craftHours} 小时`,
-      `${workshopTabs()}${body}`, foot, false, "workshop-dialog");
-    FarmUI.panelNavigation(`workshop:${workshopPane}`, [".workshop-navigation"], "workshop-pane");
+  function openBaitRecipe(kind) {
+    enterWorkshop("bait", baitRecipe(kind));
   }
-  const workshopReturn = () => `<button class="button" data-action="workshop-back">${workshopOrigin === "bag" ? "返回背包" : workshopOrigin === "shop" ? "返回商店" : "回到庄园"}</button>`;
-  const basicBaitArt = (crop) => `<span class="manual-output-art"><img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait${crop === "rainbowcorn" ? "-rainbow" : ""}.webp" alt="" draggable="false"></span>`;
-  const workshopHero = (choices) => `<div class="workshop-hero"><div class="workshop-illustration">${art("workshop")}</div><div class="recipe-choices">${choices}</div></div>`;
-  function lockedWorkshopDialog(origin, withTabs = false) {
-    const { cost, gardenLevel } = config("workshop");
-    const { craftHours, craftMax } = M.FACILITY_RULES;
-    const level = M.level(state);
-    const meetsLevel = level >= gardenLevel;
-    const canBuild = meetsLevel && state.wallet >= cost;
-    const requirement = !meetsLevel ? `升到庄园 Lv.${gardenLevel} 后，可在商店建造。`
-      : canBuild ? "建造条件已满足。" : `已有 ${state.wallet} 积分，还差 ${cost - state.wallet} 积分。`;
-    const needsShop = withTabs || origin === "scene";
-    const buildAction = needsShop ? `<button type="button" class="button${canBuild ? " primary" : ""}" data-action="facility-shop">前往商店</button>`
-      : `<button type="button" class="button primary" data-action="facility-build" data-facility="workshop" ${canBuild ? "" : "disabled"}>建造 · ${cost} 积分</button>`;
-    const backAction = withTabs ? workshopReturn() : {
-      scene: '<button type="button" class="button" data-action="close">返回庄园</button>',
-      shop: '<button type="button" class="button" data-action="facility-shop">返回商店</button>',
-      workshop: '<button type="button" class="button" data-action="workshop-resume">返回工坊</button>',
-    }[origin];
-    const recipeItem = (visual, name, output = false) => `<span class="workshop-recipe-item${output ? " is-result" : ""}">${visual}<b>${name}</b></span>`;
-    const recipes = Object.entries(M.BAIT_RECIPES).map(([id, bait]) => `<div class="workshop-recipe-card">
-      <div class="workshop-recipe-formula">
-        ${recipeItem(basicBaitArt("corn"), "普通鱼饵")}<span>＋</span>
-        ${recipeItem(FarmArt.icon(bait.crop), M.CROPS[bait.crop].name)}<span>→</span>
-        ${recipeItem(baitArt(id), bait.name, true)}
-      </div>
-      <p>更易遇见${bait.preference}</p>
-    </div>`).join("");
-
-    const body = `<section class="workshop-locked">
-        <div>
-          <div class="workshop-locked-title">
-            <h3>定向研制</h3>
-            <span class="facility-state-tag">${meetsLevel ? "待建造" : `${FarmArt.ui("lock")}未解锁`}</span>
-          </div>
-          <dl class="workshop-requirements">
-            <div><dt>庄园等级</dt><dd>Lv.${level} <small>/ Lv.${gardenLevel}</small></dd></div>
-            <div><dt>建造费用</dt><dd>${cost} <small>积分</small></dd></div>
-          </dl>
-          <p class="workshop-requirement">${requirement}</p>
-          <p class="workshop-locked-facts"><span>${craftHours} 小时 / 批</span><span>每批 1–${craftMax} 份</span><span>限建 1 台</span></p>
-        </div>
-        <div class="workshop-locked-art">${art("workshop", true, 1, "workshop-states-r53.webp")}</div>
-      </section>
-      <section class="workshop-manual-entry">
-        ${basicBaitArt("corn")}
-        <div><h3>基础手作</h3><p><span>玉米或彩虹玉米 1:1 换鱼饵</span><span>免费即时，无需建造</span></p></div>
-        <button type="button" class="tile-btn${canBuild ? "" : " primary"}" data-action="manual-open" data-origin="${withTabs ? "workshop" : origin}">去基础手作</button>
-      </section>
-      <section class="workshop-recipe-preview"><h3>定向鱼饵配方</h3><div class="workshop-recipe-grid">${recipes}</div></section>`;
-    const foot = `${backAction}${buildAction}`;
-    if (withTabs) showWorkshopPane(body, foot);
-    else showDialog("诱饵工坊", "", body, foot, false, "facility-detail-dialog");
-    const dialog = $("#dialog");
-    dialog.classList.add("workshop-unbuilt-dialog");
-    if (withTabs) dialog.dataset.workshopPane = "locked";
-    else dialog.dataset.facility = "workshop";
+  function enterWorkshop(origin, crop, details = null) {
+    workshopOrigin = origin;
+    workshopDetails = details;
+    refill = false;
+    receipt = null;
+    basicRecipe = crop === "rainbowcorn" ? crop : "corn";
+    basicCount = batch = 1;
+    if (M.BAIT_RECIPES[crop]) recipe = crop;
+    workshopPane = crop ? (basic(crop) ? "manual" : "targeted") :
+      M.workshopStatus(state).phase === "idle" ? "manual" : "targeted";
+    workshopDialog();
   }
   function returnFromWorkshop() {
-    if (workshopOrigin === "bag") FarmUI.bagDialog("crops");else if (workshopOrigin === "shop") FarmUI.shopDialog("facilities");else closeDialog();
+    if (workshopOrigin === "bag") FarmUI.bagDialog("crops");
+    else if (workshopOrigin === "shop") FarmUI.shopDialog("facilities");
+    else if (workshopOrigin === "bait") baitDialog(workshopPane === "manual" ? basicRecipe === "corn" ? "bait" : "rainbow" : recipe);
+    else closeDialog();
   }
-  function manualDialog() {
-    const c = M.CROPS[basicRecipe],stock = state.crops[basicRecipe] || 0,max = Math.max(1, Math.min(99, stock));
-    basicCount = Math.max(1, Math.min(basicCount, max));
-    const rainbow = c.bait === "rainbowBait";
-    const choices = ["corn", "rainbowcorn"].map((key) => `<button class="recipe-choice ${key === basicRecipe ? "selected" : ""}" data-action="manual-recipe" data-crop="${key}" aria-pressed="${key === basicRecipe}">${basicBaitArt(key)}<strong>${key === "rainbowcorn" ? "彩虹" : "普通"}鱼饵</strong><span>${key === basicRecipe ? "✓ " : ""}${M.CROPS[key].name}库存 ${state.crops[key] || 0} 份</span></button>`).join("");
-    showWorkshopPane(`${workshopHero(choices)}<section class="craft-formula manual-formula"><div class="craft-ingredient ${stock < basicCount ? "missing" : ""}"><span>${FarmArt.icon(basicRecipe)}</span><strong>${c.name} ×${basicCount}</strong><small>${stock < basicCount ? "◇ 不足 · " : ""}拥有 ${stock}</small></div><b class="recipe-operator">→</b><div class="craft-output">${basicBaitArt(basicRecipe)}<strong>${rainbow ? "彩虹" : "普通"}鱼饵 ×${basicCount}</strong><small>现有 ${state[c.bait] || 0} 份</small></div></section><div class="craft-quantity"><span>制作数量</span><div class="quantity-picker"><button data-action="manual-quantity" data-count="${basicCount - 1}" aria-label="减少手作数量" ${basicCount <= 1 ? "disabled" : ""}>−</button><b>${basicCount}</b><button data-action="manual-quantity" data-count="${basicCount + 1}" aria-label="增加手作数量" ${basicCount >= max ? "disabled" : ""}>＋</button></div><span class="craft-time">1 份作物 → 1 份鱼饵</span></div><p class="facility-hint">${stock ? rainbow ? "彩虹鱼饵让下一竿必定上钩。" : "做好后会收进鱼饵箱，去海边就能用。" : `还没有${c.name}收获物，先种植并收获再来。`}</p>`, `${workshopReturn()}<button class="button primary" data-action="manual-craft" ${stock >= basicCount ? "" : "disabled"}>${stock >= basicCount ? "立即制作" : "收获物不足"}</button>`);
-    $("#dialog").dataset.workshopPane = "manual";
+  const basic = key => key === "corn" || key === "rainbowcorn";
+  const baitName = key => basic(key) ? key === "corn" ? "普通鱼饵" : "彩虹鱼饵" : M.BAIT_RECIPES[key].name;
+  const baitCount = key => (basic(key) ? state[M.CROPS[key].bait] : state.craftedBait?.[key]) || 0;
+  const baitHint = key => basic(key) ? key === "corn" ? "海湾垂钓" : "下一竿必上钩" : "偏向" + M.BAIT_RECIPES[key].preference;
+  const itemArt = key => {
+    const visual = basic(key) ? `<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait${key === "corn" ? "" : "-rainbow"}.webp" alt="" draggable="false">` : baitArt(key);
+    return `<span class="item">${visual}</span>`;
+  };
+  const workshopTitle = title => `<h3 class="caption">${title}</h3>`;
+  const sparks = '<i class="spark"></i><i class="spark two"></i>';
+  const primary = (action, label, extra = "", attributes = "", style = "") =>
+    `<button type="button" class="go ${style}" data-action="${action}" ${attributes}><strong>${label}</strong>${extra}</button>`;
+  function workshopStudio(w, manual, selected) {
+    const locked = !w.owned;
+    const tabs = [["manual","基础手作","bait"],["targeted","定向研制",locked ? "lock" : "build"]].map(([key, label, icon]) =>
+      `<button type="button" class="${key === "targeted" && manual && w.phase === "ready" ? "alert" : ""}" data-action="workshop-pane" data-pane="${key}" aria-pressed="${key === workshopPane}">${FarmArt.ui(icon)}${label}</button>`).join("");
+    const choices = (manual ? ["corn","rainbowcorn"] : Object.keys(M.BAIT_RECIPES)).map(key =>
+      `<button type="button" class="choice" data-action="${manual ? "manual-recipe" : "craft-recipe"}" data-recipe="${key}" aria-pressed="${key === selected && (manual || !locked)}" ${workshopDetails || !manual && w.phase !== "idle" ? "disabled" : ""}>
+        ${itemArt(key)}<strong>${baitName(key)}</strong><small>${baitHint(key)}</small></button>`).join("");
+    const illustration = locked ? `<div class="cover">${art("workshop",true,1,"workshop-states-r53.webp")}</div>`
+      : '<div class="mill"><i></i><i></i><i></i></div>';
+    return `<div class="studio ${locked ? "sealed" : w.phase === "crafting" ? "brewing" : ""}">
+      <div class="vista" aria-hidden="true">${illustration}</div>
+      <div class="workshop-tabs" aria-label="制作分类">${tabs}</div><div class="rail">${choices}</div></div>`;
+  }
+  function workshopFacts(w) {
+    const { gardenLevel, cost } = config("workshop"), { craftHours, craftMax } = M.FACILITY_RULES;
+    const level = M.level(state), short = cost - state.wallet;
+    const locked = level < gardenLevel;
+    const rows = [["clock","研制时间",craftHours+" 小时 / 批"],["crate","每批产出","1–"+craftMax+" 份"],
+      ["coin","建造费用",cost+" 积分"],["house","建造条件","Lv."+gardenLevel+" · 限建 1 台"]];
+    const note = w.owned ? Object.values(M.BAIT_RECIPES).map(r => `普通鱼饵加${M.CROPS[r.crop].name}，更易钓到${r.preference}。`).join("<br>")
+      : (locked ? `当前 Lv.${level}，升至 Lv.${gardenLevel} 可建造。` : short > 0 ? `还差 ${short} 积分即可建造。` : "建成后可研制定向鱼饵。") + "<br>基础手作免费，无需建造。";
+    const action = w.owned ? primary("workshop-resume",workshopDetails === "shop" ? "使用工坊" : "返回工坊",FarmArt.ui("back")) : workshopOrigin === "shop"
+      ? primary("facility-build","建造 · "+cost+" 积分","",`data-facility="workshop" ${locked || short > 0 ? "disabled" : ""}`)
+      : primary("facility-shop","前往商店",FarmArt.ui("house"));
+    return workshopTitle(w.owned ? "诱饵工坊 · 已建成" : locked ? "定向研制 · 未解锁" : "定向研制 · 待建造") +
+      `<div class="facts">${rows.map(([icon,label,value])=>`<div>${FarmArt.ui(icon)}${label}<b>${value}</b></div>`).join("")}</div><p class="footnote">${note}</p>${action}`;
+  }
+  function workshopQuote(manual, key) {
+    const {craftMax, craftHours} = M.FACILITY_RULES;
+    const crop = manual ? key : M.BAIT_RECIPES[key].crop;
+    const stock = state.crops[crop] || 0;
+    const max = manual ? Math.max(1, Math.min(99, stock)) : craftMax;
+    if (manual) basicCount = Math.min(basicCount, max);
+    const n = manual ? basicCount : batch;
+    const ready = manual ? stock >= n : M.craftQuote(state,key,n).ready;
+    const shortBait = !manual && state.bait < n;
+    const canRefill = shortBait && stock >= n && state.crops.corn > 0;
+    const slot = (visual, name, available, output = false) => {
+      const short = !output && available < n;
+      return `<div class="supply${output ? " product" : short ? " missing" : ""}">
+        <div class="platter">${output ? sparks : ""}${visual}<b>×${n}</b></div>
+        <strong>${name}</strong><small>${output ? "已有 "+available+" 份" : short ? "还差 "+(n-available)+" 份" : "库存 "+available}</small></div>`;
+    };
+    const quantity = manual ? "manual-quantity" : "craft-quantity";
+    const hint = ready ? manual ? "1 份作物做 1 份鱼饵" : `每批 1–${craftMax} 份` : canRefill ? "可用玉米补充鱼饵"
+      : stock && (!shortBait || state.bait) ? "可减少制作数量" : "去菜园种植并收获";
+    const time = manual ? "免费" : FarmArt.ui("clock")+craftHours+" 小时";
+    const action = ready ? primary(manual ? "manual-craft" : "craft-start",manual ? "立即制作" : "开始制作",`<span class="time">${time}</span>`)
+      : canRefill ? primary("workshop-refill","去做普通鱼饵",FarmArt.ui("bait"),"","alt")
+      : primary("none",(shortBait ? stock < n ? "材料" : "普通鱼饵" : M.CROPS[crop].name)+"不足","","disabled");
+    return `${workshopTitle(manual ? "手作配方" : "本批配方")}
+      <div class="lineup">
+        ${manual ? "" : slot(itemArt("corn"),baitName("corn"),state.bait)+'<i class="operator" aria-label="加"></i>'}
+        ${slot(`<span class="item crop">${FarmArt.icon(crop)}</span>`,M.CROPS[crop].name,stock)}
+        <i class="operator arrow" aria-label="做成"></i>${slot(itemArt(key),baitName(key),baitCount(key),true)}
+      </div>
+      <div class="step-row"><div class="label">制作数量<small class="${ready ? "" : "missing"}">${hint}</small></div>
+        <div class="counter"><button type="button" aria-label="减少一份" data-action="${quantity}" data-count="${n-1}" ${n<=1?"disabled":""}></button>
+          <b aria-live="polite">${n}</b><button type="button" class="add" aria-label="增加一份" data-action="${quantity}" data-count="${n+1}" ${n>=max?"disabled":""}></button></div></div>${action}`;
+  }
+  function workshopResult(w) {
+    const {recipe:key,count} = receipt || w.job;
+    const working = !receipt && w.phase === "crafting";
+    const title = receipt ? "已收进鱼饵箱" : working ? "正在研制" : "研制完成";
+    const note = receipt ? `鱼饵箱里共有 ${baitCount(key)} 份` : working ? "离开工坊后，研制仍会继续。" : "成品会留在工坊，等你来收。";
+    const bar = working ? `<div class="craft-progress" role="progressbar" aria-label="鱼饵制作进度" aria-valuemin="0" aria-valuemax="100"><i></i></div><strong data-craft-clock></strong>` : `<strong>${baitHint(key)}</strong>`;
+    const back = workshopOrigin === "bait" ? "返回鱼饵箱" : workshopOrigin === "bag" ? "返回背包" : workshopOrigin === "shop" ? "返回商店" : "回到庄园";
+    const action = receipt ? primary("workshop-continue",refill ? "返回定向研制" : "继续制作") : working ? primary("workshop-back",back,FarmArt.ui("back"),"","alt")
+      : primary("craft-collect","收进鱼饵箱",`<span class="item chest">${img("bait-box-r57.webp")}</span>`,`data-job="${w.job.id}"`);
+    return `${workshopTitle(title)}<div class="reveal"><div class="trophy">${sparks}${itemArt(key)}</div>
+      <h4 role="status">${baitName(key)} ${receipt ? "+" : "×"}${count}</h4></div><div class="status">${bar}<p>${note}</p></div>${action}`;
   }
   function workshopDialog() {
-    if (workshopPane === "manual") return manualDialog();
-    const w = M.workshopStatus(state);
-    if (!w.owned) return lockedWorkshopDialog(workshopOrigin, true);
-    const choices = Object.entries(M.BAIT_RECIPES).map(([key, r]) => `<button class="recipe-choice ${recipe === key ? "selected" : ""}" data-action="craft-recipe" data-recipe="${key}" aria-pressed="${recipe === key}" ${w.phase !== "idle" ? "disabled" : ""}>${baitArt(key)}<strong>${r.name}</strong><span>${recipe === key ? "✓ " : ""}偏向${key === "fruit" ? "鱼类" : "底栖水族"}</span></button>`).join("");
-    let body = workshopHero(choices),foot;
-    if (w.phase === "idle") {
-      const r = M.BAIT_RECIPES[recipe],quote = M.craftQuote(state, recipe, batch);
-      const ingredient = (visual, name, stock) => `<div class="craft-ingredient ${stock < batch ? "missing" : ""}"><span>${visual}</span><strong>${name} ×${batch}</strong><small>${stock < batch ? "◇ 不足 · " : ""}拥有 ${stock}</small></div>`;
-      body += `<section class="craft-formula">${ingredient(`<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait.webp" alt="">`, "普通鱼饵", state.bait)}<span class="recipe-operator">+</span>${ingredient(FarmArt.icon(r.crop), M.CROPS[r.crop].name, state.crops[r.crop] || 0)}<span class="recipe-operator">→</span><div class="craft-output">${baitArt(recipe)}<strong>${r.name} ×${batch}</strong></div></section><div class="craft-quantity"><span>制作数量</span><div class="quantity-picker"><button data-action="craft-quantity" data-count="${batch - 1}" aria-label="减少制作数量" ${batch <= 1 ? "disabled" : ""}>−</button><b>${batch}</b><button data-action="craft-quantity" data-count="${batch + 1}" aria-label="增加制作数量" ${batch >= 3 ? "disabled" : ""}>＋</button></div><span class="craft-time">每批 2 小时</span></div>`;
-      foot = `${workshopReturn()}<button class="button primary" data-action="craft-start" ${quote.ready ? "" : "disabled"}>${art("workshop")}${quote.ready ? "开始制作" : "材料不足"}</button>`;
-    } else {
-      const job = w.job,r = M.BAIT_RECIPES[job.recipe],progress = Math.min(1, (state.now - job.started) / (job.readyAt - job.started));
-      body += `<section class="craft-job"><div class="craft-job-output">${baitArt(job.recipe)}<strong>${r.name} ×${job.count}</strong></div><h3>${w.phase === "ready" ? "✓ 制作完成" : "正在制作"}</h3><div class="craft-progress" role="progressbar" aria-label="鱼饵制作进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress * 100)}"><i style="width:${progress * 100}%"></i></div><strong data-craft-clock>${w.phase === "ready" ? "成品会留在工坊，等你收好" : clockTime(w.remaining)}</strong><p>离开工坊，制作也会继续。</p></section>`;
-      foot = `${workshopReturn()}${w.phase === "ready" ? `<button class="button primary" data-action="craft-collect" data-job="${job.id}">${baitArt(job.recipe)}收进鱼饵箱</button>` : ""}`;
+    const w = M.workshopStatus(state), manual = workshopPane === "manual";
+    const key = manual ? basicRecipe : w.job?.recipe || recipe;
+    const facts = workshopDetails || !manual && !w.owned;
+    const sheet = facts ? workshopFacts(w) : receipt || !manual && w.job ? workshopResult(w) : workshopQuote(manual,key);
+    const focused = document.activeElement;
+    const restore = focused?.closest(".workshop-dialog") ? focused.dataset.action : null;
+    showDialog(workshopDetails ? "设施详情" : "诱饵工坊", "",
+      `<div class="inner">${workshopStudio(w,manual,key)}<section class="paper"><div class="sheet">${sheet}</div></section></div>`, "",false,"workshop-dialog");
+    const dialog = $("#dialog");
+    dialog.dataset.workshopPane = workshopPane;
+    dialog.dataset.craftPhase = w.phase;
+    const head = dialog.querySelector(".dialog-head");
+    head.querySelector(".info")?.remove();
+    if (!facts || workshopDetails === "workshop") {
+      const label = workshopDetails ? "返回工坊" : "设施详情";
+      head.insertAdjacentHTML("beforeend",`<button class="info" type="button" aria-label="${label}" data-action="${workshopDetails ? "workshop-resume" : "workshop-detail"}">${FarmArt.ui(workshopDetails?"back":"receipt")}<span>${label}</span></button>`);
     }
-    showWorkshopPane(body, foot);
-    $("#dialog").dataset.craftPhase = w.phase;$("#dialog").dataset.workshopPane = "targeted";
+    const close = head.querySelector(".dialog-close");
+    close.dataset.action = workshopDetails === "workshop" ? "workshop-resume" : workshopOrigin === "scene" ? "close" : "workshop-back";
+    close.setAttribute("aria-label",workshopDetails === "workshop" ? "返回工坊" : workshopOrigin === "bait" ? "返回鱼饵箱" : workshopOrigin === "bag" ? "返回背包" : workshopOrigin === "shop" ? "返回商店" : "关闭工坊");
+    if (!facts && !manual && !receipt && w.phase === "crafting") updateWorkshopClock(dialog,w);
+    if (restore && !focused.isConnected) {
+      const control = dialog.querySelector(".counter "+(focused.classList.contains("add")?".add":"button:not(.add)")+":enabled");
+      const next = focused.closest(".counter") ? control || dialog.querySelector(".counter button:enabled") :
+        dialog.querySelector(`[data-action="${restore}"][aria-pressed="true"], .info[data-action="${restore}"]`);
+      (next || dialog.querySelector(".go:enabled") || close).focus({preventScroll:true});
+    }
+  }
+  function updateWorkshopClock(dialog,w) {
+    const clock = dialog.querySelector("[data-craft-clock]");
+    if (!clock) return;
+    clock.textContent = "还需 " + clockTime(w.remaining);
+    const percent = Math.round(100 * Math.max(0, Math.min(1, 1 - w.remaining / (w.job.readyAt - w.job.started))));
+    const bar = dialog.querySelector(".craft-progress");
+    bar.querySelector("i").style.width = percent + "%";
+    bar.setAttribute("aria-valuenow",String(percent));
+  }
+  // Keep flights inside the modal. The scene's FX layer is hidden while dialogs are open.
+  function workshopFlight(collect) {
+    if (!GardenFX.enabled()) return;
+    const dialog = $("#dialog"), box = dialog.getBoundingClientRect();
+    const dest = dialog.querySelector(collect ? ".chest" : ".product .item")?.getBoundingClientRect();
+    if (!dest) return;
+    dialog.querySelectorAll(collect ? ".trophy .item" : ".supply:not(.product) .item").forEach(source=>{
+      const a = source.getBoundingClientRect(), ghost = source.cloneNode(true);
+      const dx = dest.left + dest.width/2 - a.left - a.width/2, dy = dest.top + dest.height/2 - a.top - a.height/2;
+      ghost.classList.add("flying");
+      Object.assign(ghost.style,{left:a.left-box.left+"px",top:a.top-box.top+"px",width:a.width+"px",height:a.height+"px"});
+      dialog.append(ghost);
+      ghost.animate([{transform:"none"},{transform:`translate(${dx*.5}px,${dy*.5-a.height*.6}px) scale(.8)`},
+        {transform:`translate(${dx}px,${dy}px) scale(.25)`,opacity:0}],{duration:390,easing:"ease-in"}).finished.then(()=>ghost.remove(),()=>ghost.remove());
+    });
+  }
+  async function makeBait(action, button) {
+    const manual = action === "manual-craft", collect = action === "craft-collect";
+    if (!button.closest(".workshop-dialog") || manual !== (workshopPane === "manual")) return;
+    const key = manual ? basicRecipe : recipe, count = manual ? basicCount : batch;
+    button.disabled = true;
+    try {
+      const result = await (manual ? M.convertBait(state,key,count) : collect ? M.collectCraft(state,Number(button.dataset.job)) : M.startCraft(state,key,count));
+      const active = button.isConnected && !$("#modal").hidden;
+      if (active && result) {
+        workshopFlight(collect);
+        receipt = manual ? {recipe:key,count} : collect ? result : null;
+        if (collect) {recipe = result.recipe;batch = 1;}
+        if (manual) basicCount = 1;
+      }
+      update();
+      if (active && button.isConnected) workshopDialog();
+      if (!result) toast("材料或工坊状态已变化，请重新选择");
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
   }
   const pollenCells = (pollen, capacity) => `<div class="pollen-tray" aria-hidden="true">${Array.from({ length: capacity }, (_, i) => `<i${i < pollen ? ' class="filled"' : ""}></i>`).join("")}</div>`;
-  function pollenTray(pollen) {
-    const { pollenCapacity } = M.FACILITY_RULES;
-    return `<div class="pollen-meter"><strong>花粉 ${pollen}/${pollenCapacity}</strong>${pollenCells(pollen, pollenCapacity)}</div>`;
-  }
   function beeSignature() {const b = M.beehiveStatus(state);return [b.pollen, b.pollinationsRemaining, M.pollinationTargets(state).join(",")].join("|");}
   function beehiveDialog() {
-    const b = M.beehiveStatus(state);if (!b.owned) return open("beehive");
-    const targets = M.pollinationTargets(state);
-    if (!targets.includes(target)) target = targets[0] ?? null;
-    const plot = target === null ? null : state.plots[target];
-    const blockReason = !b.pollinationsRemaining ? "今日授粉已用完" : !b.pollen ? "花粉不足" : !plot ? "暂无可选作物" : "";
-    const choices = targets.map(i => {
-      const { crop } = state.plots[i];
-      const selected = target === i;
-      return `<button type="button" class="pollination-target${selected ? " selected" : ""}" data-action="hive-target" data-plot="${i}" aria-pressed="${selected}">
-        <span class="pollination-crop">${FarmArt.cropPreview(crop, M.growthStage(state, i))}</span>
-        <span class="pollination-crop-copy"><strong>${M.CROPS[crop].name} · 第 ${i + 1} 块地</strong>
-          <span class="pollination-crop-status">生长中${selected ? '<small class="pollination-selected">✓ 已选</small>' : ""}</span>
-        </span>
-      </button>`;
+    const b=M.beehiveStatus(state);
+    if (!b.owned) return detailDialog("beehive");
+    const targets=M.pollinationTargets(state);
+    if (!targets.includes(target)) target=targets[0]??null;
+    const plot=target===null?null:state.plots[target];
+    const choices=state.plots.map((p,i)=>{
+      if (!p?.crop || (!p.pollinationPending && !targets.includes(i))) return "";
+      const crop=state.plots[i].crop;
+      return `<button type="button" class="choice pollination-target" data-action="hive-target" data-plot="${i}" aria-pressed="${i===target}" ${p.pollinationPending?"disabled":""}>
+        <span class="item">${FarmArt.cropPreview(crop,M.growthStage(state,i))}</span><strong>${M.CROPS[crop].name}</strong><small>第 ${i+1} 块地${p.pollinationPending?"<br>下轮 +1":""}</small></button>`;
     }).join("");
-    const empty = `<div class="pollination-empty">
-      <strong>暂无可授粉的作物</strong>
-      <p>给${M.FACILITY_RULES.pollinationCrops.map(k => M.CROPS[k].name).join("、")}浇水后，可在生长期间授粉。</p>
-    </div>`;
-    showDialog("花园蜂箱", "", `<div class="beehive-hero">
-      <div class="hive-illustration">${art("beehive", false, 1, "hive-states-r53.webp")}</div>
-      <section class="hive-stock">
-        <h3>花粉库存</h3><p class="hive-count"><b>${b.pollen}</b> / ${b.capacity} 份</p>
-        ${pollenCells(b.pollen, b.capacity)}
-        <button type="button" class="tile-btn" data-action="hive-refill">${FarmArt.icon("lavender")}补充花粉</button>
-      </section>
-      <section class="hive-quota${b.pollinationsRemaining ? " available" : ""}">
-        <h3>今日剩余次数</h3><p class="hive-count"><b>${b.pollinationsRemaining}</b> / ${M.FACILITY_RULES.pollinationDailyLimit} 次</p>
-        ${b.pollinationsRemaining ? "" : '<p class="hive-quota-note">明日恢复</p>'}
-      </section>
-    </div>
-    <section class="pollination-section">
-      <div class="pollination-section-head"><h3>选择授粉作物</h3><span>${targets.length} 块可选</span></div>
-      ${choices ? `<div class="pollination-targets">${choices}</div>` : empty}
-    </section>
-    <p class="pollination-benefit">${beeArt()}<span>消耗 <b>1 份花粉</b></span><span aria-hidden="true">→</span><b>下一轮多收 1 份</b><small>· 每株仅一次</small></p>`,
-    `<button type="button" class="button" data-action="facility-focus" data-facility="beehive">回到菜园</button>
-    <button type="button" class="button primary" data-action="hive-pollinate" data-plot="${target ?? ""}" data-planted="${plot?.planted ?? ""}" data-crop="${plot?.crop ?? ""}" ${blockReason ? "disabled" : ""}>${beeArt()}${blockReason || `给第 ${target + 1} 块地授粉`}</button>`, false, "beehive-dialog");
-    $("#dialog").dataset.hiveSignature = beeSignature();
+    const left=b.pollinationsRemaining;
+    const description=left?`今天还能授粉 ${left} 次 · 每株限一次`:"今日授粉次数已用完";
+    const hint=!plot&&choices?"已授粉的作物下一轮多收 1 份。":!plot?`给${M.FACILITY_RULES.pollinationCrops.map(k=>M.CROPS[k].name).join("、")}浇水后，可在生长期间授粉。`:
+      !left?"明日恢复授粉机会。":!b.pollen?"花粉不足，请先补充。":"消耗 1 份花粉，下一轮多收 1 份。";
+    const action=!plot||!left?go("facility-focus","回到菜园","back",false,'data-facility="beehive"'):!b.pollen?go("hive-refill","补充花粉","pollen"):
+      go("hive-pollinate",`给第 ${target+1} 块地授粉`,"sprout",false,`data-plot="${target}" data-planted="${plot.planted}" data-crop="${plot.crop}"`);
+    const sheet=cap(!plot&&choices?"已授粉作物":"选择授粉作物")+`<p>${description}</p><div class="machine-options">${choices||"<strong>暂无可授粉的作物</strong>"}</div><p>${hint}</p>${action}`;
+    studio("beehive",1,pollenRail(b,false),sheet,"beehive-dialog").dataset.hiveSignature=beeSignature();
   }
   function refillDialog() {
-    const b = M.beehiveStatus(state);if (!b.owned) return open("beehive");
-    const space = b.capacity - b.pollen;
-    const { flowerPollen } = M.FACILITY_RULES;
-    const inputs = Object.entries(flowerPollen);
-    const canUse = k => (state.crops[k] || 0) > 0 && flowerPollen[k] <= space;
-    if (!canUse(flower)) flower = inputs.find(([k]) => canUse(k))?.[0] ?? "";
-    const rows = inputs.map(([k, amount]) => {
-      const stock = state.crops[k] || 0;
-      const reason = !stock ? "花束不足" : amount > space ? `需 ${amount} 格空位` : "";
-      const selected = flower === k;
-      return `<button type="button" class="pollen-refill${selected ? " selected" : ""}" data-action="hive-flower" data-crop="${k}" aria-pressed="${selected}" ${reason ? "disabled" : ""}>
-        <span class="refill-flower-art">${FarmArt.icon(k)}</span>
-        <span><strong>${M.CROPS[k].name} ×1</strong><b class="refill-formula">花粉 +${amount}</b>
-          <small>${reason || `库存 ${stock} 束`}${selected ? ' <span class="pollination-selected">✓ 已选</span>' : ""}</small>
-        </span>
-      </button>`;
+    const b=M.beehiveStatus(state);
+    if (!b.owned) return detailDialog("beehive");
+    const space=b.capacity-b.pollen,inputs=Object.entries(M.FACILITY_RULES.flowerPollen);
+    const usable=([k,n])=>state.crops[k]>0&&n<=space;
+    if (!inputs.some(pair=>pair[0]===flower&&usable(pair))) flower=inputs.find(usable)?.[0]??"";
+    const choices=inputs.map(([k,n])=>{
+      const stock=state.crops[k]||0,reason=!stock?"花束不足":n>space?`需 ${n} 格空位`:"";
+      return `<button type="button" class="choice pollen-refill" data-action="hive-flower" data-crop="${k}" aria-pressed="${k===flower}" ${reason?"disabled":""}>
+        <span class="item">${FarmArt.icon(k)}</span><strong>${M.CROPS[k].name}</strong><small>${reason||`花粉 +${n}`}</small></button>`;
     }).join("");
-    showDialog("补充花粉", "", `<section class="hive-refill-stock">
-      <div><h3>花粉库存 ${b.pollen} / ${b.capacity} 份</h3><span class="facility-state-tag">剩余 ${space} 格</span></div>
-      ${pollenCells(b.pollen, b.capacity)}
-    </section><div class="pollen-refill-options">${rows}</div><p class="facility-hint">花粉最多存 ${b.capacity} 份，空间不足时不会消耗花束。</p>`,
-    `<button type="button" class="button" data-action="hive-back">返回蜂箱</button><button type="button" class="button primary" data-action="hive-refill-confirm" ${flower ? "" : "disabled"}>${flower ? FarmArt.icon(flower) : ""}放入花束</button>`, false, "hive-refill-dialog");
-    $("#dialog").dataset.hiveSignature = `${b.pollen}|${inputs.map(([k]) => state.crops[k] || 0)}`;
+    const sheet=cap("补充花粉")+`<p>花粉仓还可存 ${space} 份</p><div class="machine-options">${choices}</div>
+      <p>${flower?`库存 ${state.crops[flower]} 束 · 1 束换 ${M.FACILITY_RULES.flowerPollen[flower]} 份花粉`:"空间不足时不会消耗花束。"}</p>`+
+      go("hive-refill-confirm",flower?`放入 1 束${M.CROPS[flower].name}`:"暂无可用花束","pollen",!flower);
+    studio("beehive",1,pollenRail(b,true),sheet,"hive-refill-dialog").dataset.hiveSignature=
+      `${b.pollen}|${inputs.map(([k])=>state.crops[k]||0)}`;
   }
-  function upgradeDialog(reset = false) {
-    const initial = M.purifierUpgradePlan(state, FISH);if (!initial) return;
-    if (reset || upgradeSession !== state || upgradeLevel !== initial.level) {selectedMaterials = [];upgradeSession = state;upgradeLevel = initial.level;}
-    const plan = M.purifierUpgradePlan(state, FISH, selectedMaterials),tier = R.purifierLevels[plan.level - 1];pendingUpgrade = { session: state, plan };
-    const counts = {};state.fish.forEach((f) => counts[f.kind] = (counts[f.kind] || 0) + 1);
-    const eligible = state.fish.filter((f) => plan.eligible.includes(f.id)).sort((a, b) => counts[b.kind] - counts[a.kind] || a.id - b.id),ordinal = {};
-    const options = eligible.map((f) => {ordinal[f.kind] = (ordinal[f.kind] || 0) + 1;const checked = selectedMaterials.includes(f.id);
-      return `<button class="upgrade-creature ${checked ? "selected" : ""}" role="checkbox" aria-checked="${checked}" data-action="upgrade-material" data-fish="${f.id}" ${!checked && selectedMaterials.length >= plan.required ? "disabled" : ""}><span>${fishArt(f.kind)}</span><strong>${FISH[f.kind].name}</strong><small>${checked ? "✓ 已选" : "第 " + ordinal[f.kind] + " 只"}${counts[f.kind] > 1 ? " · 重复伙伴" : ""}</small></button>`;
+  function upgradeDialog() {
+    const plan=M.purifierUpgradePlan(state,FISH);
+    if (!plan) return purifierDialog();
+    pendingUpgrade={session:state,plan};
+    const counts={},ordinal={},ids=new Set(plan.eligible);
+    state.fish.forEach(f=>counts[f.kind]=(counts[f.kind]||0)+1);
+    const options=state.fish.filter(f=>ids.has(f.id)).sort((a,b)=>counts[b.kind]-counts[a.kind]||a.id-b.id).map(f=>{
+      ordinal[f.kind]=(ordinal[f.kind]||0)+1;
+      return `<button type="button" class="choice upgrade-creature" data-action="upgrade-material" data-fish="${f.id}" aria-pressed="false">
+        <span class="item">${fishArt(f.kind)}</span><strong>${FISH[f.kind].name}</strong>${counts[f.kind]>1?`<small>重复伙伴 · 第 ${ordinal[f.kind]} 只</small>`:""}</button>`;
     }).join("");
-    showDialog(`海水过滤器升级 Lv.${plan.level}`, `选择待养区中的${plan.quality}海水底栖水族，可混种。`,
-    `<div class="upgrade-preview">${purifierArt(plan.level)}<strong>每日 ${tier.water} 滴清水</strong></div><div class="upgrade-selection-count">已选 <b>${selectedMaterials.length} / ${plan.required}</b><span>可用 ${plan.available} 只</span></div>${options ? `<div class="upgrade-creatures">${options}</div>` : '<div class="facility-empty">还没有符合条件的待养水族，可以先去海钓收集。</div>'}<div class="facility-build-conditions"><span class="${M.level(state) < tier.gardenLevel ? "unmet" : "met"}">庄园 Lv.${tier.gardenLevel} · 当前 Lv.${M.level(state)}</span><span class="${state.wallet < tier.cost ? "unmet" : "met"}">${tier.cost} 积分 · 当前 ${state.wallet}</span></div><p class="facility-hint">确认后实际消耗所选个体，图鉴保留；已入住的伙伴不参与。</p>`,
-    `<button class="button" data-action="facility-shop">返回商店</button><button class="button primary" data-action="upgrade-confirm" ${plan.ready ? "" : "disabled"}>确认消耗并升级 · ${tier.cost} 积分</button>`, false, "purifier-upgrade-dialog");
+    const hint=state.wallet<plan.cost?`还差 ${plan.cost-state.wallet} 积分。`:"";
+    const sheet=cap(`升级至 Lv.${plan.level}`)+`<p>已选 <span data-selected-count>0</span> / ${plan.required} 只${plan.quality}海水底栖水族</p>
+      <div class="machine-options materials">${options||"<strong>暂无可用水族，可先去海钓收集。</strong>"}</div>
+      <p class="cost-hint">${hint}确认后消耗所选水族，保留图鉴记录。</p>`+
+      withBack(go("upgrade-confirm",`确认升级 · ${plan.cost} 积分`,"",!plan.ready),"upgrade-back");
+    const dialog=studio("purifier",plan.level-1,tiers(plan.level),sheet,"purifier-upgrade-dialog");
+    dialog.dataset.tier=plan.level;
+  }
+  // 先让新等级及产量生效。旧设备只是短暂的装饰，切页或关闭不会留下延时业务回调。
+  function celebrateUpgrade(oldArt, materials, to, delta) {
+    if (!to||!GardenFX.enabled()) return;
+    const delay=materials.length?560:240;
+    materials.forEach(({rect,markup},i)=>GardenFX.flyTo(rect,to,markup,{panel:true,delay:i*58,lift:54,duration:410,size:46}));
+    const next=to.firstElementChild;
+    const old=document.createElement("div");
+    old.className="machine-before";
+    old.innerHTML=FarmArt.html(oldArt);
+    to.append(old);
+    old.animate([{scale:"1"},{scale:"1.08",offset:.68},{scale:".82",opacity:0}],
+      {duration:delay+80,easing:"ease-in",fill:"both"}).finished.catch(()=>{}).then(()=>old.remove());
+    GardenFX.pop(next,delay);
+    const sparkle=document.createElement("div");
+    sparkle.className="machine-flare";
+    sparkle.textContent=delta;
+    to.append(sparkle);
+    sparkle.animate([{opacity:0,scale:".6"},{opacity:1,scale:"1.1",offset:.23},{opacity:1,scale:"1",offset:.8},{opacity:0,translate:"0 -40%"}],
+      {duration:1300,delay,fill:"both"}).finished.catch(()=>{}).then(()=>sparkle.remove());
+    document.querySelectorAll("#dialog .water-drops .game-icon").forEach((drop,i)=>GardenFX.pop(drop,delay+40*i));
+    GardenFX.burst(to,{panel:true,count:13,spread:85,delay});
+  }
+  function machineHome() {
+    if ($("#dialog").dataset.facility==="purifier") purifierDialog();else beehiveDialog();
   }
   function refreshClocks() {
     const status = M.workshopStatus(state),site = document.getElementById("workshopSpot");
     if (site && status.phase === "crafting") {
-      const label = craftClock(status.remaining);site.querySelector(".fixture-state").textContent = label;
+      const label = craftClock(status.remaining);
+      const tag = site.querySelector(".fixture-state");
+      if (tag.textContent !== label) tag.textContent = label;
       site.setAttribute("aria-label", `诱饵工坊，还需 ${label}，点击使用`);
     }
     const dialog = document.getElementById("dialog");if (!dialog || document.getElementById("modal").hidden) return;
-    if (dialog.dataset.family === "workshop-dialog" && dialog.dataset.workshopPane === "targeted") {
-      const w = M.workshopStatus(state);
-      if (dialog.dataset.craftPhase !== w.phase) return workshopDialog();
-      if (w.phase === "crafting") {
-        const el = dialog.querySelector("[data-craft-clock]");if (el) el.textContent = clockTime(w.remaining);
-        const progress = Math.min(1, (state.now - w.job.started) / (w.job.readyAt - w.job.started)),bar = dialog.querySelector(".craft-progress");
-        if (bar) {bar.querySelector("i").style.width = progress * 100 + "%";bar.setAttribute("aria-valuenow", String(Math.round(progress * 100)));}
-      }
+    if (dialog.dataset.family === "workshop-dialog") {
+      if (dialog.dataset.craftPhase !== status.phase) return workshopDialog();
+      if (status.phase === "crafting") updateWorkshopClock(dialog,status);
     }
     if(dialog.dataset.family==="facility-detail-dialog"&&dialog.dataset.facility==="composter") {
       const c=M.composterStatus(state),signature=compostSignature(c);
       if(dialog.dataset.compostSignature!==signature)return composterDialog();
-      const clock=dialog.querySelector("[data-compost-clock]");if(clock)clock.textContent=`还需 ${clockTime(c.remaining)}`;
+      const clock=dialog.querySelector("[data-compost-clock]");if(clock)clock.textContent=clockTime(c.remaining);
+    }
+    if (dialog.dataset.family==="purifier-dialog" && dialog.dataset.waterState!==waterSignature(M.purifierStatus(state))) {
+      purifierDialog(+dialog.dataset.tier);
     }
     if (dialog.dataset.family === "beehive-dialog" && dialog.dataset.hiveSignature !== beeSignature()) beehiveDialog();
     if (dialog.dataset.family === "hive-refill-dialog") {
@@ -431,31 +628,74 @@ const FarmFacilities = (() => {
   }
   function back() {
     const family = $("#dialog").dataset.family;
+    if (family === "workshop-dialog" && workshopDetails === "workshop") {workshopDetails = null;workshopDialog();return true;}
     if (family === "workshop-dialog" && workshopOrigin !== "scene") {returnFromWorkshop();return true;}
-    if (family === "composter-upgrade-dialog") {composterDialog();return true;}
+    if (family === "composter-upgrade-dialog" || (family === "facility-build-dialog" && $("#dialog").dataset.facility === "composter")) {
+      pendingBuild = pendingCompostUpgrade = null;
+      composterDialog();
+      return true;
+    }
     if (family === "hive-refill-dialog") {beehiveDialog();return true;}
-    if (family === "facility-detail-dialog") {if (detailOrigin === "workshop") workshopDialog();else if (detailOrigin === "shop") FarmUI.shopDialog("facilities");else closeDialog();return true;}
-    if (family === "facility-build-dialog" || family === "purifier-upgrade-dialog") {FarmUI.shopDialog("facilities");return true;}
+    if (family === "facility-detail-dialog") {if (detailOrigin === "shop") FarmUI.shopDialog("facilities");else closeDialog();return true;}
+    if (family === "purifier-upgrade-dialog") {purifierDialog(+$("#dialog").dataset.tier);return true;}
+    if (family === "purifier-dialog" && +$("#dialog").dataset.tier!==M.purifierStatus(state).level) {purifierDialog();return true;}
+    if (["beehive-dialog","purifier-dialog"].includes(family) && detailOrigin==="shop") {FarmUI.shopDialog("facilities");return true;}
+    if (family === "facility-build-dialog") {FarmUI.shopDialog("facilities");return true;}
     return false;
+  }
+  // 请求失败时允许原地重试。只有成功返回后，调用方才更新画面并播放动效。
+  async function submitFacility(button, perform) {
+    button.disabled = true;
+    try {return await perform();}
+    finally {if (button.isConnected) button.disabled = false;}
   }
   async function handle(action, button) {
     switch (action) {
       case "facility-open":open(button.dataset.facility, button.dataset.origin || "scene");break;
-      case "manual-open":if (button.dataset.origin !== "workshop") workshopOrigin = button.dataset.origin || "scene";workshopPane = "manual";basicRecipe = ["corn", "rainbowcorn"].includes(button.dataset.crop) ? button.dataset.crop : "corn";basicCount = 1;workshopDialog();break;
-      case "workshop-detail":detailDialog("workshop", "workshop");break;
-      case "workshop-resume":workshopDialog();break;
-      case "workshop-pane":workshopPane = button.dataset.pane === "targeted" ? "targeted" : "manual";workshopDialog();break;
+      case "manual-open":enterWorkshop(button.dataset.origin || "scene",button.dataset.crop || "corn");break;
+      case "workshop-detail":workshopDetails = "workshop";workshopDialog();break;
+      case "workshop-resume":workshopDetails = null;workshopDialog();break;
+      case "workshop-pane":
+        workshopDetails = null;refill = false;receipt = null;
+        workshopPane = button.dataset.pane === "targeted" ? "targeted" : "manual";
+        workshopDialog();break;
       case "workshop-back":returnFromWorkshop();break;
-      case "manual-recipe":if (["corn", "rainbowcorn"].includes(button.dataset.crop)) {basicRecipe = button.dataset.crop;basicCount = 1;}manualDialog();break;
-      case "manual-quantity":basicCount = Math.max(1, Math.min(99, Number(button.dataset.count) || 1));manualDialog();break;
-      case "manual-craft":{
-          if ($("#dialog").dataset.family !== "workshop-dialog" || $("#dialog").dataset.workshopPane !== "manual") break;
-          button.disabled = true;const n = basicCount,to = await M.convertBait(state, basicRecipe, n);update();manualDialog();
-          toast(to ? `${to === "rainbowBait" ? "彩虹" : "普通"}鱼饵 +${n} · 已放入鱼饵箱` : "收获物已变化，请重新选择");break;
+      case "workshop-refill":
+        refill = true;workshopPane = "manual";basicRecipe = "corn";
+        basicCount = Math.max(1,batch-state.bait);workshopDialog();break;
+      case "workshop-continue":
+        if (refill) workshopPane = "targeted";
+        receipt = null;refill = false;workshopDialog();break;
+      case "manual-recipe":
+        if (basic(button.dataset.recipe)) {basicRecipe = button.dataset.recipe;basicCount = 1;receipt = null;refill = false;}
+        workshopDialog();break;
+      case "manual-quantity":basicCount = Math.max(1,Math.min(99,Number(button.dataset.count)||1));workshopDialog();break;
+      case "manual-craft":case "craft-start":case "craft-collect":await makeBait(action,button);break;
+      case "machine-home":machineHome();break;
+      case "machine-info":detailDialog($("#dialog").dataset.facility);break;
+      case "purifier-tier":purifierDialog(+button.dataset.tier);break;
+      case "upgrade-back":purifierDialog(+$("#dialog").dataset.tier);break;
+      case "machine-collect":{
+          const session=state,from=$("#dialog .water-prize").getBoundingClientRect();
+          const reward=await submitFacility(button, () => M.claimPurifier(session));
+          if (session!==state) break;
+          const active=button.isConnected&&!$("#modal").hidden;
+          update();
+          if (!active) break;
+          if (!reward) {purifierDialog();toast("水桶容量或待领清水已变化");break;}
+          const bucket=$("#dialog .bucket");
+          GardenFX.receive(from,[{art:FarmArt.ui("water"),target:bucket,count:reward.water}]);
+          GardenFX.pop(bucket?.querySelector("b"),370);
+          announce(`已收取 ${reward.water} 滴清水，水桶现有 ${state.water} 滴`);
+          break;
         }
       case "facility-detail":detailDialog(button.dataset.facility, button.dataset.origin || "shop");break;
       case "facility-focus":focusSite(button.dataset.facility);break;
-      case "facility-shop":FarmUI.shopDialog("facilities");break;
+      case "facility-shop": {
+        const dialog = $("#dialog");
+        FarmUI.shopDialog("facilities", dialog.dataset.family === "workshop-dialog" ? "workshop" : dialog.dataset.facility);
+        break;
+      }
       case "facility-build":buildDialog(button.dataset.facility);break;
       case "facility-build-confirm":{
           const pending = pendingBuild;pendingBuild = null;
@@ -466,74 +706,123 @@ const FarmFacilities = (() => {
           setTimeout(() => el?.classList.remove("just-built"), 800);toast(`${config(pending.key).name}已建成 · 点击使用`);break;
         }
       case "compost-upgrade":compostUpgradeDialog();break;
-      case "compost-back":pendingCompostUpgrade=null;composterDialog();break;
+      case "compost-back":back();break;
       case "compost-upgrade-confirm":{
-          const pending=pendingCompostUpgrade;pendingCompostUpgrade=null;
+          const pending=pendingCompostUpgrade;
           if(!pending||pending.session!==state||$("#dialog").dataset.family!=="composter-upgrade-dialog")break;
-          button.disabled=true;const ok=await M.upgradeComposter(state,pending.plan);update();composterDialog();
-          toast(ok?`堆肥箱升至 Lv.${M.composterStatus(state).level}`:"未升级，积分或设备状态已变化");break;
+          const old=compostArt("idle",M.composterStatus(state).level);
+          const ok=await submitFacility(button, () => M.upgradeComposter(state,pending.plan));
+          if (pendingCompostUpgrade === pending) pendingCompostUpgrade = null;
+          const active=button.isConnected&&!$("#modal").hidden;
+          update();
+          if (!active) break;
+          composterDialog();
+          if (!ok) {toast("未升级，积分或设备状态已变化");break;}
+          const label=`Lv.${M.composterStatus(state).level} 品质提升`;
+          celebrateUpgrade(old,[],$("#dialog .machine"),label);
+          if (!GardenFX.enabled()) toast(label);
+          announce(`堆肥箱 ${label}`);break;
         }
       case "compost-collect":{
           if($("#dialog").dataset.facility!=="composter")break;
-          button.disabled=true;const count=await M.collectCompost(state);update();composterDialog();
+          const from=$("#dialog .machine").getBoundingClientRect(), before={...state.fertilizers};
+          const count=await submitFacility(button, () => M.collectCompost(state));
+          const active=button.isConnected&&!$("#modal").hidden;
+          update();
+          if (!active) break;
+          composterDialog();
+          if(count) GardenFX.receiveFertilizers(from,before,state.fertilizers);
           toast(count?`肥料 +${count} · 已放入背包`:"肥料状态已变化，请稍后再试");break;
         }
-      case "craft-recipe":if (M.BAIT_RECIPES[button.dataset.recipe]) recipe = button.dataset.recipe;workshopDialog();break;
-      case "craft-quantity":batch = Math.max(1, Math.min(3, Number(button.dataset.count) || 1));workshopDialog();break;
-      case "craft-start":{
-          if ($("#dialog").dataset.family !== "workshop-dialog" || $("#dialog").dataset.workshopPane !== "targeted") break;
-          button.disabled = true;const job = await M.startCraft(state, recipe, batch);update();workshopDialog();
-          toast(job ? `开始制作 ${job.count} 份 · 2 小时后收好` : "材料或工坊状态已变化，请重新选择");break;
-        }
-      case "craft-collect":{
-          const result = await M.collectCraft(state, Number(button.dataset.job));update();workshopDialog();
-          if (result) toast(`${M.BAIT_RECIPES[result.recipe].name} +${result.count} · 已放入鱼饵箱`);break;
-        }
+      case "craft-recipe":
+        if (M.BAIT_RECIPES[button.dataset.recipe]) {recipe = button.dataset.recipe;batch = 1;receipt = null;}
+        workshopDialog();break;
+      case "craft-quantity":batch = Math.max(1,Math.min(M.FACILITY_RULES.craftMax,Number(button.dataset.count)||1));workshopDialog();break;
       case "hive-target":
         target = Number(button.dataset.plot);beehiveDialog();
-        $("#dialog .pollination-target.selected")?.focus({ preventScroll: true });break;
+        $("#dialog .pollination-target[aria-pressed=true]")?.focus({ preventScroll: true });break;
       case "hive-refill":refillDialog();break;
       case "hive-back":beehiveDialog();break;
       case "hive-flower":
         flower = button.dataset.crop;refillDialog();
-        $("#dialog .pollen-refill.selected")?.focus({ preventScroll: true });break;
+        $("#dialog .pollen-refill[aria-pressed=true]")?.focus({ preventScroll: true });break;
       case "hive-refill-confirm":{
-          button.disabled = true;
-          const amount = await M.refillPollen(state, flower);update();refillDialog();if (amount) toast(`花粉 +${amount} · 已收进蜂箱`);break;
+          const source=$("#dialog .pollen-refill[aria-pressed=true] .item")?.getBoundingClientRect(),key=flower;
+          const amount=await submitFacility(button, () => M.refillPollen(state,key));
+          const active=button.isConnected&&!$("#modal").hidden;
+          if (active && amount) beehiveDialog();
+          update();
+          if (!active) break;
+          if (!amount) {refillDialog();toast("花束或库存已变化，请重新选择");break;}
+          const tray=$("#dialog .pollen-tray");
+          GardenFX.flyTo(source,tray,FarmArt.icon(key),{panel:true,lift:48,duration:480});
+          [...tray.querySelectorAll(".filled")].slice(-amount).forEach((cell,i)=>GardenFX.pop(cell,365+i*70));
+          announce(`花粉 +${amount}，已收进蜂箱`);
+          break;
         }
       case "hive-pollinate":{
           const i = Number(button.dataset.plot),p = state.plots[i];
           if (!p || p.planted !== Number(button.dataset.planted) || p.crop !== button.dataset.crop) {beehiveDialog();break;}
-          button.disabled = true;
-          const ok = await M.pollinate(state, i);update();beehiveDialog();
-          if (ok) {toast("授粉完成 · 下一次收获多 1 份");flyBees(i);}break;
+          const from=$("#dialog .machine").getBoundingClientRect();
+          const ok=await submitFacility(button, () => M.pollinate(state,i));
+          const active=button.isConnected&&!$("#modal").hidden;
+          update();
+          if (!active) break;
+          if (!ok) {beehiveDialog();toast("授粉条件已变化，请重新选择");break;}
+          const to=$(`#dialog .pollination-target[data-plot="${i}"] .item`);
+          GardenFX.flyTo(from,to,beeArt(),{panel:true,size:34,lift:60,duration:490});
+          GardenFX.burst(to,{panel:true,count:9,spread:40,delay:415});
+          announce(`第 ${i+1} 块地授粉完成，下次收获多 1 份`);
+          break;
         }
-      case "purifier-upgrade":upgradeDialog(true);break;
+      case "purifier-upgrade":upgradeDialog();break;
       case "upgrade-material":{
-          const id = Number(button.dataset.fish),at = selectedMaterials.indexOf(id);
-          if (at >= 0) selectedMaterials.splice(at, 1);else selectedMaterials.push(id);
-          upgradeDialog();break;
+          if (pendingUpgrade?.session !== state || pendingUpgrade.submitting) break;
+          const { ids, level } = pendingUpgrade.plan, id = Number(button.dataset.fish);
+          const selected = ids.includes(id) ? ids.filter(n => n !== id) : [...ids, id];
+          const plan = M.purifierUpgradePlan(state, FISH, selected);
+          if (!plan || plan.level !== level || !plan.eligible.includes(id)) {upgradeDialog();break;}
+          pendingUpgrade.plan = plan;
+          // 不重建水族图和滚动区域，保留连续点选时的焦点。
+          button.setAttribute("aria-pressed", String(selected.includes(id)));
+          $("#dialog [data-selected-count]").textContent = selected.length;
+          $("#dialog [data-action=upgrade-confirm]").disabled = !plan.ready;
+          if (Math.max(ids.length, selected.length) === plan.required) {
+            for (const option of document.querySelectorAll("#dialog .upgrade-creature")) {
+              option.disabled = selected.length >= plan.required && !selected.includes(+option.dataset.fish);
+            }
+          }
+          GardenFX.bump(button.querySelector(".item"));break;
         }
       case "upgrade-confirm":{
-          const pending = pendingUpgrade;pendingUpgrade = null;
+          const pending = pendingUpgrade;
           if (!pending || pending.session !== state || $("#dialog").dataset.family !== "purifier-upgrade-dialog") break;
-          button.disabled = true;const ok = await M.upgradePurifier(state, pending.plan, FISH);update();FarmUI.shopDialog("facilities");
-          toast(ok ? `海水过滤器升至 Lv.${M.purifierStatus(state).level}` : "未升级，所选个体、积分或设备状态已变化");break;
+          const before=M.purifierStatus(state);
+          const materials=GardenFX.enabled() ? [...document.querySelectorAll('#dialog .upgrade-creature[aria-pressed="true"] .item')]
+            .map(el=>({rect:el.getBoundingClientRect(),markup:el.innerHTML})) : [];
+          pending.submitting = true;
+          let ok;
+          try {ok=await submitFacility(button, () => M.upgradePurifier(state,pending.plan,FISH));}
+          finally {pending.submitting = false;}
+          const active=button.isConnected&&!$("#modal").hidden&&pending.session===state;
+          update();
+          if (!active) break;
+          if (!ok) {upgradeDialog();toast("未升级，所选个体、积分或设备状态已变化");break;}
+          const after=M.purifierStatus(state);
+          purifierDialog();
+          const label=`Lv.${after.level} · 每日产水 +${after.daily-before.daily} 滴`;
+          celebrateUpgrade(purifierArt(before.level),materials,$("#dialog .machine"),label);
+          if (!GardenFX.enabled()) toast(label);
+          announce(label);break;
         }
       default:return false;
     }
     return true;
-  }
-  function flyBees(i) {
-    const from = document.getElementById("beehiveSpot"),to = document.querySelector(`.farm-plot[data-plot="${i}"]`);
-    if (!from || !to || !visible("beehive") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // The short flight is behind the dialog; the quiet crop marker remains after returning to the garden.
-    GardenFX.flyTo(from, to, beeArt(), { size: 24 });
   }
   const stateKey = () => {
     const hive = M.beehiveStatus(state);
     return [M.workshopStatus(state).phase, hive.pollen, hive.pollinationsRemaining, compostSignature(M.composterStatus(state))].join("|");
   };
   const dismiss = () => {pendingBuild = null;pendingUpgrade = null;pendingCompostUpgrade = null;};
-  return { art, sceneArt, nativeSceneArt, baitArt, beeArt, purifierArt, sceneHTML, sync, cards, open, handle, back, dismiss, refreshClocks, stateKey };
+  return { art, sceneArt, nativeSceneArt, baitInfo, openBaitRecipe, baitArt, beeArt, purifierArt, sceneHTML, sync, cards, open, handle, back, dismiss, refreshClocks, stateKey };
 })();

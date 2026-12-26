@@ -124,6 +124,8 @@ export function buildPrewarmManifest(bundle: OutputBundle) {
     manorScene = manor.desktopScene;
     // Generated beside the actual boot manifest, not inferred from image list positions.
     groups['manor.mobile'] = (manor.mobile || []).filter((url: string) => assets[url]);
+    for (const [panel, urls] of Object.entries<string[]>(manor.panels || {}))
+      groups['manor.' + panel] = urls.filter(url => assets[url]);
     groups['manor.catalog'] = (manor.catalog || []).filter((url: string) => assets[url]);
     groups['manor.mobileCritical'] = (manor.mobileCritical || []).filter((url: string) => assets[url]);
     groups['manor.critical'] = (manor.desktopCritical || []).filter((url: string) => assets[url]);

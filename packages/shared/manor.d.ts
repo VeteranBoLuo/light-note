@@ -1,4 +1,4 @@
-export const MANOR_VERSION: 'knowledge-manor-v7';
+export const MANOR_VERSION: 'knowledge-manor-v8';
 export const MANOR_COMMANDS: readonly string[];
 export interface ManorState {
   version: string;
@@ -9,6 +9,7 @@ export interface ManorState {
   memberSupply?: { water: number; seed: number; fertilizer: number };
   guide: string | null;
   water: number;
+  waterReserve?: number;
   xp: number;
   emptyCastStreak: number;
   seeds: Record<string, number>;

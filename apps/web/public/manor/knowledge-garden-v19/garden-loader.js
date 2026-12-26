@@ -2,13 +2,30 @@
    A timeout is an error, never permission to uncover an unfinished scene. */
 // Boot images and the scene layout share one rule, so a portrait tablet never
 // downloads the desktop composition before switching to the mobile one.
-function manorMobileLayout(){return document.documentElement.classList.contains('force-mobile')||new URLSearchParams(location.search).get('renderProfile')==='mobile'||innerWidth<=700||innerWidth<=1100&&innerHeight>innerWidth;}
+function manorMobileLayout(){const params=new URLSearchParams(location.search);return document.documentElement.classList.contains('force-mobile')||params.get('renderProfile')==='mobile'||innerWidth<Number(params.get('mobileBelow'))||innerWidth<=700||innerWidth<=1100&&innerHeight>innerWidth;}
 const GardenStartup=(()=>{
   document.documentElement.classList.add('garden-booting');
   document.documentElement.dataset.startupPhase='resources';
   const params=new URLSearchParams(location.search),nonce=params.get('bridge');
   const embedded=Boolean(nonce&&parent!==window);
   const notify=(action,payload={})=>{if(embedded)parent.postMessage({type:'lightnote-manor',nonce,id:0,action,payload},location.origin);};
+  if(embedded){
+    const targets=new Map([['bag','seeds'],['stall','seeds'],['atlas','atlas'],['tank-manage','fish'],['cast','fish'],['fishing','fish']]);
+    const tabs=new Map([['seeds','seeds'],['crops','crops'],['sell-crops','crops'],['fish','fish'],['sell-fish','fish'],['fert','fertilizer']]);
+    let previous='';
+    const hint=event=>{
+      if(!finished||failed)return;
+      const el=event.target.closest?.('[data-action]');
+      if(!el)return;
+      const {action,kind,tab,state}=el.dataset;
+      let panel=targets.get(action);
+      if(action==='atlas-filter')panel=kind==='all'||kind==='missing'?'atlas':kind;
+      if(action==='plot'&&state==='empty')panel='seeds';
+      if(action==='bag-tab'||action==='shop-tab'||(action==='bag'&&tab))panel=tabs.get(tab);
+      if(panel&&panel!==previous){previous=panel;notify('panel-intent',panel);}
+    };
+    for(const type of ['pointerover','pointerdown','focusin','click'])document.addEventListener(type,hint,true);
+  }
   // Keep immutable public image URLs in the host document, whose lifetime spans
   // scene visits. Child-created blob URLs die with the iframe and defeat the
   // browser's decoded-image cache even when the HTTP response was cached.
@@ -62,7 +79,13 @@ const GardenStartup=(()=>{
   // One fetch and one decoded URL per critical image. CSS, DOM and WebGL share
   // that URL even with the HTTP cache disabled, rather than downloading again
   // when the readiness check creates another Image for a CSS background.
+  // DOM construction may overlap decoding once every final URL is known.
+  // Progress and the interactive signal still wait for successful decode.
+  let releaseBindings;
+  const bindingsReady=new Promise(resolve=>{releaseBindings=resolve;});
   async function loadAssets(paths,startup=false){
+    let unbound=paths.length;
+    if(startup&&!unbound)releaseBindings(true);
     await Promise.all(paths.map(async entry=>{
       const descriptor=typeof entry==='string'?{src:entry}:entry;
       const candidates=descriptor.srcset?.split(',').map(value=>{
@@ -80,13 +103,13 @@ const GardenStartup=(()=>{
           const cached=reusable&&sharedImages.get(original.href);
           if(cached){
             const objectUrl=holdImage(original.href,cached);assetUrls.set(original.href,objectUrl);
-            try {await image(objectUrl);}catch(error){
-              if(sharedImages.get(original.href)===cached){sharedImages.delete(original.href);parent.URL.revokeObjectURL(objectUrl);}
-              throw error;
-            }
             if(startup){assetBytes+=cached.bytes;document.documentElement.dataset.assetBytes=String(assetBytes);document.documentElement.dataset.cachedAssets=String(++cachedAssets);}
             return objectUrl;
           }
+          // Wait only for a matching foreground transfer, then use the normal
+          // HTTP cache path. A failed handoff still falls back to fetch.
+          const pending=reusable&&parent.__LIGHTNOTE_MANOR_PENDING__?.get(original.href);
+          if(pending)await pending;
           const response=await fetch(original.href,{signal:assetController.signal,cache:'force-cache',credentials:'omit',priority:descriptor.priority||'auto'});
           if(!response.ok)throw Error('scene asset response');
           const blob=await response.blob();
@@ -100,18 +123,21 @@ const GardenStartup=(()=>{
             sharedImages.set(original.href,entry);holdImage(original.href,entry);trimSharedImages();
           }
           assetUrls.set(original.href,objectUrl);
-          try {await image(objectUrl);}catch(error){
-            if(reusable&&sharedImages.get(original.href)?.url===objectUrl){sharedImages.delete(original.href);parent.URL.revokeObjectURL(objectUrl);}
-            throw error;
-          }
           return objectUrl;
         })();
         downloads.set(original.href,task);
         task.catch(()=>downloads.delete(original.href));
       }
       const objectUrl=await downloads.get(original.href);
-      await image(objectUrl);
       if(descriptor.variable)document.documentElement.style.setProperty(descriptor.variable,`url("${objectUrl}")`);
+      if(startup&&--unbound===0)releaseBindings(true);
+      try {await image(objectUrl);}catch(error){
+        if(sharedImages?.get(original.href)?.url===objectUrl){
+          sharedImages.delete(original.href);parent.URL.revokeObjectURL(objectUrl);
+        }
+        downloads.delete(original.href);assetUrls.delete(original.href);
+        throw error;
+      }
       if(startup){
         if(descriptor.priority==='high')document.documentElement.dataset.sceneSource=original.pathname;
         assetDone++;if(!failed){tick();arm();}
@@ -121,16 +147,53 @@ const GardenStartup=(()=>{
   const assetsReady=(async()=>{
     const started=performance.now();
     const manifest=document.getElementById('manor-boot-images');
-    if(!manifest)return true;
+    if(!manifest){releaseBindings(true);return true;}
     boot=JSON.parse(manifest.textContent);
-    const paths=boot[manorMobileLayout()?'mobile':'desktop'];
+    const paths=boot[manorMobileLayout()?'mobile':'desktop'].filter(entry=>
+      !entry.skyRatio || innerHeight > innerWidth * entry.skyRatio);
     assetTotal=paths.length;assetController=new AbortController();tick();
     window.addEventListener?.('pagehide',event=>{if(!event.persisted)assetController.abort();},{once:true});
     await loadAssets(paths,true);
     performance.measure?.('manor-assets-preparation',{start:started,end:performance.now()});return true;
-  })().catch(()=>{fail();return false;});
+  })().catch(()=>{releaseBindings(false);fail();return false;});
+  // Start only the visible variants while fixed assets are decoding. These
+  // requests share URLs with the DOM and GL. sources() still checks the actual
+  // rendered frame (also after a viewport change or a growth stage boundary).
+  function prepareState(state){
+    if(!boot||!state?.adopted)return;
+    const mobile=manorMobileLayout(),base=FarmArt.BASE;
+    const selected=new Set();
+    state.plots.forEach((plot,i)=>{
+      const status=GardenModel.plotState(state,i);
+      if(status==="locked")return selected.add(base+"plot-canvas-r53.webp");
+      selected.add(base+(status==="dry"||status==="empty"?"bed-dry-r55.webp":"bed-wet-soil-r55.webp"));
+      if(plot.crop)selected.add(FarmArt.cropSrc(plot.crop,FarmArt.spriteStage(GardenModel.growthStage(state,i))));
+    });
+    if(!state.guide){
+      const compost=GardenModel.composterStatus(state);
+      selected.add(base+"composter-"+(compost.owned?"lv"+compost.level:"sealed")+"-r68.webp");
+      if(!mobile)selected.add(base+(state.beehive?"hive-built-r33.webp":"hive-states-r53.webp"));
+    }
+    if(!mobile)for(const slot of [...state.fishSlots,...(state.showSlots||[])]){
+      const fish=GardenModel.farmFish(state,slot);
+      if(!fish)continue;
+      // GL and the SVG fallback share the direct, original image URL.
+      const path="knowledge-garden-v19/"+(FISH_SPRITES[fish.kind]?.file||"creature-"+fish.kind+".webp");
+      image(path).catch(()=>images.delete(new URL(path,document.baseURI).href));
+    }
+    // A state change can supersede these predictions. The rendered frame is
+    // authoritative and can retry a missing prediction on its normal URL.
+    return loadAssets([...selected]).catch(()=>{});
+  }
   function prepareArea(area,background=false){
     if(area!=='garden'&&area!=='bay')return null;
+    // The automatic trip preview runs inside the iframe, independently of
+    // host prewarming. A tap on the sign must always be allowed through.
+    if(background){
+      const connection=navigator.connection;
+      if(document.hidden||navigator.onLine===false||connection?.saveData||connection?.type==='cellular'||
+        ['slow-2g','2g','3g'].includes(connection?.effectiveType))return Promise.resolve(false);
+    }
     const paths=boot?.[area==='bay'?'mobileBay':'mobile'];
     return paths?loadAssets([...paths,...(boot.curtain||[])].map(entry=>background?{...entry,priority:'low'}:entry)).then(()=>true,()=>false):null;
   }
@@ -224,11 +287,12 @@ const GardenStartup=(()=>{
   }
   function afterReady(run,{idle=true}={}){
     const schedule=()=>{
-      if(idle&&typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:1000});
-      else setTimeout(run,0);
+      const active=()=>{if(!failed&&!assetController?.signal.aborted)run();};
+      if(idle&&typeof requestIdleCallback==='function')requestIdleCallback(active,{timeout:1000});
+      else setTimeout(active,0);
     };
     if(finished)schedule();else if(!failed)deferred.push(schedule);
   }
-  return {image,url:assetUrl,html,assetsReady,prepareArea,afterReady,mounted:()=>{mounted=true;},track:promise=>{if(!finished&&!failed)work.push(promise);return promise;},ready,fail};
+  return {image,url:assetUrl,html,assetsReady,bindingsReady,prepareState,prepareArea,afterReady,mounted:()=>{mounted=true;},track:promise=>{if(!finished&&!failed)work.push(promise);return promise;},ready,fail};
 })();
 if(typeof module!=='undefined')module.exports=GardenStartup;

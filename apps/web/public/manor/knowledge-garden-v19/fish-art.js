@@ -630,7 +630,14 @@ function fishCutoutFilter(id, silhouette) {
   // reveal internal rings, highlights and anatomy even with a single RGB color.
   return `<filter id="${id}cutout" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="1.06383" intercept="-.06383"/></feComponentTransfer>${silhouette ? '<feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer><feColorMatrix type="matrix" values="0 0 0 0 .53 0 0 0 0 .63 0 0 0 0 .60 0 0 0 .65 0"/>' : ''}</filter>`;
 }
-function fishIllustration(kind, silhouette = false) {
+function fishIllustration(kind, silhouette = false, compact = false) {
+  const catalog = compact && typeof FarmArt !== "undefined" && FarmArt.catalog;
+  if (catalog && Object.hasOwn(catalog.fish, kind)) {
+    const { cols, rows, width, height, sheets } = catalog;
+    const index = catalog.fish[kind], sheet = Math.floor(index / (cols * rows));
+    const x = (index % cols) * width, y = (Math.floor(index / cols) % rows + (silhouette ? rows : 0)) * height;
+    return `<svg class="fish-render" x="0" y="0" width="100" height="60" viewBox="${x} ${y} ${width} ${height}" overflow="hidden"><image href="${sheets[sheet]}" width="${width * cols}" height="${height * rows * 2}"/></svg>`;
+  }
   // 水族使用独立透明贴图，图鉴和舱内立体网格复用同一份原画。
   if (FISH[kind]?.group === "creature") {
     const id = "fish" + ++svgSerial;
@@ -642,10 +649,10 @@ function fishIllustration(kind, silhouette = false) {
   return `<svg class="fish-render" x="0" y="0" width="100" height="60" viewBox="${sprite.box.join(" ")}" preserveAspectRatio="xMidYMid meet" overflow="hidden"><defs><clipPath id="${id}crop"><path d="${sprite.clip}"/></clipPath>${fishCutoutFilter(id, silhouette)}</defs><g clip-path="url(#${id}crop)" filter="url(#${id}cutout)"><image href="knowledge-garden-v19/${sprite.file}" width="1536" height="1024"/></g></svg>`;
 }
 
-function fishArt(kind, silhouette = false) {
+function fishArt(kind, silhouette = false, compact = false) {
   // 透明原画共用一份抠图规则；水色由详情、背包或钓获卡的容器提供。
   const creature = FISH[kind]?.group === "creature";
-  return `<svg class="fish-art${creature ? " is-creature" : ""}" data-fish-art="${kind}" viewBox="0 0 100 60" aria-hidden="true">${fishIllustration(kind, silhouette)}</svg>`;
+  return `<svg class="fish-art${creature ? " is-creature" : ""}" data-fish-art="${kind}" viewBox="0 0 100 60" aria-hidden="true">${fishIllustration(kind, silhouette, compact)}</svg>`;
 }
 
 // 第三批物种：元数据来自 species-expansion.json，插画使用已验收的透明图集。

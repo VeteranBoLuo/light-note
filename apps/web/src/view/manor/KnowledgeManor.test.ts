@@ -1,5 +1,6 @@
 import { createApp, h, nextTick, type App } from 'vue';
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView, type RouteLocationRaw } from 'vue-router';
+import { resolveDailyQuestRoute } from '@/utils/growthNavigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import KnowledgeManor from './KnowledgeManor.vue';
 import { createManor, MANOR_VERSION } from '@lightnote/shared/manor';
@@ -25,15 +26,8 @@ vi.mock('@/composables/useGrowth', () => ({
 }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: () => {} }));
 vi.mock('@/composables/useManorAttention', () => ({ refreshManorAttention: mocks.attention }));
-vi.mock('@/components/manor/ManorReminderDialog.vue', () => ({
-  default: {
-    props: ['open'],
-    emits: ['close'],
-    setup: (props: {open:boolean}, context: {emit:(event:string)=>void}) =>
-      () => props.open ? h('div', { role: 'dialog' }, [
-        h('section', 'shared-manor-reminder-preferences'), h('button', { 'data-close-reminders': '', onClick: () => context.emit('close') }, 'close-reminders'),
-      ]) : null,
-  },
+vi.mock('@/components/manor/ManorReminderPreferences.vue', () => ({
+  default: { render: () => h('section', 'shared-manor-reminder-preferences') },
 }));
 vi.mock('@/components/home/navigation/Navigation.vue', () => ({ default: { render: () => h('nav', { 'aria-label': '轻笺导航' }, '轻笺导航') } }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -52,7 +46,7 @@ const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
   await nextTick();
 };
-async function mount(previous?: string) {
+async function mount(previous?: string, entry: RouteLocationRaw = '/knowledge-manor') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -66,7 +60,7 @@ async function mount(previous?: string) {
       ] },
     ],
   });
-  await router.push('/knowledge-manor');
+  await router.push(entry);
   if (previous) router.options.history.state.back = previous;
   app = createApp(RouterView).use(router);
   app.component('BButton', { setup: (_, context) => () => h('button', context.attrs, context.slots.default?.()) });
@@ -103,28 +97,36 @@ describe('庄园加载与主站导航', () => {
     const frame = document.querySelector('iframe')!, nonce = new URL(frame.src).searchParams.get('bridge');
     const send = async (action: string, payload = {}, token = nonce) => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
-        data: { type: 'lightnote-manor', nonce: token, id: 7, action, payload } }));
+        data: { type: 'lightnote-manor', version: MANOR_VERSION, nonce: token, id: 7, action, payload } }));
       await flush();
     };
     await send('ready');
     const focus = vi.spyOn(frame, 'focus');
-    await send('reminders', {}, 'forged-nonce');
+    const summary = { days: 50, level: 5, done: 2, total: 3, leaderboard: true };
+    await send('menu', summary, 'forged-nonce');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    await send('dialog', { open: true });
-    await send('reminders');
+    await send('menu', summary);
+    expect(document.querySelector('[data-action="leaderboard"]')).toBeNull();
+    document.querySelector<HTMLButtonElement>('[data-action="reminder-settings"]')!.click();
+    await flush();
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('shared-manor-reminder-preferences');
     expect(mocks.command).not.toHaveBeenCalled();
-    document.querySelector<HTMLButtonElement>('[data-close-reminders]')!.click();
+    document.querySelector<HTMLButtonElement>('.manor-back')!.click();
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    document.querySelector<HTMLButtonElement>('[data-action="daily"]')!.click();
     await flush();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(focus).toHaveBeenCalled();
-    await send('reminders');
+    await send('refresh-menu', summary);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await send('menu', summary);
     await router.push('/bookmarks');
     await flush();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(router.currentRoute.value.path).toBe('/knowledge-manor');
     expect(document.querySelector('iframe')).toBe(frame);
-    await send('reminders');
+    await send('menu', summary);
     mocks.user.id = '';
     await router.push('/bookmarks');
     await flush();
@@ -152,6 +154,54 @@ describe('庄园加载与主站导航', () => {
     await mount();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('manor.updateRequired');
     expect(document.querySelector('[role="alert"] button')?.textContent).toBe('common.refresh');
+  });
+  it.each(['get', 'command', 'version-error'])('旧场景 %s 只重载一次，拒绝旧消息和第二次不兼容的扣费', async action => {
+    await mount();
+    const first = document.querySelector('iframe')!;
+    const send = (frame: HTMLIFrameElement, action: string, version?: string, nonce = new URL(frame.src).searchParams.get('bridge')) => {
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
+        data: { type: 'lightnote-manor', nonce, id: 1, version, action, payload: { action: frame === first ? 'water' : 'buySeed', args: frame === first ? [0] : ['blueberry', 1], revision: 0 } } }));
+    };
+    const reply = vi.spyOn(first.contentWindow!, 'postMessage');
+    const oldToken = new URL(first.src).searchParams.get('bridge');
+    send(first, action);
+    send(first, 'command', MANOR_VERSION);
+    await flush();
+    expect(reply).not.toHaveBeenCalled();
+    const retry = document.querySelector('iframe')!;
+    expect(retry).not.toBe(first);
+    expect(new URL(retry.src).searchParams.get('bridge')).not.toBe(oldToken);
+    send(retry, 'command', MANOR_VERSION, oldToken);
+    send(retry, 'command', 'knowledge-manor-v6');
+    send(retry, 'command', MANOR_VERSION);
+    await flush();
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('manor.updateRequired');
+    expect(document.querySelector('[role="alert"] button')?.textContent).toBe('common.refresh');
+    expect(mocks.command).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+  });
+  it('交互脚本校验失败后，新场景复用首读并正常进入', async () => {
+    await mount();
+    const send = (action: string) => {
+      const frame = document.querySelector('iframe')!;
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
+        data: { type: 'lightnote-manor', nonce: new URL(frame.src).searchParams.get('bridge'), id: 1, action, version: MANOR_VERSION } }));
+    };
+    send('get');
+    await flush();
+    send('version-error');
+    await flush();
+    const retry = document.querySelector('iframe')!;
+    const reply = vi.spyOn(retry.contentWindow!, 'postMessage');
+    send('get');
+    await flush();
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ value: expect.objectContaining({ revision: 0 }) }), location.origin);
+    send('ready');
+    await flush();
+    expect(document.querySelector('.manor-loading')).toBeNull();
+    expect(mocks.read).toHaveBeenCalledTimes(1);
   });
   it('从 0% 复用同一加载层，真实进度只前进；100% 后仍等待场景可交互', async () => {
     await mount();
@@ -197,7 +247,7 @@ describe('庄园加载与主站导航', () => {
     const frame = document.querySelector('iframe')!, reply = vi.spyOn(frame.contentWindow!, 'postMessage');
     const send = async (id: number, action: string, payload = {}) => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
-        data: { type: 'lightnote-manor', nonce: new URL(frame.src).searchParams.get('bridge'), id, action, payload } }));
+        data: { type: 'lightnote-manor', version: MANOR_VERSION, nonce: new URL(frame.src).searchParams.get('bridge'), id, action, payload } }));
       await flush();
     };
     await send(1, 'get');
@@ -215,7 +265,7 @@ describe('庄园加载与主站导航', () => {
     mocks.command.mockRejectedValueOnce({status:409,code:'MANOR_REVISION_CONFLICT'});
     if(synced)mocks.read.mockResolvedValueOnce({quests:[],state:{water:25},revision:2,version:'fixture'} as never);
     else mocks.read.mockRejectedValueOnce({code:'NETWORK_ERROR'});
-    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id:4,action:'command',payload:{action:'pickPoop',args:[],revision:0}}}));
+    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id:4,action:'command',payload:{action:'pickPoop',args:[],revision:0}}}));
     await flush();await flush();
     expect(mocks.command).toHaveBeenCalledTimes(1);
     expect(mocks.save).toHaveBeenCalledWith('root-fixture',null);
@@ -231,7 +281,7 @@ describe('庄园加载与主站导航', () => {
     await mount();
     expect(document.querySelector('[role="alert"]')).toBeNull();
     const frame=document.querySelector('iframe')!,reply=vi.spyOn(frame.contentWindow!,'postMessage');
-    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id:5,action:'get'}}));
+    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id:5,action:'get'}}));
     await flush();
     expect(reply).toHaveBeenLastCalledWith(expect.objectContaining({value:expect.objectContaining({revision:2,notice:'manor.stateChanged'})}),location.origin);
     expect(mocks.command).toHaveBeenCalledTimes(1);
@@ -240,7 +290,7 @@ describe('庄园加载与主站导航', () => {
     await mount();
     const frame=document.querySelector('iframe')!,reply=vi.spyOn(frame.contentWindow!,'postMessage');
     const send=async(id:number,action:string,payload={})=>{
-      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id,action,payload}}));
+      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id,action,payload}}));
       await flush();await flush();
     };
     mocks.command.mockRejectedValueOnce({status:429,retryAfter:10});
@@ -262,7 +312,7 @@ describe('庄园加载与主站导航', () => {
     mocks.command.mockRejectedValueOnce({code:'NETWORK_ERROR'}).mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
     mocks.read.mockResolvedValue({quests:[],state:{water:35},revision:1,version:'fixture'} as never);
     const frame=document.querySelector('iframe')!,reply=vi.spyOn(frame.contentWindow!,'postMessage');
-    const send=(id:number,action:string,payload={})=>window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id,action,payload}}));
+    const send=(id:number,action:string,payload={})=>window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id,action,payload}}));
     send(6,'command',{action:'claimAllDailyWater',args:[],revision:0});await flush();
     send(7,'get');await flush();
     expect(mocks.command).toHaveBeenCalledTimes(2);
@@ -277,7 +327,7 @@ describe('庄园加载与主站导航', () => {
     mocks.command.mockRejectedValueOnce({code:'MANOR_VERSION_UNSUPPORTED',status:409,receiptUnconfirmed:true})
       .mockRejectedValueOnce({code:'MANOR_VERSION_UNSUPPORTED',status:409,receiptUnconfirmed:true});
     const frame=document.querySelector('iframe')!,reply=vi.spyOn(frame.contentWindow!,'postMessage');
-    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id:8,action:'command',payload:{action:'buySeed',args:['radish',1],revision:0}}}));
+    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id:8,action:'command',payload:{action:'buySeed',args:['radish',1],revision:0}}}));
     await flush();await flush();
     expect(mocks.command).toHaveBeenCalledTimes(2);
     expect(mocks.save).toHaveBeenCalledWith('root-fixture',expect.objectContaining({action:'buySeed'}));
@@ -290,7 +340,7 @@ describe('庄园加载与主站导航', () => {
       .mockResolvedValueOnce({quests:[],state:{},revision:1,version:'fixture',result:true});
     const frame=document.querySelector('iframe')!,reply=vi.spyOn(frame.contentWindow!,'postMessage');
     const send=async(id:number,action:string,args:unknown[])=>{
-      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce:new URL(frame.src).searchParams.get('bridge'),id,action:'command',payload:{action,args,revision:0}}}));
+      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce:new URL(frame.src).searchParams.get('bridge'),id,action:'command',payload:{action,args,revision:0}}}));
       await flush();await flush();
     };
     await send(9,'buySeed',['radish',1]);
@@ -316,6 +366,22 @@ describe('庄园加载与主站导航', () => {
       data: { type: 'lightnote-manor', nonce: new URL(frame.src).searchParams.get('bridge'), id: 11, action: 'tasks', payload: { index: 0 } } }));
     await arrived;
     expect(router.currentRoute.value.fullPath).toBe(destination);
+    expect(mocks.command).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('水滴入口等场景就绪后只打开一次每日任务，不自动领取（移动端：%s）', async mobile => {
+    mocks.bookmark.isMobile = mobile;
+    await mount('/growth', resolveDailyQuestRoute('manor', mobile)!);
+    const frame = document.querySelector('iframe')!;
+    const reply = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const nonce = new URL(frame.src).searchParams.get('bridge');
+    for (const id of [1, 2]) {
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
+        data: { type: 'lightnote-manor', nonce, id, action: 'ready' } }));
+      await flush();
+      expect(reply).toHaveBeenCalledTimes(1);
+      expect(reply).toHaveBeenCalledWith(expect.objectContaining({ action: 'open-daily', nonce }), location.origin);
+    }
     expect(mocks.command).not.toHaveBeenCalled();
   });
 
@@ -357,7 +423,7 @@ describe('庄园加载与主站导航', () => {
     const router = await mount(), frame = document.querySelector('iframe')!, nonce = new URL(frame.src).searchParams.get('bridge');
     const send = async (action: string, payload = {}, token = nonce) => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
-        data: { type: 'lightnote-manor', nonce: token, id: 33, action, payload } }));
+        data: { type: 'lightnote-manor', version: MANOR_VERSION, nonce: token, id: 33, action, payload } }));
       await flush();
     };
     await send('ready');
@@ -393,7 +459,7 @@ describe('庄园加载与主站导航', () => {
     await mount();
     const send=async(action:string,payload:object={})=>{
       const frame=document.querySelector('iframe')!,nonce=new URL(frame.src).searchParams.get('bridge');
-      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce,id:10,action,payload}}));
+      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce,id:10,action,payload}}));
       await flush();
     };
     await send('reset-test');
@@ -425,7 +491,7 @@ describe('庄园加载与主站导航', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
     const frame=document.querySelector('iframe')!,nonce=new URL(frame.src).searchParams.get('bridge'),reply=vi.spyOn(frame.contentWindow!,'postMessage');
     const send=async(action:string,id:number)=>{
-      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor',nonce,id,action,payload:{}}}));
+      window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:location.origin,data:{type:'lightnote-manor', version: MANOR_VERSION,nonce,id,action,payload:{}}}));
       await flush();
     };
     await send('get',1);
@@ -491,7 +557,7 @@ describe('庄园加载与主站导航', () => {
     expect(frame).not.toBeNull();
     const reply = vi.spyOn(frame.contentWindow!, 'postMessage');
     window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
-      data: { type: 'lightnote-manor', nonce, id: 1, action: 'get' } }));
+      data: { type: 'lightnote-manor', version: MANOR_VERSION, nonce, id: 1, action: 'get' } }));
     await flush();
     expect(reply).not.toHaveBeenCalled();
     resolve({ quests: [], state: {}, revision: 0, version: 'fixture' });
@@ -516,7 +582,7 @@ describe('庄园加载与主站导航', () => {
     const frame = document.querySelector('iframe')!, nonce = new URL(frame.src).searchParams.get('bridge');
     const notify = async (action: string) => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: location.origin,
-        data: { type: 'lightnote-manor', nonce, id: 1, action } }));
+        data: { type: 'lightnote-manor', version: MANOR_VERSION, nonce, id: 1, action } }));
       await flush();
     };
     expect(requestActivitySnapshot().foreground).toBe(1);

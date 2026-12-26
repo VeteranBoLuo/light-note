@@ -1,10 +1,44 @@
 import { PREWARM_PRIORITY } from '@/config/staticPrewarmGroups';
-import { scheduleStaticPrewarm, type PrewarmSelection } from './staticPrewarm';
+import { handoffPrewarmImages, scheduleStaticPrewarm, type PrewarmSelection } from './staticPrewarm';
+
+const critical = (mobile: boolean) => mobile ? 'manor.mobileCritical' : 'manor.critical';
+
+// Only expose completion signals for public, immutable images to the same-origin
+// loader. No response bodies, credentials, private state or second cache.
+declare global {
+  interface Window {
+    __LIGHTNOTE_MANOR_PENDING__?: Map<string, Promise<void>>;
+  }
+}
+let cancelEntrance: (() => void) | undefined;
+export function endManorEntrance() {
+  cancelEntrance?.();
+}
+export function beginManorEntrance(mobile: boolean, handoff = handoffPrewarmImages) {
+  endManorEntrance();
+  const images = handoff(critical(mobile));
+  if (!images?.pending.size) return;
+  window.__LIGHTNOTE_MANOR_PENDING__ = images.pending;
+  const timeout = window.setTimeout(endManorEntrance, 8000);
+  cancelEntrance = () => {
+    window.clearTimeout(timeout);
+    delete window.__LIGHTNOTE_MANOR_PENDING__;
+    cancelEntrance = undefined;
+    images.cancel();
+  };
+  void Promise.all(images.pending.values()).then(() => {
+    if (window.__LIGHTNOTE_MANOR_PENDING__ === images.pending) endManorEntrance();
+  });
+}
 
 /** Access checks stay at the caller; the scheduler controls network eligibility. */
 export function manorPrewarmSelections(mobile: boolean): PrewarmSelection[] {
   return [
-    { groups: [mobile ? 'manor.mobileCritical' : 'manor.critical'], priority: PREWARM_PRIORITY.nearby, optional: true },
+    { groups: [critical(mobile)], priority: PREWARM_PRIORITY.nearby, optional: true },
+    {
+      groups: ['manor.atlas', 'manor.starter', 'manor.seeds', ...(mobile ? [] : ['manor.firstFish'])],
+      priority: PREWARM_PRIORITY.extended, optional: true,
+    },
     { groups: [mobile ? 'manor.mobile' : 'manor.desktop'], priority: PREWARM_PRIORITY.extended, optional: true },
     { groups: ['manor.catalog'], priority: PREWARM_PRIORITY.decorative, optional: true },
   ];
@@ -12,4 +46,11 @@ export function manorPrewarmSelections(mobile: boolean): PrewarmSelection[] {
 export function scheduleManorPrewarm(mobile: boolean) {
   const stops = manorPrewarmSelections(mobile).map((selection) => scheduleStaticPrewarm(selection));
   return () => stops.forEach((stop) => stop());
+}
+
+// Scene hints may reorder only catalog groups emitted by this build.
+const panelGroups = new Set(['atlas', 'seeds', 'fish', 'creature', 'crops', 'wildlife', 'fertilizer']);
+export function prioritizeManorPanel(panel: unknown) {
+  if (typeof panel !== 'string' || !panelGroups.has(panel)) return;
+  return scheduleStaticPrewarm({ groups: ['manor.' + panel], priority: PREWARM_PRIORITY.intent, optional: true });
 }

@@ -45,19 +45,11 @@ const GardenCritters = (() => {
   }
 
   // 使用同一张身体纹理做连续蒙皮，低头、抬头与跳跃不切换离散帧。
-  let rabbitAtlas;
-  function rabbitFrame() {
-    if (!rabbitAtlas && typeof Image !== "undefined") {
-      rabbitAtlas = new Image();
-      rabbitAtlas.src = "knowledge-garden-v19/courtyard/animal-rabbit-r12.webp";
-    }
-    return rabbitAtlas;
-  }
   function drawRabbit(ctx, r) {
     const { lift = 0, chew = 0 } = r.pose;
     shadow(ctx, .48 * (1 - lift), .75 - lift);
     if(GardenAnimals3D.update('rabbit',{x:r.x,y:r.y,size:r.drawSize,face:r.face,head:r.skin.head,mode:r.state,jumping:r.state==='hop',hop:r.hop,lift,time:r.age,distance:r.from&&r.target?Math.hypot(r.target.x-r.from.x,r.target.y-r.from.y)/Math.max(1,r.drawSize||1):1}))return;
-    const img = rabbitFrame();
+    const img = GardenAnimalSkin.rabbitFrame();
     if (!img?.complete || !img.naturalWidth) return;
     ctx.save();
     ctx.translate(0, -lift);
@@ -190,6 +182,7 @@ const GardenCritters = (() => {
   function frogFrame() {
     if (!frogAtlas && typeof Image !== "undefined") {
       frogAtlas = new Image();
+      frogAtlas.fetchPriority = 'low';
       frogAtlas.src = "knowledge-garden-v19/courtyard/frog-jump-r5.webp";
     }
     return frogAtlas;
@@ -295,7 +288,7 @@ const GardenCritters = (() => {
     const gardenAnimals = () => !compactGarden() || scene.dataset.manorArea!=="bay";
     const waterAnimals = () => !compactGarden();
     const lawn = () => GardenHabitat.lawn(compactGarden(), W, H, unit() * .75);
-    rabbitFrame();
+    if(gardenAnimals())GardenAnimalSkin.rabbitFrame();
     const canvas = document.createElement("canvas");
     canvas.className = "critter-layer";
     canvas.setAttribute("aria-hidden", "true");
@@ -309,6 +302,7 @@ const GardenCritters = (() => {
     scene.prepend(frogHit);
     const rabbitHit = document.createElement("button");
     rabbitHit.className = "rabbit-hit";
+    rabbitHit.style.left = rabbitHit.style.top = "0";
     rabbitHit.type = "button";
     rabbitHit.setAttribute("aria-label", "轻触兔子，看它小跳回应");
     rabbitHit.addEventListener("click", e => { e.stopPropagation(); interact(rabbit); });
@@ -763,11 +757,15 @@ const GardenCritters = (() => {
       if(stageFrame()&&!sameFrame(measuredFrame,stageFrame()))measure();
       if(!W)return;
       const t = now / 1000;
-      rabbitHit.hidden=!gardenAnimals();
-      if(gardenAnimals())updateRabbit(dt, t);
-      rabbitHit.style.left = `${rabbit.x}px`;
-      rabbitHit.style.top = `${rabbit.y - unit() * depth(rabbit.y) * .45 * .72}px`;
-      rabbitHit.style.pointerEvents = pickupClear(rabbit,unit()*1.7,unit()*1.9) ? "auto" : "none";
+      const showRabbit = gardenAnimals();
+      if (rabbitHit.hidden !== !showRabbit) rabbitHit.hidden = !showRabbit;
+      if (showRabbit) {
+        updateRabbit(dt, t);
+        // 锚点保持在场景原点，位移跟随绘制坐标，避免移动点击区引发逐帧布局。
+        const size = unit();
+        rabbitHit.style.transform = `translate(${rabbit.x}px,${rabbit.y - size * depth(rabbit.y) * .45 * .72}px)`;
+        rabbitHit.style.pointerEvents = pickupClear(rabbit,size*1.7,size*1.9) ? "auto" : "none";
+      }
       if(gardenAnimals())sparrows.forEach((b) => updateSparrow(b, dt, t));
       if(waterAnimals())updateFrog(dt, t);else syncFrogHit();
       if(waterAnimals())updateFly(dt, t);

@@ -28,6 +28,11 @@ const preferencesKey = (id: string) => `manor-live-preferences:${params.get('cas
 const fixturePreferences = (id: string) => JSON.parse(localStorage.getItem(preferencesKey(id)) || '{}');
 user.$patch({ preferences: fixturePreferences(user.id) });
 bookmark.screenWidth = innerWidth;
+// 隔离页不挂载 App.vue，旋转时也要更新宿主的布局及浮层历史。
+window.addEventListener('resize', () => {
+  bookmark.screenWidth = innerWidth;
+  bookmark.screenHeight = innerHeight;
+});
 const mobile = params.get('renderProfile') === 'mobile' || bookmark.isMobile;
 // Prewarm proof requires a production build, which supplies the entry-bound manifest.
 const prewarmScheduler = params.get('prewarm') === 'true'
@@ -48,6 +53,7 @@ const persist = () => {
 };
 const ctx = (points: number): ManorContext & { random: () => number } => ({
   now: clock, points, calendar: { dayKey: '20261024', weekKey: '202643', utcOffsetMinutes: 480 },
+  supplyEligibility: params.get('scenario') === 'guide-rewards' ? { 'streak-7': true, 'streak-100': true, 'week-all': true } : {},
   dailyDone: [true, true, params.get('scenario')?.startsWith('daily-') || false], random: () => params.get('scenario') === 'fishing-pity' ? .999 : 0,
 });
 const get = () => {
@@ -55,8 +61,10 @@ const get = () => {
     const stored = sessionStorage.getItem(fixtureKey());
     if (stored) {
       const save = JSON.parse(stored);
-      saves.set(user.id, { ...save, receipts: new Map(save.receipts) });
-      return saves.get(user.id)!;
+      if (save.state.version === MANOR_VERSION) {
+        saves.set(user.id, { ...save, receipts: new Map(save.receipts) });
+        return saves.get(user.id)!;
+      }
     }
     let state = createManor(ctx(user.id.endsWith('b') ? 20 : 60));
     if (params.get('scenario') !== 'first' && user.id.endsWith('a')) {
@@ -74,13 +82,55 @@ const get = () => {
       if (params.get('scenario') === 'guide-fish') { state.guide = null; state.discoveryGuide = 'fish'; state.fish = []; state.fishSlots = Array.from({length:M.RULES.farmSlots},()=>null); }
       if (params.get('scenario') === 'guide-observe') { state.discoveryGuide = 'observe'; state.firstCastDone = true; }
       if (params.get('scenario') === 'claimed') { state.xp=M.RULES.levels[1]+38;M.claimAllLevelRewards(state); }
+      if (params.get('scenario') === 'journal') {
+        // 10 月 24 日为第 48 天，按游戏规则产生收支与设施记录。
+        state.startedDayKey = '20260907';
+        state.clockOrigin = Number(state.clockOrigin) - 47 * 86_400_000;
+        const day = (n: number) => { state.calendarDay = n; state.now = n * 24 + 10; };
+        state.wallet = 849;
+        state.xp = M.RULES.levels[11] + 40;
+        state.crops = { carrot: 12, tomato: 5, radish: 6, pea: 3, blueberry: 2 };
+        state.cropDex = {
+          carrot: {first:4,count:12}, tomato: {first:9,count:5}, radish: {first:1,count:6},
+          pea: {first:48,count:3}, blueberry: {first:48,count:2}, strawberry: {first:48,count:1},
+        };
+        state.firstCastDone = true;
+        state.discoveryGuide = null;
+        day(45);
+        M.buySeed(state, 'radish', 3);
+        day(46);
+        M.sellCrop(state, 'carrot', 4);
+        M.buyFacility(state, 'beehive');
+        day(47);
+        M.buyBait(state, 1);
+        M.sellCrop(state, 'radish', 6);
+        M.buySeed(state, 'strawberry', 1);
+        M.claimLevelReward(state, 10);
+        day(48);
+        M.sellCrop(state, 'tomato', 5);
+        M.buyPurifier(state);
+        M.sellCrop(state, 'carrot', 8);
+        M.addFish(state, 'whale');
+      }
+      if (params.get('scenario') === 'growth') {
+        state.xp = M.RULES.levels[11] + 368;
+        state.water = 35;
+        for (const level of M.pendingLevelRewards(state)) {
+          if (level !== 10 && level !== 12) M.claimLevelReward(state, level);
+        }
+        const sea = Object.keys(MANOR_SPECIES).filter(key => MANOR_SPECIES[key].water === 'sea');
+        const known = state.discoveries as Record<string, number>;
+        for (const key of sea.slice(0, M.COLLECTIONS.coast.target)) known[key] ??= M.day(state);
+        state.cropDex = Object.fromEntries(['carrot', 'tomato', 'radish', 'corn', 'strawberry'].map(key => [key, {first:1, count:1}]));
+        M.claimCollection(state, 'harvest', MANOR_SPECIES);
+      }
       if (params.get('scenario') === 'fishing-pity') { state.firstCastDone=true;state.bait=2; }
       if (params.get('scenario') === 'pickups') { state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null; }
       if (params.get('scenario') === 'sync') {state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null;(state.fertilizers as Record<string,number>).rabbit=1;}
-      // 三项都已完成。daily-legacy 用 v5 已领 25 滴验证降档；daily-partial 只剩 2 滴容量。
+      // 三项都已完成。daily-legacy 用迁移后保留的 v5 已领 25 滴验证降档；daily-partial 只剩 2 滴容量。
       if (params.get('scenario')?.startsWith('daily-')) {
         state.dailyDone=[true,true,true];
-        if (params.get('scenario') === 'daily-legacy') {state.water=35;state.version='knowledge-manor-v5';state.dailyWaterClaims=[25,0,0];}
+        if (params.get('scenario') === 'daily-legacy') {state.water=35;state.dailyWaterClaims=[25,0,0];}
         if (params.get('scenario') === 'daily-partial') state.water = M.RULES.waterCap - 2;
         if (params.get('scenario') === 'daily-claimed') {state.water=10;M.claimAllDailyWater(state);}
       }
@@ -106,6 +156,32 @@ const get = () => {
         M.buyFacility(state,'composter');
         (state.composter as {stock:number}).stock=1;
       }
+      if (params.get('scenario') === 'v8-crops') {
+        state.xp = M.RULES.levels[M.RULES.levels.length - 1];
+        state.wallet = 1200;
+        state.discoveryGuide = null;
+        state.firstCastDone = true;
+        state.water = M.RULES.waterCap;
+        state.plots = M.create().plots;
+        const keys = ['rice', 'greenbean', 'okra', 'kumquat', 'redcabbage', 'peanut', 'zucchini', 'dragonfruit', 'pineapple', 'cotton'];
+        state.seeds = Object.fromEntries(keys.map(key => [key, 3]));
+        for (const [i, key] of keys.slice(0, 6).entries()) {
+          M.plant(state, i, key);
+          M.water(state, [i]);
+          const elapsed = M.CROPS[key].first * (i < 4 ? 1 : 0.6);
+          Object.assign(state.plots[i], { planted: state.now - elapsed, watered: state.now - elapsed,
+            next: state.now + M.CROPS[key].first - elapsed });
+        }
+      }
+      if (params.get('scenario') === 'market') {
+        state.xp = M.RULES.levels[9] + 40;
+        state.wallet = 1200;
+        state.firstCastDone = true;
+        state.discoveryGuide = null;
+        state.crops = { radish: 7, tomato: 3, lavender: 2, corn: 5, carrot: 4, strawberry: 6 };
+        for (const kind of ['blue', 'pearl', 'guppy', 'neon', 'angel', 'moonjelly']) M.addFish(state, kind);
+        for (const kind of ['clown', 'betta']) M.sell(state, M.addFish(state, kind).id, MANOR_SPECIES);
+      }
       if (params.get('scenario') === 'art') {
         for (const kind of Object.keys(MANOR_SPECIES)) {
           const fish = M.addFish(state, kind);
@@ -122,6 +198,7 @@ const get = () => {
 const snapshot = (result?: unknown) => {
   const save = get(); balance.value = save.state.wallet;
   return { version: params.get('serverVersion') || MANOR_VERSION, revision: save.revision, state: structuredClone(save.state), result,
+    leaderboardAvailable: params.has('leaderboard'),
     runtime: {mode:params.get('maintenance')==='1'?'maintenance':'open',message:'庄园维护中，已有进度与资源保留。',revision:1},
     quests: ['checkin','daily_note','daily_bookmark'].map((key,index)=>({key,done:ctx(balance.value).dailyDone![index]})) };
 };
@@ -212,7 +289,7 @@ if (params.get('prewarm') === 'true') router.afterEach(() => {
   if (!mobile && router.currentRoute.value.path !== '/knowledge-manor' && user.role === 'root' && params.get('feature') !== 'off') stopPrewarm = prewarmScheduler?.submit({ groups: ['manor.desktop'], priority: 4 });
 });
 if (params.get('history') === 'browser') await router.push('/bookmarks');
-await router.push(Entry ? '/app' : '/knowledge-manor');
+await router.push(Entry ? '/app' : params.get('scenario') === 'growth' ? '/knowledge-manor?panel=daily' : '/knowledge-manor');
 createApp({ render: () => h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column' } }, [
   params.get('navigation') === 'true' ? h('nav', { 'aria-label': '隔离导航验收' }, [
     h('button', { onClick: (event: MouseEvent) => fixtureNavigate('/app', event) }, '首页'), h('button', { onClick: (event: MouseEvent) => fixtureNavigate('/bookmarks', event) }, '书签'),

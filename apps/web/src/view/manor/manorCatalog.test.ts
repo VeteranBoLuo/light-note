@@ -12,14 +12,37 @@ function setup(intersection = true) {
     observe = observe; unobserve = unobserve; disconnect = disconnect;
   }
   const module = { exports: {} as { deferCatalogImages: (markup: string) => string; mountCatalogImages: (root: Element) => () => void } };
-  runInNewContext(source, { module, IntersectionObserver: intersection ? Observer : undefined });
+  const frames = new Map<number, () => void>();
+  runInNewContext(source, {
+    module, IntersectionObserver: intersection ? Observer : undefined,
+    requestAnimationFrame: (callback: () => void) => { frames.set(1, callback); return 1; },
+    cancelAnimationFrame: (id: number) => frames.delete(id),
+  });
   const art = module.exports;
   document.body.innerHTML = art.deferCatalogImages('<div class="dialog-body"><button class="atlas-card" aria-label="小鱼"><svg><image href="fish.webp" filter="url(#alpha)" /></svg></button><button class="atlas-card"><img src="crop.webp"></button></div>');
   const root = document.querySelector('.dialog-body')!, cards = [...root.querySelectorAll('button')];
   const stop = art.mountCatalogImages(root);
-  return { root, cards, stop, disconnect, enter: (index: number) => enter([{ target: cards[index], isIntersecting: true }]) };
+  return { root, cards, stop, disconnect, frames, enter: (index: number, bounds = {}) => enter([{ target: cards[index], isIntersecting: true, ...bounds }]) };
 }
 afterEach(() => { document.body.innerHTML = ''; });
+
+it('首屏优先，快速划走或关闭后不再挂载缓冲区的图', () => {
+  const { enter, root, frames, stop } = setup();
+  const bounds = { rootBounds: { top: -160, bottom: 560 }, boundingClientRect: { top: 420, bottom: 520 } };
+  enter(1, bounds);
+  enter(0);
+  expect(root.querySelector('image')?.getAttribute('href')).toBe('fish.webp');
+  expect(root.querySelector('img')?.hasAttribute('src')).toBe(false);
+  enter(1, { isIntersecting: false });
+  const run = frames.get(1)!;
+  frames.clear();
+  run();
+  expect(root.querySelector('img')?.hasAttribute('src')).toBe(false);
+  enter(1, bounds);
+  expect(frames.size).toBe(1);
+  stop();
+  expect(frames.size).toBe(0);
+});
 
 it('SVG 与作物只在接近视口时挂载原画，加载中仍可点击，抠图滤镜保留', () => {
   const { root, cards, enter, stop } = setup();

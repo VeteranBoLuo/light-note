@@ -21,6 +21,7 @@ const GardenTooltips = (() => {
     function target(node){
       const el=node?.closest?.('[data-game-tip],[title]');
       if(!el||!el.closest('.garden-play,#modal'))return null;
+      if(el.matches('[data-dock="farm"][aria-expanded="true"]'))return null;
       if(el.hasAttribute('title')){const text=el.getAttribute('title');el.removeAttribute('title');if(text)el.dataset.gameTip=text;}
       return el.dataset.gameTip?el:null;
     }

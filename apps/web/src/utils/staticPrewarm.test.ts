@@ -60,6 +60,48 @@ afterEach(() => {
 const advance = () => vi.advanceTimersByTimeAsync(9000);
 
 describe('统一静态预热', () => {
+  it.each(['complete', 'exit', 'offline', 'different-size'])('庄园入场只接管当前构图的在途版本图片 %s', async scenario => {
+    const scene = '/manor/pc-r1.webp', larger = '/manor/large-r1.webp';
+    Object.assign(data.assets, { [scene]: 256, [larger]: 512 });
+    data.groups['manor.critical'] = [larger];
+    data.manorScene = [{ url: scene, width: innerWidth * devicePixelRatio }, { url: larger, width: 4096 }];
+    let finish!: (value: Response) => void;
+    let signal!: AbortSignal;
+    fetcher.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('.json')) return manifestResponse();
+      signal = init!.signal!;
+      return new Promise((resolve, reject) => {
+        finish = resolve;
+        signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true });
+      });
+    });
+    const stop = scheduler.submit({ groups: ['manor.critical'], priority: 2, optional: true });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(fetcher.mock.calls[1][0]).toBe(scene);
+    if (scenario === 'different-size') vi.stubGlobal('innerWidth', innerWidth + 1);
+    const handoff = scheduler.handoffImages('manor.critical');
+    const done = handoff.pending.get(new URL(scene, location.origin).href);
+    const release = holdForegroundActivity();
+    try {
+      stop();
+      if (scenario === 'different-size') {
+        expect(done).toBeUndefined();
+        expect(signal.aborted).toBe(true);
+        return;
+      }
+      expect(done).toBeDefined();
+      expect(signal.aborted).toBe(false);
+      if (scenario === 'exit') handoff.cancel();
+      else if (scenario === 'offline') {
+        Object.assign(navigator, { onLine: false });
+        window.dispatchEvent(new Event('offline'));
+      } else finish(response(256));
+      await done;
+      expect(signal.aborted).toBe(scenario !== 'complete');
+      expect(handoff.pending.size).toBe(0);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally { release(); }
+  });
   it('首屏完成一秒后才下载清单，然后按优先级串行去重', async () => {
     scheduler.submit({ urls: [second], priority: 4 });
     scheduler.submit({ urls: [asset, second], priority: 0 });

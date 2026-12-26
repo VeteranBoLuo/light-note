@@ -11,7 +11,7 @@ function deferred() {
   });
   return { promise, resolve };
 }
-function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; bay?: boolean }, idle?: ReturnType<typeof vi.fn>, hostLoader = true, host?: ReturnType<typeof sharedHost>) {
+function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; bay?: boolean; connection?: object }, idle?: ReturnType<typeof vi.fn>, hostLoader = true, host?: ReturnType<typeof sharedHost>) {
   document.head.querySelectorAll('[data-manor-test]').forEach(node => node.remove());
   document.body.innerHTML =
     '<div id="app"><section class="garden-scene"><span id="paint"></span></section></div><div id="modal"></div>';
@@ -40,17 +40,23 @@ function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; ba
     win = new EventTarget(),
     mark = vi.fn(),
     module = {
-      exports: {} as { ready: () => Promise<boolean>; mounted: () => void; track: (p: Promise<void>) => void; afterReady: (run: () => void, options?: {idle?: boolean}) => void; assetsReady: Promise<boolean>; html: (markup: string) => string; prepareArea: (area: string, background?: boolean) => Promise<boolean> },
+      exports: {} as { ready: () => Promise<boolean>; mounted: () => void; track: (p: Promise<void>) => void; afterReady: (run: () => void, options?: {idle?: boolean}) => void; assetsReady: Promise<boolean>; bindingsReady: Promise<boolean>; prepareState: (state: object) => Promise<void>; html: (markup: string) => string; prepareArea: (area: string, background?: boolean) => Promise<boolean> },
     };
   let blobId=0;
   runInNewContext(source, {
     document,
     window: win,
+    navigator: { connection: asset?.connection },
     parent: host ? Object.assign(host, { postMessage }) : { postMessage },
     location: { search: `?bridge=fixture${hostLoader ? '&loader=host' : ''}`, origin: 'http://localhost' },
     URL: class extends URL { static createObjectURL() { return 'blob:http://localhost/critical'+(blobId++||''); } },
     URLSearchParams,
     Image,
+    FarmArt: { BASE: 'http://localhost/manor/farm/', spriteStage: () => 5, cropSrc: (name: string, stage: number) => `http://localhost/manor/farm/${name}-${stage}.webp` },
+    GardenModel: {
+      plotState: () => 'ripe', growthStage: () => 4,
+      composterStatus: () => ({ owned: true, level: 3 }),
+    },
     fetch: asset?.fetcher,
     AbortController,
     innerWidth: 1003,
@@ -109,11 +115,26 @@ describe('庄园真实启动进度', () => {
     setup(true, undefined, undefined, false);
     expect((document.querySelector('.garden-loader') as HTMLElement).style.display).toBe('');
   });
+  it('入场等待相同版本的在途图片结束后才读 HTTP 缓存', async () => {
+    const path = 'http://localhost/manor/paint-r1.webp', transfer = deferred();
+    const host = Object.assign(sharedHost(), { __LIGHTNOTE_MANOR_PENDING__: new Map([[path, transfer.promise]]) });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': 'image/webp' } }));
+    const startup = setup(true, { path, fetcher }, undefined, true, host);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher).not.toHaveBeenCalled();
+    transfer.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher).toHaveBeenCalledWith(path, expect.objectContaining({ cache: 'force-cache' }));
+    startup.loaded[0].onload(); startup.decoded.resolve();
+    expect(await startup.assetsReady).toBe(true);
+    startup.leave();
+  });
   it('关键贴图只下载一次，CSS、DOM 和就绪检查复用同一个解码资源', async () => {
     const path='http://localhost/manor/paint.webp';
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array([1,2]),{headers:{'Content-Type':'image/webp'}}));
     const startup=setup(true,{path,fetcher});
     await vi.advanceTimersByTimeAsync(1);
+    expect(await startup.bindingsReady).toBe(true);
     expect(startup.loaded).toHaveLength(1);
     expect(document.querySelector('.garden-loader')?.getAttribute('aria-valuenow')).toBe('0');
     startup.loaded[0].onload();startup.decoded.resolve();
@@ -125,6 +146,38 @@ describe('庄园真实启动进度', () => {
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(path,expect.objectContaining({credentials:'omit',cache:'force-cache'}));
     expect(startup.html(`<img src="${path}">`)).toContain('src="blob:http://localhost/critical"');
     expect(document.documentElement.style.getPropertyValue('--manor-test-image')).toContain('blob:http://localhost/critical');
+  });
+  it('满田只取实际土面和成熟贴图，已建造设施不取封存态与其他等级', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'image/webp' } }));
+    const startup = setup(true, { path: 'http://localhost/manor/main.webp', fetcher });
+    const state = startup.prepareState({
+      adopted: true, beehive: {}, fishSlots: [], showSlots: [],
+      plots: Array.from({ length: 8 }, () => ({ crop: 'carrot' })),
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher.mock.calls.map(([url]) => String(url).split('/').pop()).sort()).toEqual([
+      'bed-wet-soil-r55.webp', 'carrot-5.webp', 'composter-lv3-r68.webp', 'hive-built-r33.webp', 'main.webp',
+    ]);
+    startup.loaded.forEach(img => img.onload());
+    startup.decoded.resolve();
+    await state;
+    expect(await startup.assetsReady).toBe(true);
+  });
+  it('离开页面后，已排队的增强不再启动', async () => {
+    const idle = vi.fn(), run = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'image/webp' } }));
+    const startup = setup(true, { path: 'http://localhost/manor/scene-r1.webp', fetcher }, idle);
+    await vi.advanceTimersByTimeAsync(1);
+    startup.loaded[0].onload();
+    startup.decoded.resolve();
+    const ready = startup.ready();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await ready).toBe(true);
+    startup.afterReady(run);
+    startup.leave();
+    idle.mock.calls[0][0]();
+    expect(run).not.toHaveBeenCalled();
   });
   it('再次进入复用宿主创建的公开素材地址，仍等待图片可用后才推进真实进度', async () => {
     const host=sharedHost(),path='http://localhost/manor/paint-r1.webp';
@@ -150,6 +203,7 @@ describe('庄园真实启动进度', () => {
     const host=sharedHost(),path='http://localhost/manor/paint-r1.webp',fetcher=vi.fn<typeof fetch>();
     host.__LIGHTNOTE_MANOR_IMAGES_V1__.set(path,{url:'blob:http://localhost/broken',bytes:2,refs:0,used:0});
     const startup=setup(true,{path,fetcher},undefined,true,host);
+    expect(await startup.bindingsReady).toBe(true);
     startup.loaded[0].onerror();
     expect(await startup.assetsReady).toBe(false);
     expect(host.__LIGHTNOTE_MANOR_IMAGES_V1__.has(path)).toBe(false);
@@ -186,6 +240,25 @@ describe('庄园真实启动进度', () => {
     expect(await startup.assetsReady).toBe(false);expect(fetcher).not.toHaveBeenCalled();
     expect(startup.mark).not.toHaveBeenCalled();
   });
+  it.each([{ saveData: true }, { effectiveType: '3g' }, { type: 'cellular' }])(
+    '手机限制网络 %o 跳过海湾预取，主动切区仍能加载',
+    async connection => {
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+        new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'image/webp' } }));
+      const startup = setup(true, { path: 'http://localhost/manor/paint.webp', fetcher, bay: true, connection });
+      await vi.advanceTimersByTimeAsync(1);
+      startup.loaded[0].onload();
+      startup.decoded.resolve();
+      await startup.assetsReady;
+      expect(await startup.prepareArea('bay', true)).toBe(false);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const trip = startup.prepareArea('bay');
+      await vi.advanceTimersByTimeAsync(1);
+      startup.loaded[1].onload();
+      expect(await trip).toBe(true);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
   it('手机区域预取和点击切换复用同一份在途下载，公共素材不重复请求', async () => {
     const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(new Uint8Array([1,2]),{headers:{'Content-Type':'image/webp'}}));
     const startup=setup(true,{path:'http://localhost/manor/paint.webp',fetcher,bay:true});
@@ -222,7 +295,7 @@ describe('庄园真实启动进度', () => {
     const ready=startup.ready();
     startup.loaded[0].onload();startup.decoded.resolve();await vi.advanceTimersByTimeAsync(10);
     expect(await ready).toBe(true);expect(visitors).toHaveBeenCalledOnce();
-    expect(enhancement).not.toHaveBeenCalled();expect(idle).toHaveBeenCalledWith(enhancement,{timeout:1000});
+    expect(enhancement).not.toHaveBeenCalled();expect(idle).toHaveBeenCalledWith(expect.any(Function),{timeout:1000});
     const nextArea=vi.fn();startup.afterReady(nextArea,{idle:false});await vi.advanceTimersByTimeAsync(1);
     expect(nextArea).toHaveBeenCalledOnce();expect(idle).toHaveBeenCalledTimes(1);
     idle.mock.calls[0][0]();expect(enhancement).toHaveBeenCalledOnce();

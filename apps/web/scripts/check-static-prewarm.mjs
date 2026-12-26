@@ -139,7 +139,8 @@ async function pageFor(query = '', mobile = false) {
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
   });
   const page = await context.newPage();
-  await page.addInitScript(() => {
+  // Both tabs in the lock test must use the same eligible network.
+  await context.addInitScript(() => {
     performance.setResourceTimingBufferSize(3000);
     const connection = new EventTarget();
     connection.effectiveType = '4g';
@@ -325,7 +326,9 @@ try {
       const before = requests.filter((item) => item.path === '/assets/prewarm-payload.js').length;
       await Promise.all([page, other].map((tab) => tab.evaluate(() => window.__staticPrewarmHarness.start())));
       await Promise.all(
-        [page, other].map((tab) => tab.waitForFunction(() => window.__staticPrewarmHarness.snapshot().completed === 1)),
+        [page, other].map((tab) => tab.waitForFunction(
+          () => window.__staticPrewarmHarness.snapshot().completed === 1, null, { polling: 100 },
+        )),
       );
       assert.equal(
         requests.filter((item) => item.path === '/assets/prewarm-payload.js').length - before,

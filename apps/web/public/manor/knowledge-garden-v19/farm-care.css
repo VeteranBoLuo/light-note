@@ -1,0 +1,204 @@
+/* 生长画框与照料面板只共享弹框外观，地块位置仍由场景标定。 */
+#modal #dialog.care-dialog {
+  width:min(52em,94vw);
+  height:min(36em,calc(var(--manor-viewport-height) - 4em));
+  max-height:none;
+  color-scheme:light;
+}
+#modal #dialog.care-dialog .dialog-body,
+#modal #dialog.inventory-dialog .dialog-body.picking {
+  display:flex;flex:1;flex-direction:column;font-size:1em;text-align:center;
+}
+:is(.care-view,.care-layout) {
+  --gap:.74em;--edge:#c88f4b;--ink:#57371b;--soft:#81532a;
+  position:relative;flex:1;display:grid;grid-template-columns:46% minmax(0,1fr);min-height:0;
+  gap:var(--gap);color:var(--ink);line-height:1.32;font-variant-numeric:tabular-nums;
+}
+:is(.care-view,.care-layout) * {box-sizing:border-box;min-width:0;min-height:0}
+.care-display,.care-info {
+  border:.16em solid var(--edge);border-radius:1.2em;display:flex;flex-direction:column;
+  box-shadow:inset 0 0 0 .16em #fffdf2,0 .15em #ffe9ae;overflow:hidden;
+}
+.care-display {background:radial-gradient(ellipse at 49% 35%,#fffef3 8%,#fff2d2 54%,#f9dca7)}
+.care-scenic {position:relative;flex:1;display:flex;flex-direction:column;align-items:center;padding:.8em}
+.care-tags,.care-row,.care-phase,.care-estimate {
+  display:flex;align-items:center;justify-content:space-between;gap:.25em;color:var(--soft);flex:none;
+}
+.care-tags {width:100%;font-size:.94em}
+.care-tags b {border:.08em solid #dbb87c;background:#fffbed;padding:.22em .64em;border-radius:1em;color:var(--ink)}
+.care-art {flex:1;width:100%;display:flex;justify-content:center;align-items:center}
+.care-art .crop-preview {width:auto;height:100%;max-width:100%;aspect-ratio:1}
+.care-art .farm-packet {width:80%;height:100%;object-fit:contain}
+.care-output,.care-time,.care-seed-name,.care-note>div {display:flex;justify-content:center;align-items:center;gap:.42em}
+.care-output {flex:none;height:2em}
+.care-output b,.care-seed-name strong,.care-time b {color:#446720;font-weight:900}
+.care-output em {font-style:normal;color:#915509;font-size:.91em}
+.care-output .farm-icon,.care-time .game-icon {width:1.9em;height:1.9em;object-fit:contain}
+.care-seed-name {flex:none}
+.care-seed-name strong {font-size:1.35em}
+.care-steps {
+  display:flex;list-style:none;align-items:center;justify-content:space-evenly;flex:none;position:relative;
+  background:var(--grain),linear-gradient(#edbc78,#f7d497);box-shadow:inset 0 .16em .4em #ab682c4a;
+  border-top:.12em solid #dfac65;margin:0;padding:1em .15em .62em;
+}
+.care-steps li {flex:1;position:relative;text-align:center}
+.care-steps li+li::before {content:"";position:absolute;left:-20%;width:40%;height:.3em;top:35%;background:#a46c32;box-shadow:0 .1em #fff1ad}
+.care-steps li>div {
+  z-index:1;width:88%;max-width:4em;aspect-ratio:1;position:relative;margin:0 auto .3em;
+  background:linear-gradient(#fffdf0,#ffedc6);border-radius:50%;border:.12em solid #b4814a;box-shadow:0 .12em .22em #7f481b63;
+}
+.care-steps li b {font-size:.88em;padding:.13em .49em;border-radius:1em;white-space:nowrap}
+.care-steps [aria-current] b {background:#577623;color:white}
+.care-steps [aria-current]>div {background:#fff6aa;border-color:#5f8e2c;box-shadow:0 0 0 .15em #fffdd1,0 .18em .4em #7d421b99}
+.care-steps [aria-current]~li .crop-preview {opacity:.48}
+.care-info {padding:1em;gap:var(--gap);background:var(--ivory)}
+.care-clock {flex:none;display:grid;gap:.44em}
+.care-time b {font-size:1.85em;line-height:1.2}
+.care-time small {font-size:.92em}
+.care-phase,.care-row span {font-size:.92em}
+.care-track {position:relative;height:.72em;background:#f1d7a6;box-shadow:inset 0 .12em .2em #71471442;border-radius:1em}
+.care-track :is(i,b) {position:absolute;left:0;top:0;width:100%;height:100%;border-radius:inherit;background:#f5b440;transform-origin:left;transition:transform .3s ease-out}
+.care-track b {background:linear-gradient(#a4cc51,#64972b)}
+.care-controls,.care-feed,.uproot-summary,.care-note {flex:1;display:flex;flex-direction:column;gap:var(--gap);justify-content:space-between}
+.care-note {align-items:center;justify-content:center;padding-inline:.5em;text-wrap:balance;color:var(--soft)}
+.care-note>div {height:42%;max-height:6em;width:100%;gap:.9em}
+.care-note :is(.game-icon,.farm-icon,.bee-art) {height:100%;width:auto;aspect-ratio:1;object-fit:contain}
+.care-tabs .bee-art,.care-note .bee-art {transform:scale(1.78)}
+.care-note strong {font-size:1.26em;color:var(--ink)}
+.care-note>span {font-size:.94em}
+.care-tabs,.care-count,.care-actions,.care-choice {display:flex;align-items:stretch;gap:.45em;flex:none}
+.care-view button,.care-picker .seed-packet {
+  font:inherit;font-weight:750;color:#74441f;display:flex;align-items:center;justify-content:center;gap:.3em;
+  background:linear-gradient(#fffbdf,#fce3b8);padding:0 .72em;border:.11em solid #c18741;border-radius:.86em;
+  box-shadow:inset 0 .16em .15em #fffef2,0 .16em #ae7638;cursor:pointer;
+}
+.care-view button:not(:disabled):hover,.seed-packet:not(:disabled):hover {border-color:#815223}
+.care-view button:not(:disabled):active,.seed-packet:not(:disabled):active {transform:translateY(.12em);box-shadow:none}
+.care-view button:disabled {opacity:.6;cursor:default}
+.care-view button:focus-visible,.care-picker .seed-packet:focus-visible {outline:.18em solid #3e6c17;outline-offset:-.22em}
+.care-view[aria-busy=true] button {pointer-events:none;opacity:.68}
+.care-actions {height:3.5em;gap:.68em;margin-bottom:.22em}
+.care-actions .care-main {
+  flex:1;color:white;letter-spacing:.03em;font-size:1.12em;background:var(--leaf-button);border-color:#577c27;
+  text-shadow:0 .08em .12em #334913;box-shadow:inset 0 0 0 .13em #ddf699,0 .18em #547728,0 .24em .36em #77441947;
+}
+.care-actions .danger {background:linear-gradient(#f49c54,#c95a28);border-color:#a25028;box-shadow:inset 0 0 0 .1em #ffcc98,0 .18em #a8501b}
+.care-tabs {height:3.14em}
+.care-tabs button {flex:1;padding:0 .16em}
+.care-tabs [aria-pressed=true] {background:var(--wheat-button);border-color:#a96a15;box-shadow:inset 0 0 0 .14em #fff4ae,0 .18em #b67322}
+.care-tabs :is(.fert-sack,.bee-art,.game-icon) {width:1.85em;height:1.85em;object-fit:contain}
+.care-choice {gap:.36em;flex:1 1 auto;max-height:6em}
+.care-choice button,.care-picker .seed-packet {
+  flex:1;position:relative;flex-direction:column;padding:.26em .06em;gap:.08em;
+  background:linear-gradient(140deg,#fffdf6,#fff9ea);border-color:#dbb576;box-shadow:0 .14em #d9b57c;
+}
+.care-choice button b,.care-picker .seed-packet b {font-size:.91em;color:var(--ink);white-space:nowrap}
+.care-choice .fert-sack {width:auto;height:69%;max-width:100%;aspect-ratio:1}
+.care-choice .depleted .fert-sack {opacity:.48}
+.care-choice [aria-pressed=true],.care-picker .seed-packet[aria-pressed=true],.care-batch [aria-pressed=true] {
+  background:linear-gradient(#fffdec,#eff8bd);border-color:#709428;box-shadow:inset 0 0 0 .08em #88a546,0 .15em #789337;
+}
+.care-choice [aria-pressed=true]::after,.care-picker .seed-packet[aria-pressed=true]::after {
+  content:"✓";position:absolute;top:-.26em;right:-.2em;display:grid;place-items:center;color:white;
+  width:1.36em;height:1.36em;border:.1em solid #fff9c9;background:#719c2b;border-radius:50%;
+}
+.care-count {height:2.75em;align-items:center}
+.care-count span {margin-right:auto;color:var(--soft)}
+.care-count b {min-width:1.8em}
+.care-count button {height:100%;min-width:2.75em;padding:0 .54em}
+.care-count button:not(:last-child) {font-size:1.52em;min-width:1.82em;padding:0}
+.care-estimate {padding:.8em .64em;background:#faedc7;border-radius:.72em;font-size:.92em}
+.care-estimate span {color:#476822;font-size:1.1em;font-weight:800}
+/* 库存不足时仍为较大的剩余时间文字留一行，避免肥料卡和数量栏跟着移动。 */
+.care-feed .care-estimate span {min-height:1.32em;min-height:1lh}
+.care-batch {display:grid;grid-template-columns:1fr 1fr;gap:.52em;flex:1;grid-auto-rows:minmax(0,1fr)}
+.care-batch button {max-height:3.5em}
+.care-batch [aria-pressed=true]::before {content:"✓";color:#577623}
+.care-art {container-type:size;overflow:hidden}
+@supports (width:1cqmin) {
+  .care-view .care-art .crop-preview {width:100cqmin;height:100cqmin}
+}
+.care-picker .seed-stock {
+  flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:calc(50% - .42em);
+  gap:.84em .7em;padding:.3em .32em;overflow:auto;overscroll-behavior:contain;
+}
+.care-picker .seed-packet:only-child {
+  grid-column:1/-1;grid-row:span 2;justify-self:center;width:72%;opacity:1;
+}
+.care-picker .seed-packet:disabled {cursor:default}
+.care-picker .seed-packet .farm-packet {height:68%;width:85%;object-fit:contain}
+.care-picker .seed-cost {flex:none;font-size:.94em;color:var(--soft)}
+.care-picker .care-actions .main {flex:1}
+.care-picker .sat-empty {grid-column:1/-1;grid-row:span 2;place-self:center}
+.seed-empty {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1em;height:100%}
+.seed-empty img {width:45%;height:56%;object-fit:contain}
+.care-picker .sat-tabs {flex:none}
+.care-picker .care-row .sat-btn {min-height:2.1em}
+
+@media (max-width:760px),(max-height:570px) {
+  #modal #dialog.care-dialog {font-size:calc(13px * var(--d));padding:0 .68em .8em}
+  :is(.care-view,.care-layout) {--gap:.58em}
+  .care-info {padding:.72em}
+}
+@media (max-width:700px) and (min-height:501px),(max-width:530px) {
+  html #modal #dialog.care-dialog {
+    width:95vw;max-width:calc(100vw - 1.7em);height:min(50em,calc(var(--manor-viewport-height) - 4.2em));padding:0 .65em .8em;
+  }
+  :is(.care-view,.care-layout) {grid-template-columns:100%;grid-template-rows:minmax(0,41%) minmax(0,1fr);--gap:.66em}
+  .care-scenic {padding:.7em .6em .45em;align-items:end}
+  .care-tags,.care-output {width:49%;white-space:nowrap;font-size:.86em;gap:.16em}
+  .care-tags b {padding:.18em .36em}
+  .care-art {position:absolute;left:1%;top:5%;width:48%;height:90%}
+  .care-art .crop-preview {width:100%;height:auto;max-height:100%}
+  .care-output {margin-top:auto}
+  .care-output span,.care-time .game-icon {display:none}
+  .care-seed-name,.care-clock {justify-content:center;position:absolute;right:4%;top:7%;width:43%;height:15%;align-content:center}
+  .care-seed-name {top:20%;height:55%;flex-direction:column;font-size:.89em;gap:.23em}
+  .care-time {flex-wrap:wrap;gap:.05em .22em}
+  .care-time b {font-size:1.45em}
+  .care-clock {gap:.28em}
+  .care-steps {padding:.6em .2em .36em}
+  .care-steps li>div {width:76%;max-width:3.45em}
+  .care-steps li b {padding:.1em .34em}
+  .care-tabs,.care-count,.care-actions {height:max(3.1em,42px)}
+  .care-actions {height:max(3.4em,44px)}
+  .care-count button {min-width:42px}
+  .care-count button:not(:last-child) {min-width:42px}
+  .care-choice {max-height:5.6em}
+  .care-picker .sat-tabs .sat-btn {min-height:2.6em}
+  .care-picker .seed-stock {gap:.52em;grid-auto-rows:calc(50% - .26em)}
+}
+@media (max-width:700px) and (max-height:700px),(max-width:365px) {
+  .care-view,.care-layout {--gap:.45em;font-size:clamp(11px,3.65vw,1em)}
+  .care-steps {padding:.38em .12em .3em}
+  .care-steps li>div {max-width:3em;margin-bottom:.14em}
+  .care-clock {top:6.8%;height:15%}
+  .care-info {padding:.56em}
+  .care-estimate {padding:.52em}
+  .care-count,.care-tabs {height:3em}
+  .care-choice {gap:.27em}
+  .care-actions {height:3.38em}
+}
+@media (max-height:500px) and (min-width:531px) {
+  html.light-note-mobile-rendering #modal #dialog.care-dialog,html #modal #dialog.care-dialog {
+    width:min(95vw,60em);height:calc(var(--manor-viewport-height) - 3em);font-size:12px;
+  }
+  #modal #dialog.care-dialog .dialog-head {height:2.5em}
+  .care-view,.care-layout {--gap:.42em}
+  .care-clock {display:grid;grid-template-columns:1fr auto;gap:.24em}
+  .care-time b {font-size:1.28em}
+  .care-phase {gap:.45em}
+  .care-track {grid-column:1/-1;height:.45em}
+  .care-steps {padding:.36em}
+  .care-steps li>div {max-width:3em}
+  .care-scenic {padding:.35em}
+  .care-info {padding:.5em}
+  .care-estimate {padding:.4em .65em}
+  .care-actions,.care-tabs,.care-count {height:2.6em}
+  .care-tabs .bee-art {height:54%}
+  .care-picker .sat-tabs .sat-btn {min-height:2.42em}
+}
+@media (prefers-reduced-motion:reduce) {
+  .care-track :is(i,b) {transition:none}
+  .care-view button:not(:disabled):active,.seed-packet:not(:disabled):active {transform:none}
+}

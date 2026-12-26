@@ -89,12 +89,13 @@ describe('庄园通知复用真实设置字段与保存队列', () => {
     expect(inside.querySelector(`[aria-label="${zh.settings.manorEntryDot}"]`)?.getAttribute('aria-checked')).toBe(
       'false',
     );
+    const water = inside.querySelector(`[aria-label="${zh.manor.reminders.notifyManorWater}"]`)!;
+    expect(water.getAttribute('aria-disabled')).toBe('true');
     save.mockClear();
     await click(toggle('notifyManor'));
     await vi.waitFor(() => expect(user.preferences.notifyManor).toBe(true));
-    expect(inside.querySelector(`[aria-label="${zh.settings.notifyManorWater}"]`)?.getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    await vi.waitFor(() => expect(water.getAttribute('aria-disabled')).toBeNull());
+    expect(water.getAttribute('aria-checked')).toBe('true');
     expect(toggle('manorEntryDot').getAttribute('aria-checked')).toBe('false');
     expect(JSON.parse(save.mock.calls.at(-1)![0].preferences)).toMatchObject({
       manorEntryDot: false,

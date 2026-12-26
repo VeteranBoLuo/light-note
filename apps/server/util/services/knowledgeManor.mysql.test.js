@@ -9,6 +9,7 @@ import { migrateKnowledgeManorAdminSchema } from './knowledgeManorAdminSchema.js
 import { lockLeaderboardFacts } from '../leaderboardSettlementLock.js';
 import { readLeaderboardScores } from './leaderboardRead.js';
 import { localSqlStatements } from '../localSqlStatements.js';
+import { runManorV8 } from '../../scripts/manorV8Transaction.js';
 import { MANOR_VERSION, manorModel as M, MANOR_SPECIES as F } from '@lightnote/shared/manor';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
@@ -347,7 +348,89 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     expect(await rows('knowledge_manor_operations')).toHaveLength(11);
     expect(await rows('points_log')).toEqual([]);
   });
-  it('旧版本成功收据仍重放原结果，读取升级不写存档、不补种子或改库存', async () => {
+  it('V8 第二份存档写入失败时整批回滚，并发重跑只补一次水且不触碰积分和最后游玩时间', async () => {
+    expect((await runManorV8(db)).pending).toBe(0);
+    for (const user of ['owner', 'other']) {
+      const { state } = await adopt(user);
+      delete state.wallet;
+      state.version = 'knowledge-manor-v6';
+      state.xp = M.RULES.levels[9];
+      Object.assign(state.plots[0], { crop: 'strawberry', planted: state.now });
+      await db.query("UPDATE knowledge_manors SET state_json=?,updated_at='2026-10-25 00:00:00' WHERE user_id=?", [JSON.stringify(state), user]);
+    }
+    const before = await rows('knowledge_manors');
+    const receipts = await rows('knowledge_manor_operations');
+    const accounts = await rows('user_growth');
+    const preview = await runManorV8(db);
+    expect(preview).toMatchObject({ pending: 2, water: 4, applied: 0 });
+    expect(await rows('knowledge_manors')).toEqual(before);
+    const apply = () => runManorV8(db, { confirm: preview.fingerprint });
+    await db.query("UPDATE knowledge_manor_runtime SET mode='maintenance' WHERE id=1");
+    try {
+      await db.query(`CREATE TRIGGER simulate_failure BEFORE UPDATE ON knowledge_manors FOR EACH ROW
+        BEGIN IF NEW.user_id='owner' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='blocked'; END IF; END`);
+      await expect(apply()).rejects.toThrow('blocked');
+      expect(await rows('knowledge_manors')).toEqual(before);
+      await db.query('DROP TRIGGER simulate_failure');
+      const attempts = await Promise.all([apply(), apply()]);
+      expect(attempts.map(r => r.applied).sort()).toEqual([0, 2]);
+      const after = await rows('knowledge_manors');
+      after.forEach((row, i) => {
+        expect(row.updated_at).toEqual(before[i].updated_at);
+        expect(Number(row.revision)).toBe(2);
+        expect(typeof row.state_json === 'string' ? JSON.parse(row.state_json) : row.state_json)
+          .toMatchObject({ water: 32, version: MANOR_VERSION });
+      });
+      expect(await rows('user_growth')).toEqual(accounts);
+      expect(await rows('knowledge_manor_operations')).toEqual(receipts);
+      expect(await rows('points_log')).toEqual([]);
+    } finally {
+      await db.query('DROP TRIGGER IF EXISTS simulate_failure');
+      await db.query("UPDATE knowledge_manor_runtime SET mode='open' WHERE id=1");
+    }
+  });
+  async function migrateStored() {
+    await expect(service.get('owner')).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
+    const preview = await runManorV8(db);
+    expect(preview).toMatchObject({ pending: 1, applied: 0 });
+    await expect(runManorV8(db, { confirm: preview.fingerprint })).rejects.toThrow('MAINTENANCE_REQUIRED');
+    await db.query("UPDATE knowledge_manor_runtime SET mode='maintenance' WHERE id=1");
+    try {
+      await expect(runManorV8(db, { confirm: 'stale' })).rejects.toThrow('SNAPSHOT_CHANGED');
+      expect((await runManorV8(db, { confirm: preview.fingerprint })).applied).toBe(1);
+      expect((await runManorV8(db, { confirm: preview.fingerprint })).applied).toBe(0);
+      const [row] = await rows('knowledge_manors');
+      expect(Number(row.revision)).toBe(2);
+      return typeof row.state_json==='string' ? JSON.parse(row.state_json) : row.state_json;
+    } finally {
+      await db.query("UPDATE knowledge_manor_runtime SET mode='open' WHERE id=1");
+    }
+  }
+  it('V7 满桶补偿在失败回滚、并发重试和重新读取后只抵扣一次，收据记录完整用水', async () => {
+    const { state } = await adopt();
+    delete state.wallet;
+    Object.assign(state, { version: 'knowledge-manor-v7', xp: M.RULES.levels[11], water: 97 });
+    Object.assign(state.plots[0], { crop: 'blueberry', planted: state.now });
+    await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'", [JSON.stringify(state)]);
+    expect(await runManorV8(db)).toMatchObject({ pending: 1, water: 4, waterReserve: 1, applied: 0 });
+    expect(await migrateStored()).toMatchObject({ water: 100, waterReserve: 1 });
+    const request = input(2, 'water', [[0]]);
+    failReceipt = true;
+    await expect(service.execute('owner', request)).rejects.toThrow('fixture receipt failure');
+    failReceipt = false;
+    expect(await service.get('owner')).toMatchObject({ revision: 2, state: { water: 100, waterReserve: 1 } });
+    const replies = await Promise.all([service.execute('owner', request), service.execute('owner', request)]);
+    expect(replies.filter(r => r.replayed)).toHaveLength(1);
+    const current = await service.get('owner');
+    expect(current).toMatchObject({ revision: 3, state: { water: 92, wallet: 60 } });
+    expect(current.state).not.toHaveProperty('waterReserve');
+    const [receipts] = await db.query("SELECT resource_delta_json FROM knowledge_manor_operations WHERE action='water'");
+    expect(receipts).toHaveLength(1);
+    const delta = receipts[0].resource_delta_json;
+    expect(typeof delta === 'string' ? JSON.parse(delta) : delta).toEqual([{ key: 'water', delta: -9 }]);
+    expect(await rows('points_log')).toEqual([]);
+  });
+  it('旧版本成功收据仍重放原结果，迁移后读取不写存档、不补种子或改库存', async () => {
     const request=input(0,'adopt'),created=await service.execute('owner',request);
     const old={...created.state,version:'knowledge-manor-v1',seeds:{radish:7}};
     delete old.emptyCastStreak;delete old.wallet;
@@ -356,13 +439,14 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     const legacy={...request,version:'knowledge-manor-v1'};
     const hash=createHash('sha256').update(JSON.stringify({version:legacy.version,action:legacy.action,args:legacy.args})).digest('hex');
     await db.query("UPDATE knowledge_manor_operations SET command_hash=?,model_version='knowledge-manor-v1' WHERE request_id=?",[hash,request.requestId]);
+    const migrated = await migrateStored();
     facts=[true,true,true];
     const replay=await service.execute('owner',legacy);
-    expect(replay).toMatchObject({version:MANOR_VERSION,revision:1,replayed:true,result:true,state:{version:MANOR_VERSION,emptyCastStreak:0,seeds:{radish:7}}});
+    expect(replay).toMatchObject({version:MANOR_VERSION,revision:2,replayed:true,result:true,state:{version:MANOR_VERSION,emptyCastStreak:0,seeds:{radish:7}}});
     const [stored]=(await rows('knowledge_manors'));
-    expect(typeof stored.state_json==='string'?JSON.parse(stored.state_json):stored.state_json).toEqual(old);
-    await expect(service.execute('owner',{...input(1,'claimAllDailyWater'),version:'knowledge-manor-v1'})).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
-    const claimed=await service.execute('owner',input(1,'claimAllDailyWater'));
+    expect(typeof stored.state_json==='string'?JSON.parse(stored.state_json):stored.state_json).toEqual(migrated);
+    await expect(service.execute('owner',{...input(2,'claimAllDailyWater'),version:'knowledge-manor-v1'})).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
+    const claimed=await service.execute('owner',input(2,'claimAllDailyWater'));
     expect(claimed.state.seeds).toEqual({radish:7});
     expect(claimed.state.water).toBe(50);
     expect((await rows('knowledge_manor_operations'))).toHaveLength(2);
@@ -371,19 +455,20 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     const adopted=await adopt(),old={...adopted.state,version:'knowledge-manor-v2',water:35,dailyWaterClaims:[5,5,5],emptyCastStreak:3};
     delete old.dailyWaterBonusClaimed;delete old.wallet;
     await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'",[JSON.stringify(old)]);
+    const migrated = await migrateStored();
     facts=[true,true,true];
     expect((await service.get('owner')).state).toMatchObject({version:MANOR_VERSION,dailyWaterBonusClaimed:0,emptyCastStreak:3});
     const [row]=await rows('knowledge_manors');
-    expect(typeof row.state_json==='string'?JSON.parse(row.state_json):row.state_json).toEqual(old);
-    await expect(service.execute('owner',{...input(1,'claimAllDailyWater'),version:'knowledge-manor-v3'})).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
-    const requests=[input(1,'claimAllDailyWater'),input(1,'claimAllDailyWater')];
+    expect(typeof row.state_json==='string'?JSON.parse(row.state_json):row.state_json).toEqual(migrated);
+    await expect(service.execute('owner',{...input(2,'claimAllDailyWater'),version:'knowledge-manor-v3'})).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
+    const requests=[input(2,'claimAllDailyWater'),input(2,'claimAllDailyWater')];
     const results=await Promise.allSettled(requests.map(r=>service.execute('owner',r)));
     expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
     expect(results.find(r=>r.status==='rejected').reason).toMatchObject({code:'MANOR_REVISION_CONFLICT'});
     const winner=results.findIndex(r=>r.status==='fulfilled');
     expect(results[winner].value).toMatchObject({result:{water:5,pending:0},state:{water:40,dailyWaterBonusClaimed:0,emptyCastStreak:3}});
     expect(await service.execute('owner',requests[winner])).toMatchObject({replayed:true,result:{water:5},state:{water:40}});
-    expect((await service.execute('owner',input(2,'claimAllDailyWater'))).result).toBeNull();
+    expect((await service.execute('owner',input(3,'claimAllDailyWater'))).result).toBeNull();
     expect((await rows('user_growth')).find(r=>r.user_id==='owner').points).toBe(60);
     expect(await rows('points_log')).toEqual([]);
   });

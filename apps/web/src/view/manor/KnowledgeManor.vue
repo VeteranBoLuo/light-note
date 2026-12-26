@@ -10,57 +10,41 @@
     </div>
     <ManorLoadingState v-else-if="loading || !interactive" :progress="progress" class="knowledge-manor__loading" />
     <iframe v-if="!loading && !failed" ref="frame" :key="nonce" :src="frameUrl" :title="t('manor.title')" referrerpolicy="same-origin" @error="failed = true" />
-    <ManorReminderDialog :open="settingsDialog === 'reminders'" @close="settingsDialog = null" />
-    <ManorSettingsDialog
-      :open="settingsDialog === 'music'"
-      :title="t('manor.music.title')"
-      compact
-      initial-focus=".knowledge-manor__music-switch"
-      @close="settingsDialog = null"
-    >
-      <div class="knowledge-manor__music-setting">
-        <small class="knowledge-manor__music-track">{{ t('manor.music.track') }}</small>
-        <div class="knowledge-manor__music-controls">
-          <span class="knowledge-manor__music-status" :class="{ 'is-on': musicEnabled }" aria-hidden="true">{{
-            t(musicEnabled ? 'settings.switchOn' : 'settings.switchOff')
-          }}</span>
-          <BSwitch
-            class="knowledge-manor__music-switch"
-            :aria-label="t('manor.music.title')"
-            :checked="musicEnabled"
-            controlled
-            @update:checked="setMusicEnabled"
-          />
-        </div>
-      </div>
-      <p v-if="musicPlaybackFailed" class="knowledge-manor__music-error" role="status">{{ t('manor.music.playbackFailed') }}</p>
-    </ManorSettingsDialog>
+    <ManorMenuDialog
+      v-if="menu"
+      ref="menuDialog"
+      :summary="menu"
+      :music-enabled="musicEnabled"
+      :playback-failed="musicPlaybackFailed"
+      @music="setMusicEnabled"
+      @leave="leaveMenu"
+    />
   </main>
 </template>
 
 <script setup lang="ts">
   import { useForegroundLoading } from '@/composables/useForegroundLoading';
+  import { VIEWPORT_BREAKPOINTS } from '@/config/responsive';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { onBeforeRouteLeave, useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import type { ManorCommand, ManorSnapshot } from '@lightnote/shared/manor';
   import { createManorTestSession, readManorTestSession, saveManorTestSession } from '@/utils/manorTestSession';
-  import { MANOR_COMMANDS } from '@lightnote/shared/manor';
+  import { MANOR_COMMANDS, MANOR_VERSION } from '@lightnote/shared/manor';
   import { useUserStore, bookmarkStore } from '@/store';
   import { useGrowth } from '@/composables/useGrowth';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { getManor, runManorCommand } from '@/api/manorApi';
   import { resolveDailyQuestRoute } from '@/utils/growthNavigation';
-  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import ManorLoadingState from './ManorLoadingState.vue';
-  import ManorReminderDialog from '@/components/manor/ManorReminderDialog.vue';
-  import ManorSettingsDialog from '@/components/manor/ManorSettingsDialog.vue';
+  import ManorMenuDialog, { type ManorMenuSummary, type MenuDestination } from '@/components/manor/ManorMenuDialog.vue';
   import { useManorMusic } from './useManorMusic';
   import { isUncertainManorResult, readPendingManorCommand, savePendingManorCommand } from '@/utils/manorPending';
   import { closeCurrentMobileOverlayThen, registerMobileOverlayHistory, releaseMobileOverlayHistory, type MobileOverlayHistoryHandle } from '@/utils/mobileOverlayHistory';
   import { randomRequestId } from '@/utils/randomRequestId';
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { manorBrowserSupported } from '@/utils/manorAccess';
+  import { endManorEntrance, prioritizeManorPanel, scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { refreshManorAttention } from '@/composables/useManorAttention';
 
   const user = useUserStore(), bookmark = bookmarkStore(), router = useRouter(), growth = useGrowth();
@@ -68,7 +52,8 @@
   const emit = defineEmits<{ 'manor-immersive-change': [ready: boolean] }>();
   const frame = ref<HTMLIFrameElement | null>(null), nonce = ref(randomRequestId());
   const loading = ref(true), failed = ref(false), frameShown = ref(false), interactive = ref(false);
-  const settingsDialog = ref<'reminders' | 'music' | null>(null);
+  const menu = ref<ManorMenuSummary | null>(null);
+  const menuDialog = ref<InstanceType<typeof ManorMenuDialog> | null>(null);
   const { enabled: musicEnabled, playbackFailed: musicPlaybackFailed, setEnabled: setMusicEnabled, stop: stopMusic } = useManorMusic();
   type ManorFailure = 'load' | 'version' | 'unavailable' | 'account' | 'login' | 'admin' | 'unsupported';
   const failure = ref<ManorFailure>('load');
@@ -89,7 +74,7 @@
   // Keep the app navigation available until the scene has its own usable back button.
   watch(() => interactive.value && !failed.value, ready => {
     if (!ready) {
-      settingsDialog.value = null;
+      menu.value = null;
       stopMusic();
     }
     emit('manor-immersive-change', ready);
@@ -108,7 +93,24 @@
     && !/^\/(?:knowledge-manor|manor)(?:[/?#]|$)/.test(previous) ? previous : '/app';
   let exiting = false, initialRead: Promise<ManorSnapshot> | null = null;
   useForegroundLoading(() => !interactive.value && !failed.value);
-  const frameUrl = computed(() => `/manor/index.html?bridge=${encodeURIComponent(nonce.value)}&loader=host${bookmark.isMobile ? '&renderProfile=mobile' : ''}`);
+  // 传入断点，让场景按实际宽度重排。旋转时改变 src 会重新加载整个游戏。
+  const sceneRetried = ref(false);
+  const frameUrl = computed(() => `/manor/index.html?bridge=${encodeURIComponent(nonce.value)}&loader=host&mobileBelow=${VIEWPORT_BREAKPOINTS.mobile}${sceneRetried.value ? '&retry=1' : ''}`);
+  let dialogOpen = false;
+  function syncDialogHistory(open: boolean) {
+    dialogOpen = open;
+    if (open && bookmark.isMobile) {
+      overlay ??= registerMobileOverlayHistory(() => {
+        overlay = null;
+        dialogOpen = false;
+        control('close-dialog');
+      });
+    } else if (overlay) {
+      releaseMobileOverlayHistory(overlay);
+      overlay = null;
+    }
+  }
+  watch(() => bookmark.isMobile, () => syncDialogHistory(dialogOpen));
   const questKeys: Record<string, string> = {
     checkin: 'growth.quest_checkin', create: 'growth.quest_create', exp30: 'growth.quest_exp30',
     daily_note: 'growth.quest_daily_note', daily_bookmark: 'growth.quest_daily_bookmark', daily_file: 'growth.quest_daily_file',
@@ -116,12 +118,27 @@
     knowledge_action_1: 'growth.quest_knowledge_action_1', knowledge_action_2: 'growth.quest_knowledge_action_2',
   };
   const current = (g: number) => !disposed && g === generation && owner === user.id && accountEligible();
-  watch(settingsDialog, open => {
-    if (!open) void nextTick(() => {
-      if (current(generation) && interactive.value && !failed.value) frame.value?.focus({ preventScroll: true });
+  let stopPanel: (() => void) | undefined;
+  watch(() => [interactive.value, failed.value, bookmark.isMobile, user.id, user.adminContext] as const,
+    ([ready, error, mobile], _, cleanup) => {
+      if (ready || error) endManorEntrance();
+      if (!ready || error || !current(generation)) return;
+      const stop = scheduleManorPrewarm(mobile);
+      cleanup(() => { stopPanel?.(); stopPanel = undefined; stop(); });
     });
-  });
-  // Leaving for a daily task brings the player back to the task list instead of the bare scene.
+  onBeforeUnmount(endManorEntrance);
+  async function leaveMenu(destination: MenuDestination = 'close') {
+    if (!menu.value) return;
+    const g = generation;
+    await closeCurrentMobileOverlayThen(() => { menu.value = null; }, async () => {
+      await nextTick();
+      if (!current(g) || !interactive.value || failed.value) return;
+      frame.value?.focus({ preventScroll: true });
+      control('menu-' + destination);
+    });
+  }
+  // 水滴入口和外出做任务后的返回共用同一弹框，每次进入只在场景就绪后打开一次。
+  let openDailyOnEntry = router.currentRoute.value.query.panel === 'daily';
   const DAILY_RESUME_MS = 30 * 60 * 1000;
   const dailyResumeKey = () => `light-note-manor-daily-resume:${user.id}`;
   function markDailyResume() {
@@ -170,7 +187,6 @@
       canTest: user.role === 'root',
       copy: {
         ...Object.fromEntries(['actionFailed','offline','panelUpdated','castSync'].map(key => [key,t(`manor.${key}`)])),
-        musicTitle: t('manor.music.title'),
       },
       quests: value.quests.map(q => ({ ...q, label: t(questKeys[q.key] || 'growth.questUnknown') })),
     };
@@ -228,14 +244,34 @@
     if (snapshot && !frameShown.value && !failed.value && document.visibilityState !== 'hidden')
       bootTimer = setTimeout(() => { if (current(g)) failed.value = true; }, 30000);
   }
+  function handleSceneMismatch() {
+    clearTimeout(bootTimer);
+    navigationCheck?.resolve(false);
+    syncDialogHistory(false);
+    interactive.value = false;
+    if (sceneRetried.value || commanding) {
+      failure.value = 'version';
+      failed.value = true;
+      return;
+    }
+    // Replace only the renderer. Keep the authenticated read and any pending
+    // receipt with the host, and invalidate queued messages from the old frame.
+    sceneRetried.value = true;
+    nonce.value = randomRequestId();
+    frameShown.value = false;
+    progress.value = 0;
+    initialProvided = false;
+    armBootTimer();
+  }
   async function initialise() {
     const g = ++generation;
-    settingsDialog.value = null;
+    sceneRetried.value = false;
+    menu.value = null;
     stopMusic();
     navigationCheck?.resolve(false);
     readController.abort(); readController = new AbortController();
     clearTimeout(bootTimer); frameShown.value = false; interactive.value = false; progress.value = 0;
-    releaseMobileOverlayHistory(overlay); overlay = null;
+    syncDialogHistory(false);
     owner = user.id; testSession = null; snapshot = null; nonce.value = randomRequestId(); initialProvided = false;
     pendingRetryAt = 0;
     loading.value = true; failed.value = false; failure.value = 'load';
@@ -256,7 +292,7 @@
     if (disposed || exiting) return;
     exiting = true; deliberateLeave = true;
     try {
-      await closeCurrentMobileOverlayThen(() => { releaseMobileOverlayHistory(overlay); overlay = null; },
+      await closeCurrentMobileOverlayThen(() => syncDialogHistory(false),
         () => disposed ? undefined : router.replace(returnTo));
     } finally { exiting = false; deliberateLeave = false; }
   }
@@ -265,10 +301,25 @@
     if (event.source !== frame.value?.contentWindow || event.origin !== location.origin
       || data?.type !== 'lightnote-manor' || data?.nonce !== nonce.value || !Number.isSafeInteger(data.id)) return;
     const g = generation;
-    if (!current(g)) return;
+    if (!current(g) || failed.value) return;
+    // The loader can report progress before the scene is available. Only a
+    // matching scene may receive account state or request mutations.
+    if (data.action === 'version-error' ||
+        (['get', 'command', 'reset-test', 'restore-formal'].includes(data.action) && data.version !== MANOR_VERSION)) {
+      handleSceneMismatch();
+      return;
+    }
     const target = event.source as Window, token = nonce.value;
+    const active = () => current(g) && nonce.value === token && !failed.value;
     try {
       let value: unknown = null;
+      if (data.action === 'panel-intent') {
+        if (interactive.value) {
+          const next = prioritizeManorPanel(data.payload);
+          if (next) { stopPanel?.(); stopPanel = next; }
+        }
+        return;
+      }
       if (data.action === 'progress') {
         const percent = data.payload?.percent;
         if (Number.isInteger(percent) && percent >= 0 && percent <= 100) progress.value = Math.max(progress.value, percent);
@@ -278,20 +329,24 @@
       // Hand keyboard focus to the scene so manor shortcuts work without a first click.
       else if (data.action === 'ready') {
         clearTimeout(bootTimer); frameShown.value = true; interactive.value = true; frame.value?.focus({ preventScroll: true });
-        if (takeDailyResume()) control('open-daily');
+        if (takeDailyResume() || openDailyOnEntry) {
+          openDailyOnEntry = false;
+          control('open-daily');
+        }
         return;
       }
       else if (data.action === 'get') {
         if (initialRead) await initialRead;
-        if (!current(g)) return;
+        if (!active()) return;
         value = testSession ? decorated(testSession.snapshot()) : !initialProvided && snapshot && !pending ? decorated(snapshot) : await refresh(g, data.payload?.background === true);
+        if (!active()) return;
         initialProvided = true;
       }
       else if (data.action === 'reset-test' || data.action === 'restore-formal') {
         if (commanding || pending || !snapshot || (data.action === 'reset-test' && user.role !== 'root')) throw new Error('command');
         testSession = data.action === 'reset-test' ? createManorTestSession(snapshot) : null;
         saveManorTestSession(owner, testSession);
-        releaseMobileOverlayHistory(overlay); overlay = null;
+        syncDialogHistory(false);
         interactive.value = false; frameShown.value = false; progress.value = 0; initialProvided = true;
         nonce.value = randomRequestId();
         return;
@@ -318,20 +373,19 @@
           value = decorated(snapshot);
           }
         } finally { commanding = false; }
-      } else if (data.action === 'reminders' || data.action === 'music') {
+      } else if (data.action === 'menu' || data.action === 'refresh-menu') {
         if (!interactive.value || failed.value) throw new Error('unavailable');
-        const dialog = data.action;
-        // The scene closes its menu first. Retire its mobile history entry
-        // before the settings dialog creates one of its own.
-        await closeCurrentMobileOverlayThen(() => {
-          releaseMobileOverlayHistory(overlay); overlay = null;
-        }, () => {
-          if (current(g) && interactive.value && !failed.value) settingsDialog.value = dialog;
-        });
+        const { done, total, days, level, growthReady, waterReady, waterPending } = data.payload;
+        if (![done, total, days, level].every(Number.isSafeInteger) || done < 0 || done > total || total > 10) throw new Error('menu');
+        // Only the host's snapshot can expose the leaderboard. Late refreshes cannot reopen a closed menu.
+        if (data.action === 'menu' || menu.value) {
+          menu.value = { done, total, days, level, growthReady: !!growthReady, waterReady: !!waterReady,
+            waterPending: !!waterPending, leaderboard: !!snapshot?.leaderboardAvailable };
+        }
       } else if (data.action === 'leaderboard') {
         if (!interactive.value || failed.value || !snapshot?.leaderboardAvailable) throw new Error('unavailable');
         await closeCurrentMobileOverlayThen(() => {
-          releaseMobileOverlayHistory(overlay); overlay = null;
+          syncDialogHistory(false);
         }, async () => {
           if (!current(g)) return;
           deliberateLeave = true;
@@ -357,11 +411,10 @@
         if (navigationCheck?.id === data.payload?.requestId) navigationCheck.resolve(data.payload.allow === true);
       }
       else if (data.action === 'dialog') {
-        if (bookmark.isMobile && data.payload?.open && !overlay) overlay = registerMobileOverlayHistory(() => { overlay = null; control('close-dialog'); });
-        else if (!data.payload?.open && overlay) { releaseMobileOverlayHistory(overlay); overlay = null; }
+        syncDialogHistory(!!data.payload?.open);
       } else if (data.action === 'load-error') failed.value = true;
       else throw new Error('unknown');
-      if (current(g)) target.postMessage({ type: 'lightnote-manor-reply', nonce: token, id: data.id, value }, location.origin);
+      if (active()) target.postMessage({ type: 'lightnote-manor-reply', nonce: token, id: data.id, value }, location.origin);
     } catch (error) {
       // The scene shows one error, with no API internals or duplicated global toast.
       let code = 'MANOR_ACTION_FAILED', text = t('manor.actionFailed');
@@ -383,16 +436,21 @@
       } else if (isUncertainManorResult(error)) {
         code = 'MANOR_RESULT_UNCERTAIN'; text = t('manor.actionUncertain');
       }
-      if (current(g)) target.postMessage({ type: 'lightnote-manor-reply', nonce: token, id: data.id, error: text, errorCode: code, ...(value ? {value} : {}) }, location.origin);
+      if (active()) target.postMessage({ type: 'lightnote-manor-reply', nonce: token, id: data.id, error: text, errorCode: code, ...(value ? {value} : {}) }, location.origin);
     }
   }
   useMobileTopBar(['knowledgeManor'], { title: () => t('manor.title'), ownTopBar: true, onBack: () => {
-    if (settingsDialog.value) settingsDialog.value = null;
+    if (menu.value) {
+      if (!menuDialog.value?.backToMenu()) void leaveMenu();
+    }
     else if (interactive.value) control('back');
     else void exit();
   } });
   onBeforeRouteLeave(async () => {
-    if (settingsDialog.value && current(generation) && !deliberateLeave) { settingsDialog.value = null; return false; }
+    if (menu.value && current(generation) && !deliberateLeave) {
+      if (!menuDialog.value?.backToMenu()) await leaveMenu();
+      return false;
+    }
     if (interactive.value && !failed.value && current(generation) && !deliberateLeave && !await checkNavigationBack()) return false;
     // All exits, including browser back and links to tasks/ledger, refresh the shared balance.
     // These reads must never hold navigation behind a slow or disconnected API.
@@ -411,39 +469,4 @@
   .knowledge-manor iframe { display: block; width: 100%; height: 100%; border: 0; }
   .knowledge-manor__state { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: var(--ui-space-12, 12px); color: var(--text-color); background: var(--background-color); }
   .knowledge-manor__loading { position: absolute; inset: 0; z-index: 1; }
-  .knowledge-manor__music-setting {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-8, 8px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    border: 1px solid #d9bf87;
-    border-radius: var(--ui-space-14, 14px);
-    background: #fff9e9;
-    color: var(--text-color);
-  }
-  .knowledge-manor__music-track { color: var(--desc-color); font-size: var(--ui-font-14, 14px); }
-  .knowledge-manor__music-controls {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-  }
-  .knowledge-manor__music-status {
-    color: var(--desc-color);
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
-  }
-  .knowledge-manor__music-status.is-on { color: #496420; }
-  .knowledge-manor__music-switch {
-    justify-content: center;
-    min-width: var(--ui-control-44, 44px);
-    min-height: var(--ui-control-44, 44px);
-  }
-  .knowledge-manor__music-error {
-    margin: 0 0 var(--ui-space-8, 8px);
-    color: var(--error-color);
-    font-size: var(--ui-font-14, 14px);
-  }
 </style>

@@ -29,7 +29,15 @@ it.each([
   for (const width of widths) {
     const sceneScale = width / scene.image[0], svgScale = sceneScale / u;
     svg.getScreenCTM = () => ({ a: svgScale, b: 0, c: 0, d: svgScale }) as DOMMatrix;
+    delete pond.dataset.landing;
     module.exports.refreshAim();
+    const line = svg.querySelector('.fishing-line')!;
+    const coords = () => line.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number);
+    const [tipX] = coords();
+    expect(tipX).toBeCloseTo(g.tip[0]);
+    expect(coords().at(-2)).toBeCloseTo(tipX);
+    module.exports.refreshAim();
+    expect(coords().at(-2)).toBeCloseTo(tipX);
     const pose = mount.getAttribute('transform')!;
     const [x, y, sx, sy] = pose.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g)!.map(Number);
     // Entire plate, including its lower front face, must contact real deck wood.
@@ -39,8 +47,10 @@ it.each([
       expect(nativeX).toBeGreaterThan(wood[0]); expect(nativeX).toBeLessThan(wood[2]);
       expect(nativeY).toBeGreaterThan(wood[1]); expect(nativeY).toBeLessThan(wood[3]);
     }
-    pond.dataset.landing = `${g.center[0] + g.radius[0] / 2},${g.center[1]}`;
+    const aimedX = g.center[0] + g.radius[0] / 2;
+    pond.dataset.landing = `${aimedX},${g.center[1]}`;
     module.exports.refreshAim();
+    expect(coords().at(-2)).toBeCloseTo(aimedX);
     expect(mount.getAttribute('transform')).toBe(pose);
   }
 });

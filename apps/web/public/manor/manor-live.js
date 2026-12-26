@@ -27,8 +27,8 @@ function createManorRefreshInput(doc) {
 }
 (() => {
   const nonce = new URLSearchParams(location.search).get('bridge');
-  const uiScript = document.currentScript.dataset.uiScript;
-  if (!nonce || window.parent === window) return;
+  const { uiScript, uiIntegrity, manorVersion } = document.currentScript.dataset;
+  if (!nonce || window.parent === window || window.manorAssetFailed) return;
   let snapshot, busy = false, sequence = 0, ready = false, refreshing = null, syncedAt = performance.now();
   let activeCommand = null, readQueue = Promise.resolve();
   const waiting = new Map();
@@ -40,14 +40,16 @@ function createManorRefreshInput(doc) {
   })[key];
   const actionError = (message, code, value) => Object.assign(new Error(message), {manor:true,code,snapshot:value});
   const presentingCatch = () => typeof fishingPhase !== 'undefined' && fishingPhase !== 'idle' || !!document.querySelector('.catch-reveal');
+  let menuOpen = false;
   const paintSync = () => {
     update();
+    if (menuOpen) request('refresh-menu', manorMenuSummary());
     if(typeof refreshSynchronizedView==='function')refreshSynchronizedView();else FarmUI.refreshInventory();
   };
   const request = (action, payload = {}) => new Promise((resolve, reject) => {
     const id = ++sequence;
     waiting.set(id, { resolve, reject });
-    window.parent.postMessage({ type: 'lightnote-manor', nonce, id, action, payload }, origin);
+    window.parent.postMessage({ type: 'lightnote-manor', nonce, version: manorVersion, id, action, payload }, origin);
   });
   let overlayOpen = false, overlayQueued = false;
   const syncOverlay = (force = false) => {
@@ -66,7 +68,7 @@ function createManorRefreshInput(doc) {
     Promise.resolve().then(() => { overlayQueued = false; syncOverlay(); });
   };
   const backOverlay = () => {
-    if (!document.getElementById('modal').hidden) backFromDialog();
+    if (!document.getElementById('modal').hidden) backFromDialog(!!document.querySelector('#dialog.diary-dialog'));
     else closeTankManagement();
     // System back has already consumed the host entry. Re-register only if a
     // nested detail returned to the still-open atlas/panel.
@@ -117,7 +119,10 @@ function createManorRefreshInput(doc) {
     'readAtlasEntry'];
   async function start(data) {
     snapshot = data; syncedAt = performance.now();
-    if(typeof GardenStartup!=='undefined'&&GardenStartup.assetsReady&&!await GardenStartup.assetsReady)return;
+    if(typeof GardenStartup!=='undefined'){
+      const [bound]=await Promise.all([GardenStartup.bindingsReady ?? GardenStartup.assetsReady, GardenStartup.prepareState?.(data.state)]);
+      if(bound===false)return;
+    }
     GardenModel.create = () => structuredClone(snapshot.state);
     for (const name of methods) {
       GardenModel[name] = async (target, ...args) => {
@@ -137,6 +142,7 @@ function createManorRefreshInput(doc) {
       };
     }
     const script = document.createElement('script');
+    if (uiIntegrity) script.integrity = uiIntegrity;
     script.src = uiScript;
     script.onload = async () => {
       if(typeof GardenStartup!=='undefined'&&!await GardenStartup.ready())return;
@@ -166,8 +172,13 @@ function createManorRefreshInput(doc) {
     tasks: index => request('tasks', { index }),
     leaderboard: () => request('leaderboard'),
     ledger: () => request('ledger'),
-    reminders: () => request('reminders'),
-    music: () => request('music'),
+    menu: async () => {
+      if (menuOpen) return;
+      closeTankManagement(false);
+      menuOpen = true;
+      try { await request('menu', manorMenuSummary()); }
+      catch (error) { menuOpen = false; throw error; }
+    },
     dismissGuide: target => send(target, 'dismissGuide', []),
     claimSupply: (target, id) => send(target, 'claimSupply', [id]),
   };
@@ -182,13 +193,26 @@ function createManorRefreshInput(doc) {
       if (fish) result = { fish, firstCatch: true, discovered: false };
     }
     if (pending) update();
-    if (result?.fish) await revealCaught(result, document.querySelector('#pondSpot'));
+    if (result?.fish) {
+      const again = await revealCaught(result, document.querySelector('#pondSpot'));
+      if (again) await continueFishing(again);
+    }
   }
   window.addEventListener('message', event => {
     const data = event.data;
     if (event.source !== window.parent || event.origin !== origin || data?.nonce !== nonce) return;
     if (data?.type === 'lightnote-manor-control' && ready) {
       if (data.action === 'close-dialog') backOverlay();
+      else if (menuOpen && data.action?.startsWith('menu-')) {
+        menuOpen = false;
+        if (overlayOpen) return;
+        if (data.action === 'menu-daily') dailyDialog();
+        else if (data.action === 'menu-level') growthDialog('level');
+        else if (data.action === 'menu-memories') memoriesDialog();
+        else if (data.action === 'menu-rules') rulesDialog();
+        else if (data.action === 'menu-leaderboard') GardenLive.leaderboard().catch(error => toast(error.message));
+        else Array.from(document.querySelectorAll('[data-action="manor-menu"]')).find(el => el.offsetWidth)?.focus({preventScroll:true});
+      }
       else if (data.action === 'open-ledger') ledgerDialog();
       // 从每日任务跳去完成后回到庄园：直接打开任务列表，进度已按最新任务刷新。
       else if (data.action === 'open-daily') { if (!overlayOpen && !state.guide) dailyDialog(); }

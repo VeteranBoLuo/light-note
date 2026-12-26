@@ -1,0 +1,181 @@
+/* 与图鉴共用木框、标题和按钮配色。场景坐标交给 FarmStage，浮层尺寸跟随界面密度。 */
+#gardenGuide { --d:var(--game-ui-d,1); }
+.first-gift,.first-focus,.guide-book,.seed-supply { color:#533217;font-weight:600;line-height:1.45; }
+.guide-art { display:grid;place-items:center;flex:none;width:2.2em;height:2.2em; }
+.guide-art > :is(img,svg,span) { width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain; }
+.guide-btn {
+  display:flex;align-items:center;justify-content:center;gap:.5em;min-width:0;min-height:2.9em;
+  font-family:inherit;font-size:1em;font-weight:800;line-height:1.25;
+  border:.13em solid #c58947;border-radius:1em;padding:.35em .6em;cursor:pointer;
+  background:linear-gradient(#fffefa,#ffedc8);color:#653b16;box-shadow:inset 0 .15em #fffceb,0 .2em #b97a32;
+}
+.guide-btn[aria-pressed=true],.guide-btn.book-foot:not([data-action=close]):not([data-tab=plant]){
+  background:var(--wheat-button);border-color:#c78224;box-shadow:0 .19em #b46d1e,inset 0 0 0 .15em #fff0b6;
+}
+.guide-btn:is(.guide-cta,[data-action=close],[data-action=claim-supply]:enabled) {
+  background:var(--leaf-button);color:#fffef0;text-shadow:0 .1em .16em #2d520e;
+  border-color:#53862b;box-shadow:inset 0 0 0 .14em #dcf18e,0 .23em #4b7422,0 .35em .6em #80591d42;
+}
+@media (hover:hover) { .guide-btn:enabled:hover {filter:brightness(1.05)} }
+.guide-btn:enabled:active { transform:translateY(.12em) }
+#gardenGuide .guide-veil {position:fixed;backdrop-filter:blur(.32em);background:#14221755}
+.first-gift {
+  font-size:calc(15px * var(--d));position:fixed;top:50%;left:50%;transform:translate(-50%,-49%);
+  background:var(--oak);box-shadow:var(--oak-shadow);width:min(34.5em,94vw);
+  padding:3em 1em 1em;border:.2em solid #b58043;border-radius:1.75em;text-align:center;
+}
+.first-gift .spec-sign {z-index:1}
+.gift-paper,.book-page {
+  background:var(--ivory,#fff8e9);box-shadow:inset 0 0 0 .2em #fffefa;
+  border:.14em solid #bc8746;border-radius:1.15em;overflow:hidden;
+}
+.gift-scene {
+  position:relative;background:linear-gradient(0deg,#ffdfac88,transparent 50%),url(farm/facility-garden-r1.webp) center 48%/cover;
+  height:clamp(6em,calc(var(--manor-viewport-height,100vh) - 23em),14em);border-bottom:.6em solid #c28d48;
+}
+.gift-scene::before { content:"";position:absolute;inset:auto 0 0;height:18%;background:var(--oak);border-top:.25em solid #ffe8b8 }
+.gift-scene > * {position:absolute;object-fit:contain;bottom:0;filter:drop-shadow(0 .25em .22em #55381466)}
+.gift-scene i {
+  z-index:1;top:21%;left:26%;width:1.1em;height:1.1em;background:#fffbd6;
+  clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+}
+.gift-scene i:nth-child(2) {top:12%;left:53%;animation-delay:-.6s}
+.gift-scene i:nth-child(3) {top:37%;left:80%;animation-delay:-1.2s}
+.gift-scene i:nth-child(4) {top:69%;left:20%;animation-delay:-.3s}
+@media(prefers-reduced-motion:no-preference) {
+  .gift-scene i {animation:guide-glint 1.8s ease-in-out 3}
+  .first-tip {animation:guide-arrive .2s ease-out}
+}
+@keyframes guide-glint {0%,100%{opacity:.4;transform:scale(.65)}50%{opacity:1;transform:scale(1.1)}}
+@keyframes guide-arrive {from{opacity:0;transform:translateY(-.2em)}}
+.gift-scene .game-sprite {width:auto;aspect-ratio:1;height:84%;right:43%}
+.gift-scene .farm-packet {left:44%;width:auto;height:88%;bottom:-6%;transform:rotate(10deg)}
+.gift-scene .farm-icon {width:auto;height:33%;right:48%;bottom:1%;transform:rotate(-12deg)}
+.gift-scene img:last-child {height:18%;width:auto;left:79%;bottom:10%}
+.gift-copy {padding:1em .6em 1.4em;background:linear-gradient(#fffef9,#ffedca)}
+.gift-copy strong {font-size:1.3em}
+.gift-copy p {margin:.15em 0 .8em;font-size:.92em}
+.gift-items,.gift-items>span {display:flex;justify-content:center;align-items:center;gap:.55em}
+.gift-items>span {gap:.35em;padding:.5em .75em;background:#fae9c8;box-shadow:inset 0 .12em .3em #94632033;border:.08em solid #e6c68d;border-radius:.9em}
+.gift-items b,.seed-stocks b {font-size:1.15em;color:#476817;white-space:nowrap}
+.first-gift .guide-cta {margin:1em auto 0;width:80%;font-size:1.16em}
+#gardenGuide > .first-focus {position:absolute;inset:0;pointer-events:none;font-size:max(13px,calc(14px * var(--d)))}
+.first-focus[hidden],.catch-showing .first-focus { display:none }
+.first-focus canvas {position:absolute;inset:0;width:100%;height:100%}
+.first-tip {
+  display:flex;position:absolute;align-items:center;gap:.65em;width:min(17em,calc(100% - 1.2em));
+  background:linear-gradient(#fffefa,#fff1ce);padding:.65em .85em;
+  border:.14em solid #d49644;box-shadow:0 .22em #ab6a2a,0 .4em .8em #45271252,inset 0 0 0 .13em #ffffec;border-radius:1.2em;
+}
+.first-tip::after {
+  position:absolute;content:"";bottom:-.58em;left:var(--tail);width:.95em;height:.95em;transform:translateX(-50%) rotate(45deg);
+  background:#fff1ce;border:solid #d49644;border-width:0 .14em .14em 0;box-shadow:.12em .12em #aa6a2a;
+}
+.first-tip.below::after {top:-.58em;bottom:auto;transform:translateX(-50%) rotate(225deg);background:#fffefa;box-shadow:none}
+.first-tip .guide-art {width:2.7em;height:2.7em}
+.first-tip strong {display:block;font-size:1.08em}
+.first-tip small {font-size:max(.87em,12px);color:#76502b}
+.first-focus button {
+  pointer-events:auto;position:absolute;right:1em;bottom:max(.7em,env(safe-area-inset-bottom));
+  padding:.65em 1em;border:1px solid #ffeda470;border-radius:2em;background:#382613bd;
+  font:inherit;color:#fff3ce;cursor:pointer;
+}
+.cast-rings {position:absolute;width:6em;height:2.25em;transform:translate(-50%,-50%)}
+.cast-rings::before,.cast-rings::after {
+  content:"";position:absolute;inset:0;border:.15em solid #fff2a0;border-radius:50%;box-shadow:0 0 .4em #ffc941;
+  animation:guide-ripple 1.8s ease-out infinite;
+}
+.cast-rings::after {animation-delay:-.9s}
+@keyframes guide-ripple {from{transform:scale(.28);opacity:1}to{transform:scale(1.35);opacity:0}}
+@media(prefers-reduced-motion:reduce) {
+  .cast-rings::before,.cast-rings::after {animation:none}
+  .cast-rings::after {transform:scale(.55)}
+}
+
+#modal #dialog.help-dialog {width:min(55em,94vw);height:min(34.5em,calc(var(--manor-viewport-height) - 4.2em))}
+#modal #dialog.supply-dialog {width:min(44em,94vw);height:min(34.5em,calc(var(--manor-viewport-height) - 4.2em))}
+.guide-book {display:grid;flex:1;min-height:0;grid-template-columns:20% minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:.75em}
+main.content .guide-book {height:36em;margin:1em 0}
+.book-tabs {display:grid;grid-auto-rows:minmax(2.9em,1fr);gap:.58em;padding:0 .12em .28em;overflow-y:auto}
+.book-page {flex:1;min-height:0;display:flex;flex-direction:column;padding:0 1.1em 1em;text-align:left;background:linear-gradient(#fffef9,#fff9eb 70%,#fff0ce)}
+.book-heading {display:flex;align-items:center;justify-content:center;gap:.6em;flex:none;margin:0;min-height:2.55em;font-size:1.2em;color:#6e441b}
+.book-heading::before,.book-heading::after {content:"";height:.09em;width:16%;background:linear-gradient(90deg,transparent,#ca8935)}
+.book-heading::after {transform:rotate(180deg)}
+.book-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.book-row {display:flex;align-items:center;gap:.9em;padding:.44em .25em;min-height:4.9em}
+.book-row+.book-row {border-top:1px dashed #dabf90}
+.book-row .guide-art {width:3.8em;height:3.8em}
+.book-row small {display:inline-block;color:#805127;font-size:.83em;margin-left:.7em}
+.book-row p,.book-note {color:#79532c;font-size:max(.89em,12px);line-height:1.55;margin:.28em 0 0}
+.book-note {background:#faebc5;padding:.63em .9em;border-radius:.8em;margin:.6em 0}
+.book-foot {flex:none;margin-top:.6em}
+.book-filter {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5em;padding:0 0 .9em}
+.book-filter .guide-btn {min-height:2.6em}
+.book-scroll table {width:100%;border-collapse:collapse;font-size:max(.91em,12px);text-align:center;font-variant-numeric:tabular-nums}
+.book-scroll thead {position:sticky;top:0;background:#fce9bd;color:#67401a}
+.book-scroll :is(td,th) {padding:.55em .12em;text-align:center;border-bottom:1px solid #e7d3b3}
+.book-scroll table small {display:block;font-weight:500;color:#865927;font-size:.92em}
+.seed-supply {padding:0}
+.seed-stocks {display:flex;justify-content:space-evenly;gap:.25em;background:#fff0bc;border-bottom:.08em solid #e2bd7e;padding:.55em 0;font-size:.93em}
+.seed-stocks div {display:flex;align-items:center;gap:.3em}
+.seed-stocks img {width:3em;height:3em;object-fit:contain}
+.seed-supply .book-scroll {padding:0 1em;display:flex;flex-direction:column}
+.seed-supply .book-row {flex:1 0 auto;min-height:4.15em}
+.seed-supply .guide-art {width:3em;height:3em}
+.seed-supply .guide-btn {margin-left:auto;min-width:5.6em;min-height:2.65em}
+.seed-supply .guide-btn:disabled {background:none;box-shadow:none;opacity:1;border-color:transparent;color:#865b35;cursor:default}
+.seed-supply .book-note {border-radius:0;text-align:center;margin:0}
+html.light-note-mobile-rendering .first-focus button {min-height:44px}
+@media(max-width:680px) {
+  #modal #dialog:is(.help-dialog,.supply-dialog) {width:95vw;height:min(49em,calc(var(--manor-viewport-height) - 4.1em));padding:0 .6em .7em}
+  .guide-book {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:.6em}
+  .book-tabs {grid-template-columns:repeat(3,1fr);gap:.45em}
+  .book-tabs .guide-btn {gap:.25em;min-height:44px;padding:.2em}
+  .book-tabs .guide-art {width:1.75em;height:1.75em}
+  .book-page:not(.seed-supply) {padding:0 .58em .75em}
+  .book-row {gap:.6em;min-height:4.8em;padding:.6em .12em}
+  .facility-chapter .book-row {padding:.32em .12em}
+  .book-row .guide-art {width:2.9em;height:2.9em}
+  .book-filter {gap:.3em}
+  .book-filter .guide-btn,.book-foot,.seed-supply .guide-btn {min-height:44px;padding:.25em}
+  .book-scroll table {font-size:12px}
+  .seed-supply .book-scroll {padding:0 .5em}
+  .seed-supply .book-row {gap:.4em}
+  .seed-supply .guide-btn {min-width:4.5em}
+  .seed-stocks div {flex-direction:column;gap:0}
+  .first-gift {padding:2.8em .58em .6em;font-size:clamp(13px,calc(15px * var(--d)),4.1vw)}
+  .gift-items>span {padding:.4em;gap:.15em}
+  .gift-copy {padding:1em .2em}
+  .gift-scene {height:clamp(5em,calc(var(--manor-viewport-height) - 22em),40vw)}
+  .gift-copy p {font-size:.86em}
+}
+@media(max-height:490px) {
+  .first-gift {font-size:13px;padding:2.65em .6em .6em}
+  .gift-paper {display:flex}
+  .gift-scene {width:40%;height:auto;border:none}
+  .gift-scene .game-sprite {height:auto;width:62%;bottom:14%}
+  .gift-scene .farm-packet {height:auto;width:52%;bottom:10%}
+  .gift-copy {flex:1;padding:.5em}
+  .gift-items>span {padding:.2em;gap:.12em}
+  .first-tip {font-size:12px}
+}
+html #modal #dialog.inventory-dialog.first-seed {
+  width:min(29em,94vw);height:min(19em,calc(var(--manor-viewport-height) - 4em));
+}
+.guide-seed>div {flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:.6em}
+.guide-seed img {width:36%;height:90%;object-fit:contain}
+.guide-seed strong {font-size:1.3em}
+.guide-seed p {margin:.3em 0;font-size:.92em;color:#79532c}
+.guide-seed button {flex:none}
+.garden-scene.onboarding .farm-plot:not([data-plot="0"]) .plot-badge {visibility:hidden}
+@media(min-width:681px) {
+  .book-scroll.facility-chapter .book-row {min-height:4.1em;padding:.24em .25em}
+  .facility-chapter .guide-art {width:3.5em;height:3.5em}
+}
+@media(max-height:500px) and (min-width:681px) {
+  .guide-book {grid-template-columns:26% minmax(0,1fr)}
+  .book-tabs {grid-template-columns:repeat(2,1fr);grid-auto-rows:minmax(44px,1fr);gap:.48em}
+  .book-tabs button:last-child:nth-child(odd) {grid-column:1/-1}
+  .book-tabs .guide-btn {min-height:0;font-size:.9em;padding:.12em .25em}
+  .book-tabs .guide-art {width:1.7em;height:1.7em}
+}

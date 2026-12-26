@@ -11,7 +11,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 async function setup(testing = false) {
   const doc = document.implementation.createHTMLDocument();
   doc.body.innerHTML = '<div id="modal" hidden></div><aside id="tankProduction" hidden></aside><button data-action="fish-detail">鱼</button><button data-action="dialog-back">返回</button><button data-action="pickPoop">拾取</button>';
-  Object.defineProperty(doc, 'currentScript', { value: { dataset: { uiScript: '/ui.js' } } });
+  Object.defineProperty(doc, 'currentScript', { value: { dataset: { uiScript: '/ui.js', uiIntegrity: 'sha256-fixture', manorVersion: 'scene-version' } } });
   Object.defineProperty(doc, 'hidden', { value: false, writable: true });
   const post = vi.fn(), parent = { postMessage: post };
   const win = Object.assign(new EventTarget(), { parent });
@@ -50,6 +50,17 @@ async function setup(testing = false) {
   return { doc, win, network, state, model: model as typeof model & { readAtlasEntry: (s: typeof state, type: string, key: string) => Promise<boolean>;pickPoop:(s:typeof state)=>Promise<boolean> },
     calls, reply, snapshot, update, clocks, inventory, back, closeTank, backFromDialog,toast,closeDialog,runtime };
 }
+
+it('首读和操作使用场景自己的规则版本，动态交互脚本沿用入口的完整性校验', async () => {
+  const s = await setup();
+  expect(s.calls('get')[0].version).toBe('scene-version');
+  expect(s.doc.querySelector<HTMLScriptElement>('script[src="/ui.js"]')?.integrity).toBe('sha256-fixture');
+  const pending = s.model.pickPoop(s.state);
+  await flush();
+  expect(s.calls('command')[0].version).toBe('scene-version');
+  await s.reply('command', s.snapshot(1));
+  await pending;
+});
 
 it('鱼舱折叠面板登记同一返回栈，手势返回只关闭面板，不退出庄园', async () => {
   const s = await setup();

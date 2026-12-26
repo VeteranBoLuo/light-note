@@ -127,6 +127,8 @@ const GardenEnvironment = (() => {
       const assetUrl=path=>typeof GardenStartup!=="undefined"&&GardenStartup.url?GardenStartup.url(path):path;
       mask.decoding=smooth.decoding='async';mask.src=assetUrl(img.dataset.water);smooth.src=assetUrl(img.dataset.smooth);
       await Promise.all([img,mask,smooth].map(waitImage));
+      if(dead||gl.isContextLost())return;
+      const src=img.currentSrc||img.src;
       const fit=image=>{
         const w=image.naturalWidth,h=image.naturalHeight;
         if(Math.max(w,h)<=textureLimit)return image;
@@ -136,10 +138,20 @@ const GardenEnvironment = (() => {
         return small;
       };
       const source=fit(img),low=fit(smooth),field=fit(mask),mw=field.naturalWidth||field.width,mh=field.naturalHeight||field.height;
-      canvas.dataset.preparation='precompiled';
+      // Decode the existing local blob asynchronously. Passing a responsive
+      // HTMLImageElement to createImageBitmap can synchronously rasterize it.
+      let bitmap;
       try {
-        if(dead||gl.isContextLost())return;
-        for(const [unit,tex,picture]of [[gl.TEXTURE0,texture,source],[gl.TEXTURE2,smoothTexture,low]]) {
+        if(src.startsWith('blob:')&&typeof createImageBitmap==='function'&&source===img){
+          try{
+            const blob=await (await fetch(src)).blob();
+            if(dead)return;
+            bitmap=await createImageBitmap(blob);
+          }catch{ /* WebKit can fall back to the decoded image. */ }
+        }
+        if(dead||gl.isContextLost()||src!==(img.currentSrc||img.src))return;
+        canvas.dataset.preparation='precompiled';
+        for(const [unit,tex,picture]of [[gl.TEXTURE0,texture,bitmap||source],[gl.TEXTURE2,smoothTexture,low]]) {
           gl.activeTexture(unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture);
         }
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,maskTexture);
@@ -151,7 +163,8 @@ const GardenEnvironment = (() => {
         canvas.dataset.swellCount=String(fishingWater?swellCount:0);
         canvas.dataset.textureSize=`${source.naturalWidth||source.width}x${source.naturalHeight||source.height}`;
       } finally {
-        gl.activeTexture(gl.TEXTURE0);
+        bitmap?.close();
+        if(!dead)gl.activeTexture(gl.TEXTURE0);
         performance.measure('manor-water-preparation',{start:started,end:performance.now()});
       }
     }
@@ -160,20 +173,34 @@ const GardenEnvironment = (() => {
       try {await prepare();}catch{canvas.hidden=true;canvas.dataset.preparation='static';}
       finally {preparing=false;}
     }
-    const preparation=refresh();
-    if(typeof GardenStartup!=='undefined')GardenStartup.track(preparation);
-    const observer=new IntersectionObserver(([e])=>visible=e.isIntersecting);observer.observe(img);
-    function draw(now){
-      raf=requestAnimationFrame(draw);
-      if(dead || !ready || !visible || document.hidden || now-last<33)return;
-      const display=img.getBoundingClientRect();
-      const {width:w,height:h}=renderSize(display.width,display.height,devicePixelRatio,limit,document.documentElement.classList.contains('light-note-mobile-rendering'));
-      if(reduced.matches){canvas.hidden=true;return;}
-      if(img.currentSrc!==uploaded){
-        canvas.hidden=true;
-        if(!preparing&&img.currentSrc&&img.currentSrc!==attempted)void refresh();
+    // The fully decoded, interactive painting stays in place until the entire
+    // matching water layer is ready. Don't allocate textures for hidden areas.
+    let enabled=false;
+    function schedule(){
+      if(dead||!enabled||!visible||document.hidden||reduced.matches||gl.isContextLost()){
+        cancelAnimationFrame(raf);raf=0;
+        if(reduced.matches)canvas.hidden=true;
         return;
       }
+      if(!raf)raf=requestAnimationFrame(draw);
+    }
+    const observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting;schedule();});observer.observe(img);
+    const start=()=>{enabled=true;schedule();};
+    document.addEventListener('visibilitychange',schedule);
+    reduced.addEventListener('change',schedule);
+    if(typeof GardenStartup!=='undefined')GardenStartup.afterReady(start);else start();
+    function draw(now){
+      if(dead)return;
+      raf=requestAnimationFrame(draw);
+      if((img.currentSrc||img.src)!==uploaded||!ready){
+        canvas.hidden=true;
+        const src=img.currentSrc||img.src;
+        if(!preparing&&src&&src!==attempted)void refresh();
+        return;
+      }
+      if(now-last<33)return;
+      const display=img.getBoundingClientRect();
+      const {width:w,height:h}=renderSize(display.width,display.height,devicePixelRatio,limit,document.documentElement.classList.contains('light-note-mobile-rendering'));
       // A calibrated scene must wait for its matching mask, never flash guessed water bands.
       if(!maskReady){canvas.hidden=true;return;}
       canvas.hidden=false;
@@ -183,9 +210,12 @@ const GardenEnvironment = (() => {
       gl.uniform2f(uniforms.pixels,Math.max(1,display.width),Math.max(1,display.height));
       gl.drawArrays(gl.TRIANGLES,0,6);last=now;canvas.dataset.surface='garden';canvas.dataset.frame=String(Math.round(now));canvas.dataset.precision=precision;canvas.dataset.waterMotion=fishingWater?'gentle-wind-waves':'coherent-wind-waves';
     }
-    const lost=e=>{e.preventDefault();ready=false;canvas.hidden=true;};canvas.addEventListener('webglcontextlost',lost);
-    raf=requestAnimationFrame(draw);
-    return ()=>{dead=true;cancelAnimationFrame(raf);observer.disconnect();gl.deleteTexture(texture);gl.deleteTexture(smoothTexture);gl.deleteTexture(maskTexture);gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove();gl.getExtension('WEBGL_lose_context')?.loseContext();};
+    const lost=()=>{enabled=false;ready=false;canvas.hidden=true;schedule();};
+    canvas.addEventListener('webglcontextlost',lost);
+    return ()=>{dead=true;cancelAnimationFrame(raf);observer.disconnect();
+      canvas.removeEventListener('webglcontextlost',lost);
+      document.removeEventListener('visibilitychange',schedule);reduced.removeEventListener('change',schedule);
+      gl.deleteTexture(texture);gl.deleteTexture(smoothTexture);gl.deleteTexture(maskTexture);gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove();gl.getExtension('WEBGL_lose_context')?.loseContext();};
   }
   function mount(scene){
     if(current?.scene===scene)return;

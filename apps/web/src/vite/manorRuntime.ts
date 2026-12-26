@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { posix } from 'node:path';
 import { transformWithEsbuild, type Plugin } from 'vite';
+import { MANOR_VERSION } from '@lightnote/shared/manor';
+import { manorThumbnails, type CatalogSources } from './manorThumbnails';
 import icon from '../config/icon';
 import zh from '../i18n/locales/zh-CN-core';
 import en from '../i18n/locales/en-US-core';
-type PreloadScene = { asset: string; area?: string; assetSources?: { asset: string; width: number }[]; water: string; smooth?: string; skyBleed?: { asset: string }; detailTiles?: { asset: string }[] };
+type PreloadScene = { asset: string; area?: string; assetSources?: { asset: string; width: number }[]; water: string; smooth?: string; skyBleed?: { asset: string; rect: number[] }; safe?: number[]; detailTiles?: { asset: string }[] };
 
 // Fixed, visible controls are known before scripts and the account snapshot.
 // Keep startup and idle prewarming on one list; crops/fish remain state-driven.
@@ -15,12 +17,12 @@ const firstScreenArt = (scene: PreloadScene) => [
   'farm/game-ui-r53.webp', 'garden-tools-r53.webp', 'farm/plot-canvas-r53.webp',
   'farm/bed-dry-r55.webp', 'farm/bed-wet-soil-r55.webp',
   'incoming/farm-r2/sprites/icon-sprout.webp', 'incoming/farm-r2/sprites/hand-open.webp',
-  ...['backpack', 'shop', 'atlas'].map(key => `incoming/dock-r3/${key}.webp`),
+  ...['backpack', 'shop', 'atlas', 'aquarium'].map(key => `incoming/dock-r3/${key}.webp`),
   ...(scene.area === 'bay' ? [] : ['farm/hive-states-r53.webp', 'farm/composter-sealed-r68.webp', 'farm/composter-lv1-r68.webp']),
   ...(scene.area === 'garden' ? [] : [
     'farm/purifier-states-r53.webp', 'farm/purifier-plinth-r53.webp',
-    'farm/workshop-states-r53.webp', 'incoming/dock-r3/aquarium.webp',
-    'incoming/farm-r2/sprites/icon-bait.webp',
+    'farm/workshop-states-r53.webp',
+    'incoming/farm-r2/sprites/icon-bait.webp', 'courtyard/tank-lagoon-r1.webp',
     ...(scene.area ? [] : ['farm/bait-box-r57.webp']),
   ]),
 ];
@@ -44,7 +46,38 @@ const curtainAsset = 'knowledge-garden-v19/courtyard/area-curtain-r17.webp';
 export default function manorRuntime(): Plugin {
   const modelFile = fileURLToPath(new URL('../../../../packages/shared/manorModel.js', import.meta.url));
   const publicRoot = new URL('../../public/manor/', import.meta.url);
-  const classicSource = () => readFileSync(modelFile, 'utf8').replace(/export default GardenModel;\s*$/, '');
+  const catalogFile = new URL('../../../../packages/shared/manorCropCatalog.js', import.meta.url);
+  const classicSource = () => readFileSync(modelFile, 'utf8')
+    .replace("import { manorCropCatalog } from './manorCropCatalog.js';", () =>
+      readFileSync(catalogFile, 'utf8').replace('export const manorCropCatalog', 'const manorCropCatalog'))
+    .replace(/^export \{ createGardenModel \};\s*$/m, '')
+    .replace(/export default GardenModel;\s*$/, '');
+  const artSources = () => [
+    classicSource(),
+    ...['fish-art.js', 'farm-art.js'].map(name => readFileSync(new URL('knowledge-garden-v19/' + name, publicRoot), 'utf8')),
+  ].join(';\n');
+  const skyFade = 48; // .garden-backdrop mask in garden-r19.css
+  const skySource = (scene: PreloadScene, strip?: { src: string }) =>
+    scene.skyBleed && (strip?.src || 'knowledge-garden-v19/' + scene.skyBleed.asset);
+  const calibrationSource = () => runInNewContext(
+    `${readFileSync(new URL('knowledge-garden-v19/farm-calibration.js', publicRoot), 'utf8')};FARM_CAL`,
+  ) as Record<'desktop' | 'mobileGarden' | 'mobileBay', PreloadScene>;
+  let compiled: ReturnType<typeof manorThumbnails> | undefined;
+  function thumbnails() {
+    if (!compiled) {
+      const sources = runInNewContext(`${artSources()};
+        ({
+          fish: GardenModel.collectionEntries(FISH).filter(e => e.type === 'fish')
+            .map(({key}) => ({key, sprite: FISH_SPRITES[key]})),
+          items: Object.keys(GardenModel.CROPS).flatMap(key => [FarmArt.packet(key), FarmArt.icon(key)])
+            .map(html => html.match(/src="([^"]+)"/)[1]),
+        })`) as CatalogSources;
+      const sky = calibrationSource().desktop.skyBleed;
+      if (sky) sources.sky = { ...sky, fade: skyFade };
+      compiled = manorThumbnails(publicRoot, sources).catch(error => { compiled = undefined; throw error; });
+    }
+    return compiled;
+  }
   const runtimeSources = async () => {
     const entry = readFileSync(new URL('index.html', publicRoot), 'utf8');
     const files = new Map<string, string>();
@@ -71,22 +104,23 @@ export default function manorRuntime(): Plugin {
     for (const [tag] of styles.slice(1)) html = html.replace(tag, '');
     html = html.replace(
       scripts[0][0],
-      '<script defer src="knowledge-garden-v19/runtime.js" data-ui-script="knowledge-garden-v19/runtime-ui.js"></script>',
+      `<script defer src="knowledge-garden-v19/runtime.js" data-manor-version="${MANOR_VERSION}" data-ui-script="knowledge-garden-v19/runtime-ui.js"></script>`,
     );
     for (const [tag] of scripts.slice(1)) html = html.replace(tag, '');
+    // The preload and the later script must carry the same URL and integrity.
+    html = html.replace('</head>', '<link rel="preload" as="script" href="knowledge-garden-v19/runtime-ui.js"></head>');
     html = html.replace(
       /\b(src|href|data-ui-script)="([^"#]+)"/g,
       (_match, attribute: string, url: string) => {
         const path = url.split('?')[0];
         const source = files.get(path) ?? readFileSync(new URL(path, publicRoot));
-        const version = createHash('sha256').update(source).digest('hex').slice(0, 16);
-        return `${attribute}="${path}?v=${version}"`;
+        const digest = createHash('sha256').update(source).digest();
+        const integrity = attribute === 'data-ui-script' ? 'data-ui-integrity' : 'integrity';
+        return `${attribute}="${path}?v=${digest.toString('hex').slice(0, 16)}" ${integrity}="sha256-${digest.toString('base64')}"`;
       },
     );
-    const calibration = runInNewContext(
-      `${readFileSync(new URL('knowledge-garden-v19/farm-calibration.js', publicRoot), 'utf8')};FARM_CAL`,
-      {},
-    ) as Record<string, PreloadScene>;
+    const calibration = calibrationSource();
+    const { index } = await thumbnails();
     const bootImages = (scene: PreloadScene) => [
       {
         src: `knowledge-garden-v19/${scene.asset}`,
@@ -95,9 +129,15 @@ export default function manorRuntime(): Plugin {
         priority: 'high',
         variable: imageVariable(`knowledge-garden-v19/${scene.asset}`),
       },
-      ...[scene.water, scene.smooth, scene.skyBleed?.asset, ...(scene.detailTiles || []).map((tile) => tile.asset), ...firstScreenArt(scene)]
-        .filter(Boolean)
+      // Water inputs are requested by the post-ready renderer. Plot and
+      // facility variants are picked once the player's snapshot arrives.
+      ...[...(scene.detailTiles || []).map((tile) => tile.asset), ...firstScreenArt(scene)]
+        .filter(file => !/^farm\/(?:composter-|hive-|plot-canvas-|bed-)/.test(file))
         .map((file) => ({ src: `knowledge-garden-v19/${file}`, variable: imageVariable(`knowledge-garden-v19/${file}`) })),
+      // The centered desktop frame includes 48 scene pixels of sky blend.
+      // The stage checks the final (HUD-adjusted) view again on layout.
+      ...(scene.skyBleed && scene.safe ? [{ src: skySource(scene, index.sky),
+        skyRatio: (scene.safe[3] - 2 * skyFade) / scene.safe[2] }] : []),
     ];
     const svgUrl = (svg: string, color?: string) =>
       'data:image/svg+xml,' + encodeURIComponent(color ? svg.replace('<svg ', `<svg style="color:${color}" `) : svg);
@@ -106,46 +146,76 @@ export default function manorRuntime(): Plugin {
       loading: svgUrl(icon.manor.entry),
       more: svgUrl(icon.noteDetail.toolbar.more, '#6e512b'),
       waterDrop: svgUrl(icon.manor.water, '#bdeef9'),
-      journal: {
-        rules: svgUrl(icon.manor.journalGuide, '#80542c'),
-        'reminder-settings': svgUrl(icon.settings.notification, '#80542c'),
-        'music-settings': svgUrl(icon.manor.sceneMusic, '#80542c'),
-      },
     };
     html = html.replace(
       '</head>',
-      `<link rel="preload" as="script" href="${html.match(/data-ui-script="([^"]+)"/)![1]}"><script type="application/json" id="manor-icon-assets">${JSON.stringify(icons)}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
+      `<script type="application/json" id="manor-icon-assets">${JSON.stringify(icons)}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
     );
+    html = html.replace('</head>', `<script type="application/json" id="manor-catalog-art">${JSON.stringify(index)}</script></head>`);
     return { html, files };
   };
   const documentSource = async () => (await runtimeSources()).html;
   // Read the existing scene calibration, so prewarming follows the shipped art.
   const preloadSource = async () => {
-    const calibration = runInNewContext(
-      `${readFileSync(new URL('knowledge-garden-v19/farm-calibration.js', publicRoot), 'utf8')};FARM_CAL`,
-      {},
-    ) as Record<'desktop' | 'mobileGarden' | 'mobileBay', PreloadScene>;
+    const calibration = calibrationSource();
+    const { index } = await thumbnails();
     const code = [
       ...(await documentSource()).matchAll(/\b(?:src|href|data-ui-script)="([^"]+)"/g),
     ].map((match) => `/manor/${match[1]}`);
-    const art = (scene: PreloadScene): string[] =>
-      [scene.asset, scene.water, scene.smooth, scene.skyBleed?.asset, ...(scene.detailTiles || []).map((tile) => tile.asset)]
+    const art = (scene: PreloadScene): string[] => {
+      const sky = skySource(scene, index.sky);
+      const paths = [scene.asset, scene.water, scene.smooth, ...(scene.detailTiles || []).map(tile => tile.asset)]
         .filter(Boolean)
-        .map((file) => `/manor/knowledge-garden-v19/${file}`);
+        .map(file => `/manor/knowledge-garden-v19/${file}`);
+      if (sky) paths.push('/manor/' + sky);
+      return paths;
+    };
     const common = (scene: PreloadScene) => firstScreenArt(scene).map(file => `/manor/knowledge-garden-v19/${file}`);
     // Derive the catalog from the actual renderers, including SVG image atlases
     // and their detail art. Never add it to the blocking first-screen manifest.
-    const fishArt = runInNewContext(`${readFileSync(new URL('knowledge-garden-v19/fish-art.js', publicRoot), 'utf8')};Object.keys(FISH).map(key=>fishArt(key)).join('')`) as string;
-    const cropArt = runInNewContext(`${classicSource()};${readFileSync(new URL('knowledge-garden-v19/farm-art.js', publicRoot), 'utf8')};Object.keys(GardenModel.CROPS).map(key=>FarmArt.icon(key)+FarmArt.cropCard(key,4)+FarmArt.packet(key)).join('')+Object.keys(GardenModel.FERT).map(key=>FarmArt.fertilizer(key)).join('')+Object.keys(FarmArt.WILDLIFE_IMAGES).map(key=>FarmArt.wildlife(key)).join('')`) as string;
+    const illustrations = runInNewContext(`
+      ${artSources()};
+      const entries = GardenModel.collectionEntries(FISH);
+      const fish = entries.filter(e => e.type === 'fish');
+      const crops = Object.keys(GardenModel.CROPS);
+      ({
+        seeds: crops.map(key => FarmArt.packet(key)),
+        fish: fish.filter(e => FISH[e.key].fertilizer).map(e => fishArt(e.key)),
+        creature: fish.filter(e => !FISH[e.key].fertilizer).map(e => fishArt(e.key)),
+        crops: crops.map(key => FarmArt.icon(key) + FarmArt.cropCard(key, 4)),
+        starter: [...crops.slice(0, 3).map(key => FarmArt.cropCard(key, 4)),
+          FarmArt.packet(crops[0]), FarmArt.icon(crops[0])],
+        wildlife: Object.keys(FarmArt.WILDLIFE_IMAGES).map(key => FarmArt.wildlife(key)),
+        fertilizer: Object.keys(GardenModel.FERT).map(key => FarmArt.fertilizer(key)),
+      })
+    `) as Record<string, string[]>;
+    const panels = Object.fromEntries(Object.entries(illustrations).map(([name, markup]) => [
+      name, [...new Set([...markup.join('').matchAll(/\b(?:src|href)="(knowledge-garden-v19\/[^"]+)"/g)].map(([, file]) => `/manor/${file}`))],
+    ]));
+    const originals = Object.values(panels).flat();
+    const compact = (url: string) => {
+      const item = index.items[url.slice('/manor/'.length)];
+      return item ? '/manor/' + item : url;
+    };
+    panels.atlas = index.sheets.slice(0, Math.ceil(24 / (index.cols * index.rows))).map(path => '/manor/' + path);
+    panels.seeds = panels.seeds.map(compact);
+    panels.crops = panels.crops.map(compact);
+    // Warm the seed shelf and starter details before the larger fish sheets.
+    // These are only ordering hints for files already in the full catalog.
+    panels.starter = [...panels.seeds.slice(0, 8), ...panels.starter];
+    panels.firstFish = panels.fish.slice(0, 1);
     const catalog = [...new Set([
-      ...[...`${fishArt}${cropArt}`.matchAll(/\b(?:src|href)="(knowledge-garden-v19\/[^"]+)"/g)].map(([, file]) => `/manor/${file}`),
+      ...index.sheets.map(path => '/manor/' + path),
+      ...Object.values(panels).flat(),
+      ...originals,
+      '/manor/knowledge-garden-v19/farm/hive-built-r33.webp',
       '/manor/knowledge-garden-v19/farm/wildlife-rabbit-action-3-r14.webp',
       '/manor/knowledge-garden-v19/farm/composter-residue-r64.webp',
       '/manor/knowledge-garden-v19/farm/seed-ground-r69.webp',
       ...['lv1','lv2','lv3','sealed'].map(frame=>`/manor/knowledge-garden-v19/farm/composter-${frame}-r68.webp`),
     ])];
     return JSON.stringify({
-      catalog,
+      catalog, panels,
       // three.js serves only the idle 3D enhancement; it is prewarmed, never part of the first screen.
       desktop: [...new Set([...art(calibration.desktop), ...common(calibration.desktop), ...code, `/manor/${threeVendor}`])],
       desktopCritical: [...new Set([...code, ...art(calibration.desktop), ...common(calibration.desktop)])],
@@ -173,6 +243,18 @@ export default function manorRuntime(): Plugin {
       };
     },
     configureServer(server) {
+      server.watcher.on('all', (_event, path) => {
+        if (/(?:manorModel|manorCropCatalog|fish-art|farm-art|farm-calibration)\.js$|\/manor\/.*\.webp$/.test(path)) compiled = undefined;
+      });
+      server.middlewares.use('/manor/knowledge-garden-v19/thumbs/', (req, res, next) => {
+        thumbnails().then(({ files }) => {
+          const bytes = files.get('knowledge-garden-v19/thumbs' + req.url?.split('?')[0]);
+          if (!bytes) return next();
+          res.setHeader('Content-Type', 'image/webp');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          res.end(bytes);
+        }, next);
+      });
       const serve = (path: string, type: string, source: () => Promise<string | undefined>, cache?: string) =>
         server.middlewares.use(path, (_req, res, next) => {
           source().then(body => {
@@ -190,6 +272,8 @@ export default function manorRuntime(): Plugin {
       serve('/manor/garden-model.js', 'application/javascript; charset=utf-8', async () => classicSource());
     },
     async generateBundle() {
+      for (const [fileName, source] of (await thumbnails()).files)
+        this.emitFile({ type: 'asset', fileName: 'manor/' + fileName, source });
       for (const [fileName, source] of (await runtimeSources()).files)
         this.emitFile({ type: 'asset', fileName: `manor/${fileName}`, source });
       this.emitFile({ type: 'asset', fileName: 'manor/preload.json', source: await preloadSource() });

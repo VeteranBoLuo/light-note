@@ -84,7 +84,7 @@ const GardenAnimals3D=(()=>{
   }
   // three.js only serves this idle enhancement, so it loads here instead of in the first-screen runtime.
   let pendingScene=null,threeLoad=null;
-  const loadThree=()=>threeLoad||=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='knowledge-garden-v19/vendor/three-0.160.1.min.js';script.onload=resolve;script.onerror=()=>{threeLoad=null;script.remove();reject(new Error('three'));};document.head.append(script);});
+  const loadThree=()=>threeLoad||=new Promise((resolve,reject)=>{const script=document.createElement('script');script.fetchPriority='low';script.src='knowledge-garden-v19/vendor/three-0.160.1.min.js';script.onload=resolve;script.onerror=()=>{threeLoad=null;script.remove();reject(new Error('three'));};document.head.append(script);});
   function mount(scene){
     unmount();if(!scene)return;
     if(typeof THREE==='undefined'){pendingScene=scene;loadThree().then(()=>{if(pendingScene===scene&&scene.isConnected)mount(scene);},()=>{});return;}

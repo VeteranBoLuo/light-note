@@ -4,7 +4,7 @@ const GardenCompanions = (() => {
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
   const images=new Map();
   function sprite(key) {
-    if(!images.has(key)){const im=new Image();im.src=`knowledge-garden-v19/courtyard/wildlife-${key}.webp`;images.set(key,im);}
+    if(!images.has(key)){const im=new Image();im.fetchPriority='low';im.src=`knowledge-garden-v19/courtyard/wildlife-${key}.webp`;images.set(key,im);}
     return images.get(key);
   }
   function advance(a,dt) {
@@ -68,6 +68,7 @@ const GardenCompanions = (() => {
     const buttons=new Map();let W=0,H=0,L=30,dpr=1,layout='',camera=null,raf=0,last=0,clock=0,lastMeasure=0;
     for(const kind of [...visitors.map(a=>a.kind),'dragonfly']) {
       const button=document.createElement('button');button.className='wildlife-hit';button.type='button';button.dataset.companion=kind;
+      button.style.left=button.style.top='0';
       button.setAttribute('aria-label',kind==='dragonfly'?'点击蜻蜓，跟随鼠标 5 秒':`和${names[kind]}互动`);
       button.addEventListener('click',e=>{e.stopPropagation();if(kind==='dragonfly')GardenCritters.poke('fly');else react(visitors.find(a=>a.kind===kind),L);});
       scene.append(button);buttons.set(kind,button);
@@ -140,7 +141,10 @@ const GardenCompanions = (() => {
       raf=requestAnimationFrame(frame);const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
       const modal=document.getElementById('modal');
       const hidden=document.hidden||(modal&&!modal.hidden);
-      canvas.hidden=hidden;buttons.forEach(b=>{b.hidden=hidden;});
+      if(canvas.hidden!==hidden){
+        canvas.hidden=hidden;
+        buttons.forEach(b=>{b.hidden=hidden;});
+      }
       if(hidden)return;
       const nextCamera=typeof FarmStage!=='undefined'&&FarmStage.frame();
       clock+=dt;if(clock-lastMeasure>.5||nextCamera&&(nextCamera.ox!==camera?.ox||nextCamera.oy!==camera?.oy||nextCamera.sx!==camera?.sx||nextCamera.width!==camera?.width||nextCamera.height!==camera?.height||nextCamera.profile!==camera?.profile)){measure();lastMeasure=clock;}
@@ -152,9 +156,13 @@ const GardenCompanions = (() => {
           const to=nextPerch(a);
           travel(a,to,L*(a.kind==='butterfly'?.25:.4),a.kind==='butterfly'?8:4);a.wait=12+Math.random()*8;
         }
-        draw(a,clock);const b=buttons.get(a.kind);b.style.left=a.x+'px';b.style.top=(a.y-L*.25)+'px';
+        draw(a,clock);
+        buttons.get(a.kind).style.transform=`translate(${a.x}px,${a.y-L*.25}px)`;
       }
-      const fly=GardenCritters.peek()?.flyPoint,b=buttons.get('dragonfly');b.hidden=hidden||!fly;b.disabled=b.hidden;if(fly){b.style.left=fly.x+'px';b.style.top=fly.y+'px';}
+      const fly=GardenCritters.peek()?.flyPoint,b=buttons.get('dragonfly');
+      if(b.hidden !== !fly)b.hidden=!fly;
+      if(b.disabled !== !fly)b.disabled=!fly;
+      if(fly)b.style.transform=`translate(${fly.x}px,${fly.y}px)`;
       canvas.dataset.visitors=JSON.stringify(visitors.map(({kind,x,y,mode,route,lastAction})=>({kind,x,y,mode,moving:!!route,action:lastAction})));
     }
     raf=requestAnimationFrame(frame);

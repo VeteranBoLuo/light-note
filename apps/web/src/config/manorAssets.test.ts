@@ -23,6 +23,51 @@ describe('庄园正式构建素材与水族契约', () => {
     expect(files.length).toBeGreaterThan(100);
     expect(files.filter(file => !existsSync(fileURLToPath(new URL(file, root))))).toEqual([]);
   });
+  it('新版作物的种子袋、五个生长阶段和收获物分别指向独立的透明 WebP', () => {
+    const art = runInNewContext(`${source('knowledge-garden-v19/farm-art.js')};FarmArt`) as {
+      inventoryArt(key: string, seed: boolean): string;
+      cropPreview(key: string, stage: number): string;
+    };
+    const files = new Set<string>();
+    for (const key of ['rice', 'kumquat', 'greenbean', 'okra', 'redcabbage', 'peanut', 'zucchini', 'dragonfruit', 'pineapple', 'cotton']) {
+      const sprites = [art.inventoryArt(key, true), ...[0, 1, 2, 3, 4].map(stage => art.cropPreview(key, stage)), art.inventoryArt(key, false)];
+      for (const sprite of sprites) {
+        const file = /src="([^"]+)"/.exec(sprite)?.[1];
+        if (!file) throw new Error(`缺少作物图片 ${key}`);
+        const webp = readFileSync(new URL(file, root));
+        expect(webp.toString('ascii', 8, 16), file).toBe('WEBPVP8X');
+        expect(webp[20] & 0x10, file).toBeTruthy();
+        files.add(file);
+      }
+    }
+    expect(files.size).toBe(70);
+  });
+  it('电脑和手机的成熟作物允许枝叶越过后沿，根土留在地内并避开上一排提示', () => {
+    type Plot = { soilOpening: [number, number][] };
+    const { cal, art } = runInNewContext(
+      `${source('knowledge-garden-v19/farm-calibration.js')};${source('knowledge-garden-v19/farm-art.js')};({cal:FARM_CAL,art:FarmArt})`,
+    ) as {
+      cal: Record<string, { plots: Plot[] }>;
+      art: { cropPlacement(key: string, stage: number, plot: Plot, behind?: Plot): { x: number; y: number; size: number } };
+    };
+    // 512px 原图上取样的叶尖、后排根土和前排根土。
+    const samples = [['strawberry', 132, 280, 479], ['tomato', 167, 288, 488], ['cucumber', 138, 246, 488]] as const;
+    for (const [layout, columns] of [['desktop', 4], ['mobileGarden', 2]] as const) {
+      const { plots } = cal[layout];
+      plots.forEach((plot, i) => {
+        const behind = plots[i - columns];
+        const [a, b, c, d] = plot.soilOpening;
+        for (const [key, leaf, rear, front] of samples) {
+          const { y, size } = art.cropPlacement(key, 4, plot, behind);
+          const heightAt = (pixel: number) => y + pixel * size / 512;
+          expect(heightAt(rear)).toBeGreaterThan(Math.max(a[1], b[1]));
+          expect(heightAt(front)).toBeLessThan(Math.min(c[1], d[1]));
+          if (!behind) expect(heightAt(leaf)).toBeLessThan(Math.min(a[1], b[1]));
+          else expect(heightAt(leaf)).toBeGreaterThan(behind.soilOpening[2][1] + 30);
+        }
+      });
+    }
+  });
   it('动物纹理和昆虫图层实际随包发布，冷启动不依赖原型目录中的缓存', () => {
     for (const path of ['animal-rabbit-r12.webp', 'wildlife-butterflyopen.webp', 'wildlife-butterflyperch.webp', 'wildlife-ladybird.webp']) {
       expect(readFileSync(new URL(`knowledge-garden-v19/courtyard/${path}`, root)).subarray(0,4).toString()).toBe('RIFF');

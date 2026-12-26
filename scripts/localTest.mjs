@@ -204,6 +204,7 @@ async function ensureLocalDependencies() {
   const lockDigest = createHash('sha256').update(readFileSync(path.join(root, 'pnpm-lock.yaml'))).digest('hex');
   if (existsSync(stamp) && readFileSync(stamp, 'utf8') === lockDigest &&
       existsSync(path.join(root, 'apps/web/node_modules/.bin/vite')) &&
+      existsSync(path.join(root, 'apps/web/node_modules/@napi-rs/canvas/package.json')) &&
       existsSync(path.join(serverDir, 'node_modules/mysql2/package.json')) &&
       existsSync(path.join(serverDir, 'node_modules/@modelcontextprotocol/server/package.json'))) return;
   await oneShot('dependencies', executable('pnpm'),

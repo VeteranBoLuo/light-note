@@ -24,6 +24,23 @@ describe('庄园资源摘要只认服务端变化', () => {
       deltas: [{ key: 'seeds:radish', delta: 2 }],
     });
   });
+  it.each([
+    { action: 'sellCrop', args: ['radish', 1] },
+    { action: 'sellAllCrops', args: [] },
+  ])('$action 只有实际成交才算活跃，售罄后再次操作不计入', ({ action, args }) => {
+    const before = executeManorCommand(createManor(ctx), { action: 'adopt', args: [] }, ctx).state;
+    before.crops.radish = 1;
+    const sold = executeManorCommand(before, { action, args }, ctx);
+    expect(summarizeManorOperation(before, sold.state, action, sold.result)).toEqual({
+      effectful: true,
+      deltas: [{ key: 'crops:radish', delta: -1 }],
+    });
+    const empty = executeManorCommand(sold.state, { action, args }, { ...ctx, points: sold.state.wallet });
+    expect(summarizeManorOperation(sold.state, empty.state, action, empty.result)).toEqual({
+      effectful: false,
+      deltas: [],
+    });
+  });
   it('无变化和界面动作不算玩法参与，空竿结算仍是实际操作', () => {
     expect(summarizeManorOperation({}, {}, 'harvest', []).effectful).toBe(false);
     expect(summarizeManorOperation({}, {}, 'selectBait', true).effectful).toBe(false);

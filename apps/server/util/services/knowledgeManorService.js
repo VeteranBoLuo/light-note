@@ -186,7 +186,7 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
       supplyEligibility: saved.supplyEligibility || {} };
     const current = { revision: Number(row.revision), state: projectManor(saved, ctx) };
     const pending = manorModel.pendingDailyWater(current.state);
-    const water = Math.min(pending, Math.max(0, manorModel.RULES.waterCap - current.state.water));
+    const water = manorModel.availableDailyWater(current.state);
     if (claim && water > 0) {
       const value = await writeCommand(connection, userId, ctx,
         { version: MANOR_VERSION, revision: current.revision, requestId: randomUUID(), action: 'claimAllDailyWater', args: [] }, current);
@@ -214,10 +214,9 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
       }
       const s = projectManor(saved, await context(conn, userId, now()));
       await conn.commit();
-      const pending = manorModel.pendingDailyWater(s);
       return {
         fresh: false,
-        water: Math.min(pending, Math.max(0, manorModel.RULES.waterCap - s.water)),
+        water: manorModel.availableDailyWater(s),
         ripe: s.plots.filter((_, i) => manorModel.plotState(s, i) === 'ripe').length,
         rewards: manorModel.pendingLevelRewards(s).length,
         tankFull: s.fishSlots.filter(slot => manorModel.production(s, slot).ready >= manorModel.RULES.storageLimit).length,

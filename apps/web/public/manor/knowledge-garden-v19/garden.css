@@ -935,17 +935,9 @@ html.light-note-mobile-rendering :is(.dialog, .guide-card, .reveal-card) {
   --manor-dialog-base-height: 410;
   --manor-dialog-mobile-height: 410;
 }
-.dialog.resident-dialog, .dialog.resident-picker-dialog {
-  --manor-dialog-base-height: 470;
-  --manor-dialog-mobile-height: 540;
-}
 .dialog.species-preview-dialog {
   --manor-dialog-base-height: 485;
   --manor-dialog-mobile-height: 420;
-}
-.dialog.diary-dialog {
-  --manor-dialog-base-height: 540;
-  --manor-dialog-mobile-height: 560;
 }
 .dialog.reset-test-dialog {
   --manor-dialog-base-height: 315;

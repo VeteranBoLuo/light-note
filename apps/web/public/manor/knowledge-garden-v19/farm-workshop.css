@@ -1,0 +1,388 @@
+/* Workshop dimensions follow the manor density scale. Compact windows give up
+   illustration height before the controls. The body can scroll on short screens. */
+#modal #dialog.workshop-dialog {
+ --ink:var(--g-ink);--soft:#795533;--good:#3d6d21;--warn:#a13613;
+ font:600 min(calc(16px * var(--d)),max(calc(12px * var(--d)),1.69vw))/1.35 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+ color:var(--ink);text-align:center;user-select:none;
+ height:auto;max-height:calc(var(--manor-viewport-height) - 4em);min-height:0;
+}
+#modal #dialog.workshop-dialog button{cursor:pointer;color:inherit;font:inherit;display:inline-flex;align-items:center;justify-content:center;appearance:none;margin:0;padding:0;border:0;text-decoration:none;touch-action:manipulation;white-space:nowrap;position:relative;transition:translate .12s,filter .12s}
+#modal #dialog.workshop-dialog button:focus-visible{outline:.18em solid #2e91d3;outline-offset:.14em;z-index:3}
+#modal #dialog.workshop-dialog button:active:not(:disabled){translate:0 .14em}
+@media(hover:hover){#modal #dialog.workshop-dialog button:hover:not(:disabled){filter:brightness(1.06)}}
+#modal #dialog.workshop-dialog button:disabled{cursor:default;opacity:1}
+#modal #dialog.workshop-dialog{background:var(--oak);position:relative;width:min(54.5em,92vw);padding:0 1.06em 1.08em;border:.18em solid #b58043;border-radius:1.62em;
+ box-shadow:var(--oak-shadow);
+}
+#modal #dialog.workshop-dialog .dialog-head{height:3.55em;position:relative;display:flex;align-items:center}
+#modal #dialog.workshop-dialog .game-title{margin:0;position:absolute;top:-1.13em;left:50%;transform:translateX(-50%) rotate(-.6deg);padding:0 2.7em;display:flex;align-items:center;justify-content:center;width:max-content;height:3.82em;font-size:1em;border-radius:1em 1.2em .9em 1.15em/1.8em 1.3em 1.35em 1.55em;
+ background:var(--leaf-sign);
+ border:.17em solid #ffebad;box-shadow:0 0 0 .09em #b78440,0 .22em #aa773b,0 .32em .4em #79511c52,inset 0 0 0 .09em #60882c,inset 0 .21em .07em #d8eb87}
+#modal #dialog.workshop-dialog .game-title #dialogTitle{color:#fff9dd;letter-spacing:.075em;font-size:1.85em;font-weight:900;line-height:1.2;text-shadow:0 .08em #28491a,0 .13em .1em #1626098c;-webkit-text-stroke:.022em}
+#modal #dialog.workshop-dialog .dialog-body{scrollbar-gutter:auto;padding:.3em;margin:-.3em;border-radius:1.2em}
+#modal #dialog.workshop-dialog .dialog-head{flex:none;padding:0;border:0}
+#modal #dialog.workshop-dialog .dialog-head > div{display:contents}
+#modal #dialog.workshop-dialog .game-title{max-width:none;white-space:nowrap}
+#modal #dialog.workshop-dialog .game-title .title-leaves{width:4.3em;height:4.3em;filter:drop-shadow(0 .14em .08em #70492161)}
+#modal #dialog.workshop-dialog .title-leaves:first-child{left:-2.1em;rotate:-7deg}
+#modal #dialog.workshop-dialog .title-leaves:last-child{right:-2.1em;rotate:6deg}
+#modal #dialog.workshop-dialog .dialog-close{position:absolute;right:-1.87em;top:-1.07em;height:3.22em;width:3.22em;border:.16em solid #ffe49d;border-radius:50%;background:radial-gradient(ellipse 55% 29% at 48% 16%,#ffdfab9c,transparent),linear-gradient(#ffb58b,#ff8757 44%,#f77244 50%,#ec5c32);box-shadow:0 0 0 .09em #bf633b,0 .21em #bd5832,0 .33em .4em #7d431b59,inset 0 .1em #fff1bf,inset 0 0 0 .13em #ff975b;z-index:3}
+#modal #dialog.workshop-dialog .dialog-close::after,#modal #dialog.workshop-dialog .dialog-close::before{content:"";width:54%;height:.35em;border-radius:2em;background:#fff7d7;position:absolute;transform:rotate(45deg);filter:drop-shadow(.04em .08em .02em #9b2717)}
+#modal #dialog.workshop-dialog .dialog-close::after{transform:rotate(-45deg);filter:none}
+#modal #dialog.workshop-dialog .info{height:2.55em;gap:.37em;background:none;color:#5d3d1d;text-shadow:0 .06em #ffe5b4;font-size:.91em;letter-spacing:.02em;font-weight:800;padding:0 .4em 0 .08em;-webkit-text-stroke:.02em}
+#modal #dialog.workshop-dialog .info .game-icon{width:1.98em;height:1.98em;filter:drop-shadow(0 .075em #713015)}
+#modal #dialog.workshop-dialog .info{position:absolute;left:0}
+#modal #dialog.workshop-dialog .dialog-close{color:transparent;text-shadow:none}
+#modal #dialog.workshop-dialog::before,#modal #dialog.workshop-dialog::after{content:"";width:.55em;height:.55em;border-radius:50%;background:radial-gradient(at 28% 20%,#fff7c3,#ffc15f 31%,#a75519 66%,#733709);box-shadow:0 0 0 .055em #853904,0 .07em #ffbc5d;position:absolute;bottom:.29em;left:.87em}
+#modal #dialog.workshop-dialog::after{left:auto;right:.87em}
+#modal #dialog.workshop-dialog .inner{display:grid;grid-template-columns:45% 1fr;gap:.95em;position:relative}
+#modal #dialog.workshop-dialog .studio,#modal #dialog.workshop-dialog .paper{box-shadow:var(--inlay);border-radius:.96em;min-width:0}
+#modal #dialog.workshop-dialog .studio{display:flex;flex-direction:column;background:var(--grain),linear-gradient(#f7dcaa,#f5d69d 70%,#edc486);position:relative}
+#modal #dialog.workshop-dialog .vista{position:relative;height:12.36em;border-radius:.96em .96em 0 0;box-shadow:0 .2em .32em #90643440;overflow:hidden;flex:1 0 auto}
+#modal #dialog.workshop-dialog .vista::before{content:"";position:absolute;inset:0;background:url("farm/workshop-bay-r1.webp") 51% 50%/cover;box-shadow:inset 0 .14em .32em #86562b33,inset 0 0 0 .1em #ffffff42}
+#modal #dialog.workshop-dialog .sealed .vista::before{display:none}
+#modal #dialog.workshop-dialog .mill{position:absolute;top:23%;left:66%;width:10%;display:none}
+#modal #dialog.workshop-dialog .mill i{border-radius:65% 35% 38% 62%;width:1.1em;height:1em;background:#fffdebab;filter:blur(.15em);position:absolute;animation:workshop-steam 1.9s ease-out infinite}
+#modal #dialog.workshop-dialog .mill i:nth-child(2){animation-delay:-.66s;left:15%}
+#modal #dialog.workshop-dialog .mill i:nth-child(3){animation-delay:-1.33s;left:7%}
+#modal #dialog.workshop-dialog .brewing .mill{display:block}
+@keyframes workshop-steam{0%{opacity:0;transform:translate(0,0) scale(.28)}22%{opacity:1}100%{opacity:0;transform:translate(.42em,-3em) scale(1.4)}}
+#modal #dialog.workshop-dialog .workshop-tabs,#modal #dialog.workshop-dialog .rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.56em;padding:.6em}
+#modal #dialog.workshop-dialog .workshop-tabs{border-top:.12em solid #ffefc7;padding-bottom:0}
+#modal #dialog.workshop-dialog .workshop-tabs button{min-height:2.86em;border-radius:.68em;gap:.42em;color:#73502a;background:linear-gradient(#f8e2b9,#ffedcc);box-shadow:inset 0 0 0 .1em #d8ad72,inset 0 .12em .25em #a06d3045,0 .075em #fff2c8;letter-spacing:.04em;font-weight:800}
+#modal #dialog.workshop-dialog .workshop-tabs .game-icon{width:1.73em;height:1.73em}
+#modal #dialog.workshop-dialog .workshop-tabs button[aria-pressed=true]{background:var(--wheat-button);color:#59360d;box-shadow:0 0 0 .09em #c48b34,0 .16em #bc8534,inset 0 .12em #fffcd3,inset 0 0 0 .12em #ffe69c;text-shadow:0 1px #ffec9d}
+#modal #dialog.workshop-dialog .workshop-tabs button.alert::after{content:"";position:absolute;right:.36em;top:.27em;width:.59em;height:.59em;border-radius:50%;background:#ee4923;box-shadow:0 0 0 .1em #fff5bb}
+#modal #dialog.workshop-dialog .rail{padding:.76em .66em .83em;gap:.68em}
+#modal #dialog.workshop-dialog .choice{border-radius:.86em;min-width:0;min-height:9em;flex-direction:column;gap:.14em;background:radial-gradient(ellipse at 50% 18%,#fffefd 4%,#fff7e4 84%,#ffe7bc);box-shadow:inset 0 .15em #fffdf5,inset 0 0 0 .12em var(--g-frame),0 .14em #c99656}
+#modal #dialog.workshop-dialog .choice[aria-pressed=true]{background:radial-gradient(ellipse at 50% 20%,#ffffec,#e9f8b4 89%,#c2db7d);box-shadow:inset 0 0 0 .16em #70a52d,inset 0 0 0 .25em #fffeca,0 0 0 .09em #e3ff6c,0 .16em .09em #9465257a}
+#modal #dialog.workshop-dialog .choice[aria-pressed=true]::after{content:"";position:absolute;right:.3em;top:.3em;width:1.35em;height:1.35em;border-radius:50%;background:linear-gradient(#98d73e,#599419);box-shadow:0 0 0 .09em #fffed0,0 .09em .18em #476a1bba}
+#modal #dialog.workshop-dialog .choice[aria-pressed=true]::before{content:"";position:absolute;right:.58em;top:.66em;width:.76em;height:.43em;transform:rotate(-46deg);border:solid #fffef0;border-width:0 0 .18em .18em;z-index:1}
+#modal #dialog.workshop-dialog .choice .item{width:4.9em;height:4.9em;transition:transform .22s}
+#modal #dialog.workshop-dialog .choice[aria-pressed=true] .item{transform:translateY(-.06em) scale(1.05)}
+#modal #dialog.workshop-dialog .choice strong{font-size:1.03em;font-weight:850;letter-spacing:.03em}
+#modal #dialog.workshop-dialog .choice small{color:var(--soft);font-size:.82em;font-weight:600}
+#modal #dialog.workshop-dialog .choice[aria-pressed=true] small{color:var(--good)}
+#modal #dialog.workshop-dialog .choice:disabled:not([aria-pressed=true]){filter:saturate(.54);opacity:.84}
+#modal #dialog.workshop-dialog .item{display:inline-block;flex-shrink:0;position:relative;width:4em;height:4em;filter:drop-shadow(0 .13em .06em #89440942);vertical-align:middle}
+#modal #dialog.workshop-dialog .item > img{width:100%;height:100%;object-fit:contain}
+#modal #dialog.workshop-dialog .paper{display:grid;background:var(--ivory);border:.16em solid #ffe5b1;box-shadow:var(--inlay),inset 0 0 0 .11em #fffef2,inset 0 0 .92em #d7a35324}
+#modal #dialog.workshop-dialog .sheet{min-width:0;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;padding:1.25em 1.4em 1.38em;position:relative}
+#modal #dialog.workshop-dialog h3,#modal #dialog.workshop-dialog h4,#modal #dialog.workshop-dialog p{margin:0;color:inherit;line-height:1.35;letter-spacing:.03em}
+#modal #dialog.workshop-dialog .caption{font-size:1.19em;font-weight:900;display:flex;align-items:center;justify-content:center;gap:.75em;color:#714921;white-space:nowrap}
+#modal #dialog.workshop-dialog .caption::before,#modal #dialog.workshop-dialog .caption::after{content:"";display:block;width:25%;height:.54em;background:linear-gradient(90deg,#d79330,#ffe59500) center/100% .075em no-repeat,linear-gradient(45deg,#ae6123,#f1b95f) left center/.54em .54em no-repeat;clip-path:polygon(0 50%,.27em 0,.54em 40%,100% 40%,100% 60%,.54em 60%,.27em 100%)}
+#modal #dialog.workshop-dialog .caption::before{transform:rotate(180deg)}
+#modal #dialog.workshop-dialog .lineup{display:flex;align-items:flex-start;justify-content:space-evenly;position:relative;gap:.12em}
+#modal #dialog.workshop-dialog .supply{display:flex;flex-direction:column;align-items:center;min-width:0;gap:.28em;flex:1;position:relative}
+#modal #dialog.workshop-dialog .supply.product{flex:1.15}
+#modal #dialog.workshop-dialog .platter{border-radius:50%;position:relative;display:grid;place-items:center;width:5.15em;height:5.15em;background:linear-gradient(#f1cf94,#ffe6b9);border:.1em solid #c28a46;box-shadow:inset 0 .22em .35em #af6a2461,0 .12em #fffefa,0 0 0 .14em #f7dfa3;margin:.58em 0 .55em}
+#modal #dialog.workshop-dialog .platter .item{height:4.65em;width:4.65em}
+#modal #dialog.workshop-dialog .product .platter{background:radial-gradient(#fff8b7,#ffe687 46%,#fbbd3a);border-color:#de8821;box-shadow:inset 0 -.06em .02em .12em #fffa99,0 0 0 .22em #ffdd72,0 0 1em .25em #ffcc5f8c}
+#modal #dialog.workshop-dialog .platter .item.crop{transform:scale(1.15)}
+#modal #dialog.workshop-dialog .product .item{height:5.42em;width:5.42em;position:absolute;bottom:.1em}
+#modal #dialog.workshop-dialog .platter b{position:absolute;bottom:-.29em;right:-.24em;font-size:.88em;color:#fffbd7;border-radius:.65em;min-width:2.4em;line-height:1.4;background:#85491c;box-shadow:0 0 0 .1em #ffdc84,0 .11em .12em #82511699;letter-spacing:.02em;font-weight:800}
+#modal #dialog.workshop-dialog .product .platter b{background:#875018}
+#modal #dialog.workshop-dialog .supply strong{font-size:.94em;white-space:nowrap;font-weight:800}
+#modal #dialog.workshop-dialog .supply small{font-size:.83em;color:var(--good);font-weight:650;white-space:nowrap}
+#modal #dialog.workshop-dialog .product small{color:var(--soft)}
+#modal #dialog.workshop-dialog .supply.missing small,#modal #dialog.workshop-dialog .missing{color:var(--warn)}
+#modal #dialog.workshop-dialog .supply.missing .platter{border-color:#d86029;background:#ffdaad}
+#modal #dialog.workshop-dialog .supply.missing b{background:#ad3417}
+#modal #dialog.workshop-dialog .operator{display:grid;place-items:center;position:relative;height:6.23em;width:1.42em;color:#bd7024}
+#modal #dialog.workshop-dialog .operator::before,#modal #dialog.workshop-dialog .operator::after{content:"";width:85%;height:.25em;border-radius:.25em;position:absolute;background:currentColor}
+#modal #dialog.workshop-dialog .operator::after{transform:rotate(90deg)}
+#modal #dialog.workshop-dialog .operator.arrow{width:2.2em}
+#modal #dialog.workshop-dialog .arrow::after{width:.95em;height:.95em;border:.25em solid;border-width:.25em .25em 0 0;background:none;transform:rotate(45deg);right:.18em;border-radius:.13em}
+#modal #dialog.workshop-dialog .spark{display:block;position:absolute;width:.8em;height:1em;background:linear-gradient(120deg,#fffbc4,#fdb117 50%,#f2940e);clip-path:polygon(50% 0,65% 36%,100% 50%,65% 63%,50% 100%,35% 63%,0 50%,35% 37%);left:-.44em;top:0}
+#modal #dialog.workshop-dialog .spark.two{top:14%;left:96%;transform:scale(.72)}
+#modal #dialog.workshop-dialog .step-row{display:flex;padding-top:1.08em;border-top:.115em dashed #d9ad6a;align-items:center;justify-content:space-between;text-align:left;gap:.5em}
+#modal #dialog.workshop-dialog .label{display:grid;gap:.19em;font-size:1.04em;letter-spacing:.01em;font-weight:800}
+#modal #dialog.workshop-dialog .label small{font-size:.78em;color:var(--soft);font-weight:550}
+#modal #dialog.workshop-dialog .label small.missing{color:var(--warn)}
+#modal #dialog.workshop-dialog .counter{display:flex;align-items:center;justify-content:space-between;border-radius:.78em;background:#f2d49d;border:.08em solid #d7a35b;box-shadow:inset 0 .15em .2em #99562336,0 .12em #fff9e5}
+#modal #dialog.workshop-dialog .counter b{font-size:1.32em;min-width:2.44em;text-align:center;line-height:1.2;font-variant-numeric:tabular-nums}
+#modal #dialog.workshop-dialog .counter button{width:2.75em;height:2.75em;border-radius:.72em;background:linear-gradient(#fffbdf,#ffd77c);border:.09em solid #b76922;box-shadow:inset 0 .11em white,inset 0 -.16em #f4b856,0 .15em #a05d25;color:#8a4614}
+#modal #dialog.workshop-dialog .counter button::before,#modal #dialog.workshop-dialog .counter button.add::after{content:"";width:1.08em;height:.2em;background:currentColor;border-radius:8px;position:absolute}
+#modal #dialog.workshop-dialog .counter .add::after{transform:rotate(90deg)}
+#modal #dialog.workshop-dialog .counter button:disabled{opacity:.54;filter:saturate(.66)}
+#modal #dialog.workshop-dialog .go{display:flex;width:100%;border-radius:.92em;min-height:3.56em;letter-spacing:.045em;gap:.6em;
+ background:var(--leaf-button);
+ box-shadow:0 0 0 .11em #5a8b2e,0 .25em #56852a,0 .34em .34em #885f253b,inset 0 .14em .06em #efffaa,inset 0 0 0 .1em #b7e36d,inset 0 -.13em .12em #659d2d;
+ color:#fffde5;text-shadow:0 .1em .06em #315711,0 0 .24em #3a6219;font-weight:850}
+#modal #dialog.workshop-dialog .go strong{font-size:1.29em;letter-spacing:.06em;font-weight:900;-webkit-text-stroke:.018em}
+#modal #dialog.workshop-dialog .go .time{border-left:.065em solid #e3ff97d1;display:inline-flex;align-items:center;gap:.25em;padding-left:.75em;font-size:.95em;font-weight:750}
+#modal #dialog.workshop-dialog .go .game-icon{width:1.72em;height:1.72em}
+#modal #dialog.workshop-dialog .go:disabled{color:#775337;text-shadow:none;background:linear-gradient(#f4e4c4,#d9b985);box-shadow:0 0 0 .12em #c49c6c,0 .2em #ac824f,inset 0 .13em #fff3d9}
+#modal #dialog.workshop-dialog .go.alt{color:#703a16;text-shadow:0 .08em #ffefb6;background:linear-gradient(#fff8c9,#ffe395 47%,#ffd77c 50%,#fac359);box-shadow:0 0 0 .11em #d69b46,0 .22em #b4823f,inset 0 .13em #fff7db,inset 0 0 0 .14em #ffd384}
+#modal #dialog.workshop-dialog .go .item{width:3.1em;height:3.1em}
+#modal #dialog.workshop-dialog .reveal{display:flex;align-items:center;flex-direction:column;gap:.44em}
+#modal #dialog.workshop-dialog .trophy{position:relative;display:grid;place-items:center;isolation:isolate;width:10em;height:9.35em}
+#modal #dialog.workshop-dialog .trophy::before{position:absolute;inset:-10% -20%;content:"";z-index:-1;background:repeating-conic-gradient(from 5deg,#ffb71d8c 0 7deg,transparent 7deg 16deg),radial-gradient(#ffe45a,#ffa30b30);mask-image:radial-gradient(ellipse closest-side,black 10%,transparent 99%)}
+#modal #dialog.workshop-dialog .trophy .item{width:8.7em;height:8.7em}
+#modal #dialog.workshop-dialog .trophy .spark{top:25%;left:6%}
+#modal #dialog.workshop-dialog .trophy .two{top:4%;left:85%;width:1.4em;height:1.8em}
+#modal #dialog.workshop-dialog .reveal h4{font-size:1.28em;font-weight:850}
+#modal #dialog.workshop-dialog .reveal p,#modal #dialog.workshop-dialog .status{font-size:.92em;color:var(--soft)}
+#modal #dialog.workshop-dialog .status{display:flex;align-items:center;flex-direction:column;gap:.5em}
+#modal #dialog.workshop-dialog .status strong{font-size:1.16em;color:var(--good);font-variant-numeric:tabular-nums}
+#modal #dialog.workshop-dialog .craft-progress{width:88%;height:.72em;overflow:hidden;background:#e7c08a;border-radius:99px}
+#modal #dialog.workshop-dialog .craft-progress i{display:block;height:100%;background:linear-gradient(#b7e746,#6cb12d);border-radius:inherit;transform-origin:left}
+#modal #dialog.workshop-dialog .facts{display:grid;padding:.28em 0;gap:.56em}
+#modal #dialog.workshop-dialog .facts div{display:flex;align-items:center;gap:.55em}
+#modal #dialog.workshop-dialog .facts b{margin-left:auto}
+#modal #dialog.workshop-dialog .facts .game-icon{width:1.72em;height:1.72em}
+#modal #dialog.workshop-dialog .footnote{font-size:.93em;color:var(--soft);padding:.72em .3em;border-top:.065em dashed #d3a153;text-wrap:balance}
+#modal #dialog.workshop-dialog .sealed .vista{background:radial-gradient(ellipse at 50% 42%,#fffef3 10%,#fff2d1 62%,#f6deaf);position:relative}
+#modal #dialog.workshop-dialog .sealed .cover{position:absolute;inset:0;margin:auto;display:block;width:16.7em;height:16.7em}
+#modal #dialog.workshop-dialog .sealed .rail .choice[disabled]{opacity:1;filter:none}
+#modal #dialog.workshop-dialog .sealed .workshop-tabs button:last-of-type{letter-spacing:0}
+#modal #dialog.workshop-dialog .flying{position:absolute;left:0;top:0;pointer-events:none;z-index:7}
+#modal #dialog.workshop-dialog .mill::after{content:"";position:absolute;width:2.8em;height:2.8em;left:-.6em;top:.18em;background:radial-gradient(#fffbaeae,#ffe61e00 66%);animation:workshop-glow 1.7s ease-in-out infinite}
+@keyframes workshop-glow{0%,100%{opacity:.1}50%{opacity:.85}}
+#modal #dialog.workshop-dialog .go > :is(.chest,.game-icon){order:-1}
+#modal #dialog.workshop-dialog .trophy{animation:workshop-reward .46s ease-out}
+@keyframes workshop-reward{0%{opacity:0;transform:scale(.65)}70%{opacity:1;transform:scale(1.07)}100%{transform:none}}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog{font-size:clamp(calc(13px * var(--d)),min(4.04vw,calc(var(--manor-viewport-height) / 47.5)),calc(15.75px * var(--d)))}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog{width:min(92vw,22.8em);padding:0 .63em .69em;border-radius:1.33em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .dialog-head{height:2.77em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .game-title{font-size:.81em;top:-1.3em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .info{font-size:.9em;justify-content:flex-start;gap:0}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .info span:not(.game-icon){display:none}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .info .game-icon{width:2.38em;height:2.38em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .dialog-close{width:max(2.87em,calc(44px * var(--d)));height:max(2.87em,calc(44px * var(--d)));right:-1.16em;top:-.98em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .inner{display:flex;flex-direction:column;gap:.8em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .studio{border-radius:.85em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .vista{height:clamp(4em,calc(var(--manor-viewport-height) - 41em),9.11em)}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .workshop-tabs{padding:.45em .48em 0}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .workshop-tabs button{min-height:max(2.82em,calc(44px * var(--d)));font-size:.97em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .rail{padding:.58em .49em .64em;gap:.57em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .choice{min-height:7.12em;gap:.06em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .choice .item{width:3.85em;height:3.85em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .choice strong{font-size:.96em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .choice small{font-size:.78em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .paper{min-height:19.45em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .sheet{padding:.74em .76em 1.04em;gap:.65em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .caption{font-size:1em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .lineup{gap:.07em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .platter{height:3.86em;width:3.86em;margin:.24em 0 .26em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .platter .item{width:3.63em;height:3.63em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .product .item{width:4.01em;height:4.01em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .platter b{font-size:.78em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .supply{gap:.23em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .supply strong{font-size:.85em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .supply small{font-size:.76em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .operator{height:4.31em;width:1.07em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .operator.arrow{width:1.46em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .operator.arrow::after{width:.82em;height:.82em;right:.1em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .step-row{padding-top:.58em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .label{font-size:.95em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .label small{font-size:.85em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .counter button{width:max(calc(44px * var(--d)),2.82em);height:max(calc(44px * var(--d)),2.82em)}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .counter b{min-width:2.1em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .go{min-height:max(calc(44px * var(--d)),3.16em);border-radius:.79em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .go strong{font-size:1.15em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .go .time{font-size:.89em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .trophy{font-size:.63em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .reveal{gap:.22em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .reveal h4{font-size:1.12em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .status,html.light-note-mobile-rendering #modal #dialog.workshop-dialog .reveal p{font-size:.87em;gap:.33em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .facts{font-size:.9em;gap:.38em;padding:0}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .footnote{font-size:.84em;padding:.54em .2em 0}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .sealed .cover{width:13em;height:13em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .sheet{min-height:19.15em}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .info{height:calc(44px * var(--d));width:calc(44px * var(--d))}
+html.light-note-mobile-rendering #modal #dialog.workshop-dialog .caption::before,html.light-note-mobile-rendering #modal #dialog.workshop-dialog .caption::after{width:21%}
+@media(max-width:365px),(max-height:740px){
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .vista{height:clamp(4em,calc(var(--manor-viewport-height) - 41em),7.55em)}
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .game-title{font-size:.77em}
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .counter b{min-width:1.85em}
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .supply small,html.light-note-mobile-rendering #modal #dialog.workshop-dialog .choice small{font-size:max(.78em,calc(11px * var(--d)))}
+}
+@media(max-height:690px){
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .sealed .cover{width:10em;height:10em}
+}
+@media(max-height:605px){
+ html.light-note-mobile-rendering #modal #dialog.workshop-dialog .vista{display:none}
+}
+@media(prefers-reduced-motion:reduce){#modal #dialog.workshop-dialog *,#modal #dialog.workshop-dialog *::after,#modal #dialog.workshop-dialog *::before{transition:none!important;animation:none!important}}
+
+/* 模型陈列在素色底板上，不暗示场景内的摆放位置。 */
+#modal #dialog.machine-dialog .vista {height:16em;display:grid;place-items:center;background:var(--ivory)}
+#modal #dialog.machine-dialog .vista::before {display:none}
+.machine-dialog .machine {position:absolute;height:89%;aspect-ratio:1;bottom:7%;z-index:3}
+.machine-dialog .machine > .r18-sprite {height:81%;width:81%;position:absolute;bottom:7%;left:9.5%}
+#modal #dialog.machine-dialog .machine-ribbon {color:var(--soft);padding-top:.53em;font-size:.98em;font-weight:800}
+#modal #dialog.machine-dialog .rail {grid-template-columns:repeat(3,minmax(0,1fr));padding-top:.42em}
+#modal #dialog.machine-dialog .choice {position:relative;min-height:7em;padding:.31em .14em;border:none;gap:.13em}
+#modal #dialog.machine-dialog .choice .item {display:grid;place-items:center;width:4.6em;height:4.6em}
+#modal #dialog.machine-dialog .choice .item .fish-art {width:100%;height:100%}
+#modal #dialog.machine-dialog .choice small {white-space:normal;font-size:.86em}
+#modal #dialog.machine-dialog .machine-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.52em;overflow:auto;max-height:16em;padding:.28em}
+#modal #dialog.machine-dialog .machine-options > strong {grid-column:1/-1;padding:1em 0}
+#modal #dialog.machine-dialog .materials .choice {min-height:5.6em;font-size:.89em}
+#modal #dialog.machine-dialog .materials .item {width:4em;height:3.45em}
+#modal #dialog.machine-dialog .sheet {gap:.8em;justify-content:space-between}
+#modal #dialog.machine-dialog .sheet p {font-size:.92em;color:var(--soft)}
+#modal #dialog.machine-dialog .sheet .cost-hint {color:var(--warn)}
+.machine-dialog .machine-facts {margin:0;display:grid;gap:.68em}
+.machine-dialog .machine-facts div,.machine-dialog .machine-facts dt,.machine-dialog .nectar > div:first-child {display:flex;align-items:center;gap:.6em}
+.machine-dialog .machine-facts dd,.machine-dialog .nectar b {margin-left:auto;font-weight:800}
+.machine-dialog .machine-facts .game-icon,.machine-dialog .nectar .game-icon {width:1.68em;height:1.68em}
+.machine-dialog .nectar {padding:.95em;display:grid;gap:.8em}
+.machine-dialog .nectar .pollen-tray {display:grid;grid-template-columns:repeat(6,1fr);gap:.25em;justify-items:center}
+.machine-dialog .nectar .pollen-tray i {width:90%;height:auto;aspect-ratio:1.1;background:#bc8747;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.machine-dialog .nectar .pollen-tray .filled {background:radial-gradient(at 38% 20%,#fff59e,#ffc036 48%,#de8009 89%)}
+.machine-dialog .machine-actions {display:flex;align-items:stretch;gap:.68em}
+#modal #dialog.machine-dialog .machine-actions .go {width:auto;flex:1}
+#modal #dialog.machine-dialog .machine-actions .go strong {font-size:1.07em}
+#modal #dialog.machine-dialog .nectar button,#modal #dialog.machine-dialog .machine-actions > button:first-child {
+ min-height:3em;gap:.45em;border-radius:.7em;background:var(--wheat-button);padding:0 .85em;font-weight:850;box-shadow:inset 0 0 0 .09em #c18b43,0 .15em #a77334;
+}
+#modal #dialog.machine-dialog .machine-actions > button:first-child {background:var(--ivory)}
+.machine-dialog .nectar button img,.machine-dialog .nectar button .game-icon {width:2em;height:2em;object-fit:contain}
+.machine-dialog .water-prize {align-self:center;width:9.2em;height:7.65em;display:grid;place-items:center;background:radial-gradient(ellipse,#ffe096,transparent 69%)}
+.machine-dialog .water-prize .game-sprite {width:90%;height:90%}
+.machine-dialog .water-label {font-size:1.23em}
+.machine-dialog .water-drops {display:flex;gap:.24em;justify-content:center}
+.machine-dialog .water-drops .game-icon {height:1.62em;width:1.62em}
+.machine-dialog .water-drops .spent {opacity:.32;filter:grayscale(1)}
+.machine-dialog .bucket {display:grid;grid-template-columns:1fr auto;text-align:left;gap:.45em;border-top:.1em dashed var(--g-frame);padding-top:1em}
+.machine-dialog .bucket progress {grid-column:1/-1;width:100%;height:.82em;accent-color:#2d99b9}
+.machine-before {position:absolute;inset:0;display:grid;place-items:center}
+.machine-before .composter-art {width:90%;height:90%}
+.machine-flare {position:absolute;bottom:0;left:50%;translate:-50% 0;white-space:nowrap;color:#714416;background:linear-gradient(#fff8d4,#ffd888);border:.12em solid #d49344;border-radius:2em;padding:.28em .65em;font-weight:800;pointer-events:none}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .vista {height:clamp(7em,calc(var(--manor-viewport-height) - 40em),10em)}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .choice {min-height:6em;font-size:.93em}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .choice .item {width:3.5em;height:3.5em}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .materials .item {height:2.6em}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .sheet {gap:.58em;padding:.85em}
+html.light-note-mobile-rendering .machine-dialog .nectar {padding:.65em;gap:.52em}
+html.light-note-mobile-rendering .machine-dialog .water-prize {height:5.2em;width:6.4em}
+
+
+#modal #dialog.machine-dialog .pollination-target:disabled {background:#f1f5cf;opacity:1;filter:none}
+#modal #dialog.machine-dialog .pollination-target:disabled small {color:#436021;font-weight:800}
+.machine-dialog .machine-flare {font-size:.93em}
+.machine-dialog .machine-options > .choice:only-child {grid-column:2}
+.machine-dialog .bucket progress {appearance:none;overflow:hidden;border:none;border-radius:1em;background:#edd3a3}
+.machine-dialog .bucket progress::-webkit-progress-bar {background:#edd3a3}
+.machine-dialog .bucket progress::-webkit-progress-value {background:linear-gradient(#62d8fb,#1c9fd0);border-radius:1em}
+.machine-dialog .bucket progress::-moz-progress-bar {background:#249dc7}
+@media(max-height:680px) {
+ html.light-note-mobile-rendering #modal #dialog.machine-dialog .vista {height:6em}
+ html.light-note-mobile-rendering #modal #dialog.machine-dialog .sheet {gap:.42em}
+ html.light-note-mobile-rendering #modal #dialog.machine-dialog .rail {padding-block:.32em .45em}
+}
+
+
+.machine-dialog .compost-recipe {
+  display:flex;align-items:center;justify-content:center;gap:.55em;padding:.9em .55em;font-weight:800;
+}
+/* 未建造设施的产出说明与可点选的升级按钮分开。 */
+.machine-dialog .facility-yields {padding:.55em .7em .72em;color:var(--soft)}
+#modal #dialog.machine-dialog .facility-yields h4 {
+  display:flex;align-items:center;justify-content:center;gap:.65em;font-size:.95em;margin-bottom:.46em
+}
+.facility-yields h4::before,.facility-yields h4::after {
+  content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,#c68a42)
+}
+.facility-yields h4::after {transform:scaleX(-1)}
+.facility-yields > div {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:.45em 0;
+  background:linear-gradient(#fff7df,#fffdf4);border-radius:.8em;
+  border:.1em solid #d79d55;box-shadow:inset 0 .12em .22em #ba75292e,0 .08em #fff2c6
+}
+.facility-yields .yield-item {display:grid;justify-items:center;align-content:center;gap:.1em}
+.facility-yields .yield-item + .yield-item {border-left:1px solid #e7c89b}
+#modal #dialog.machine-dialog .yield-item .item {display:grid;width:3.7em;height:3.7em}
+.facility-yields .item > .farm-icon {width:100%;height:100%;object-fit:contain}
+.facility-yields strong {font-size:.92em;color:var(--ink)}
+.facility-yields small {display:flex;align-items:center;gap:.16em;font-size:.88em;font-weight:800}
+.facility-yields small .game-icon {width:1.2em;height:1.2em}
+@media(max-width:699px),(max-height:535px) {
+  #modal #dialog.machine-dialog .yield-item .item {width:2.95em;height:2.95em}
+  .machine-dialog .facility-yields {padding:.35em .5em .5em}
+}
+.machine-dialog .compost-recipe > div {flex:1;display:grid;justify-items:center;gap:.24em;font-size:.9em}
+.machine-dialog .compost-recipe > span {display:grid;justify-items:center;font-size:.83em;color:var(--soft)}
+.machine-dialog .compost-recipe b {font-size:1.8em;line-height:1;color:#98601f}
+#modal #dialog.machine-dialog .compost-recipe :is(.farm-icon,.fert-sack) {width:4.4em;height:4.4em;object-fit:contain}
+.machine-dialog .machine > .composter-art {height:100%;width:100%;left:0;bottom:0}
+.machine-dialog [data-compost-clock] {font-variant-numeric:tabular-nums;color:var(--good)}
+@media(max-height:700px) {
+  #modal #dialog.machine-dialog .compost-recipe {padding:.4em}
+  #modal #dialog.machine-dialog .compost-recipe :is(.farm-icon,.fert-sack) {height:3.25em;width:3.25em}
+}
+
+/* 同一设施切换操作或升级时，外框与主模型位置保持稳定。 */
+#modal #dialog.machine-dialog {height:32em}
+#modal #dialog.machine-dialog .inner {min-height:100%}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog {
+  height:44em;
+}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog .paper {flex:1}
+@media(max-height:605px) {
+  html.light-note-mobile-rendering #modal #dialog.machine-dialog .vista {display:grid;height:6em}
+}
+@media(min-width:700px) and (max-height:535px) {
+  #modal #dialog.machine-dialog {font-size:min(calc(14px * var(--d)),max(calc(12px * var(--d)),3.4vh))}
+  #modal #dialog.machine-dialog .vista {height:9em}
+  #modal #dialog.machine-dialog .sheet {padding:.64em 1em;gap:.4em}
+  #modal #dialog.machine-dialog .machine-facts {gap:.35em}
+  #modal #dialog.machine-dialog .go {min-height:3.2em}
+}
+
+/* 鱼饵箱复用工坊木框和配方插画。切换鱼饵、确认购买只替换同一格里的内容。 */
+#modal #dialog.bait-dialog .bait-layout {
+  display:grid;grid-template-columns:46fr 54fr;grid-template-rows:auto minmax(0,1fr);
+  height:clamp(24em,calc(var(--manor-viewport-height) - 10em),29.5em);gap:.84em;
+}
+#modal #dialog.bait-dialog :is(.bait-summary,.bait-summary span,.bait-summary b,.bait-meta,.bait-actions,.bait-samples,.bait-qty) {
+  display:flex;align-items:center;gap:.65em;
+}
+#modal #dialog.bait-dialog .bait-summary{grid-column:1/-1;justify-content:space-between;min-height:2.6em;font-weight:800}
+#modal #dialog.bait-dialog .bait-summary b{gap:.28em;border-radius:2em;padding:.36em .86em;background:var(--ivory);box-shadow:var(--inlay)}
+#modal #dialog.bait-dialog .bait-summary span b{background:#ffefca;font-size:.91em}
+#modal #dialog.bait-dialog .bait-summary .game-icon{width:1.38em;height:1.38em}
+#modal #dialog.bait-dialog .bait-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:.8em;padding:.85em}
+#modal #dialog.bait-dialog .bait-slots .choice{min-height:0;gap:.24em}
+#modal #dialog.bait-dialog .bait-slots .choice[aria-pressed=true]{box-shadow:inset 0 0 0 .16em #d28923,inset 0 0 0 .27em #fff8be,0 .15em #b0792c;background:linear-gradient(#fffce0,#ffeb9f)}
+#modal #dialog.bait-dialog .bait-slots .choice .item{height:min(60%,6.2em);aspect-ratio:1;width:auto}
+#modal #dialog.bait-dialog .bait-slots .empty{color:var(--warn)}
+#modal #dialog.bait-dialog .equipped{position:absolute;top:0;left:0;padding:.2em .55em;border-radius:.95em .2em .85em .2em;font-size:.78em;color:#fffde8;background:linear-gradient(#739b36,#49741c);box-shadow:0 .1em .13em #79542e55}
+#modal #dialog.bait-dialog .bait-paper{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto 3.8em auto;gap:.5em;padding:.85em 1.1em 1.15em;align-items:center}
+#modal #dialog.bait-dialog .bait-meta{height:2.7em;justify-content:space-between;color:var(--soft);font-size:.92em}
+#modal #dialog.bait-dialog .bait-source{background:#fff2ce;border:1px solid #e6c48d;border-radius:.67em;min-height:2.5em;padding:0 .8em}
+#modal #dialog.bait-dialog .bait-hero{height:100%;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;background:radial-gradient(ellipse,#ffeab2a8,transparent 68%)}
+#modal #dialog.bait-dialog .bait-hero .item{height:min(100%,10em);aspect-ratio:1;width:auto;filter:drop-shadow(0 .24em .14em #89440938);animation:bait-arrive .18s ease-out}
+@keyframes bait-arrive{from{opacity:.5;transform:translateY(.35em)}}
+#modal #dialog.bait-dialog .caption{margin:0;font-size:1.38em}
+#modal #dialog.bait-dialog .bait-note{color:var(--soft)}
+#modal #dialog.bait-dialog :is(.bait-qty,.bait-samples){justify-content:center;background:#f8edce;border-radius:.75em;height:100%;color:var(--soft);font-size:.9em}
+#modal #dialog.bait-dialog .bait-samples .fish-art{width:21%;height:83%;flex:none}
+#modal #dialog.bait-dialog :is(.bait-actions button:not(.go),.bait-qty button){border-radius:.72em;box-shadow:var(--inlay);color:#75441b;background:linear-gradient(#fff9e5,#fbe2af)}
+#modal #dialog.bait-dialog .bait-qty button{width:2.6em;height:2.6em;font-size:1.13em}
+#modal #dialog.bait-dialog .bait-qty button:disabled{opacity:.5}
+#modal #dialog.bait-dialog .bait-qty b{min-width:1.8em}
+#modal #dialog.bait-dialog .bait-layout .bait-actions{gap:.88em;align-items:stretch}
+#modal #dialog.bait-dialog .bait-actions button:not(.go){padding:0 1em}
+#modal #dialog.bait-dialog .bait-actions .go{flex:1;min-height:3.28em}
+#modal #dialog.bait-dialog .bait-actions .go strong{font-size:1.12em;letter-spacing:.02em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-layout{
+  grid-template-columns:100%;grid-template-rows:auto 8.2em minmax(0,1fr);gap:.72em;
+  height:clamp(33em,calc(var(--manor-viewport-height) - 8.5em),39em)
+}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-summary{font-size:.88em;gap:.22em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-summary b{padding:.34em .5em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-slots{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:100%;padding:.46em;gap:.4em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-slots .choice{gap:.1em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-slots .item{height:48%;max-width:95%}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-slots strong{font-size:.81em;letter-spacing:0}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .equipped{top:-.3em;padding:.08em .31em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .choice[aria-pressed=true]::after,
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .choice[aria-pressed=true]::before{font-size:.67em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-paper{gap:.43em;padding:.68em .78em .92em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-meta{height:3.6em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog :is(.bait-source,.bait-actions .go,.bait-qty button){min-height:calc(44px * var(--d))}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-actions button:not(.go){padding:0 .72em}
+html.light-note-mobile-rendering #modal #dialog.bait-dialog .bait-samples{gap:.4em}

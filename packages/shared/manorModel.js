@@ -1,11 +1,11 @@
-/* Knowledge Manor deterministic rules and user-approved crop catalog.
-   Existing crop prices, growth cycles and the shared points currency are preserved.
-   Time, random outcomes and mutations are authorised by the server command boundary. */
-const GardenModel = (() => {
+import { manorCropCatalog } from './manorCropCatalog.js';
+
+// 正式模型与离线经济试算共用结算逻辑。
+function createGardenModel(catalog) {
   // 每日任务按完成项数分档，不区分是哪一项。
   const DAILY_WATER_TIERS = Object.freeze([10, 15, 20]);
   const RULES = Object.freeze({
-    // 过滤器另产 6 / 8 / 10 滴。每块地浇水 5 滴。
+    // 过滤器另产 6 / 8 / 10 滴。首浇按作物目录扣水。
     dailyWaterTiers: DAILY_WATER_TIERS,
     dailyWater: DAILY_WATER_TIERS[2],
     waterCap: 100,
@@ -20,7 +20,6 @@ const GardenModel = (() => {
       Object.freeze({level:2, gardenLevel:12, cost:180, water:8, material:Object.freeze({quality:"常见", count:4})}),
       Object.freeze({level:3, gardenLevel:18, cost:360, water:10, material:Object.freeze({quality:"稀有", count:2})}),
     ]),
-    plantWater: 5,
     plotCount: 8,
     // Lv1..Lv30；Lv(n+1)→Lv(n+2) 需 60 + 20n + 3n²，逐级递增。
     // 累计 Lv10=1872、Lv20=10887、Lv30=33002；不靠购买、浇水或铲除刷经验。
@@ -55,32 +54,7 @@ const GardenModel = (() => {
     buybackLimit: 10,
     buybackFeePercent: 10,
   });
-  // 作物：type once 单次收获 / multi 连续结果 / flower 观赏；first 首次成熟（小时），every 之后每轮间隔；
-  // harvests 可收获次数（观赏花为可剪的束数）；price 种子价（null 不可购买）；sell 每份卖价（null 不可出售）
-  const CROPS = Object.freeze({
-    radish: { name: "小萝卜", tier: "basic", type: "once", first: 4, every: 0, harvests: 1, price: 2, sell: 3, xp: 8, unlock: 1 },
-    tomato: { name: "小番茄", tier: "basic", type: "multi", first: 10, every: 6, harvests: 3, price: 4, sell: 2, xp: 5, unlock: 1 },
-    carrot: { name: "胡萝卜", tier: "basic", type: "once", first: 12, every: 0, harvests: 1, price: 3, sell: 5, xp: 12, unlock: 1 },
-    corn: { name: "玉米", tier: "basic", type: "once", first: 48, every: 0, harvests: 1, price: 4, sell: 6, xp: 15, unlock: 2, bait: "bait" },
-    strawberry: { name: "草莓", tier: "advanced", type: "multi", first: 24, every: 12, harvests: 4, price: 10, sell: 4, xp: 9, unlock: 4 },
-    lavender: { name: "薰衣草", tier: "advanced", type: "flower", first: 36, every: 24, harvests: 3, price: 6, sell: 3, xp: 10, unlock: 6 },
-    pumpkin: { name: "南瓜", tier: "advanced", type: "once", first: 48, every: 0, harvests: 1, price: 8, sell: 14, xp: 40, unlock: 8 },
-    lettuce: { name: "生菜", tier: "basic", type: "once", first: 6, every: 0, harvests: 1, price: 3, sell: 4, xp: 10, unlock: 2 },
-    eggplant: { name: "茄子", tier: "advanced", type: "multi", first: 18, every: 16, harvests: 3, price: 9, sell: 5, xp: 10, unlock: 5 },
-    sunflower: { name: "向日葵", tier: "advanced", type: "flower", first: 30, every: 18, harvests: 2, price: 12, sell: 9, xp: 18, unlock: 7 },
-    pepper: { name: "彩椒", tier: "advanced", type: "multi", first: 28, every: 16, harvests: 4, price: 16, sell: 6, xp: 16, unlock: 10 },
-    blueberry: { name: "蓝莓", tier: "advanced", type: "multi", first: 48, every: 24, harvests: 5, price: 24, sell: 8, xp: 18, unlock: 12 },
-    pea: { name: "豌豆", tier: "basic", type: "once", first: 8, every: 0, harvests: 1, price: 4, sell: 6, xp: 12, unlock: 3 },
-    potato: { name: "土豆", tier: "advanced", type: "once", first: 20, every: 0, harvests: 1, price: 6, sell: 9, xp: 18, unlock: 5 },
-    cucumber: { name: "黄瓜", tier: "advanced", type: "multi", first: 16, every: 12, harvests: 4, price: 10, sell: 4, xp: 8, unlock: 7 },
-    rosemary: { name: "迷迭香", tier: "advanced", type: "flower", first: 24, every: 24, harvests: 3, price: 8, sell: 4, xp: 10, unlock: 9 },
-    watermelon: { name: "西瓜", tier: "advanced", type: "once", first: 36, every: 0, harvests: 1, price: 10, sell: 15, xp: 36, unlock: 11 },
-    grape: { name: "葡萄", tier: "advanced", type: "multi", first: 40, every: 20, harvests: 4, price: 20, sell: 8, xp: 18, unlock: 16 },
-    tea: { name: "茶树", tier: "advanced", type: "multi", typeLabel: "连续采摘", first: 60, every: 36, harvests: 4, price: 22, sell: 10, xp: 22, unlock: 20 },
-    rainbowcorn: { name: "彩虹玉米", tier: "rare", type: "once", first: 24, every: 0, harvests: 1, price: null, sell: 20, xp: 60, unlock: 1, bait: "rainbowBait" },
-    starpumpkin: { name: "星光南瓜", tier: "rare", type: "once", first: 48, every: 0, harvests: 1, price: null, sell: 40, xp: 120, unlock: 1 },
-    moonorchid: { name: "月光兰", tier: "rare", type: "flower", first: 72, every: 48, harvests: 3, price: null, sell: 30, xp: 150, fertilizer: "legend", unlock: 1 },
-  });
+  const CROPS = catalog;
   const RARE = Object.keys(CROPS).filter((k) => CROPS[k].tier === "rare");
   const FERT = {
     rabbit: { name: "兔子便便肥", hours: 0.5 },
@@ -106,7 +80,7 @@ const GardenModel = (() => {
   });
   const FACILITY_RULES = Object.freeze({craftHours:2, craftMax:3, targetWeight:4, pollenCapacity:6, pollinationDailyLimit:2,
     flowerPollen:Object.freeze({lavender:3, sunflower:6, rosemary:4}),
-    pollinationCrops:Object.freeze(["tomato","strawberry","eggplant","pepper","blueberry","cucumber","grape"])});
+    pollinationCrops:Object.freeze(Object.keys(CROPS).filter(key => CROPS[key].type === "multi" && key !== "tea"))});
   // 每级一次补给，每 5 级加赠里程碑礼包；Lv.1 就是见面礼，不重复发放。
   // 领取不加经验，施肥仍受半轮加速上限约束。
   const LEVEL_REWARDS = Object.freeze({
@@ -211,13 +185,15 @@ const GardenModel = (() => {
     pollinated:false, pollinationPending:false });
 
   // ---------- 地块 ----------
+  // 时钟精度为毫秒。消除以小时计算补水与施肥后留下的浮点尾差。
+  const GROWTH_TIME_EPSILON = 1e-9;
   function plotState(s, i) {
     const p = s.plots[i];
     if (!Number.isInteger(i) || i < 0 || !p || i >= plotsOpen(level(s))) return "locked";
     if (!p.crop) return "empty";
     if (p.watered === null) return "dry";
     const c = CROPS[p.crop];
-    if (s.now < p.next) return "growing";
+    if (remaining(s, i) > 0) return "growing";
     // 观赏花开好以后：还有能剪的束（或第一次赏花）就是 ripe，否则一直盛开
     if (c.type === "flower" && p.done >= c.harvests) return "bloom";
     return "ripe";
@@ -227,7 +203,8 @@ const GardenModel = (() => {
   function remaining(s, i) {
     const p = s.plots[i];
     if (!p.crop || p.watered === null) return null;
-    return Math.max(0, p.next - s.now);
+    const hours = p.next - s.now;
+    return hours > GROWTH_TIME_EPSILON ? hours : 0;
   }
   // 生长阶段：0 播种 1 发芽 2 幼苗 3 开花/结果 4 成熟。浇水后先是湿润的播种土包，按这一轮的生长进度依次长到下一阶段，
   // STAGE_AT 是各阶段开始时的进度；连续结果作物摘过以后停在 3 重新结果，观赏花开过一次以后一直盛开
@@ -257,7 +234,7 @@ const GardenModel = (() => {
   function progress(s, i) {
     const p = s.plots[i];
     if (!p.crop || p.watered === null) return 0;
-    return Math.min(1, Math.max(0, 1 - (p.next - s.now) / cycle(s, p)));
+    return Math.max(0, 1 - remaining(s, i) / cycle(s, p));
   }
   function plant(s, i, key) {
     if (plotState(s, i) !== "empty" || !CROPS[key] || !(s.seeds[key] > 0)) return false;
@@ -276,22 +253,42 @@ const GardenModel = (() => {
     const key = s.plots[i].lastCrop;
     return CROPS[key] && s.seeds[key] > 0 ? key : null;
   }
-  // 浇水：播下的种子要浇一次水才开始长；水不够的地保持待浇水，不损失种子
-  function water(s, indices) {
+  const firstWaterCost = key => CROPS[key].water;
+  // 暂存补偿只在满桶时存在，优先用完后才扣桶内水，不能通过领水再次生成。
+  function spendWater(s, amount) {
+    const reserve = s.waterReserve ?? 0;
+    const used = Math.min(amount, reserve);
+    if (used) {
+      if (used === reserve) delete s.waterReserve;
+      else s.waterReserve -= used;
+    }
+    s.water -= amount - used;
+  }
+  // 首浇按选择顺序分配。余额不足时跳过该块，继续尝试后面耗水较少的地块。
+  function quoteWater(s, indices) {
     const done = [];
-    for (const i of indices) {
-      if (plotState(s, i) !== "dry" || s.water < RULES.plantWater) continue;
+    let spent = 0;
+    for (const i of new Set(indices)) {
+      if (plotState(s, i) !== "dry") continue;
+      const cost = firstWaterCost(s.plots[i].crop);
+      if (spent + cost > s.water) continue;
+      spent += cost;
+      done.push(i);
+    }
+    return { done, spent };
+  }
+  function water(s, indices) {
+    const { done, spent } = quoteWater(s, indices);
+    spendWater(s, spent);
+    for (const i of done) {
       const p = s.plots[i];
-      s.water -= RULES.plantWater;
       p.watered = s.now;
       p.next = s.now + CROPS[p.crop].first;
-      done.push(i);
     }
     // 第一次成功浇水解除操作锁；首钓与入住只保留可跳过提示。
     if (s.guide === "water" && done.includes(0)) { s.guide = null; s.discoveryGuide = "fish"; }
     return done;
   }
-  const GROWTH_TIME_EPSILON = 1e-9;
   function quoteRegrowthWater(s, i) {
     const p = s.plots[i];
     if (!p?.crop || !p.done || CROPS[p.crop].type !== "multi" || p.wateredRound === p.done) return 0;
@@ -305,7 +302,7 @@ const GardenModel = (() => {
       const gain = quoteRegrowthWater(s, i);
       if (!gain || s.water < RULES.regrowthWater) continue;
       const p = s.plots[i];
-      s.water -= RULES.regrowthWater;
+      spendWater(s, RULES.regrowthWater);
       p.next = Math.max(s.now, p.next - gain);
       p.wateredRound = p.done;
       done.push({ i, gain });
@@ -512,9 +509,10 @@ const GardenModel = (() => {
   const dailyWaterClaimed = s => (s.dailyWaterClaims || []).reduce((n, v) => n + v, 0) + (s.dailyWaterBonusClaimed || 0);
   // 庄园内外共用当日水滴领取额度；水桶装不下的部分留待当日领取。
   const pendingDailyWater = s => Math.max(0, dailyWaterEarned(s) - dailyWaterClaimed(s));
+  const availableDailyWater = s => s.adopted ? Math.min(pendingDailyWater(s), Math.max(0, RULES.waterCap - s.water)) : 0;
   function claimAllDailyWater(s) {
-    const water = Math.min(pendingDailyWater(s), Math.max(0, RULES.waterCap - s.water));
-    if (!s.adopted || !water) return null;
+    const water = availableDailyWater(s);
+    if (!water) return null;
     s.dailyWaterClaims ||= [0, 0, 0];
     s.dailyWaterClaims[0] += water;
     s.water += water;
@@ -1087,6 +1085,8 @@ const GardenModel = (() => {
     plant,
     seedChoices,
     replantSeed,
+    firstWaterCost,
+    quoteWater,
     water,
     harvest,
     waterRegrowth,
@@ -1119,7 +1119,7 @@ const GardenModel = (() => {
     create,
     adopt,
     completeDaily,
-    dailyWaterEarned, dailyWaterClaimed, pendingDailyWater, claimAllDailyWater, selectBait,
+    dailyWaterEarned, dailyWaterClaimed, pendingDailyWater, availableDailyWater, claimAllDailyWater, selectBait,
     purifierStatus, buyPurifier, claimPurifier, purifierUpgradePlan, upgradePurifier,
     buyFacility, composterStatus, upgradeComposter, collectCompost, workshopStatus, craftQuote, startCraft, collectCraft,
     beehiveStatus, refillPollen, pollinationEligible, pollinationTargets, pollinate,
@@ -1148,5 +1148,7 @@ const GardenModel = (() => {
     sellAllWaitingFish,
     tankSize,
   };
-})();
+}
+const GardenModel = createGardenModel(manorCropCatalog);
+export { createGardenModel };
 export default GardenModel;

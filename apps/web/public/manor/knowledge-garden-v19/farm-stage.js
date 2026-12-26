@@ -137,29 +137,26 @@ const FarmStage = (() => {
     const [x,y,w,h]=d.skyBleed.rect,top=Math.min(y,-Math.max(0,frame.oy)/frame.s-2);
     return [x,top,w,h*top/y];
   }
-  // Management follows the navigation button rather than the tank's physical stone rim.
-  function managementPose(width, height, panelWidth, anchor, {mobile=false, dockTop=height, density=1}={}) {
+  // 快捷面板跟随顶栏按钮，窄屏让出整行，箭头仍对齐养鱼舱入口。
+  function managementPose(width, height, panelWidth, anchor, {density=1}={}) {
     const pad=8*density;
     const center=anchor?(anchor.left+anchor.right)/2:width/2;
-    const left=mobile?(width-panelWidth)/2:Math.max(pad,Math.min(width-panelWidth-pad,center-panelWidth/2));
-    const top=mobile?pad:Math.min(height-pad,Math.max(pad,(anchor?.bottom||pad)+12*density));
-    const bottom=mobile?Math.max(pad,height-dockTop+6*density):null;
-    return {left,top:mobile?null:top,bottom,maxHeight:Math.max(0,height-(mobile?bottom:top)-pad),arrow:Math.max(18*density,Math.min(panelWidth-18*density,center-left))};
+    const left=Math.max(pad,Math.min(width-panelWidth-pad,center-panelWidth/2));
+    const top=Math.min(height-pad,Math.max(pad,(anchor?.bottom||pad)+16*density));
+    return {left,top,maxHeight:Math.max(0,height-top-pad),arrow:Math.max(20*density,Math.min(panelWidth-20*density,center-left))};
   }
   function positionManagement() {
     if (!scene?.isConnected) return;
     const panel=scene.querySelector("#tankProduction");
     if (!panel || panel.hidden) return;
-    const r=scene.getBoundingClientRect(),button=scene.querySelector('[data-dock="farm"]');
-    const b=button?.getBoundingClientRect(),dock=scene.querySelector(":scope > .game-dock")?.getBoundingClientRect();
+    const r=scene.getBoundingClientRect(),b=scene.querySelector('[data-dock="farm"]')?.getBoundingClientRect();
     const density=Number.parseFloat(getComputedStyle(panel).getPropertyValue("--d"))||1;
     const visibleHeight=Math.min(r.height,innerHeight-r.top);
-    const anchor=b?{left:b.left-r.left,right:b.right-r.left,bottom:b.bottom-r.top}:null;
-    const pose=managementPose(r.width,visibleHeight,panel.getBoundingClientRect().width,anchor,{
-      mobile:profile()==="mobile",dockTop:dock?dock.top-r.top:visibleHeight,density,
-    });
-    if (pose.bottom!==null) pose.bottom+=r.height-visibleHeight;
-    for(const [key,value] of Object.entries(pose))scene.style.setProperty(`--production-${key.replace(/[A-Z]/g,c=>"-"+c.toLowerCase())}`,value===null?"auto":value+"px");
+    // 长积分或缩放可能让右侧资源另起一行，不能把可点击入口盖在面板下面。
+    const resources=scene.querySelector(".hud-right")?.getBoundingClientRect();
+    const anchor=b?{left:b.left-r.left,right:b.right-r.left,bottom:Math.max(b.bottom,resources?.bottom||0)-r.top}:null;
+    const pose=managementPose(r.width,visibleHeight,panel.offsetWidth,anchor,{density});
+    for(const [key,value] of Object.entries(pose))scene.style.setProperty(`--production-${key.replace(/[A-Z]/g,c=>"-"+c.toLowerCase())}`,value+"px");
   }
   // 顶栏、底栏在场景里的范围（场景像素），各留一点空隙
   function chromeOf(r) {
@@ -211,7 +208,13 @@ const FarmStage = (() => {
     stage.style.height = sh + "px";
     stage.style.transform = `translate(${view.ox}px, ${view.oy}px) scale(${s})`;
     const sky=stage.querySelector(".scene-sky-bleed"),skyRect=skyBleedPose(d,view);
-    if(sky&&skyRect){sky.style.top=skyRect[1]+"px";sky.style.height=skyRect[3]+"px";}
+    if(sky&&skyRect){
+      // Include the 48px fade at the top of the backdrop, even when the sky itself is cropped.
+      sky.hidden=view.oy+48*s<=0;
+      const strip=typeof FarmArt!=="undefined"&&FarmArt.catalog?.sky;
+      if(!sky.hidden&&!sky.hasAttribute("src"))sky.src=assetUrl(strip?.src||sky.dataset.skySrc);
+      sky.style.top=skyRect[1]+"px";sky.style.height=skyRect[3]*(strip?.ratio||1)+"px";
+    }
     const st = scene.style;
     st.setProperty("--stage-s", s);
     st.setProperty("--bg-l", -sx + "px");
@@ -222,8 +225,13 @@ const FarmStage = (() => {
     // 变量里的相对地址会按样式表位置解析，这里写成绝对地址
     // Only mobile uses this bleed. A desktop CSS background would fetch the
     // full plate again even when the responsive <img> selected a smaller one.
-    if(d.area)st.setProperty("--farm-fill", `url("${new URL(assetUrl(`knowledge-garden-v19/${d.asset}`), document.baseURI).href}")`);
-    else st.removeProperty("--farm-fill");
+    if(d.area) {
+      st.setProperty("--farm-fill", `url("${new URL(assetUrl(`knowledge-garden-v19/${d.asset}`), document.baseURI).href}")`);
+      st.setProperty("--farm-top-bleed", Math.max(0,Math.ceil(view.oy/s))+"px");
+    } else {
+      st.removeProperty("--farm-fill");
+      st.removeProperty("--farm-top-bleed");
+    }
     // 水仓用玻璃和水面的外框定位；管理入口始终只覆盖玻璃。
     const a = d.aquarium,
       outline = [...a.glassPolygon, ...a.waterSurface],
@@ -268,6 +276,7 @@ const FarmStage = (() => {
     if (typeof FarmUI !== "undefined") FarmUI.relayout();
     if (typeof FarmFacilities !== "undefined") FarmFacilities.sync();
     positionManagement();
+    if (typeof GardenGuide !== "undefined") GardenGuide.position();
   }
   function mount(sceneEl) {
     if (scene === sceneEl) return layout();
@@ -283,6 +292,8 @@ const FarmStage = (() => {
   // 小动物与鱼用到的标定（场景像素）；未挂载时返回 null，调用方退回原来的几何
   function habitat() {
     if (!view || !scene?.isConnected) return null;
+    // 同一次布局共用只读坐标。layout() 每次都会替换 view，重排后自然失效。
+    if (view.habitat) return view.habitat;
     const d = view.d,
       s = view.s;
     const lawn = d.rabbitLawn,
@@ -294,7 +305,7 @@ const FarmStage = (() => {
     // 活动轮廓排除石质舱沿；运动层另扣完整鱼身半径，避免底栖生物落到白色边框上。
     const tankPoint = ([x, y]) => [(x - tb[0]) / (tb[2] - tb[0]), (y - tb[1]) / (tb[3] - tb[1])];
     const swim = (d.aquarium.swimPolygon || d.aquarium.glassPolygon).map(tankPoint);
-    return {
+    view.habitat = {
       birds: birdStops(d).map(p => { const [x, y] = toScene(...p); return { x, y }; }),
       birdRoutes:d.birdRoutes?.map(route=>route.map(p=>{const [x,y]=toScene(...p);return {x,y};})),
       lawn: { cx: lx, cy: ly, rx: lawn.rx * s, ry: lawn.ry * s, poly:lawn.poly?.map(p=>toScene(...p)) },
@@ -304,6 +315,7 @@ const FarmStage = (() => {
       swim,
       waterSurface: d.aquarium.waterSurface.map(tankPoint),
     };
+    return view.habitat;
   }
   const pier = () => view?.pier || null;
   const scale = () => view?.s || 1;

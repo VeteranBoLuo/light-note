@@ -1,0 +1,162 @@
+/* 日记和账本共用图鉴木框，纸页内独立滚动。 */
+#modal #dialog.journal-dialog .dialog-body {flex:1;font-size:1em;gap:.8em}
+.journal-dialog :is(h3,p,dl,dd,ul) {margin:0}
+.journal-dialog :is(h3,strong,b) {font-weight:850}
+.journal-dialog button {cursor:pointer;font:inherit;color:inherit}
+.journal-dialog :is(.diary-record,.diary-back,.ledger-entry button) {border:none;padding:0;background:none}
+.journal-dialog .button :is(.game-icon,img),.diary-back .game-icon {width:1.65em;height:1.65em;object-fit:contain}
+.journal-head,.journal-head>span {display:flex;align-items:center;white-space:nowrap}
+.journal-head {gap:1.1em;flex:none;color:#633914;padding:0 .4em}
+.journal-head>span {gap:.28em}
+.journal-head>span .game-icon {width:1.9em;height:1.9em}
+.journal-head b {font-size:1.58em;line-height:1.2}
+.journal-head i,.diary-record i,.ledger-entry i {font-style:normal}
+.journal-head .journal-switch {margin-left:auto}
+.journal-switch i,.diary-record i,.ledger-entry i {font:800 1.52em/1 Arial;color:#a66929}
+.journal-paper {
+  flex:1;min-height:0;position:relative;overflow:hidden;color:#553518;
+  background:linear-gradient(#fffef5,#fff5db);border-radius:1.1em;border:.14em solid #bd8443;
+  box-shadow:inset 0 0 0 .2em #fffdf2,0 .13em #ffeeaf,0 .25em #ce914a;
+}
+.journal-paper :is(.diary-list,.diary-detail,.ledger-list) {
+  overflow:auto;min-width:0;min-height:0;overscroll-behavior:contain;scrollbar-gutter:auto;
+}
+.journal-empty {display:flex;flex:1;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:.8em;padding:1em}
+.journal-empty .game-icon {width:5.5em;height:5.5em}
+.journal-paper .journal-day {display:flex;align-items:center;gap:.55em;min-height:2.65em;font-size:.95em;color:#90551b;padding:0 .35em}
+.journal-day::after {content:"";height:.09em;flex:1;background:#e8c995}
+.journal-day small {font-size:.93em;color:#507323}
+.journal-object {display:grid;grid-template:100% / 100%;place-items:center;width:3.45em;height:3.45em}
+.journal-object > :is(img,svg,.game-icon,.fert-sack,.r18-sprite,.purifier-grade) {min-width:0;min-height:0;width:100%;height:100%;object-fit:contain}
+.journal-object>.fert-sack img {width:100%;height:100%;object-fit:contain}
+.diary-layout {display:grid;grid-template-columns:44% 56%;height:100%}
+.diary-layout::before {content:"";position:absolute;inset:0 auto 0 44%;width:2.6em;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#d59f4930 31%,#9255154d 48%,#c99a5d 50%,#fffbdf 54%,#f1d9a76b 63%,transparent);pointer-events:none}
+.journal-rings {position:absolute;left:44%;top:12%;height:76%;transform:translateX(-50%);display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;z-index:1}
+.journal-rings i {width:1.72em;height:.6em;border-radius:.6em;background:linear-gradient(#a46119,#ffe49c 26%,#ffdf78 40%,#bc6a1f 80%,#834111);box-shadow:0 .14em .2em #63300070}
+.journal-rings i::before,.journal-rings i::after {content:"";position:absolute;left:-.15em;margin-top:-.08em;background:#8a5821;border-radius:50%;width:.73em;height:.76em;box-shadow:0 .07em #fff4c8;z-index:-1}
+.journal-rings i::after {left:auto;right:-.15em}
+.diary-list {margin:.4em 1.1em .4em .45em;padding:0 .52em 1em}
+.journal-dialog .diary-record {
+  width:100%;min-height:4.55em;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.65em;
+  text-align:left;padding:.4em .6em;border:.13em solid transparent;border-radius:.85em;margin-bottom:.22em;overflow-wrap:anywhere;
+}
+.journal-dialog button.diary-record[aria-pressed=true] {background:linear-gradient(140deg,#fff5c6,#ffe39a);border-color:#da952e;box-shadow:inset 0 0 0 .12em #fff6cf,0 .13em #c47c23}
+.diary-record[data-kind=fish] .journal-object {background:radial-gradient(ellipse,#9cdcf1,#bbebef66 54%,transparent 74%)}
+.diary-record small,.diary-detail small,.ledger-dialog footer small {display:block;color:#83522b;font-size:.89em;margin-top:.2em}
+.diary-detail {display:flex;flex-direction:column;padding:1.3em 1.55em 1em 1.9em;text-align:center}
+.diary-back {display:none}
+.diary-detail-content {display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;gap:.8em}
+.diary-photo {
+  position:relative;isolation:isolate;flex:1;width:94%;min-height:7.4em;max-height:17em;
+  border:.4em solid white;box-shadow:0 .1em .2em #92541866,0 .32em .47em #8e541c40;
+  transform:rotate(1.4deg);background:linear-gradient(0deg,#d1924b 0 5%,#f6ce8e 7%,#ffe7a8 22%,transparent 23%),url(farm/facility-garden-r1.webp) center/cover;
+  border-radius:.2em;margin:.24em auto .25em;
+}
+.diary-photo::before {content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse,#fffbdee6,#fff4cb9c 75%,#ffe9b544)}
+.diary-photo::after {content:"";position:absolute;left:36%;width:28%;height:1.4em;top:-.98em;transform:rotate(-6deg);background:repeating-linear-gradient(90deg,#efb255ad 0 .36em,#ffdf94b8 .36em .72em);border-block:.07em solid #eac3809c}
+.diary-photo[data-kind=fish] {background:url(courtyard/tank-lagoon-r1.webp) center/100% 100%}
+.diary-photo[data-kind=fish]::before {background:radial-gradient(ellipse at 46% -15%,#ddffffaa,transparent 55%),repeating-conic-gradient(from 175deg at 40% -50%,#dbffff20 0 5deg,transparent 9deg 16deg)}
+.diary-photo .journal-object {position:absolute;inset:0;margin:auto;width:auto;height:85%;aspect-ratio:1;max-width:94%;filter:drop-shadow(0 .36em .2em #39240846)}
+.diary-photo:is([data-kind=fish],[data-kind=crop]) .journal-object {width:86%;aspect-ratio:auto}
+.journal-rank {position:absolute;left:-.6em;top:.68em;padding:.2em 1.2em .2em .65em;font-size:.9em;color:#fff9e3;background:#49741e;clip-path:polygon(0 0,100% 0,88% 50%,100% 100%,0 100%)}
+.journal-rank[data-rank=传说] {background:linear-gradient(#ffdc75,#f7ab25);color:#713703}
+.journal-rank[data-rank=传说]::before {content:"✦ "}
+.journal-rank[data-rank=稀有] {background:#25629e}
+.journal-rank[data-rank=史诗] {background:#8445ad}
+.diary-detail-content header {display:grid;gap:.27em;overflow-wrap:anywhere}
+.diary-detail-content header h3 {font-size:1.45em}
+.diary-detail-content header p {font-size:.98em;color:#754d29;line-height:1.55}
+.diary-facts {display:flex;justify-content:space-around;width:100%;padding:.54em 0;background:#f8ebc7;border-radius:.75em;color:#643a13}
+.diary-facts>div {flex:1;display:grid;gap:.2em}
+.diary-facts dt {font-size:.89em;color:#83522b}
+.diary-facts dd {font-weight:850}
+.diary-facts>div+div {border-left:.07em solid #e0bb7e}
+.diary-photo[data-flipped=true] {background:linear-gradient(140deg,#fffee8,#ffe6a2)}
+.diary-photo .diary-facts {position:absolute;inset:0;flex-direction:column;background:none;padding:.7em 1em .35em}
+.diary-photo .diary-facts>div {display:flex;justify-content:space-between;align-items:center;border-left:none;border-bottom:.08em dotted #dcb570}
+.diary-photo dd,.diary-claimed {color:#487421}
+.diary-detail .button.primary {width:100%}
+.diary-loot {list-style:none;display:flex;width:100%;gap:.44em;padding:0}
+.diary-loot li {flex:1;display:grid;justify-items:center;align-content:center;padding:.5em .15em;border-radius:.7em;background:#f9eac7;font-size:.9em}
+.diary-loot .journal-object {width:3em;height:3em}
+.ledger-dialog .journal-paper {display:flex;flex-direction:column}
+.ledger-dialog .journal-empty {height:auto}
+.ledger-filters {display:flex;gap:.58em;flex:none;padding:.85em 1em;border-bottom:.08em solid #eac98c;background:#fff2cd}
+.ledger-filters button {flex:1;display:flex;align-items:center;justify-content:center;gap:.45em;min-height:2.7em;background:#fffaf0;border:.12em solid #dcb274;border-radius:.78em;color:#7a4d20;box-shadow:0 .14em #d0a366}
+.ledger-filters button[aria-pressed=true] {background:linear-gradient(#fff5aa,#ffcf4d);border-color:#c68b27;box-shadow:inset 0 0 0 .13em #fff6bc,0 .2em #b47922;color:#58320d}
+.ledger-dialog b[data-flow=income] {color:#437719}
+.ledger-dialog b[data-flow=expense] {color:#79512c}
+.ledger-dialog footer small {line-height:1.45}
+.ledger-list {padding:0 1.1em .62em;flex:1}
+.ledger-entry {border-bottom:.09em dashed #dfbf87;border-radius:.35em;overflow-anchor:none}
+.ledger-entry button {width:100%;display:grid;grid-template-columns:auto 1fr auto 1em;align-items:center;min-height:3.9em;text-align:left;padding:.3em .42em;gap:.7em;overflow-wrap:anywhere}
+.ledger-entry .journal-object {width:3em;height:3em}
+.ledger-entry button>b {font-size:1.22em;white-space:nowrap}
+.ledger-entry [aria-expanded=true] {background:#fff0c0}
+.ledger-entry [aria-expanded=true] i {transform:rotate(90deg);justify-self:center;line-height:.6}
+.ledger-equation {display:none;font-size:.95em;color:#804f20;justify-content:space-between;padding:.65em 1em;gap:.5em;background:#fff7dc;border-radius:0 0 .7em .7em}
+.ledger-entry [aria-expanded=true]+.ledger-equation {display:flex}
+.ledger-dialog footer {flex:none;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:.66em 1.2em .82em;gap:.7em;border-top:.09em solid #e0bb76;background:#fff2d2}
+.ledger-dialog footer .button {min-width:27%}
+@media(hover:hover) {
+  .journal-dialog :is(.diary-record[aria-pressed=false],.ledger-entry button):hover {background:#ffedb9}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .diary-photo {animation:journal-photo .26s ease-out}
+  .ledger-entry [aria-expanded=true]+.ledger-equation {animation:journal-ink .16s ease-out}
+  @keyframes journal-photo {from{opacity:.36;transform:rotate(-1.6deg) translateY(.35em)}}
+  @keyframes journal-ink {from{opacity:.3;transform:translateY(-.16em)}}
+}
+@media(max-width:850px) {
+  .journal-head {gap:.68em}
+  .diary-record .journal-object {width:2.9em;height:2.9em}
+  .diary-detail {padding-inline:1.35em .9em}
+  .diary-detail-content {gap:.55em}
+  .diary-detail-content header h3 {font-size:1.28em}
+  .diary-list {padding-inline:.24em}
+}
+@media(max-width:640px) {
+  .journal-head {gap:.75em;padding:0;font-size:.93em}
+  .journal-head span:not(.ledger-balance) .game-icon,.journal-head span i {display:none}
+  .journal-head b {font-size:1.32em}
+  #modal #dialog.journal-dialog .journal-switch {padding:.28em .54em;gap:.28em}
+  .diary-layout {display:block}
+  .diary-layout::before,.journal-rings,.diary-layout[data-entry-open=false] .diary-detail,
+  .diary-layout[data-entry-open=true] .diary-list {display:none}
+  .diary-layout :is(.diary-list,.diary-detail) {margin:0;padding:0 .75em .85em;height:100%}
+  .journal-dialog .diary-back {display:flex;align-items:center;gap:.45em;color:#834618;align-self:flex-start;min-height:3.18em}
+  .diary-record .journal-object {width:3.68em;height:3.68em}
+  .diary-detail-content {gap:.7em;padding-top:.65em}
+  .diary-detail-content header h3 {font-size:1.38em}
+  .diary-detail-content .diary-photo {max-height:16em}
+  .ledger-filters {padding:.69em .53em .82em;gap:.43em}
+  .ledger-filters button {padding:.18em;font-size:.95em;min-height:3.35em}
+  .ledger-list {padding:0 .55em .6em}
+  .ledger-entry button {gap:.48em;min-height:4.15em;padding:.23em .16em}
+  .ledger-entry .journal-object {width:2.52em;height:2.52em}
+  .ledger-equation {padding:.6em .5em}
+  .ledger-dialog footer {padding:.63em .7em .86em;gap:.35em}
+}
+@media(max-width:390px) {
+  .journal-head {gap:.52em;font-size:.87em}
+  .journal-switch .game-icon {display:none}
+  .ledger-dialog footer {font-size:.91em}
+  .diary-layout .diary-detail {padding-inline:.62em}
+}
+@media(max-height:520px) and (min-width:641px) {
+  #modal #dialog.journal-dialog .dialog-body {gap:.5em}
+  .journal-head {font-size:.91em}
+  .diary-layout {grid-template-columns:35% 65%}
+  .diary-layout::before,.journal-rings {left:35%}
+  .diary-detail {padding:.52em .75em .6em 1.26em}
+  .diary-detail-content {display:grid;grid-template-columns:42% minmax(0,1fr);grid-template-rows:1fr auto auto;gap:.32em .72em;font-size:.88em}
+  .diary-photo {grid-row:1/4;width:100%;height:75%;min-height:8em}
+  .diary-photo .diary-facts {font-size:.93em;padding-inline:.3em}
+  .diary-detail-content header h3 {font-size:1.15em}
+  .diary-detail-content header p {line-height:1.32}
+  .diary-detail-content header,.diary-facts,.diary-loot,.diary-detail-content .button {grid-column:2}
+  .diary-loot .journal-object {width:2em;height:2em}
+  .diary-record .journal-object {width:2.6em;height:2.6em}
+  .journal-dialog .diary-record {font-size:.9em;padding:.25em;gap:.35em}
+  .ledger-filters,.ledger-dialog footer {padding-block:.35em .55em}
+}

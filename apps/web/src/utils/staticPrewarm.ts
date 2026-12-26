@@ -149,7 +149,13 @@ export function createStaticPrewarmScheduler(options: {
   let nativeUnmetered: boolean | undefined;
   let timer: number | undefined,
     timerAt = Infinity;
-  type Transfer = { controller: AbortController; abortReason?: PauseReason; received: number; bytes: number };
+  type Transfer = {
+    controller: AbortController;
+    abortReason?: PauseReason;
+    received: number;
+    bytes: number;
+    finishHandoff?: () => void;
+  };
   const transfers = new Map<string, Transfer>();
   let poolHeld = false,
     releasePool: (() => void) | undefined;
@@ -186,6 +192,10 @@ export function createStaticPrewarmScheduler(options: {
   }
   function pause(reason: PauseReason, onlyUrl?: string) {
     for (const [url, transfer] of transfers) {
+      // A matching image is now a foreground dependency. Keep its single
+      // response reader and origin lock until the HTTP cache write finishes.
+      if (transfer.finishHandoff && reason !== 'disposed' && !pageSuspended &&
+          document.visibilityState === 'visible' && navigator.onLine !== false && mode() === 'full') continue;
       if ((!onlyUrl || onlyUrl === url) && !transfer.controller.signal.aborted) {
         transfer.abortReason = reason;
         aborts[reason]++;
@@ -467,6 +477,7 @@ export function createStaticPrewarmScheduler(options: {
       request.abort();
     } finally {
       clearTimeout(timeout);
+      transfer.finishHandoff?.();
       if (headersAt !== undefined) transferTiming.bodyReadMs += performance.now() - headersAt;
       if (transfers.get(item.url) === transfer) transfers.delete(item.url);
       queue();
@@ -557,6 +568,27 @@ export function createStaticPrewarmScheduler(options: {
     timing(reason());
   }
   return {
+    handoffImages(group: string) {
+      const pending = new Map<string, Promise<void>>();
+      const cancel = new Set<AbortController>();
+      if (manifest && allowed() && mode() === 'full') {
+        for (const path of urls({ groups: [group], priority: 0 })) {
+          const active = transfers.get(path);
+          if (!active || active.finishHandoff || active.controller.signal.aborted ||
+              !/^\/manor\/.+-r\d+(?:-\d+)?\.(?:webp|png|svg)$/.test(path)) continue;
+          const key = new URL(path, location.origin).href;
+          cancel.add(active.controller);
+          pending.set(key, new Promise<void>(resolve => {
+            active.finishHandoff = () => {
+              cancel.delete(active.controller);
+              pending.delete(key);
+              resolve();
+            };
+          }));
+        }
+      }
+      return { pending, cancel: () => cancel.forEach(controller => controller.abort()) };
+    },
     submit(selection: PrewarmSelection) {
       const scope = {};
       scopes.set(scope, selection);
@@ -672,6 +704,9 @@ export function scheduleStaticPrewarm(selection: PrewarmSelection) {
   if (!entryUrl || !import.meta.env.PROD || (window as any).__PRERENDER__ || navigator.webdriver) return () => {};
   scheduler ||= createStaticPrewarmScheduler({ entryUrl, mobile: isConstrainedPrewarmDevice });
   return scheduler.submit(selection);
+}
+export function handoffPrewarmImages(group: string) {
+  return scheduler?.handoffImages(group);
 }
 export function disposeStaticPrewarm() {
   scheduler?.dispose();

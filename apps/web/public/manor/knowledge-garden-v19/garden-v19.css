@@ -1009,7 +1009,7 @@ html.kbd-nav .dock-btn:focus-visible .dock-disc {
   background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--q) 38%, transparent) 0 10deg, transparent 10deg 24deg);
   mask: radial-gradient(circle, #000 20%, transparent 68%);
   -webkit-mask: radial-gradient(circle, #000 20%, transparent 68%);
-  animation: rays-spin 14s linear infinite;
+  animation: rays-spin 1s ease-out;
   opacity: 0.85;
 }
 .catch-reveal.common .reveal-rays {
@@ -1017,31 +1017,8 @@ html.kbd-nav .dock-btn:focus-visible .dock-disc {
 }
 @keyframes rays-spin {
   to {
-    transform: rotate(360deg);
+    transform: rotate(24deg);
   }
-}
-.reveal-card {
-  --manor-dialog-base-width: 340;
-  --manor-dialog-base-height: 435;
-  --manor-dialog-mobile-width: 340;
-  --manor-dialog-mobile-height: 450;
-  position: relative;
-  display: grid;
-  justify-items: center;
-  align-content: safe center;
-  grid-template-columns: minmax(0, 1fr);
-  gap: calc(6px * var(--d));
-  overflow: auto;
-  padding: calc(22px * var(--d)) calc(20px * var(--d)) calc(16px * var(--d));
-  border-radius: calc(24px * var(--d));
-  text-align: center;
-  border: 2px solid var(--q);
-  background: linear-gradient(180deg, var(--q-soft), #fffef6);
-  box-shadow:
-    0 0 0 6px color-mix(in srgb, var(--q) 22%, transparent),
-    0 24px 60px #0b1f1a66;
-  color: #24452f;
-  animation: card-pop 0.5s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 @keyframes card-pop {
   from {
@@ -1049,54 +1026,6 @@ html.kbd-nav .dock-btn:focus-visible .dock-disc {
     opacity: 0;
   }
 }
-.reveal-stamp {
-  position: absolute;
-  top: calc(8px * var(--d));
-  right: calc(12px * var(--d));
-  padding: calc(3px * var(--d)) calc(12px * var(--d));
-  border-radius: calc(14px * var(--d));
-  background: #d9533b;
-  color: #fff;
-  font-size: calc(12px * var(--d));
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  rotate: 6deg;
-  box-shadow: 0 4px 10px #d9533b55;
-}
-.reveal-fish {
-  display: grid; place-items: center;
-  width: 100%; min-width: 0;
-  height: calc(140px * var(--d));
-}
-.reveal-fish > svg, .reveal-fish > img {
-  display: block; width: 100%; height: 100%; min-width: 0; min-height: 0;
-  object-fit: contain;
-}
-.reveal-fish > img { max-width: calc(150px * var(--d)); }
-.reveal-quality {
-  padding: calc(2px * var(--d)) calc(10px * var(--d));
-  border-radius: calc(12px * var(--d));
-  background: var(--q);
-  color: #fff;
-  font-size: calc(12px * var(--d));
-  font-weight: 700;
-}
-.reveal-card h3 {
-  margin: calc(4px * var(--d)) 0 0;
-  font-family: "Songti SC", "STSong", serif;
-  font-size: calc(22px * var(--d));
-}
-.reveal-card p {
-  margin: 0;
-  color: #5a7660;
-  font-size: calc(13px * var(--d));
-}
-.reveal-card small {
-  margin-top: 8px;
-  color: #8a9a86;
-  font-size: 11px;
-}
-
 /* 升阶段横幅 */
 .stage-banner {
   position: absolute;
@@ -1477,37 +1406,6 @@ html.kbd-nav .dock-btn:focus-visible .dock-disc {
 .catch-reveal {
   cursor: default;
 }
-.reveal-actions {
-  display: grid;
-  gap: calc(8px * var(--d));
-  width: 100%;
-  margin-top: calc(12px * var(--d));
-}
-.reveal-btn {
-  min-height: calc(38px * var(--d));
-  border-radius: calc(12px * var(--d));
-  border: 1px solid #d8e2cc;
-  background: #ffffffd9;
-  color: #2f5139;
-  font-size: calc(14px * var(--d));
-  font-weight: 600;
-  cursor: pointer;
-}
-.reveal-btn:hover {
-  background: #fff;
-}
-.reveal-btn.primary {
-  border-color: transparent;
-  background: var(--q);
-  color: #fff;
-}
-.reveal-btn.primary:hover {
-  filter: brightness(1.05);
-}
-.reveal-card small {
-  display: none;
-}
-
 /* 蝴蝶：位置与朝向由脚本控制 */
 .butterfly {
   left: 0;
@@ -2089,50 +1987,10 @@ html:not(.kbd-nav) .catch-reveal :focus-visible {
 #app .garden-play .scene-pond[data-phase="bite"] .line-and-float {
   opacity: 1;
 }
-#app .garden-play .scene-pond[data-phase="bite"] .rod-body {
-  animation: rodTwitch 0.9s ease-in-out both;
-}
-#app .garden-play .scene-pond[data-phase="bite"] .bobber {
-  transform-box: fill-box;
-  transform-origin: 50% 0;
-  animation: bobberDunk 0.9s cubic-bezier(0.3, 0, 0.3, 1) both;
-}
-#app .garden-play .scene-pond[data-phase="bite"] .fishing-line {
-  animation: lineTaut 0.9s ease-in-out both;
-}
-@keyframes rodTwitch {
-  0% { rotate: 0deg; }
-  12% { rotate: -5.5deg; }
-  24% { rotate: -1deg; }
-  38% { rotate: -6.5deg; }
-  52% { rotate: -1.5deg; }
-  66% { rotate: -4.5deg; }
-  100% { rotate: -2deg; }
-}
-@keyframes bobberDunk {
-  0% { transform: translateY(0); opacity: 1; }
-  14% { transform: translateY(22px) scaleY(0.55); opacity: 0.35; }
-  30% { transform: translateY(8px); opacity: 0.9; }
-  44% { transform: translateY(26px) scaleY(0.4); opacity: 0.25; }
-  62% { transform: translateY(12px); opacity: 0.8; }
-  100% { transform: translateY(24px) scaleY(0.5); opacity: 0.3; }
-}
-@keyframes lineTaut {
-  0%, 100% { stroke-width: 2.4; }
-  14%, 44% { stroke-width: 3.4; }
-}
 #app .garden-play .pond-hint,
 .fx-bite {
   display: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
-  #app .garden-play .scene-pond[data-phase="bite"] .rod-body,
-  #app .garden-play .scene-pond[data-phase="bite"] .bobber,
-  #app .garden-play .scene-pond[data-phase="bite"] .fishing-line {
-    animation: none;
-  }
-}
-
 /* ===== 第 12 版 ===== */
 /* 轻笺顶栏：搜索左边的知识花园入口 */
 .app-bar .nav-actions {
@@ -2602,139 +2460,6 @@ html.garden-immersive.light-note-mobile-rendering #app .garden-play .garden-scen
 @keyframes veilIn {
   from { opacity: 0; }
 }
-.guide-card {
-  --manor-dialog-base-width: 420;
-  --manor-dialog-base-height: 410;
-  --manor-dialog-mobile-height: 440;
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  min-height: min(calc(296px * var(--d)), var(--manor-dialog-available-height));
-  padding: calc(34px * var(--d)) calc(26px * var(--d)) calc(24px * var(--d));
-  border: calc(4px * var(--d)) solid var(--g-frame);
-  border-radius: calc(26px * var(--d));
-  background: linear-gradient(180deg, var(--g-panel-1), var(--g-panel-2));
-  color: var(--g-ink);
-  text-align: center;
-  box-shadow:
-    inset 0 0 0 2px #fff8e6a0,
-    0 calc(8px * var(--d)) 0 var(--g-frame-dark),
-    0 30px 80px #0b1d1460;
-  animation: guideIn 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-}
-.guide-card-content {
-  align-self: stretch;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.guide-card > .guide-cta { flex: none; }
-@keyframes guideIn {
-  from { opacity: 0; transform: translateY(18px) scale(0.92); }
-}
-.guide-card h2 {
-  position: absolute;
-  left: 50%;
-  top: calc(-22px * var(--d));
-  translate: -50% 0;
-  margin: 0;
-  padding: calc(8px * var(--d)) calc(28px * var(--d));
-  border-radius: calc(12px * var(--d));
-  background: linear-gradient(180deg, #86c56a, var(--g-ribbon));
-  color: #fff;
-  font-size: calc(19px * var(--d));
-  white-space: nowrap;
-  text-shadow: 0 1px 0 #2e5a2299;
-  box-shadow: inset 0 2px 0 #ffffff55, 0 calc(4px * var(--d)) 0 var(--g-ribbon-dark);
-}
-.guide-card p {
-  margin: calc(6px * var(--d)) 0 calc(14px * var(--d));
-  color: var(--g-muted);
-  font-size: var(--font);
-  line-height: 1.75;
-}
-.guide-card p strong {
-  color: var(--g-ink);
-}
-.welcome-gift-art {
-  position:relative;width:calc(174px * var(--d));height:calc(132px * var(--d));
-  margin:calc(8px * var(--d)) auto calc(6px * var(--d));
-}
-.welcome-gift-art .gift-crate {position:absolute;left:calc(25px * var(--d));bottom:0;width:calc(118px * var(--d));height:calc(118px * var(--d));}
-.welcome-gift-art .gift-water {position:absolute;left:0;bottom:calc(2px * var(--d));width:calc(78px * var(--d));height:calc(78px * var(--d));rotate:-10deg;filter:drop-shadow(0 calc(3px * var(--d)) calc(2px * var(--d)) #6d421737);}
-.welcome-gift-art .gift-water .game-sprite {display:block;width:100%;height:100%;}
-.welcome-gift-art .gift-seeds {position:absolute;right:0;bottom:0;width:calc(72px * var(--d));height:calc(88px * var(--d));rotate:10deg;filter:drop-shadow(0 calc(3px * var(--d)) calc(2px * var(--d)) #6d421737);}
-.welcome-gift-art .gift-seeds img {display:block;width:100%;height:100%;object-fit:contain;}
-.guide-gift {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: calc(16px * var(--d));
-  padding: calc(4px * var(--d)) calc(14px * var(--d)) calc(4px * var(--d)) calc(6px * var(--d));
-  border: 2px dashed var(--g-well-line);
-  border-radius: 999px;
-  background: var(--g-well);
-  font-weight: 800;
-  font-size: var(--small);
-}
-.guide-gift .game-sprite {
-  width: calc(28px * var(--d));
-  height: calc(28px * var(--d));
-}
-.guide-cta {
-  display: block;
-  width: 100%;
-  min-height: calc(var(--control) * 1.25);
-  border: 2px solid #4b8f39;
-  border-radius: calc(16px * var(--d));
-  background: linear-gradient(180deg, #92d26c, #58a443);
-  color: #fff;
-  font-size: calc(17px * var(--d));
-  font-weight: 800;
-  text-shadow: 0 1px 0 #2e6a2488;
-  box-shadow: 0 4px 0 #3a7a2c, 0 10px 20px #1b382033;
-  cursor: pointer;
-}
-.guide-cta:active {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 #3a7a2c;
-}
-.guide-steps {
-  list-style: none;
-  margin: calc(8px * var(--d)) 0 calc(18px * var(--d));
-  padding: 0;
-  display: grid;
-  gap: calc(8px * var(--d));
-  text-align: left;
-}
-.guide-steps li {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--d));
-  padding: calc(8px * var(--d)) calc(12px * var(--d));
-  border: 2px solid var(--g-well-line);
-  border-radius: 14px;
-  background: var(--g-tile);
-  color: var(--g-muted);
-  font-size: var(--small);
-  line-height: 1.5;
-}
-.guide-steps li > .game-sprite,
-.guide-steps li > svg {
-  width: calc(34px * var(--d));
-  height: calc(34px * var(--d));
-  flex: none;
-}
-.guide-steps b {
-  display: block;
-  color: var(--g-ink);
-  font-size: var(--font);
-}
 html:not(.kbd-nav) #gardenGuide :focus-visible {
   outline: none;
 }
@@ -2773,194 +2498,6 @@ html:not(.kbd-nav) #gardenGuide :focus-visible {
   right: 2%;
 }
 
-/* 养鱼舱：内容区只分配可用高度，桌面左右栏分别承接滚动。 */
-#modal .farm-dialog > .dialog-body {
-  display: flex;
-  overflow: hidden;
-}
-#modal .farm-board {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--space);
-  align-items: stretch;
-}
-#modal .tank-panel {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: calc(12px * var(--d));
-  border: 2px solid var(--g-well-line);
-  border-radius: calc(18px * var(--d));
-  background: var(--g-well);
-  box-shadow: inset 0 2px 8px #a07a3a22;
-}
-#modal .stored-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-#modal .stored-panel > .panel-head {
-  flex: none;
-}
-#modal .stored-scroll {
-  position: relative;
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  margin: 0 calc(-4px * var(--d));
-  padding: 0 calc(4px * var(--d)) calc(4px * var(--d));
-}
-#modal .panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: calc(8px * var(--d));
-}
-#modal .panel-head h3 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--g-ink);
-  font-size: var(--font);
-}
-#modal .panel-head h3::before {
-  content: "";
-  width: calc(10px * var(--d));
-  height: calc(10px * var(--d));
-  border-radius: 50% 0;
-  background: #6fb24f;
-  transform: rotate(-45deg);
-}
-#modal .panel-head h3 b {
-  color: var(--g-muted);
-  font-weight: 700;
-  font-size: var(--small);
-}
-#modal .panel-head > span {
-  color: var(--g-muted);
-  font-size: var(--small);
-}
-#modal .show-head {
-  margin-top: calc(12px * var(--d));
-}
-#modal .collect-btn {
-  width: 100%;
-  margin-top: calc(10px * var(--d));
-}
-#modal .fish-tabs.mini button {
-  padding: 2px 10px;
-  font-size: calc(11.5px * var(--d));
-}
-#modal .tile-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(8px * var(--d));
-}
-#modal .tank-tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  padding: calc(6px * var(--d)) calc(6px * var(--d)) calc(7px * var(--d));
-  border: 2px solid var(--g-well-line);
-  border-radius: calc(14px * var(--d));
-  background: var(--g-tile);
-  box-shadow: 0 2px 0 var(--g-well-line);
-  color: var(--g-ink);
-  text-align: center;
-}
-#modal .tank-tile.rare {
-  border-color: #8fc0e8;
-}
-#modal .tank-tile.precious {
-  border-color: #c3a2e6;
-}
-#modal .tank-tile.legend {
-  border-color: #e7be5a;
-  box-shadow: 0 2px 0 #c9982f, 0 0 0 3px #ffe9a644;
-}
-#modal .tank-tile .tile-art {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-}
-#modal .tank-tile .tile-art .fish-art {
-  width: 100%;
-  height: 100%;
-  border-radius: calc(10px * var(--d));
-  background: radial-gradient(ellipse 60% 70% at 50% 45%, #a8dde3 0%, #d3eff0 55%, #ecf8f6 85%, transparent 100%);
-}
-[data-theme="dark"] #modal .tank-tile .tile-art .fish-art {
-  background: radial-gradient(ellipse 60% 70% at 50% 45%, #2f6f78 0%, #1f4c55 55%, #183c44 85%, transparent 100%);
-}
-#modal .tile-name {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  max-width: 100%;
-  margin-top: 3px;
-  font-weight: 800;
-  font-size: var(--small);
-}
-#modal .tile-name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.q-dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: #b9b09a;
-}
-.q-dot.rare {
-  background: #4f9be0;
-}
-.q-dot.precious {
-  background: #9a66d6;
-}
-.q-dot.legend {
-  background: #e5a91e;
-  box-shadow: 0 0 0 2px #ffe7a2;
-}
-#modal .tile-status {
-  margin-top: 1px;
-  color: var(--g-muted);
-  font-size: calc(11px * var(--d));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-#modal .tile-status.ready {
-  color: #3f8a3a;
-  font-weight: 800;
-}
-#modal .tile-progress {
-  width: 86%;
-  height: 4px;
-  margin-top: 4px;
-  border-radius: 99px;
-  background: var(--g-well);
-  overflow: hidden;
-}
-#modal .tile-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #8fd16a, #4f9a46);
-}
 #modal .tile-actions {
   display: flex;
   justify-content: center;
@@ -3012,39 +2549,6 @@ html:not(.kbd-nav) #gardenGuide :focus-visible {
   width: 11px;
   height: 11px;
 }
-#modal .tank-tile.empty {
-  justify-content: center;
-  gap: 4px;
-  min-height: calc(118px * var(--d));
-  border-style: dashed;
-  background: transparent;
-  box-shadow: none;
-  color: var(--g-muted);
-  cursor: pointer;
-}
-#modal .tank-tile.empty:hover,
-#modal .tank-tile.pick:hover {
-  border-color: #8fc26a;
-  background: var(--g-tile);
-}
-#modal .tank-tile.pick {
-  cursor: pointer;
-}
-#modal .tile-plus {
-  display: grid;
-  place-items: center;
-  width: calc(34px * var(--d));
-  height: calc(34px * var(--d));
-  border-radius: 50%;
-  border: 2px dashed var(--g-frame);
-  color: var(--g-frame-dark);
-  font-size: 18px;
-  font-weight: 800;
-}
-#modal .tile-empty-text {
-  font-size: calc(11.5px * var(--d));
-  font-weight: 700;
-}
 .atlas-progress {
   display: flex;
   align-items: center;
@@ -3072,95 +2576,6 @@ html:not(.kbd-nav) #gardenGuide :focus-visible {
 #modal .fish-tabs {
   margin-bottom: calc(10px * var(--d));
 }
-/* 手机：上下排，格子两列 */
-.light-note-mobile-rendering #modal .farm-dialog > .dialog-body {
-  display: block;
-  overflow: auto;
-}
-.light-note-mobile-rendering #modal .farm-board {
-  grid-template-columns: 1fr;
-  grid-template-rows: auto;
-}
-.light-note-mobile-rendering #modal .tank-panel {
-  overflow: visible;
-}
-.light-note-mobile-rendering #modal .stored-scroll {
-  flex: none;
-  overflow: visible;
-}
-.light-note-mobile-rendering #modal .tile-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-/* 压缩格子高度：桌面 760px 高的屏幕也能一眼看到观赏位 */
-#modal .tank-tile .tile-art {
-  aspect-ratio: 2.3 / 1;
-}
-#modal .tank-tile.empty {
-  min-height: 0;
-  height: 100%;
-}
-#modal .tile-grid {
-  align-items: stretch;
-}
-#modal .tank-panel .tile-grid .tank-tile.empty {
-  min-height: calc(112px * var(--d));
-}
-.collect-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: calc(28px * var(--d));
-  padding: 0 10px 0 4px;
-  border: 1.5px solid #a8cf86;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #ebf7da, #d3ecb7);
-  color: #3f6f2c;
-  font-weight: 800;
-  font-size: var(--small);
-  box-shadow: 0 2px 0 #8db96a;
-  cursor: pointer;
-}
-.collect-chip .game-sprite {
-  width: calc(24px * var(--d));
-  height: calc(24px * var(--d));
-}
-.collect-chip:disabled {
-  opacity: 0.6;
-  cursor: default;
-  box-shadow: none;
-}
-[data-theme="dark"] .collect-chip {
-  background: linear-gradient(180deg, #34552f, #284426);
-  border-color: #4e7a3f;
-  color: #cfeab8;
-  box-shadow: 0 2px 0 #1d3419;
-}
-#modal .farm-dialog > .dialog-head {
-  padding-bottom: calc(6px * var(--d));
-}
-#modal .tank-tile .tile-art {
-  aspect-ratio: auto;
-  height: calc(66px * var(--d));
-  overflow: hidden;
-}
-#modal .tank-tile .tile-art .fish-art {
-  display: block;
-}
-#modal .tank-panel .tile-grid .tank-tile.empty {
-  min-height: calc(118px * var(--d));
-}
-/* 手机：空位压成一行矮条，观赏位不被挤出首屏 */
-.light-note-mobile-rendering #modal .tank-panel .tile-grid .tank-tile.empty {
-  flex-direction: row;
-  gap: 8px;
-  min-height: calc(54px * var(--d));
-}
-.light-note-mobile-rendering #modal .tank-tile.empty .tile-plus {
-  width: calc(28px * var(--d));
-  height: calc(28px * var(--d));
-  font-size: 15px;
-}
-
 /* ===== 第 15 版 ===== */
 /* 底部操作坞：钓鱼与其他按钮同尺寸、同形状，只用浅蓝底色和免费次数提示区分 */
 .dock-btn.primary {
@@ -3337,4 +2752,17 @@ html.kbd-nav .dock-btn.primary:focus-visible .dock-disc {
 }
 @media (prefers-reduced-motion: reduce) {
   .tank-splash { display: none; }
+}
+
+.fx-layer {overflow:hidden}
+.fx-layer.fx-panel {position:absolute;z-index:800}
+.fly-item > b {position:absolute;right:-.55em;bottom:0;width:auto;height:auto;border-radius:1em;padding:.04em .34em;color:#fff7cf;background:#72431c;font-size:.89em;font-weight:800}
+.sow-packet {width:clamp(2.4em,6vw,4.4em);height:clamp(2.4em,6vw,4.4em)}
+.sow-grain {position:absolute;width:.54em;height:.66em;border-radius:70% 33%;background:radial-gradient(at 27% 24%,#fff4ba,#d69039 55%,#8b431f);box-shadow:0 0 .15em #ffe8a8}
+/* 逻辑关闭仍同步生效；支持离散过渡时让面板退回入口，不复制大图或列表。 */
+@media (prefers-reduced-motion:no-preference) {
+  #modal.modal-backdrop {transition:opacity .18s,display .18s allow-discrete}
+  #modal.modal-backdrop[hidden] {opacity:0;pointer-events:none}
+  #modal .dialog {transition:scale .18s ease-in;transform-origin:var(--fold-origin,center)}
+  #modal[hidden] .dialog {scale:.68;pointer-events:none}
 }

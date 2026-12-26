@@ -148,6 +148,9 @@ try {
   }
   await (await import('../util/services/knowledgeManorSchema.js')).migrateKnowledgeManorSchema(pool);
   await (await import('../util/services/knowledgeManorAdminSchema.js')).migrateKnowledgeManorAdminSchema(pool);
+  const { runManorV8 } = await import('./manorV8Transaction.js');
+  const manor = await runManorV8(pool, { bootstrap: true });
+  console.log('[manor-v8] 本地升级', manor.applied, '份，补水', manor.water, '滴');
   await (await import('../util/huaweiPushDeliverySchema.js')).ensureHuaweiPushDeliverySchema(pool);
   await (await import('../util/publicResources/schema.js')).migratePublicResourceSchema(pool);
   await (await import('../util/bookmarkIconRuntimeCheck.js')).assertBookmarkIconWorkerRuntime();
