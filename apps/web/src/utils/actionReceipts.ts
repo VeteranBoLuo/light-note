@@ -15,18 +15,21 @@ export function bookmarkImportReceipt(
   organize: () => void,
 ): Receipt {
   const created = Number(data.createdBookmarks || 0);
+  const updated = Number(data.updatedBookmarks || 0);
   const skipped = Number(data.skippedInvalidUrls || 0);
   return {
-    text: t('common.importCounts', { created, updated: data.updatedBookmarks || 0 }),
+    text: t('common.importCounts', { created, updated }),
     hint: skipped ? t('common.importSkipped', { count: skipped }) : undefined,
     details: t('common.importStats', {
       parsed: data.parsedTotal || 0,
       tags: data.createdTags || 0,
       links: data.boundRelations || 0,
     }),
-    tone: skipped ? 'warning' : 'success',
-    // 有新书签时给出整理入口，保留到用户处理或关闭。
-    ...(created ? { action: { label: t('bookmarkMg.organize'), run: organize }, persistent: true } : {}),
+    // 一条都没导进去才警告；只是跳过几个无效地址，仍算导入成功。
+    tone: skipped && !created && !updated ? 'warning' : 'success',
+    // 有新书签要整理，或有跳过的地址要核对时，保留到用户处理或关闭。
+    persistent: Boolean(created || skipped),
+    ...(created ? { action: { label: t('bookmarkMg.organize'), run: organize } } : {}),
   };
 }
 

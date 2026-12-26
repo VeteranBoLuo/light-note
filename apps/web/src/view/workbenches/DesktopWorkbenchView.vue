@@ -205,7 +205,7 @@
             :todos="smartTodos"
             :placeholders="firstLoad ? shape.todos : 0"
             :read-only="growthReadOnly"
-            @refresh="refreshTodayActions"
+            @refresh="refreshAfterWrite()"
           />
           <DailyReviewCard desk compact :read-only="growthReadOnly" />
         </aside>
@@ -385,7 +385,8 @@
   const cloud = cloudSpaceStore();
   const inbox = inboxStore();
   const organizer = organizeStore();
-  const { growth, dashboard, growthTasks, loadDashboard, loadGrowthTasks, loadClaimable, load } = useGrowth();
+  const { growth, dashboard, growthTasks, loadDashboard, loadGrowthTasks, loadClaimable, refreshProgress, load } =
+    useGrowth();
   const growthReadOnly = computed(() => Boolean(user.adminContext));
   const { loadDailyReview } = useDailyReview();
   const dailyBriefCardRef = ref<InstanceType<typeof DailyBriefCard> | null>(null);
@@ -891,6 +892,8 @@
     try {
       await Promise.allSettled([
         fetchWorkbenchSummary(),
+        // 从别的页面存完再回来时，成长卡手里还是旧缓存。
+        load(true),
         loadDashboard(),
         loadGrowthTasks(true),
         refreshDailyReview(),
@@ -911,24 +914,24 @@
 
   async function refreshWorkbench() {
     if (initRunning.value) return;
-    await Promise.all([init(true), dailyBriefCardRef.value?.refresh()]);
+    await Promise.all([init(true), loadClaimable(), dailyBriefCardRef.value?.refresh()]);
+  }
+
+  // 保存返回时，经验和首次任务还在服务端另行发放。排在摘要之后取，才不会取到发放前的数值。
+  function refreshAfterWrite(options?: { silent?: boolean }) {
+    return Promise.allSettled([
+      fetchWorkbenchSummary(options).finally(refreshProgress),
+      dailyBriefCardRef.value?.refresh(),
+    ]);
   }
 
   watch(
     () => inbox.captureRevision,
     () => {
       if (inbox.lastCapturedType !== 'todo') activeContinueTab.value = 'updated';
-      void Promise.allSettled([
-        fetchWorkbenchSummary({ silent: true }),
-        organizer.loadSummary({ silent: true }),
-        dailyBriefCardRef.value?.refresh(),
-      ]);
+      void Promise.allSettled([refreshAfterWrite({ silent: true }), organizer.loadSummary({ silent: true })]);
     },
   );
-
-  async function refreshTodayActions() {
-    await Promise.allSettled([fetchWorkbenchSummary(), dailyBriefCardRef.value?.refresh()]);
-  }
 
   useDeskChanges(user, (desk) => {
     guideDismissed.value = Boolean(desk.guideDismissed);
@@ -983,10 +986,7 @@
     refresh: async () => {
       await Promise.all([
         fetchWorkbenchSummary({ silent: true }),
-        load(true),
-        loadClaimable(),
-        loadDashboard(),
-        loadGrowthTasks(true),
+        refreshProgress(),
         refreshDailyReview(),
         organizer.loadSummary({ silent: true }),
       ]);

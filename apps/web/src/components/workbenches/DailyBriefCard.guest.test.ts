@@ -362,6 +362,33 @@ describe('正式简报的重点与安静状态', () => {
     expect(mocks.push).toHaveBeenCalledTimes(1);
   });
 
+  it('没有重点时，资料变了先说正在更新，写好后换成新内容', async () => {
+    const quiet = { ...focusedBrief, headline: '今天暂无新增资源，也没有需要特别关注的事项。', insights: [] };
+    const changed = formalState(quiet);
+    Object.assign(changed.data, { stale: true, staleFactIds: ['bookmark_created_today'], shouldGenerate: true });
+    mocks.get.mockResolvedValueOnce(formalState(quiet)).mockResolvedValueOnce(changed);
+    let finish!: (value: unknown) => void;
+    mocks.ensure.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const { host } = mount('zh-CN', true, true, false, true);
+    const text = () => host.querySelector('.desk-brief__text')?.textContent;
+    await vi.waitFor(() => expect(text()).toBe('正在更新'));
+    finish(formalState({ ...quiet, headline: '今天新增 14 条书签' }));
+    await vi.waitFor(() => expect(text()).toBe('今天新增 14 条书签'));
+  });
+
+  it.each([
+    { name: '没有重点', insights: [], staleFactIds: ['note_created_today'], text: '资料已有变化，打开简报查看详情' },
+    { name: '首条重点变了', staleFactIds: ['todo_due_today'], text: '资料已有变化，打开简报查看详情' },
+    { name: '首条重点没变', staleFactIds: ['note_created_today'], text: focusedBrief.insights[0].text },
+  ])('关了自动更新，$name时不拿旧话当现状', async ({ insights = focusedBrief.insights, staleFactIds, text }) => {
+    const response = formalState({ ...focusedBrief, headline: '今天暂无新增资源', insights });
+    Object.assign(response.data, { stale: true, staleFactIds, autoUpdate: false, pauseReason: 'manual' });
+    mocks.get.mockResolvedValue(response);
+    const { host } = mount('zh-CN', true, true, false, true);
+    await vi.waitFor(() => expect(host.querySelector('.desk-brief__text')?.textContent).toBe(text));
+    expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('零新增只显示一次，平静日不出现空详情，compact=%s', async (compact) => {
     const sections = [
       {

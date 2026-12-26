@@ -9,6 +9,7 @@ const eligibleState: CompactScaleSuggestionState = {
   isMobile: false,
   isAdminPreview: false,
   hasFinePointer: true,
+  hasOwnContent: true,
   dismissed: false,
 };
 
@@ -27,6 +28,7 @@ describe('shouldSuggestCompactScale', () => {
     { isMobile: true },
     { isAdminPreview: true },
     { hasFinePointer: false },
+    { hasOwnContent: false },
     { dismissed: true },
   ])('不在不适用场景重复打扰用户：%o', (patch) => {
     expect(shouldSuggestCompactScale({ ...eligibleState, ...patch })).toBe(false);

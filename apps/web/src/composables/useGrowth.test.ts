@@ -197,6 +197,36 @@ describe('useGrowth load', () => {
     expect(store.growthTasks.value).toMatchObject({ claimableCount: 0, claimedCount: 1 });
   });
 
+  it('资料变化后重取经验、待领、今日任务和成长任务，变化前的旧读取不能覆盖', async () => {
+    const claimable = (count: number) => ({
+      status: 200,
+      data: Object.assign(
+        { count },
+        ...['daily', 'growthTasks', 'achievements', 'weekly'].map((key) => ({ [key]: { count: 0, items: [] } })),
+      ),
+    });
+    const tasks = (completed: boolean) => ({
+      status: 200,
+      data: { tasks: [{ taskKey: 'first_note', rewardExp: 30, status: completed ? 'completed' : 'pending', completed, claimable: completed }] },
+    });
+    const old = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>(), deferred<unknown>()];
+    mocks.getMyGrowth.mockReturnValueOnce(old[0].promise).mockResolvedValue({ status: 200, data: growth(2) });
+    mocks.getClaimable.mockReturnValueOnce(old[1].promise).mockResolvedValue(claimable(1));
+    mocks.getDashboard.mockReturnValueOnce(old[2].promise).mockResolvedValue({ status: 200, data: { quests: ['新'] } });
+    mocks.getGrowthTasks.mockReturnValueOnce(old[3].promise).mockResolvedValue(tasks(true));
+    const store = useGrowth();
+    const before = Promise.all([store.load(), store.loadClaimable(), store.loadDashboard(), store.loadGrowthTasks()]);
+    await store.refreshProgress();
+    [{ status: 200, data: growth(1) }, claimable(0), { status: 200, data: { quests: ['旧'] } }, tasks(false)].forEach(
+      (value, index) => old[index].resolve(value),
+    );
+    await before;
+    expect(store.growth.value?.level).toBe(2);
+    expect(store.claimable.value?.count).toBe(1);
+    expect(store.dashboard.value).toEqual({ quests: ['新'] });
+    expect(store.growthTasks.value?.tasks[0].claimable).toBe(true);
+  });
+
   it('任务页与周挑战面板同时加载时合并请求，完成后允许刷新', async () => {
     const pending = deferred<any>();
     mocks.getWeekly.mockReturnValueOnce(pending.promise);

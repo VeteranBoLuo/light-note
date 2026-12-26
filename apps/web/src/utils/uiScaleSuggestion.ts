@@ -22,6 +22,7 @@ export interface CompactScaleSuggestionState {
   isMobile: boolean;
   isAdminPreview: boolean;
   hasFinePointer: boolean;
+  hasOwnContent: boolean;
   dismissed: boolean;
 }
 
@@ -31,6 +32,7 @@ export function isCompactScaleSuggestionRoute(routeName: string): boolean {
 
 /**
  * 中等宽度桌面给出一次紧凑密度建议，保留字号并减少界面留白。
+ * 刚注册、还没存过自己的资料时不提示，不挡第一步要用的入口。
  * 使用 CSS 视口宽度而非物理屏幕尺寸，兼容系统缩放和不同 DPI。
  */
 export function shouldSuggestCompactScale(state: CompactScaleSuggestionState): boolean {
@@ -40,6 +42,7 @@ export function shouldSuggestCompactScale(state: CompactScaleSuggestionState): b
     !state.isMobile &&
     !state.isAdminPreview &&
     state.hasFinePointer &&
+    state.hasOwnContent &&
     !state.dismissed &&
     scale === 'medium' &&
     state.viewportWidth >= COMPACT_SCALE_MIN_WIDTH &&

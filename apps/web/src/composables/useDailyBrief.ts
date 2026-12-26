@@ -81,8 +81,10 @@ export function useDailyBrief(options: {
     confirmedCurrent.value = false;
     clearTimer();
     try {
-      // 首屏先读现有产物；生成中的短轮询不重复编译事实。
-      let next = responseState(await getDailyBrief());
+      // 首屏先读现有产物。手里已有简报时直接核对：没核对过的响应会把已知过期的旧稿说成最新。
+      // 生成中的短轮询，服务端不会重复编译事实。
+      const check = !manual && !passive() && Boolean(state.value?.brief);
+      let next = responseState(await (check ? getDailyBrief({ check }) : getDailyBrief()));
       if (sequence !== generation) return;
       apply(next);
       if (passive()) {
@@ -104,9 +106,11 @@ export function useDailyBrief(options: {
         updating.value = true;
         next = responseState(await refreshDailyBrief());
       } else {
-        next = responseState(await getDailyBrief({ check: true }));
-        if (sequence !== generation) return;
-        apply(next);
+        if (!check) {
+          next = responseState(await getDailyBrief({ check: true }));
+          if (sequence !== generation) return;
+          apply(next);
+        }
         lastCheckAt = Date.now();
         if (next.shouldGenerate && eligible() && visible()) {
           updating.value = true;
@@ -123,7 +127,7 @@ export function useDailyBrief(options: {
       // POST 失败后读取持久化的失败/额度状态，下一次被动检查遵循服务端退避。
       if (updating.value) {
         try {
-          const next = responseState(await getDailyBrief());
+          const next = responseState(await getDailyBrief({ check: true }));
           if (sequence === generation) apply(next);
         } catch {
           /* 保留旧结果与局部错误，不覆盖已知状态。 */

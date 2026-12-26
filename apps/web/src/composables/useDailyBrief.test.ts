@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, h, nextTick, ref, watch } from 'vue';
 import { useDailyBrief } from './useDailyBrief';
 import { getDailyBrief, ensureDailyBrief, refreshDailyBrief, type DailyBriefState } from '@/api/dailyBriefApi';
 
@@ -115,8 +115,25 @@ describe('今日简报前台调度', () => {
     expect(model.state.value?.brief?.headline).toBe('上一版');
     expect(ensure).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(get).toHaveBeenCalledTimes(4);
+    expect(get.mock.calls.slice(2)).toEqual([[{ check: true }]]);
     expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it.each(['自动更新已关闭', '重写失败'])('%s时，已知过期的旧稿不会又被说成最新', async (reason) => {
+    // 服务端只有核对过才知道是否过期，直接读取一律回复未过期。
+    get.mockImplementation(async (options) =>
+      ok({ ...initial(), stale: Boolean(options?.check), shouldGenerate: Boolean(options?.check) && reason === '重写失败' }),
+    );
+    ensure.mockRejectedValue(new Error('offline'));
+    const { model } = mount();
+    await settle();
+    expect(model.state.value?.stale).toBe(true);
+    const changes: unknown[] = [];
+    const stop = watch(() => model.state.value?.stale, (value) => changes.push(value), { flush: 'sync' });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    stop();
+    expect(ensure).toHaveBeenCalledTimes(reason === '重写失败' ? 2 : 0);
+    expect(changes).toEqual([]);
   });
 
   it('写后刷新排在旧检查之后，合并同批请求且不保留已完成事项', async () => {
@@ -136,7 +153,7 @@ describe('今日简报前台调度', () => {
     const pending = [model.refreshAfterChange(), model.refreshAfterChange()];
     resolve(ok(initial()));
     await Promise.all(pending);
-    expect(get).toHaveBeenCalledTimes(4);
+    expect(get.mock.calls.slice(2)).toEqual([[{ check: true }]]);
     expect(model.state.value?.brief?.insights).toEqual([]);
   });
 
@@ -207,7 +224,7 @@ describe('今日简报前台调度', () => {
     const { model } = mount();
     await settle();
     await vi.advanceTimersByTimeAsync(61_000);
-    expect(get).toHaveBeenCalledTimes(4);
+    expect(get.mock.calls.slice(2)).toEqual([[{ check: true }]]);
     expect(ensure).not.toHaveBeenCalled();
     const updateRequest = model.update();
     expect(model.updating.value).toBe(true);

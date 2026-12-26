@@ -716,8 +716,13 @@
     }
     return resolveBriefOrganizeActions(insight, readyBrief.value);
   }
-  const focusAction = computed(() => !readOnly.value && briefInsights.value.length && !insightChanged(briefInsights.value[0]) ? organizeActions(briefInsights.value[0])[0] : undefined);
-  const focusText = computed(() => (briefInsights.value[0] && insightChanged(briefInsights.value[0]) ? t('workbench.desk.changed') : '') || briefInsights.value[0]?.text || displayBrief.value?.headline || statusText.value ||
+  // 没有重点时摘要显示标题，标题说的是今天新增了什么，资料一变就不能再照旧显示。
+  const focusChanged = computed(() => {
+    const focus = briefInsights.value[0];
+    return focus ? insightChanged(focus) : Boolean(displayBrief.value && state.value?.stale);
+  });
+  const focusAction = computed(() => !readOnly.value && briefInsights.value.length && !focusChanged.value ? organizeActions(briefInsights.value[0])[0] : undefined);
+  const focusText = computed(() => (focusChanged.value ? t(briefUpdating.value ? 'workbench.dailyBrief.updatingAction' : 'workbench.desk.changed') : '') || briefInsights.value[0]?.text || displayBrief.value?.headline || statusText.value ||
     (loading.value ? (briefPhase.value === 'slow' ? t('common.stillLoading') : '') : t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : 'workbench.dailyBrief.subtitle')));
   function openBriefRoute(route: RouteLocationRaw) {
     if (!detailsVisible.value || !mobileLayout.value) return void router.push(route);

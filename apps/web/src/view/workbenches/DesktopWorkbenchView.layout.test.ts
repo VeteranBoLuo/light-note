@@ -14,6 +14,8 @@ const inbox = reactive({
 const post = vi.fn();
 const push = vi.fn();
 const growth = ref<null | { memberActive: boolean }>(null);
+const loadGrowth = vi.fn();
+const refreshProgress = vi.fn();
 const stub = { render: () => null };
 vi.doMock('@/store', () => ({
   useUserStore: () => user,
@@ -30,7 +32,8 @@ vi.doMock('@/composables/useGrowth', () => ({
     loadDashboard: vi.fn(),
     loadGrowthTasks: vi.fn(),
     loadClaimable: vi.fn(),
-    load: vi.fn(),
+    refreshProgress,
+    load: loadGrowth,
   }),
 }));
 vi.doMock('@/composables/useForegroundRefresh', () => ({ useForegroundRefresh: vi.fn() }));
@@ -55,7 +58,10 @@ vi.doMock('@/components/workbenches/WorkbenchGrowth.vue', () => ({
   default: { props: ['memberHint'], template: '<div class="growth" :data-member="memberHint"></div>' },
 }));
 vi.doMock('@/components/workbenches/WorkbenchTodos.vue', () => ({
-  default: { props: ['placeholders'], template: '<div class="todos" :data-placeholders="placeholders"></div>' },
+  default: {
+    props: ['placeholders'],
+    template: '<div class="todos" :data-placeholders="placeholders" @click="$emit(\'refresh\')"></div>',
+  },
 }));
 for (const component of ['WorkshopProjectEntry', 'DailyReviewCard']) {
   vi.doMock('@/components/workbenches/' + component + '.vue', () => ({ default: stub }));
@@ -230,6 +236,25 @@ describe('工作台首屏', () => {
     expect(host.querySelector('.pin-copy')).toBeNull();
     expect(post.mock.calls.at(-1)?.[1].deskKeys).toEqual([]);
   });
+  it('每次进入工作台都重取经验，不沿用离开前的缓存', async () => {
+    await render();
+    expect(loadGrowth).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it.each(['存完资料', '处理待办'])('%s后等摘要返回再重取经验和奖励，摘要失败也不漏', async (change) => {
+    await render();
+    expect(refreshProgress).not.toHaveBeenCalled();
+    let respond!: (value: unknown) => void;
+    post.mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)));
+    if (change === '存完资料') inbox.captureRevision++;
+    else host.querySelector<HTMLElement>('.todos')!.click();
+    await flush();
+    expect(refreshProgress).not.toHaveBeenCalled();
+    respond({ status: 500 });
+    await flush();
+    expect(refreshProgress).toHaveBeenCalledOnce();
+  });
+
   it('资料统计按需请求，四种快捷操作保持固定顺序', async () => {
     await render();
     expect(post).toHaveBeenCalledTimes(1);

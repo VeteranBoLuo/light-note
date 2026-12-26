@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope } from 'vue';
 import {
+  hasOwnDeskContent,
   personalDeskOwner,
   readDesk,
   readDeskShape,
@@ -89,6 +90,17 @@ describe('上次打开工作台的版面', () => {
       localStorage.setItem('workbench:shape:' + owner, broken);
       expect(readDeskShape(user)).toEqual(fallback);
     }
+  });
+
+  it('只有工作台确认过，才算存过自己的资料', () => {
+    expect(hasOwnDeskContent(user)).toBe(false);
+    saveDeskShape(user, { ...shape, starter: true });
+    expect(hasOwnDeskContent(user)).toBe(false);
+    saveDeskShape(user, shape);
+    expect(hasOwnDeskContent(user)).toBe(true);
+    expect(hasOwnDeskContent({ ...user, id: 'u2' })).toBe(false);
+    localStorage.setItem('workbench:shape:' + owner, '{');
+    expect(hasOwnDeskContent(user)).toBe(false);
   });
 
   it('游客、访客空间和代管既不写入，也不读取账号本人的版面', () => {

@@ -35,6 +35,7 @@
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
+  import { hasOwnDeskContent } from '@/utils/deskHistory';
   import { shouldSuggestCompactScale } from '@/utils/uiScaleSuggestion';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -91,6 +92,7 @@
       isMobile: bookmark.isMobile,
       isAdminPreview: user.adminPreview,
       hasFinePointer: window.matchMedia?.('(pointer: fine)')?.matches ?? true,
+      hasOwnContent: hasOwnDeskContent(user),
       dismissed: hasDismissedSuggestion(),
     });
   }

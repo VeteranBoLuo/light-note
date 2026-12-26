@@ -53,15 +53,24 @@ function writeDesk(owner: string, state: DeskState) {
   window.dispatchEvent(new CustomEvent('light-note-desk-change', { detail: key }));
 }
 
-/** 没有记录时按新账号自带示例资料的样子预留，这也是游客和代管视图的默认版面。 */
-export function readDeskShape(user: ResourceReadIdentity): DeskShape {
+function savedDeskShape(user: ResourceReadIdentity): Partial<DeskShape> {
   const owner = personalDeskOwner(user);
-  let saved: Partial<DeskShape> = {};
   try {
-    saved = (owner && JSON.parse(localStorage.getItem(shapeKey(owner)) || 'null')) || {};
+    return (owner && JSON.parse(localStorage.getItem(shapeKey(owner)) || 'null')) || {};
   } catch {
     // 记录损坏或存储不可用时使用默认版面。
+    return {};
   }
+}
+
+/** 这个账号存过自己的资料，且本机工作台已经确认过。没打开过工作台时按没有处理。 */
+export function hasOwnDeskContent(user: ResourceReadIdentity) {
+  return savedDeskShape(user).starter === false;
+}
+
+/** 没有记录时按新账号自带示例资料的样子预留，这也是游客和代管视图的默认版面。 */
+export function readDeskShape(user: ResourceReadIdentity): DeskShape {
+  const saved = savedDeskShape(user);
   const count = (value: unknown, fallback: number) => (Number.isInteger(value) ? Math.max(0, value as number) : fallback);
   return {
     rows: count(saved.rows, Infinity),

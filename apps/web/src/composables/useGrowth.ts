@@ -1109,6 +1109,14 @@ export function useGrowth() {
     return generation === ownerGeneration && requestVersion === claimableRequestVersion ? claimable.value : null;
   }
 
+  /**
+   * 资料或待办有变化后，重取经验、可领取奖励、今日任务和成长任务。
+   * 变化前仍在途的读取先作废，避免把旧数值当成新结果。
+   */
+  async function refreshProgress() {
+    await Promise.all([refreshClaimGrowth(), loadClaimable(), loadDashboard(), reloadTasksAfterClaim()]);
+  }
+
   async function claimAllRewards(
     scopes?: Array<'daily' | 'growthTasks' | 'achievements' | 'weekly' | 'community' | 'manor'>,
     communityKeys?: string[],
@@ -1222,6 +1230,7 @@ export function useGrowth() {
     loadWeekly,
     claimWeekly,
     loadClaimable,
+    refreshProgress,
     claimAllRewards,
     loadPreferences,
     savePreferences,

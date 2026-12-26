@@ -78,6 +78,14 @@ it('导入了新书签就保留整理入口，只更新旧书签时不提示', a
   }
 });
 
+it.each([
+  { name: '有新增', data: { createdBookmarks: 14, skippedInvalidUrls: 1 }, tone: 'success' },
+  { name: '只有更新', data: { updatedBookmarks: 5, skippedInvalidUrls: 1 }, tone: 'success' },
+  { name: '一条都没导进去', data: { skippedInvalidUrls: 1 }, tone: 'warning' },
+])('导入跳过无效地址时说明条数并保留，$name按$tone显示', ({ data, tone }) => {
+  expect(bookmarkImportReceipt(t, data, vi.fn())).toMatchObject({ tone, persistent: true, hint: '跳过 1 个无效地址' });
+});
+
 it('签到合并里程碑，开启升级庆祝时不再重复升级提示', () => {
   const data = {
     expGained: 20,
