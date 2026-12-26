@@ -959,10 +959,55 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
       { content: '请补充说明', link: '/community/manage?tab=results', meta: { kind: 'result', action: 'reject' } },
     ]);
   });
+  it('puts rejected posts first for their author with reasons, dates and visible responses', async () => {
+    const first = await run(submitPost, A, postInput());
+    const second = await run(submitPost, A, postInput());
+    const live = await published(A);
+    const removed = await published(A);
+    for (const [target, reason] of [
+      [first, '正文含有联系方式'],
+      [second, '标题和正文不符'],
+    ])
+      await run(
+        moderatePost,
+        ROOT,
+        input({ postId: target.publicId, expectedRevision: target.revision, action: 'reject', reason }),
+      );
+    await run(
+      moderatePost,
+      ROOT,
+      input({ postId: removed.publicId, expectedRevision: removed.revision, action: 'remove', reason: '没有注明来源' }),
+    );
+    await run(createComment, B, input({ postId: live.publicId, body: 'reply' }));
+    const expected = [second, first, removed, live].map((post) => post.publicId);
+    const pages = [];
+    let before;
+    do {
+      const page = await run(ownPosts, A, { order: 'attention', limit: 1, ...(before ? { before } : {}) });
+      pages.push(...page.items);
+      before = page.nextCursor;
+    } while (before && pages.length < 10);
+    expect(pages.map((post) => post.publicId)).toEqual(expected);
+    expect(pages[0]).toMatchObject({ displayStatus: 'rejected', decision: { reason: '标题和正文不符' } });
+    expect(pages[2]).toMatchObject({ displayStatus: 'removed', decision: { reason: '没有注明来源' } });
+    expect(pages[3]).toMatchObject({ displayStatus: 'published', commentCount: 1, likeCount: 0 });
+    expect(pages[3]).not.toHaveProperty('decision');
+    expect(pages[3].publishedAt).toBeTruthy();
+    expect(pages[0].submittedAt).toBeTruthy();
+    await run(appeal, A, input({ actionId: pages[0].decision.actionId, body: '请复核' }));
+    expect((await run(ownPosts, A, { postId: second.publicId })).items[0].decision.appealStatus).toBe('pending');
+    // 智能体沿用只含数字的时间游标，未传排序时顺序不变。
+    const byTime = await run(ownPosts, A, { limit: 2 });
+    expect(byTime.items.map((post) => post.publicId)).toEqual([removed.publicId, live.publicId]);
+    expect(byTime.nextCursor).toMatch(/^\d+$/);
+  });
   it('hides deleted post results and disables unavailable comment destinations', async () => {
     const p = await published();
     const comment = await run(createComment, B, input({ postId: p.publicId, body: 'reply' }));
-    expect((await ownComments({ user: B, env, db })).items[0].canOpen).toBe(1);
+    expect((await ownComments({ user: B, env, db })).items[0]).toMatchObject({
+      canOpen: 1,
+      createdAt: expect.anything(),
+    });
     await run(
       withdrawComment,
       B,
@@ -977,6 +1022,10 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await run(deletePost, A, input({ postId: p.publicId, expectedRevision: p.revision }));
     expect((await results({ user: A, env, db })).items).toEqual([]);
     expect((await ownComments({ user: B, env, db })).items).toEqual([]);
+    const other = await published();
+    await run(createComment, B, input({ postId: other.publicId, body: 'reply' }));
+    await run(withdrawPost, A, input({ postId: other.publicId, expectedRevision: other.revision }));
+    expect((await ownComments({ user: B, env, db })).items[0]).toMatchObject({ postTitle: null, canOpen: 0 });
   });
   it('same request has one result under concurrency and cannot be reused with another body', async () => {
     const body = postInput();
@@ -1115,12 +1164,17 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
       expect(rows[0].pending_revision_id).toBeNull();
     }
   });
-  it('hides withdrawn posts from own lists and enforces owner deletion and revision checks', async () => {
+  it('keeps withdrawn posts in the owner list only and enforces owner deletion and revision checks', async () => {
     const p = await published();
     const args = { postId: p.publicId, expectedRevision: p.revision };
     const withdrawn = await run(withdrawPost, A, input(args));
     const own = await ownPosts({ user: A, env, db });
-    expect(own.items.some((item) => item.publicId === p.publicId)).toBe(false);
+    expect(own.items.find((item) => item.publicId === p.publicId)).toMatchObject({
+      status: 'withdrawn',
+      displayStatus: 'withdrawn',
+      hasPublishedVersion: false,
+    });
+    expect((await listPosts({ user: B, env, db })).items.some((item) => item.publicId === p.publicId)).toBe(false);
     await expect(run(deletePost, B, input({ ...args, expectedRevision: withdrawn.revision }))).rejects.toMatchObject({
       code: 'COMMUNITY_CONTENT_UNAVAILABLE',
     });
@@ -2179,7 +2233,11 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     const parent = await run(createComment, A, input({ postId: post.publicId, body: '原评论' }));
     const reply = await run(createComment, B, input({ postId: post.publicId, replyTo: parent.publicId, body: '回复' }));
     const own = await ownComments({ user: B, env, db });
-    expect(own.items.find((row) => row.publicId === reply.publicId).replyTo).toBe(parent.publicId);
+    expect(own.items.find((row) => row.publicId === reply.publicId)).toMatchObject({
+      replyTo: parent.publicId,
+      postTitle: '怎样整理资料？',
+      canOpen: 1,
+    });
     await run(submitPost, ROOT, postInput());
     expect((await results({ user: ROOT, env, db })).items).toHaveLength(0);
     const record = (await results({ user: A, env, db })).items[0];

@@ -360,14 +360,17 @@ export async function ownComments({ user, input = {}, env = process.env, db = po
   await access(db, user, { env, ownSafety: true });
   const { limit, before } = pageOptions(input);
   const [rows] = await db.query(
-    `SELECT c.id,c.public_id AS publicId,p.public_id AS postId,c.body,c.status,c.row_revision AS revision,parent.public_id AS replyTo,(c.status='published' AND p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}) AS canOpen FROM community_comments c JOIN community_posts p ON p.id=c.post_id LEFT JOIN community_comments parent ON parent.id=c.reply_to_comment_id WHERE c.author_id=? AND c.status<>'withdrawn' ${before ? 'AND c.id<?' : ''} ORDER BY c.id DESC LIMIT ?`,
+    `SELECT c.id,c.public_id AS publicId,p.public_id AS postId,published.title AS postTitle,c.body,c.status,c.created_at AS createdAt,c.row_revision AS revision,parent.public_id AS replyTo,(p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}) AS postVisible FROM community_comments c JOIN community_posts p ON p.id=c.post_id LEFT JOIN community_post_revisions published ON published.id=p.published_revision_id LEFT JOIN community_comments parent ON parent.id=c.reply_to_comment_id WHERE c.author_id=? AND c.status<>'withdrawn' ${before ? 'AND c.id<?' : ''} ORDER BY c.id DESC LIMIT ?`,
     [user.id, user.id, user.id, ...(before ? [before] : []), limit + 1],
   );
   const page = rows.slice(0, limit);
   const resources = await commentResources(db, page);
   return {
-    items: page.map(({ id, ...row }) => ({
+    items: page.map(({ id, postTitle, postVisible, ...row }) => ({
       ...row,
+      // 原帖已不可见时不再透露标题；空字符串表示原帖可见但没写标题。
+      postTitle: Number(postVisible) ? postTitle || '' : null,
+      canOpen: Number(row.status === 'published' && Number(postVisible)),
       ...(resources.has(String(id)) ? { resources: resources.get(String(id)) } : {}),
     })),
     nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null,

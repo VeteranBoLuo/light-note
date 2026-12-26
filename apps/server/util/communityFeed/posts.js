@@ -335,6 +335,19 @@ export function pageOptions(input = {}) {
   if (before && !/^\d{1,20}$/.test(before)) fail('COMMUNITY_INVALID_INPUT');
   return { limit: Math.floor(limit), before };
 }
+async function interactionCounts(db, ids, viewer) {
+  const marks = ids.map(() => '?').join(',');
+  const [likes] = await db.query(
+    `SELECT s.post_id,COUNT(*) AS count FROM community_post_user_states s JOIN user u ON u.id=s.user_id AND u.del_flag='0' AND u.role<>'visitor' WHERE s.liked=1 AND NOT EXISTS(SELECT 1 FROM community_chat_members m WHERE m.user_id=s.user_id AND m.status='banned') AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b WHERE (b.user_id=? AND b.blocked_user_id=s.user_id) OR (b.blocked_user_id=? AND b.user_id=s.user_id)) AND s.post_id IN (${marks}) GROUP BY s.post_id`,
+    [viewer, viewer, ...ids],
+  );
+  const [comments] = await db.query(
+    `SELECT c.post_id,COUNT(*) AS count FROM community_comments c WHERE c.status='published' AND ${authorVisibleSql('c')} AND ${unblockedSql('c')} AND c.post_id IN (${marks}) GROUP BY c.post_id`,
+    [viewer, viewer, ...ids],
+  );
+  const count = (rows, id) => Number(rows.find((row) => Number(row.post_id) === Number(id))?.count || 0);
+  return (id) => ({ likeCount: count(likes, id), commentCount: count(comments, id) });
+}
 export async function postDtos(db, rows, user) {
   if (!rows.length) return [];
   const ids = rows.map((p) => p.id),
@@ -343,15 +356,7 @@ export async function postDtos(db, rows, user) {
     `SELECT pt.post_id,t.slug,t.name_zh AS nameZh,t.name_en AS nameEn FROM community_post_topics pt JOIN community_topics t ON t.id=pt.topic_id WHERE pt.post_id IN (${marks}) ORDER BY t.sort_order,t.id`,
     ids,
   );
-  const viewer = user?.id || '';
-  const [counts] = await db.query(
-    `SELECT s.post_id,COUNT(*) AS count FROM community_post_user_states s JOIN user u ON u.id=s.user_id AND u.del_flag='0' AND u.role<>'visitor' WHERE s.liked=1 AND NOT EXISTS(SELECT 1 FROM community_chat_members m WHERE m.user_id=s.user_id AND m.status='banned') AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b WHERE (b.user_id=? AND b.blocked_user_id=s.user_id) OR (b.blocked_user_id=? AND b.user_id=s.user_id)) AND s.post_id IN (${marks}) GROUP BY s.post_id`,
-    [viewer, viewer, ...ids],
-  );
-  const [commentCounts] = await db.query(
-    `SELECT c.post_id,COUNT(*) AS count FROM community_comments c WHERE c.status='published' AND ${authorVisibleSql('c')} AND ${unblockedSql('c')} AND c.post_id IN (${marks}) GROUP BY c.post_id`,
-    [viewer, viewer, ...ids],
-  );
+  const countsOf = await interactionCounts(db, ids, user?.id || '');
   const imageRows = await revisionImages(
     db,
     rows.map((p) => p.published_revision_id),
@@ -382,8 +387,7 @@ export async function postDtos(db, rows, user) {
     publishedAt: p.published_at,
     createdAt: p.created_at,
     topics: topicRows.filter((t) => Number(t.post_id) === Number(p.id)).map(({ post_id, ...t }) => t),
-    commentCount: Number(commentCounts.find((c) => Number(c.post_id) === Number(p.id))?.count || 0),
-    likeCount: Number(counts.find((c) => Number(c.post_id) === Number(p.id))?.count || 0),
+    ...countsOf(p.id),
     liked: Boolean(p.liked),
     subscription: p.subscription || 'unset',
     isOwn: p.author_id === user?.id,
@@ -516,27 +520,50 @@ export async function postLinkTitles({ user, input, env = process.env, db = pool
   );
   return { items };
 }
+const REJECTED_LATEST = "(p.status NOT IN ('withdrawn','removed') AND r.status='rejected')";
+// 作者自己的列表补上回应数，以及未通过、已下架的原因和申诉状态。
+async function ownerDetails(db, posts, userId) {
+  if (!posts.length) return () => ({});
+  const ids = posts.map((post) => post.id);
+  const countsOf = await interactionCounts(db, ids, userId);
+  const [decisions] = await db.query(
+    `SELECT a.post_id,a.public_id AS actionId,a.action,a.reason,ap.status AS appealStatus FROM community_moderation_actions a LEFT JOIN community_appeals ap ON ap.action_id=a.id AND ap.author_id=a.subject_id WHERE a.id IN (SELECT MAX(latest.id) FROM community_moderation_actions latest WHERE latest.post_id IN (${ids.map(() => '?').join(',')}) AND latest.comment_id IS NULL AND latest.subject_id=? AND latest.action IN ('reject','remove') GROUP BY latest.post_id,latest.action)`,
+    [...ids, userId],
+  );
+  return (id, displayStatus) => {
+    const action = { rejected: 'reject', removed: 'remove' }[displayStatus];
+    const decision = action && decisions.find((row) => Number(row.post_id) === Number(id) && row.action === action);
+    return {
+      ...countsOf(id),
+      ...(decision
+        ? { decision: { actionId: decision.actionId, reason: decision.reason, appealStatus: decision.appealStatus } }
+        : {}),
+    };
+  };
+}
 export async function ownPosts({ user, input = {}, env = process.env, db = pool, moderation = false }) {
   const account = await access(db, user, { env, ownSafety: true });
   if (moderation && account.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
-  const { limit, before } = pageOptions(input),
+  // 「我的发布」把未通过的排在最前；游标带 r 表示这一组还没有翻完。其他调用方仍按时间翻页。
+  const attention = !moderation && input.order === 'attention';
+  const inRejected = attention && /^r\d/.test(String(input.before ?? ''));
+  const { limit, before } = pageOptions(inRejected ? { ...input, before: String(input.before).slice(1) } : input),
     params = [];
   let where = moderation ? (input.scope === 'all' ? '1=1' : 'p.pending_revision_id IS NOT NULL') : 'p.author_id=?';
   where += " AND p.status<>'deleted'";
-  if (!moderation) {
-    where += " AND p.status<>'withdrawn'";
-    params.push(user.id);
-  }
+  if (!moderation) params.push(user.id);
   if (input.postId) {
     where += ' AND p.public_id=?';
     params.push(publicId(input.postId));
   }
   if (before) {
-    where += ' AND p.id<?';
+    where += inRejected
+      ? ` AND (NOT ${REJECTED_LATEST} OR p.id<?)`
+      : ` AND ${attention ? `NOT ${REJECTED_LATEST} AND ` : ''}p.id<?`;
     params.push(before);
   }
   const [rows] = await db.query(
-    `SELECT p.id,p.pinned,EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS hasHtml,r.id AS revisionId,r.revision_no AS contentRevision,p.public_id AS publicId,p.row_revision AS revision,p.locked,p.status,p.pending_revision_id AS pendingRevision,p.published_revision_id AS publishedRevision,r.kind,r.title,r.body,r.mentions,r.status AS revisionStatus FROM community_posts p JOIN community_post_revisions r ON r.post_id=p.id AND r.revision_no=(SELECT MAX(r2.revision_no) FROM community_post_revisions r2 WHERE r2.post_id=p.id) WHERE ${where} ORDER BY p.id DESC LIMIT ?`,
+    `SELECT p.id,p.pinned,p.published_at AS publishedAt,r.created_at AS submittedAt,${REJECTED_LATEST} AS rejectedLatest,EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS hasHtml,r.id AS revisionId,r.revision_no AS contentRevision,p.public_id AS publicId,p.row_revision AS revision,p.locked,p.status,p.pending_revision_id AS pendingRevision,p.published_revision_id AS publishedRevision,r.kind,r.title,r.body,r.mentions,r.status AS revisionStatus FROM community_posts p JOIN community_post_revisions r ON r.post_id=p.id AND r.revision_no=(SELECT MAX(r2.revision_no) FROM community_post_revisions r2 WHERE r2.post_id=p.id) WHERE ${where} ORDER BY ${attention ? 'rejectedLatest DESC,' : ''}p.id DESC LIMIT ?`,
     [...params, limit + 1],
   );
   const items = [],
@@ -560,7 +587,21 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
   const reviews = new Map(reviewRows.map((review) => [String(review.revision_id), review]));
   const resourceRows = await revisionResources(db, revisionIds);
   const imageRows = await revisionImages(db, revisionIds);
-  for (const { id, hasHtml, pinned, revisionId, contentRevision, pendingRevision, publishedRevision, ...row } of selected) {
+  const detailsOf = moderation ? () => ({}) : await ownerDetails(db, selected, user.id);
+  for (const {
+    id,
+    hasHtml,
+    pinned,
+    revisionId,
+    contentRevision,
+    pendingRevision,
+    publishedRevision,
+    rejectedLatest,
+    ...row
+  } of selected) {
+    const displayStatus = ['withdrawn', 'removed'].includes(row.status)
+      ? row.status
+      : row.revisionStatus || row.status;
     const topics = topicRows.filter((topic) => Number(topic.revision_id) === Number(revisionId));
     const review = reviews.get(String(revisionId));
     const reviewResult = review ? parseJson(review.result_json) : null;
@@ -579,7 +620,8 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
               : null,
           }
         : {}),
-      displayStatus: ['withdrawn', 'removed'].includes(row.status) ? row.status : row.revisionStatus || row.status,
+      ...detailsOf(id, displayStatus),
+      displayStatus,
       resources: resourceRows
         .filter((r) => Number(r.revision_id) === Number(revisionId))
         .map((r) => resourceDto(r, row.publicId, contentRevision)),
@@ -592,5 +634,10 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
       hasPublishedVersion: row.status === 'published' && Boolean(publishedRevision),
     });
   }
-  return { items, nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null, hasMore: rows.length > limit };
+  const last = rows.length > limit ? rows[limit - 1] : null;
+  return {
+    items,
+    nextCursor: last ? `${attention && Number(last.rejectedLatest) ? 'r' : ''}${last.id}` : null,
+    hasMore: Boolean(last),
+  };
 }
