@@ -71,9 +71,7 @@ async function recordPeriod(db, board, range, mode) {
   );
 }
 
-async function recordMonthlyReward(db, start, storageRewardVersion, today) {
-  // A trial can be scheduled ahead of time or through its first Beijing day.
-  if (!start || start < today) return;
+async function recordMonthlyReward(db, start, storageRewardVersion) {
   const { end } = leaderboardRange('month', new Date(`${start}T00:00:00Z`));
   await db.query(
     `INSERT INTO leaderboard_periods (board, period_key, period_end, mode, storage_reward_version)
@@ -82,6 +80,17 @@ async function recordMonthlyReward(db, start, storageRewardVersion, today) {
          IF(state = 'open' AND mode = 'reward', GREATEST(storage_reward_version, VALUES(storage_reward_version)), storage_reward_version)`,
     [start, end, storageRewardVersion],
   );
+}
+
+async function continueMonthlyReward(db, month) {
+  // Inherit the latest rewarded month. A late run still registers the whole month.
+  const [[latest]] = await db.query(
+    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS start, storage_reward_version AS storageRewardVersion
+       FROM leaderboard_periods WHERE board = 'month' AND mode = 'reward' AND period_key <= ?
+      ORDER BY period_key DESC LIMIT 1`,
+    [month],
+  );
+  if (latest && latest.start !== month) await recordMonthlyReward(db, month, latest.storageRewardVersion);
 }
 
 function weekRange(week) {
@@ -282,9 +291,13 @@ export async function runLeaderboardSettlement({ db = pool, config = getLeaderbo
   }
   const { start: thisMonth } = leaderboardRange('month', now);
   const today = leaderboardBeijingDay(now);
-  await recordMonthlyReward(db, config.monthlyStorageRewardMonth, LEADERBOARD_STORAGE_TRIAL_VERSION, today);
-  if (config.monthlyRewardMonth !== config.monthlyStorageRewardMonth) {
-    await recordMonthlyReward(db, config.monthlyRewardMonth, 0, today);
+  const { monthlyRewardMonth: pointsFrom, monthlyStorageRewardMonth: storageFrom } = config;
+  // The first month can be scheduled ahead of time or through its first Beijing day.
+  if (storageFrom >= today) await recordMonthlyReward(db, storageFrom, LEADERBOARD_STORAGE_TRIAL_VERSION);
+  if (pointsFrom >= today && pointsFrom !== storageFrom) await recordMonthlyReward(db, pointsFrom, 0);
+  // On the last day, register the next month too so its rewards show from midnight.
+  for (const month of new Set([today, addLeaderboardDays(today, 1)].map((day) => `${day.slice(0, 7)}-01`))) {
+    if ([pointsFrom, storageFrom].some((start) => start && start < month)) await continueMonthlyReward(db, month);
   }
   if (!leaderboardOpen(config, now)) return;
   const { start: thisWeek } = leaderboardRange('week', now);

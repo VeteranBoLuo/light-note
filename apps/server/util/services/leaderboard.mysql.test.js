@@ -445,7 +445,9 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(history.rows[0]).toMatchObject({ rank: 1, score: 500, rewardState: 'none' });
     expect(history.rows[1]).toMatchObject({ rank: 2, rewardState: 'pending', rewardPoints: 0 });
     expect((await monthBoard('monthly-1', close, true)).mine).toMatchObject({ rank: 1, score: 500 });
-    expect((await monthBoard('monthly-21', close)).monthly).toBeNull();
+    const next = await monthBoard('monthly-21', close);
+    expect(next.monthly).toMatchObject({ mode: 'reward', slots: 0 });
+    expect(next.rules.storagePrizes).toBeUndefined();
 
     const resume = () => run(close, { rewardsEnabled: true, monthlyRewardMonth: null });
     await Promise.all([resume(), resume()]);
@@ -518,7 +520,7 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(live.mine).toMatchObject({ rank: 2, rewardSlot: 1, rewardPoints: 150, rewardStorageMb: 128 });
     await run(close);
     expect((await board(close, true)).mine).toMatchObject({ rewardState: 'pending', rewardStorageMb: 128 });
-    expect((await board(close)).rules.storagePrizes).toBeUndefined();
+    expect((await board(close)).rules.storagePrizes).toEqual([128, 64, 32]);
 
     const resume = () => run(close, { monthlyRewardMonth: null, rewardsEnabled: true });
     await db.query(`CREATE TRIGGER fail_test_storage BEFORE UPDATE ON user_growth FOR EACH ROW
@@ -547,6 +549,51 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     const [[notice]] = await db.query("SELECT content, meta FROM notification WHERE user_id = 'storage-2'");
     expect(notice.content).toContain('128 MB 永久云空间');
     expect(notice.meta).toMatchObject({ points: 150, storageMb: 128 });
+  });
+
+  it('月榜奖励逐月沿用上一期，月末提前登记下月，月中才运行也补登当月，停用后按新的起始月恢复', async () => {
+    const db = state.db;
+    const at = (day) => new Date(day + 'T12:00:00+08:00');
+    const run = (day, overrides = {}) => runLeaderboardSettlement({
+      db, config: { ...config, monthlyRewardMonth: '2026-12-01', monthlyStorageRewardMonth: null, ...overrides }, now: at(day),
+    });
+    const months = async () => {
+      const [rows] = await db.query(
+        `SELECT DATE_FORMAT(period_key, '%Y-%m') AS month, DATE_FORMAT(period_end, '%Y-%m-%d') AS end,
+                mode, storage_reward_version AS version
+           FROM leaderboard_periods WHERE board = 'month' ORDER BY period_key`,
+      );
+      return rows.map((row) => [row.month, row.end, row.mode, row.version]);
+    };
+    const december = ['2026-12', '2027-01-01', 'reward', 1];
+    const january = ['2027-01', '2027-02-01', 'reward', 1];
+    await db.query("INSERT INTO leaderboard_periods (board, period_key, period_end, mode, storage_reward_version) VALUES ('month', '2026-12-01', '2027-01-01', 'reward', 1)");
+    await run('2026-12-30');
+    expect(await months()).toEqual([december]);
+
+    await user('player-1', '一月玩家');
+    await point('player-1', 'checkin', 40, '2027-01-01 00:00:00');
+    await Promise.all([run('2027-01-05'), run('2027-01-05')]);
+    await run('2027-01-20');
+    expect(await months()).toEqual([december, january]);
+    expect(await readLeaderboard('player-1', 'month', false, { db, config, now: at('2027-01-05') })).toMatchObject({
+      monthly: { mode: 'reward' }, mine: { score: 40 }, rules: { storagePrizes: [128, 64, 32] },
+    });
+
+    const february = ['2027-02', '2027-03-01', 'reward', 1];
+    await run('2027-01-31');
+    expect(await months()).toEqual([december, january, february]);
+
+    await run('2027-02-28', { monthlyRewardMonth: null });
+    await run('2027-03-10', { monthlyRewardMonth: null });
+    expect(await months()).toEqual([december, january, february]);
+    const restart = { monthlyRewardMonth: '2027-05-01' };
+    await run('2027-04-10', restart);
+    await run('2027-05-02', restart);
+    await run('2027-06-02', restart);
+    expect((await months()).slice(3)).toEqual([
+      ['2027-05', '2027-06-01', 'reward', 0], ['2027-06', '2027-07-01', 'reward', 0],
+    ]);
   });
 
   it('北京时间月初次日及以后才配置试行时，不登记该月或补发过去月份', async () => {
