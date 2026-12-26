@@ -3,7 +3,19 @@ import path from 'node:path';
 import pool from '../db/index.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { resultData, L } from '../util/common.js';
-import { createImportTask, clearImportHistory, dismissImport, getImportTask, requestNoteImportParse, startImport, ownedTask, transaction } from '../util/noteImport/service.js';
+import {
+  createImportTask,
+  clearImportHistory,
+  dismissImport,
+  getImportProgress,
+  getImportTask,
+  listImportTasks,
+  requestNoteImportParse,
+  saveImportDraft,
+  startImport,
+  ownedTask,
+  transaction,
+} from '../util/noteImport/service.js';
 import { taskDirectory, importError, readJson } from '../util/noteImport/storage.js';
 import { stageNoteImportUpload } from '../util/noteImport/stageUpload.js';
 const router = express.Router();
@@ -29,20 +41,9 @@ const owner = (req) => req.user.id;
 const writeGuard = (req, res, next) => {
   if (ensureNotVisitor(req, res)) next();
 };
-router.post(
-  '/list',
-  handler(async (req) => {
-    const [rows] = await pool.query(
-      "SELECT t.id,CASE WHEN t.expires_at<NOW() AND t.status NOT IN ('parsing','queued','running') THEN 'expired' ELSE t.status END AS status,t.parent_id,t.error_code,t.create_time,t.upload_bytes,(SELECT title FROM note_import_items i WHERE i.task_id=t.id ORDER BY position LIMIT 1) AS title,(SELECT COUNT(*) FROM note_import_items i WHERE i.task_id=t.id) AS item_count,(SELECT COUNT(*) FROM note_import_items i WHERE i.task_id=t.id AND i.status='completed') AS completed_count,(SELECT COUNT(*) FROM note_import_items i WHERE i.task_id=t.id AND i.status='failed') AS failed_count FROM note_import_tasks t WHERE owner_id=? AND (error_code IS NULL OR error_code<>'NOTE_IMPORT_DISMISSED') ORDER BY create_time DESC LIMIT 30",
-      [owner(req)],
-    );
-    return rows;
-  }),
-);
-router.post(
-  '/detail',
-  handler((req) => getImportTask(owner(req), req.body.id)),
-);
+router.post('/list', handler((req) => listImportTasks(owner(req))));
+router.post('/detail', handler((req) => getImportTask(owner(req), req.body.id)));
+router.post('/progress', handler((req) => getImportProgress(owner(req), req.body.id)));
 router.post(
   '/preview',
   handler(async (req) => {
@@ -55,7 +56,10 @@ router.post(
     if (!item) throw importError('NOTE_IMPORT_NOT_FOUND', 404);
     const payload = await readJson(path.join(taskDirectory(task.id), `${item.id}.json`));
     return {
-      content: payload.content.replaceAll('https://note-import.invalid/', `/api/note/imports/image?id=${task.id}&key=`),
+      content: payload.content.replace(
+        /https:\/\/note-import\.invalid\/(?!note\/)/g,
+        `/api/note/imports/image?id=${task.id}&key=`,
+      ),
       type: item.type,
     };
   }),
@@ -77,12 +81,13 @@ router.get('/image', async (req, res) => {
 router.post(
   '/create',
   writeGuard,
-  handler((req) => createImportTask(owner(req))),
+  handler((req) => createImportTask(owner(req), { parentId: req.body.parentId })),
 );
 // All upload payloads stay in private staging, with both per-file and total budget checks.
 router.post('/upload', writeGuard, handler((req, res) =>
   stageNoteImportUpload(req, res, owner(req), String(req.query.id || '')),
 ));
+router.post('/draft', writeGuard, handler((req) => saveImportDraft(owner(req), req.body.id, req.body)));
 router.post('/parse', writeGuard, handler((req) => requestNoteImportParse(owner(req), req.body.id)));
 router.post(
   '/start',

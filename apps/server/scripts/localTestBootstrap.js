@@ -24,6 +24,7 @@ const migrations = [
   '20261102_cloud_multipart_uploads.sql',
   '20260909_image_preview_metadata.sql', '20260909_organize_file_evidence.sql',
   '20260909_note_import_tasks.sql', '20260909_note_import_progress.sql', '20260909_visitor_examples.sql',
+  '20261226_note_import_library.sql',
   '20260821_cloud_folder_tree.sql', '20260908_user_activity.sql', '20260914_resource_reuse.sql',
   '20260813_points_economy_c4.sql', '20260826_points_economy_c5_storage_limits.sql',
   '20261125_points_economy_c12_shop_purchase_count.sql',

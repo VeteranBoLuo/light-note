@@ -2,13 +2,13 @@ import { createApp, h, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { createI18n } from 'vue-i18n';
-import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
+import NoteImportHost from '@/components/noteLibrary/transfer/NoteImportHost.vue';
 import NoteExportDialog from '@/components/noteLibrary/transfer/NoteExportDialog.vue';
 import NoteTreeRow from '@/components/noteLibrary/tree/NoteTreeRow.vue';
 import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
 import BButton from '@/components/base/BasicComponents/BButton.vue';
 import request from '@/http/request';
-import { bookmarkStore } from '@/store';
+import { bookmarkStore, useNoteImportStore, useUserStore } from '@/store';
 import globalDirect from '@/config/globalDirect';
 import zh from '@/i18n/locales/zh-CN';
 import en from '@/i18n/locales/en-US';
@@ -28,78 +28,134 @@ const node = {
   hasChildren: true,
   revision: 1,
 };
-let status = params.get('state') || 'review';
+// state：review / parsing / queued / running / paused / completed / partial / failed / none；加 share 先出分享确认。
+const state = params.get('state') || 'review';
+let status = state === 'partial' ? 'completed' : state;
 let dismissed = false;
+let shared = params.has('share');
+const item = (id: string, parentItemId: string | null, title: string, extra = {}) => ({
+  id,
+  parentItemId,
+  title,
+  sourceName: `${title}.md`,
+  type: 'markdown',
+  status: 'ready',
+  selected: true,
+  warnings: [] as string[],
+  warningDetails: [] as { code: string; count: number; sources: string[] }[],
+  tags: [] as string[],
+  imageCount: 0,
+  errorCode: null as string | null,
+  noteId: null as string | null,
+  ...extra,
+});
+const missing = {
+  warnings: ['missing_image'],
+  warningDetails: [{ code: 'missing_image', count: 2, sources: ['洱海.png', '古城.jpg'] }],
+};
 let items = [
-  {
-    id: 'a',
-    title: 'Markdown 项目记录',
-    sourceName: '工作记录/项目记录.md',
-    type: 'markdown',
-    status: 'ready',
-    selected: true,
-    warnings: [],
-    imageCount: 1,
-    errorCode: null,
-    noteId: null,
-  },
-  {
-    id: 'b',
-    title: '富文本会议纪要',
-    sourceName: '会议纪要.docx',
-    type: 'html',
-    status: 'ready',
-    selected: true,
-    warnings: ['format_simplified', 'missing_image'],
-    imageCount: 2,
-    errorCode: null,
-    noteId: null,
-  },
+  item('f1', null, '旅行', { type: 'folder', sourceName: '旅行' }),
+  item('n1', 'f1', '大理三日行程', { sourceName: '旅行/大理三日行程.md', tags: ['旅行', '旅行/云南'], ...missing }),
+  item('n2', 'n1', '出门要带的东西', { sourceName: '旅行/大理三日行程/出门要带的东西.md' }),
+  item('n3', 'f1', '一个特别特别长的标题，用来确认清单和正文标题在窄屏里换行或省略都不会把旁边的内容挤出去', {
+    sourceName: '旅行/长标题.md',
+  }),
+  item('n4', null, '产品复盘', { type: 'html', sourceName: '产品复盘.docx' }),
+  item('n5', null, '旧日记', { status: 'failed', selected: false, errorCode: 'NOTE_IMPORT_ENCODING' }),
 ];
-if (status === 'completed')
-  items = items.map((i, index) => ({
-    ...i,
-    status: index ? 'failed' : 'completed',
-    noteId: index ? null : 'created',
-    errorCode: index ? 'NOTE_IMPORT_FAILED' : null,
-  })) as any;
+const written = (failedId?: string) => {
+  items = items.map((entry) =>
+    !entry.selected
+      ? entry
+      : entry.id === failedId
+        ? { ...entry, status: 'failed', errorCode: 'NOTE_IMPORT_FAILED' }
+        : { ...entry, status: 'completed', noteId: `note-${entry.id}` },
+  );
+};
+if (state === 'completed') written();
+if (state === 'partial') written('n3');
+if (state === 'none') {
+  status = 'completed';
+  items = items.map((entry) =>
+    entry.selected ? { ...entry, status: 'failed', errorCode: 'NOTE_IMPORT_CONTENT_LIMIT' } : entry,
+  );
+}
+if (state === 'paused')
+  items = items.map((entry, i) => (i < 2 ? { ...entry, status: 'completed', noteId: `note-${entry.id}` } : entry));
+let step = 1;
+const task = () => {
+  const notes = items.filter((entry) => entry.type !== 'folder' && entry.selected);
+  const count = (value: string) => notes.filter((entry) => entry.status === value).length;
+  const running = status === 'running';
+  return {
+    id: 'task',
+    status,
+    parentId: params.has('parent') ? node.id : null,
+    parentTitle: params.has('parent') ? node.title : null,
+    keepFolders: true,
+    uploadBytes: Number(params.get('bytes') || 4096),
+    errorCode: status === 'failed' ? 'NOTE_IMPORT_ENCRYPTED_ARCHIVE' : params.get('reason'),
+    createTime: new Date().toISOString(),
+    source: {
+      kind: params.get('kind') || 'obsidian',
+      name: '我的知识库',
+      files: 6,
+      skippedCount: 1,
+      skipped: [{ name: '任务.csv', extension: 'csv' }],
+    },
+    progress:
+      running || status === 'parsing'
+        ? {
+            stage: 'writing_note',
+            currentItemId: notes[step]?.id,
+            filesDone: running ? step : 2,
+            filesTotal: running ? notes.length : 6,
+          }
+        : null,
+    counts: { total: notes.length, completed: running ? step : count('completed'), failed: count('failed') },
+  };
+};
 request.defaults.adapter = async (config) => {
   const url = String(config.url);
   const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data || {};
   let data: any = {};
+  const refuse = (errorCode: string) => ({
+    data: { status: 409, msg: '', data: { errorCode } },
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+  });
   if (url.endsWith('/list'))
     data =
       params.has('empty') || dismissed
         ? []
         : [
             {
-              id: 'task',
-              status,
-              title: '发布预览', itemCount: 1, completedCount: status === 'completed' ? 1 : 0, failedCount: items.filter((i) => i.status === 'failed').length,
-              createTime: new Date().toISOString(),
+              ...task(),
+              title: '大理三日行程',
+              itemCount: 4,
+              completedCount: task().counts.completed,
+              failedCount: task().counts.failed,
             },
           ];
-  else if (url.endsWith('/dismiss')) dismissed = true;
-  else if (url.endsWith('/detail'))
-    data = {
-      id: 'task',
-      status,
-      parentId: null,
-      uploadBytes: Number(params.get('bytes') || 0),
-      errorCode: status === 'failed' ? 'NOTE_IMPORT_PARSE_FAILED' : null,
-      createTime: new Date().toISOString(),
-      items: structuredClone(items),
-    };
+  else if (url.endsWith('/dismiss') || url.endsWith('/clear-history')) dismissed = true;
+  else if (url.endsWith('/detail') || url.endsWith('/draft')) data = { ...task(), items: structuredClone(items) };
+  else if (url.endsWith('/progress')) data = task();
   else if (url.endsWith('/start')) {
+    if (shared && !body.shareExposureAcknowledged) return refuse('NOTE_SHARE_EXPOSURE_CONFIRMATION_REQUIRED');
     status = 'running';
-    data = {};
-  } else if (url.endsWith('/stop')) status = 'paused';
-  else if (url.endsWith('/create')) data = { id: 'task' };
+    data = { ...task(), items: structuredClone(items) };
+  } else if (url.endsWith('/stop')) {
+    status = 'paused';
+    items = items.map((entry, i) => (i < 2 ? { ...entry, status: 'completed', noteId: `note-${entry.id}` } : entry));
+  } else if (url.endsWith('/create')) data = { id: 'task' };
   else if (url.endsWith('/parse')) status = 'review';
   else if (url.endsWith('/preview'))
     data = {
-      type: 'html',
-      content: '<h1>会议纪要</h1><p>正文预览</p><table><tr><td>事项</td><td>责任人</td></tr></table>',
+      type: 'markdown',
+      content:
+        '## 第一天\n\n从[出门要带的东西](https://note-import.invalid/note/n2)开始收拾。\n\n- 洱海骑行\n- 古城晚饭\n\n| 事项 | 费用 |\n| --- | --- |\n| 民宿 | 600 |\n',
     };
   else if (url.endsWith('/previewExportScope'))
     data = {
@@ -125,11 +181,13 @@ const router = createRouter({
   routes: [
     { path: '/', component: { render: () => null } },
     { path: '/note/:id', name: 'noteDetail', component: { render: () => null } },
+    { path: '/noteLibrary', name: 'noteLibrary', component: { render: () => null } },
   ],
 });
 const app = createApp({
   setup() {
-    const dialog = ref<any>(null);
+    const imports = useNoteImportStore();
+    Object.assign(useUserStore(), { id: 'harness', role: 'user' });
     const exportVisible = ref(false);
     const store = bookmarkStore();
     const sync = () => {
@@ -146,11 +204,15 @@ const app = createApp({
           {
             items: [
               { key: 'import', label: '导入笔记' },
+              { key: 'task', label: '打开这一批' },
               { key: 'divider', divider: true },
               { key: 'templates', label: '模板管理' },
             ],
             triggers: ['click'],
-            onSelect: (key: string) => (key === 'import' ? dialog.value.openImport() : dialog.value.openRecords()),
+            onSelect: (key: string) => {
+              if (key === 'import') imports.open({ kind: 'import', parentId: null });
+              else if (key === 'task') imports.open({ kind: 'task', id: 'task' });
+            },
           },
           { default: () => h(BButton, {}, () => '更多') },
         ),
@@ -164,11 +226,15 @@ const app = createApp({
             loadingKeys: new Set(),
             writeEnabled: true,
             dragEnabled: false,
-            onImport: () => dialog.value.openImport(node.id),
+            onImport: () => imports.open({ kind: 'import', parentId: node.id }),
             onExport: () => (exportVisible.value = true),
           }),
         ]),
-        h(NoteTransferDialog, { ref: dialog }),
+        h(NoteImportHost),
+        h('div', {
+          id: 'cloud-transfer-downloads',
+          style: 'position:fixed;right:20px;bottom:20px;width:min(380px,calc(100% - 40px))',
+        }),
         h(NoteExportDialog, {
           note: node,
           visible: exportVisible.value,

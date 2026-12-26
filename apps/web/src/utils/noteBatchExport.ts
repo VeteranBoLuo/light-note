@@ -1,3 +1,4 @@
+import { NOTE_EXPORT_ARCHIVE_COMMENT } from '@lightnote/shared/note-transfer';
 import { buildExportFileName } from '@/utils/fileDelivery';
 
 export type NoteBatchExportMode = 'original' | 'html' | 'markdown' | 'pdf';
@@ -148,6 +149,8 @@ export async function buildBatchNoteExportArchive(
     archive.file(
       options.paths?.has(entry.noteId) ? `${options.paths.get(entry.noteId)}.${entry.format}` : entry.fileName,
       entry.content,
+      // 记下原来的笔记编号，重新导入时能把站内链接接回去。
+      { comment: entry.noteId },
     ),
   );
   const blob = await archive.generateAsync({
@@ -155,6 +158,7 @@ export async function buildBatchNoteExportArchive(
     mimeType: 'application/zip',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
+    comment: NOTE_EXPORT_ARCHIVE_COMMENT,
   });
   return { blob, entries, failedNoteIds };
 }

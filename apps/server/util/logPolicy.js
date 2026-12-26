@@ -20,6 +20,7 @@ const PASSIVE_API_PATHS = new Set([
   '/notification/stream',
   '/note/imports/list',
   '/note/imports/detail',
+  '/note/imports/progress',
   '/note/imports/preview',
   '/note/imports/image',
   '/note/previewExportScope',

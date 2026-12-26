@@ -258,7 +258,7 @@ export async function readNoteImport({ id }, { userId }) {
     status: task.status,
     uploadBytes: task.uploadBytes,
     errorCode: task.errorCode ?? null,
-    items: task.items.map(({ id, title, status, type, noteId, warnings, imageCount, errorCode }) => ({
+    items: task.items.filter((item) => item.type !== 'folder').map(({ id, title, status, type, noteId, warnings, imageCount, errorCode }) => ({
       id,
       title,
       status,

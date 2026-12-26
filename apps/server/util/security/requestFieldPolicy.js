@@ -3,6 +3,7 @@ import { AI_DOCUMENT_SUMMARY_MAX_CHARS } from '@lightnote/shared/ai-skill-protoc
 import { validatePushSubscription } from '../browserPushPolicy.js';
 import { MAX_BOOKMARK_INPUT_LENGTH } from '@lightnote/shared';
 import { DRAWING_SCENE_MAX_BYTES } from '@lightnote/shared/drawing-note';
+import { NOTE_IMPORT_LIMITS } from '@lightnote/shared/note-transfer';
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
 import {
   DRAWING_THUMBNAIL_MAX_BYTES,
@@ -144,15 +145,15 @@ const REQUEST_FIELD_POLICIES = new Map([
       ],
     ]),
   ],
-  [
-    'POST /note/imports/start',
+  ...['start', 'draft'].map((action) => [
+    `POST /note/imports/${action}`,
     new Map(
-      Array.from({ length: 200 }, (_, i) => [
+      Array.from({ length: NOTE_IMPORT_LIMITS.documents }, (_, i) => [
         `body.items.${i}.title`,
         policy({ semantic: 'note-import-title', maxSize: 255, skipSignatureRules: '*' }),
       ]),
     ),
-  ],
+  ]),
   [
     'POST /notification/browser/subscribe',
     new Map([

@@ -137,7 +137,7 @@
               @move="openMoveSelf"
               @rename="openRenamePage"
               @share="openNoteShare"
-              @import="transferDialog?.openImport($event.id)"
+              @import="noteImport.open({ kind: 'import', parentId: $event.id })"
               @export="openNoteExport"
               @delete="deleteSidebarPage"
               @go-library="openLibraryRoot"
@@ -325,7 +325,7 @@
         @move="openMoveSelf"
         @rename="openRenamePage"
         @share="openNoteShare"
-        @import="transferDialog?.openImport($event.id)"
+        @import="noteImport.open({ kind: 'import', parentId: $event.id })"
         @export="openNoteExport"
         @delete="deleteSidebarPage"
         @markdown-heading-click="scrollToMarkdownHeading"
@@ -403,7 +403,6 @@
       @save-copy="saveConflictAsCopy"
       @overwrite="overwriteConflictWithLocal"
     />
-  <NoteTransferDialog ref="transferDialog" @changed="refreshAfterImport" />
   <NoteExportDialog v-if="exportNote" v-model:visible="exportVisible" :note="exportNote" />
   </div>
 </template>
@@ -414,7 +413,6 @@
   import { recordDeskVisit } from '@/utils/deskHistory';
   import { captureResourceOpen } from '@/utils/resourceReuseRuntime';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
-  import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
   import {
     computed,
     defineAsyncComponent,
@@ -437,7 +435,7 @@
   import Catalog from '@/components/noteLibrary/detail/Catalog.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
-  import { bookmarkStore, noteStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
+  import { bookmarkStore, noteStore, useNoteImportStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import { getWorkspacePanelAriaKeyShortcut, getWorkspacePanelShortcutLabel } from '@/config/keyboardShortcuts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -515,7 +513,8 @@
   import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
   import { confirmNoteCreateShareExposure, confirmNoteShareExposure } from '@/utils/noteShareExposure';
 
-  const transferDialog = ref<InstanceType<typeof NoteTransferDialog> | null>(null);
+  const noteImport = useNoteImportStore();
+  watch(() => noteImport.revision, refreshAfterImport);
   const exportVisible = ref(false);
   const exportNote = ref<NoteTreeItem | null>(null);
   function openNoteExport(node: NoteTreeItem) {

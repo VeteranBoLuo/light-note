@@ -147,7 +147,7 @@
             @move="openMoveNote"
             @rename="openRenameNote"
             @share="openNoteShare"
-            @import="transferDialog?.openImport($event.id)"
+            @import="noteImport.open({ kind: 'import', parentId: $event.id })"
             @export="openNoteExport"
             @delete="deleteSingleNote"
             @search="treeSearchValue = $event"
@@ -650,7 +650,7 @@
       @toggle-top="toggleTreeNoteTop"
       @move="openMoveNote"
       @share="openNoteShare"
-      @import="transferDialog?.openImport($event.id)"
+      @import="noteImport.open({ kind: 'import', parentId: $event.id })"
       @export="openNoteExport"
       @delete="deleteSingleNote"
     />
@@ -676,7 +676,6 @@
       :actions="mobileBatchActions"
       @action="handleMobileBatchAction"
     />
-    <NoteTransferDialog ref="transferDialog" @changed="refreshAfterImport" />
   </ResourcePageShell>
 </template>
 
@@ -686,7 +685,6 @@
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
-  import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const transferMenuItems = computed(() => [
     ...(user.adminContext?.mode === 'readonly'
@@ -696,10 +694,11 @@
   ]);
   function refreshAfterImport() { noteLibraryCache.markListsStale(noteCacheScope.value); void Promise.all([reloadNotes(true), refreshTree()]); }
   function handleTransferMenu(key: string) {
-    if (key === 'import') { if (!blockGuestWrite('import-notes')) transferDialog.value?.openImport(currentParentId.value); }
+    if (key === 'import') { if (!blockGuestWrite('import-notes')) noteImport.open({ kind: 'import', parentId: currentParentId.value }); }
     else if (key === 'templates') void openTemplateManager();
   }
-  const transferDialog = ref<InstanceType<typeof NoteTransferDialog> | null>(null);
+  const noteImport = useNoteImportStore();
+  watch(() => noteImport.revision, refreshAfterImport);
   useFeatureIntent('note-import', () => handleTransferMenu('import'));
   const { canJoinProject, joinProject } = useProjectResourceAction();
   import { MAX_NOTE_BATCH_ACTION_ITEMS } from '@lightnote/shared/resource-selection';
@@ -716,7 +715,7 @@
   import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, ref, watch } from 'vue';
   import { storeToRefs } from 'pinia';
   import { useI18n } from 'vue-i18n';
-  import { bookmarkStore, inboxStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
+  import { bookmarkStore, inboxStore, useNoteImportStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
   import { VueDraggable } from 'vue-draggable-plus';
   import NoteWorkspaceShell from '@/components/noteLibrary/workspace/NoteWorkspaceShell.vue';
   import NoteWorkspaceSidebar from '@/components/noteLibrary/workspace/NoteWorkspaceSidebar.vue';

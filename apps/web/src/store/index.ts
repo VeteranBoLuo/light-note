@@ -7,6 +7,7 @@ import todoStore from './todo.ts';
 import useNoteWorkspaceStore from './noteWorkspace.ts';
 import useNoteLibraryCacheStore from './noteLibraryCache.ts';
 import organizeStore from './organize.ts';
+import useNoteImportStore from './noteImport.ts';
 
 export {
   cloudSpaceStore,
@@ -18,4 +19,5 @@ export {
   useNoteWorkspaceStore,
   useNoteLibraryCacheStore,
   organizeStore,
+  useNoteImportStore,
 };

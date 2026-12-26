@@ -241,6 +241,23 @@ export async function syncNoteResourceRefs(connection, { userId, noteId, refs } 
 }
 
 /**
+ * 目标晚于引用它的笔记创建时，补上这些笔记的引用关系。
+ * 只处理正文里仍保留该链接的笔记；期间被编辑或删除的不受影响。
+ */
+export async function linkNotesToCreatedNote(connection, { userId, noteId, title, sourceNoteIds } = {}) {
+  const href = buildResourceHref({ type: 'note', id: noteId });
+  if (!userId || !href || !sourceNoteIds?.length) return 0;
+  const [result] = await connection.query(
+    `INSERT INTO note_resource_refs (source_note_id, source_user_id, target_type, target_id, target_name_snapshot)
+     SELECT id, create_by, 'note', ?, ? FROM note
+      WHERE id IN (?) AND create_by = ? AND del_flag = 0 AND LOCATE(?, content) > 0
+     ON DUPLICATE KEY UPDATE target_name_snapshot = VALUES(target_name_snapshot)`,
+    [noteId, String(title || '').slice(0, 255), sourceNoteIds, userId, href],
+  );
+  return result.affectedRows;
+}
+
+/**
  * 批量取引用目标的当前名称与可用状态(供 N1 阅读渲染;N0 仅导出+测试)。保持输入顺序映射。
  * db 可为 pool 或 connection。不存在/已删/越权 → available:false、title:null。
  */
