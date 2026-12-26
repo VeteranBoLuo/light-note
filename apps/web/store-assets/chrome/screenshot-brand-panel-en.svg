@@ -20,10 +20,10 @@
     <path d="M0 60H38L52 74V112H14A14 14 0 0 1 0 98Z" fill="#5547dc" />
     <path d="M74 60H112V98A14 14 0 0 1 98 112H60V74Z" fill="#6254e7" />
   </g>
-  <text x="62" y="264" fill="#ffffff" font-family="Arial, sans-serif" font-size="34" font-weight="700">Light Note ·</text>
-  <text x="62" y="307" fill="#ffffff" font-family="Arial, sans-serif" font-size="34" font-weight="700">Quick Capture</text>
-  <text x="62" y="356" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">Save tabs, notes, and to-dos</text>
-  <text x="62" y="386" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">from your browser sidebar</text>
+  <text x="62" y="260" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="22" font-weight="700">Light Note</text>
+  <text x="62" y="307" fill="#ffffff" font-family="Arial, sans-serif" font-size="34" font-weight="700">{{title}}</text>
+  <text x="62" y="356" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">{{first}}</text>
+  <text x="62" y="386" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">{{second}}</text>
   <g transform="translate(62 432)" font-family="Arial, sans-serif" font-size="17" font-weight="600">
     <rect width="118" height="52" rx="16" fill="#ffffff" opacity="0.12" />
     <text x="59" y="33" text-anchor="middle" fill="#ffffff">Save tabs</text>

@@ -19,12 +19,6 @@ const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'light-note-store-
 
 const screenshotViews = [
   ['home', '01-home.png'],
-  ['bookmark', '02-bookmark.png'],
-  ['note', '03-note.png'],
-  ['file', '04-file.png'],
-];
-const candidateViews = [
-  ['home', '01-home.png'],
   ['batch', '02-batch.png'],
   ['todo', '03-todo.png'],
   ['note', '04-note.png'],
@@ -65,7 +59,7 @@ async function writeDisplayCopiesFromStorePngs() {
   }
 }
 
-async function renderSvg(sourceName, outputName, width, height) {
+async function renderSvg(sourceName, outputName, width, height, withSidebar = false) {
   const source = await fs.readFile(path.join(assetRoot, sourceName));
   const image = await loadImage(source);
   const canvas = createCanvas(width, height);
@@ -73,14 +67,44 @@ async function renderSvg(sourceName, outputName, width, height) {
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, width, height);
   context.drawImage(image, 0, 0, width, height);
+  if (withSidebar) {
+    const home = await loadImage(path.join(captureRoot, 'en-home.png'));
+    context.beginPath();
+    context.roundRect(790, 52, 550, 456, 18);
+    context.clip();
+    context.drawImage(home, 790, 52, 550, (550 * home.height) / home.width);
+  }
   await writeRgbPng(canvas, path.join(outputRoot, outputName), outputName.replaceAll('/', '-'));
 }
 
 async function composeScreenshots({ locale, capturePrefix, brandPanelName, outputDirectory }) {
-  const brandSource = await fs.readFile(path.join(assetRoot, brandPanelName));
-  const brandPanel = await loadImage(brandSource);
+  const template = await fs.readFile(path.join(assetRoot, brandPanelName), 'utf8');
+  const captions =
+    capturePrefix === 'zh'
+      ? {
+          home: ['轻笺 · 随手收', '看到好内容，一键加入待整理', '稍后再回到轻笺分类、补标签'],
+          batch: ['一次收好多个网页', '勾选当前窗口的多个标签页', '一次保存标题和网址，随时继续'],
+          todo: ['让待办带上原文', '给待办设个日期，关联当前网页', '下次处理时，直接打开原文'],
+          note: ['摘下原文，写下想法', '把摘录和来源一起写进笔记', '用 Markdown 或富文本补上想法'],
+          file: ['把资料放进云空间', '拖入文件，或直接粘贴截图', '选好文件夹，再上传到云空间'],
+        }
+      : {
+          home: ['Quick Capture', 'Save a page to your Inbox in one click.', 'Organize it later in Light Note.'],
+          batch: ['Save tabs together', 'Select several tabs in this window.', 'Save them together or resume later.'],
+          todo: ['Link a page to a task', 'Set a due date and attach the page.', 'Return to it when you’re ready.'],
+          note: [
+            'Take reading notes',
+            'Keep a quote and its source together.',
+            'Add thoughts in Markdown or rich text.',
+          ],
+          file: ['Upload to the cloud', 'Drop files or paste a screenshot.', 'Choose a cloud folder and upload.'],
+        };
 
-  for (const [view, outputName] of candidateRoot ? candidateViews : screenshotViews) {
+  for (const [view, outputName] of screenshotViews) {
+    const [title, first, second] = captions[view];
+    const brandPanel = await loadImage(
+      Buffer.from(template.replace('{{title}}', title).replace('{{first}}', first).replace('{{second}}', second)),
+    );
     const capturePath = path.join(captureRoot, `${capturePrefix}-${view}.png`);
     await ensureFile(capturePath);
     const capture = await loadImage(capturePath);
@@ -122,7 +146,7 @@ async function generateStoreAssets() {
     outputDirectory: 'global',
   });
   await renderSvg('promo-small-440x280.svg', 'promo-small-440x280.png', 440, 280);
-  await renderSvg('promo-marquee-1400x560.svg', 'promo-marquee-1400x560.png', 1400, 560);
+  await renderSvg('promo-marquee-1400x560.svg', 'promo-marquee-1400x560.png', 1400, 560, true);
 
   console.log(`Generated Chrome Web Store assets in ${outputRoot}`);
 }

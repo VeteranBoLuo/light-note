@@ -79,15 +79,21 @@ it.each(['formal', 'inbox'])('自动带入不留草稿，%s 模式遇到重复�
 });
 
 it.each([
-  { name: '', description: '', matchedTagIds: [], newTags: [] },
-  { name: ' ', description: '\n', matchedTagIds: [], newTags: [] },
-])('扩展收到空识别结果时保留草稿，不清除标签、不标记 AI 生成或采纳：%j', async (fields) => {
+  { reason: '空结果', fields: { name: '', description: '', matchedTagIds: [], newTags: [] } },
+  { reason: '纯空白', fields: { name: ' ', description: '\n', matchedTagIds: [], newTags: [] } },
+  { reason: '服务端要求额外计费确认', fields: null },
+])('AI 补全遇到$reason时保留草稿和标签，仅在手动重试成功后回填', async ({ fields }) => {
   const filled = vi.fn();
+  const dialog = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
   let resultFields = fields;
   mocks.post.mockImplementation(async (url) => {
-    if (url === '/api/support/membership') return { active: true, remaining: { bookmark: 15 } };
     if (url === '/api/bookmark/queryTagList') return [{ id: 'manual', name: '手动标签' }];
-    if (url === '/api/ai/skills/execute')
+    if (url === '/api/ai/skills/execute') {
+      if (!resultFields) {
+        throw Object.assign(new ExtensionApiError('今日会员次数已用完，继续将按普通规则计费。'), {
+          code: 'MEMBERSHIP_DAILY_LIMIT',
+        });
+      }
       return {
         protocolVersion: 1,
         requestId: 'c56a4180-65aa-42ec-a945-5fd21dec0538',
@@ -101,6 +107,7 @@ it.each([
         receipt: null,
         error: null,
       };
+    }
     throw new Error('Unexpected fixture request');
   });
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } });
@@ -127,15 +134,15 @@ it.each([
   app.use(createPinia()).use(i18n).mount(host);
   await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/bookmark/queryTagList', expect.any(Object)));
   await nextTick();
-  const allowance = host.querySelector('a.member-allowance');
-  expect(allowance?.getAttribute('href')).toBe('https://example.test/membership');
-  expect(allowance?.textContent).toContain('15/20');
+  expect(host.querySelector('a[href$="/membership"]')).toBeNull();
   const button = [...host.querySelectorAll('button')].find((item) =>
     item.textContent?.includes(i18n.global.t('browserExtension.bookmark.aiGenerate')),
   );
   expect(button).toBeDefined();
   button!.click();
   await vi.waitFor(() => expect(host.textContent).toContain(i18n.global.t('browserExtension.bookmark.aiFailed')));
+  expect(dialog).not.toHaveBeenCalled();
+  expect(mocks.post.mock.calls.filter(([url]) => url === '/api/ai/skills/execute')).toHaveLength(1);
   expect([...host.querySelectorAll('input')].map((input) => input.value)).toContain('手写名称');
   expect(host.querySelector('textarea')?.value).toBe('手写说明');
   expect(host.textContent).toContain('手动标签');
@@ -147,4 +154,5 @@ it.each([
   await vi.waitFor(() => expect(filled).toHaveBeenCalledOnce());
   expect(host.querySelector('textarea')?.value).toBe('有效说明');
   expect(button!.textContent).toContain(i18n.global.t('browserExtension.bookmark.aiRegenerate'));
+  expect(mocks.post.mock.calls.map(([url]) => url)).not.toContain('/api/support/membership');
 });

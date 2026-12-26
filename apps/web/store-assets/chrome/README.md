@@ -1,13 +1,24 @@
 # Chrome Web Store 素材
 
-- `screenshots/localized/`：4 张 1280×800 当地语言截图，依次展示入口、书签、笔记和文件；中文商店资料使用中文深色真实界面。
-- `screenshots/global/`：4 张 1280×800 全球通用截图，依次展示入口、书签、笔记和文件；使用英文浅色真实界面，避免把中文写死在所有语言的商店页。
-- `promo-small-440x280.png`：商店小型宣传图。
-- `promo-marquee-1400x560.png`：商店顶部宣传图；当前为可选素材，但随版本一起维护。
-- `extension/icons/icon-128.png`：商店和安装页图标；96×96 主体居中放入 128×128 透明画布。
+商店文案和审核说明见[发布资料](../../../../docs/browser-extension-store-listing.md)。截图依次展示侧栏首页、批量收藏、新建待办、摘录笔记和上传文件。
 
-素材与扩展版本一起复核；界面发生明显变化时重新生成，禁止长期复用过时截图。
+- `screenshots/localized/` 包含 5 张 1280×800 中文深色截图。
+- `screenshots/global/` 包含 5 张 1280×800 英文浅色截图。
+- `promo-small-440x280.png` 和 `promo-marquee-1400x560.png` 分别是小型宣传图和顶部宣传图。顶部宣传图生成时嵌入英文侧栏首页。
+- `extension/icons/icon-128.png` 是商店和安装页图标，96×96 主体居中放入 128×128 透明画布。
 
-截图原始采集图准备完成后，可执行 `pnpm --filter web generate:extension-store-assets <采集图目录>` 一次生成两组截图和两张宣传图。采集图目录需包含 `zh-home.png`、`zh-bookmark.png`、`zh-note.png`、`zh-file.png` 及对应的 `en-*` 文件，尺寸均为 760×800。
+## 从版本包生成
 
-制作待审核版本素材时，可追加 `--candidate <候选输出目录>`。采集图使用 `zh-home.png`、`zh-batch.png`、`zh-todo.png`、`zh-note.png`、`zh-file.png` 及对应的 `en-*` 文件，尺寸均为 760×800。命令输出两组 1280×800 截图和两张宣传图，候选目录可独立交付。
+在 `apps/web` 目录运行以下命令。将示例中的版本替换为目标版本，先核对安装包与对应的 SHA-256 校验文件。采集依赖本机 Playwright Chromium 和 unzip，生成 PNG 需要 ffmpeg。
+
+```sh
+node scripts/capture-extension-preview.mjs artifacts/light-note-browser-extension-0.1.12.zip artifacts/capture-012
+node scripts/generate-extension-store-assets.mjs artifacts/capture-012
+pnpm run check:landing-assets
+```
+
+第一步在隔离的浏览器环境中运行安装包的侧栏页面，用示例账号、标签页、草稿和文件模拟操作，拦截网络请求。输出 760×800 的 `zh-{home,batch,todo,note,file}.png` 和对应的 `en-*` 截图，同时更新 `src/assets/img/browser-extension/demo/` 中的宽窄侧栏 WebP 和按钮坐标。文章配图 `lake.webp` 独立维护。
+
+第二步生成商店 RGB PNG 和官网 WebP 副本。仅需候选商店输出时，给第二条命令追加 `--candidate <输出目录>`。仅从现有商店截图更新官网副本时，执行 `node scripts/generate-extension-store-assets.mjs --display-copies`。
+
+发布前逐张检查截图内容和语言，确认没有个人信息，再验证介绍页中的演示切换、收藏结果和侧栏宽度。

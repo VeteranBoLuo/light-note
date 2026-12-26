@@ -20,21 +20,22 @@
 
 ### 中文详细说明
 
-“轻笺 · 随手收”是轻笺的官方浏览器扩展。它把收集入口放在 Chrome 侧边栏，让你不必离开当前网页，就能把想留下的内容同步到轻笺账户。
+读到一篇想细看的文章，打开「轻笺 · 随手收」，点一下「加入待整理」就能收下它。侧栏会显示刚保存的标题和网站域名，你可以接着读，也可以马上记下想法。
 
-主要功能：
+在浏览器侧栏里，你可以做这些事
 
-- 书签：自动获取当前页网址和名称；点击 AI 补全时可按当前网站授权读取可见文字，生成描述与标签后正式保存。
-- 批量收藏：从当前窗口勾选网页，将标题和网址保存到待整理。可以随时停止剩余项，在原窗口继续未完成的收藏。
-- 待办：填写标题，可选日期、优先级、提醒和网页关联。登录后草稿保存在本机，重开侧栏可以继续，保存后可打开对应待办。
-- 笔记：支持 Markdown 和无工具栏富文本；你主动授权后，可将选区或可见文字及来源链接带入草稿。
-- 文件：选择、拖入文件或粘贴截图后上传至指定文件夹，支持进度、取消和失败重试。
-- 同步：支持邮箱密码或通过轻笺网站登录，内容保存到你的轻笺账户。
-- 隐私：仅在你主动选择相关功能时读取当前标签页、当前窗口标签页或当前站点内容，不遍历、保存或出售浏览历史，不常驻网页，也不投放广告。
+• 收藏网页。直接加入待整理，或选择「编辑后收藏」补充描述和标签。正式保存时可以主动使用 AI 智能补全，检查并修改建议后再保存。
+• 批量收藏。在当前窗口按标题或域名筛选标签页，勾选后一起保存。中途停止，可以在同一窗口继续，原来的标签页会保留。
+• 新建待办。把当前网页关联到待办，设好截止日期、优先级或提醒。下次处理时，直接回到原文。
+• 摘录笔记。把选中的句子和来源链接带入笔记，用 Markdown 或富文本写下自己的想法。登录后，未完成的笔记和待办可以在这台电脑上继续编辑。
+• 上传文件。选择云空间文件夹，拖入多个文件或粘贴截图。可以查看进度、取消上传，或单独重试失败的文件。
 
-使用前需要轻笺账号。官网：https://boluo66.top
+使用轻笺账号登录后，保存的内容会同步到账号。你可以通过轻笺网站授权，也可以用邮箱和密码登录。
 
-隐私说明：https://boluo66.top/legal/browser-extension-privacy.html
+打开侧栏不会自动收藏网页。批量收藏只保存你勾选的网页标题和网址。摘录文字、带入网页正文或使用 AI 补全时，插件会按需申请当前网站的访问权限。快速加入待整理不会调用 AI。插件不遍历或保存浏览历史。
+
+功能演示与安装指南 https://boluo66.top/browser-extension
+隐私说明 https://boluo66.top/legal/browser-extension-privacy.html
 
 ### English summary
 
@@ -42,24 +43,26 @@ Batch-save tabs, capture notes and to-dos, and upload files from the Light Note 
 
 ### English description
 
-Light Note · Quick Capture keeps your capture tools in the browser sidebar. Save what matters to your Light Note account while keeping your current tab open.
+When you find an article worth revisiting, open Light Note · Quick Capture and click Add to Inbox. The sidebar confirms the page title and site so you can keep reading or jot down a thought.
 
-- **Bookmarks.** Save the current page or select several open tabs in this window. Send their titles and URLs to your Inbox and resume any unfinished saves.
-- **To-dos.** Enter a title and optionally set a priority, due date, reminder, or attach the current page. When signed in, your draft stays on this device so you can pick it up after reopening the sidebar.
-- **Notes.** Write in Markdown or rich text. Import selected or visible text and its source when you choose to grant access to that site.
-- **Files.** Choose or drop local files, or paste a screenshot, then select a destination folder. Follow upload progress, cancel an upload, or retry a failed file.
+• Bookmark a page. Save it straight to your Inbox or edit the details first. Ask AI to suggest a description and tags, then review the suggestions before saving.
+• Save several tabs. Filter the current window by title or domain and select the pages you want. Stop and resume in the same window without closing your tabs.
+• Create a to-do. Attach the page you’re reading, choose a due date, priority or reminder, and return to the source when you’re ready.
+• Take notes. Bring a selected passage and its source link into a Markdown or rich text note. When signed in, you can resume unfinished notes and to-dos on the same device.
+• Upload files. Choose a cloud folder, drop in multiple files or paste a screenshot. Track progress, cancel an upload or retry individual files.
 
-Sign in with email or through the Light Note website to sync your captures. Quick Capture handles tab details when you start a capture and sends only the pages you choose to save in a batch.
+Sign in to a Light Note account through the website or with your email and password to sync saved items.
 
-Website https://boluo66.top
+Opening the sidebar does not save any pages. Batch capture saves only the titles and URLs you select. Importing text and requesting AI suggestions may ask for access to the current site. Quick saves do not use AI. The extension does not scan or store your browsing history.
 
+Demo and setup guide https://boluo66.top/browser-extension
 Privacy policy https://boluo66.top/legal/browser-extension-privacy.html
 
-### 0.1.11 更新说明 / What's new
+### 0.1.12 更新说明 / What's new
 
-新版侧栏随宽度调整布局。新增当前窗口批量收藏，支持暂停和继续保存未完成项。新增待办和本机草稿恢复，切换账号后按当前账号显示内容。
+从侧栏首页一键加入待整理，保存后可核对网页标题和域名。也可以先编辑再收藏。首页集中展示未完成的笔记和待办，方便继续编辑。批量收藏支持按标题或域名筛选，笔记可保留摘录来源，上传文件时可以选择云空间文件夹。
 
-The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinished batch, and create to-dos with drafts you can reopen. Drafts are kept separately for each account.
+Save a page straight from the sidebar home screen and check its title and domain in the confirmation, or edit the bookmark first. Resume unfinished notes and to-dos from the home screen, filter tabs by title or domain, keep source links with excerpts and choose a folder for uploads.
 
 ## 单一用途
 
@@ -106,7 +109,7 @@ The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinish
 
 ## 测试说明
 
-1. 安装后点击工具栏中的轻笺图标，Chrome 右侧打开原生 Side Panel。
+1. 安装后点击工具栏中的轻笺图标，Chrome 打开原生 Side Panel。
 2. 入口不会读取当前网页；点击“加入待整理”直接收下当前网页，或选择“编辑后收藏”再补充信息。
 3. 未登录也可填写；保存时点击登录。可通过轻笺网站自行注册或使用邮箱密码登录。
 4. 书签可选择“快速待整理”或“正式保存”；正式保存的 AI 建议只填充表单，不自动保存。
@@ -126,6 +129,6 @@ The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinish
 - 小型宣传图：`apps/web/store-assets/chrome/promo-small-440x280.png`
 - 顶部宣传图：`apps/web/store-assets/chrome/promo-marquee-1400x560.png`
 - 落地页展示副本：`apps/web/src/assets/img/browser-extension/`。`generate:extension-store-assets` 生成商店截图时同步写出 WebP，只更新副本用 `--display-copies`；官网与扩展落地页只能引用副本，`check:landing-assets` 拦截直接引用商店 PNG。
-- 0.1.11 候选截图位于 `apps/web/artifacts/light-note-chrome-store-0.1.11/screenshots/`。中文和英文分别使用 5 张 1280×800 的真实界面截图，顺序为新版首页、批量收藏、新建待办、笔记、上传文件。候选图通过 `--candidate` 生成，见[截图生成说明](../apps/web/store-assets/chrome/README.md)。
+- 中文和英文各 5 张 1280×800 的真实界面截图，顺序为侧栏首页、批量收藏、新建待办、摘录笔记、上传文件。采集与生成命令见[截图生成说明](../apps/web/store-assets/chrome/README.md)。上传前核对截图、文案、介绍页与发布包版本。
 
 首次上传前至少确认：Manifest V3、版本递增、ZIP 根目录存在 `manifest.json` 且不含商店禁止的根级 `key`、48/128 图标、无远程代码、CSP 门禁、权限最小化、专属隐私页已上线、截图与当前版本一致。开发者模式目录仍保留公开 build key，以固定本地测试 ID；只能由打包器在商店 ZIP 中移除。

@@ -53,7 +53,6 @@ export async function extensionRequest<T = any>(
     silentAuthFailure?: boolean;
     expectedUserId?: string;
     expectedSid?: string;
-    membershipPaidConfirmed?: boolean;
   } = {},
 ): Promise<T> {
   const session = await getExtensionSession();
@@ -68,7 +67,6 @@ export async function extensionRequest<T = any>(
     throw new ExtensionApiError('EXTENSION_IDENTITY_CHANGED', '会话已切换', 401);
   }
   const headers = await requestHeaders(session);
-  if (options.membershipPaidConfirmed) headers.set('x-membership-paid-confirmed','1');
   const response = await fetch(`${EXTENSION_APP_ORIGIN}${path}`, {
     method: options.method || (options.body === undefined ? 'GET' : 'POST'),
     headers,

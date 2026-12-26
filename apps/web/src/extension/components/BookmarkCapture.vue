@@ -75,7 +75,7 @@
           :loading="aiLoading"
           :disabled="busy"
           :title="t('browserExtension.bookmark.aiDescription')"
-          @click="generateWithAi()"
+          @click="generateWithAi"
         >
           <SvgIcon :src="icon.common.magicWand" size="15" />
           {{ t(aiGenerated ? 'browserExtension.bookmark.aiRegenerate' : 'browserExtension.bookmark.aiGenerate') }}
@@ -131,12 +131,6 @@
       {{
         t(draft.mode === 'formal' ? 'browserExtension.bookmark.aiDescription' : 'browserExtension.bookmark.inboxHint')
       }}
-      <MemberToolAllowanceLink
-        v-if="draft.mode === 'formal' && remaining !== null"
-        tool="bookmark"
-        :remaining="remaining"
-        :external-href="membershipUrl"
-      />
     </p>
     <footer class="ln-actions">
       <span>{{ t(draft.mode === 'formal' ? 'browserExtension.bookmark.title' : 'browserExtension.panel.inbox') }}</span>
@@ -174,10 +168,7 @@
     prepareCurrentPageTextCapture,
   } from '../capture';
   import { extensionResourceUrl } from '../success';
-  import MemberToolAllowanceLink from '@/view/membership/MemberToolAllowanceLink.vue';
-  import { useAccountToolRemaining } from '@/composables/useAccountToolRemaining';
-  import type { MembershipCenterData } from '@/api/membershipApi';
-  import { EXTENSION_APP_ORIGIN, ExtensionApiError, extensionRequest, isExtensionAuthError } from '../api';
+  import { ExtensionApiError, extensionRequest, isExtensionAuthError } from '../api';
   import { resolveExtensionOperationReceipt } from '../operationIdempotency';
   import type { ExtensionBookmarkAiAdoption } from '../bookmarkAiAdoption';
   import type {
@@ -262,17 +253,6 @@
   const pageCaptureTarget = ref<PreparedPageTextCapture | null>(null);
   let pageCaptureTargetRequest = 0;
   const requests = new AbortController();
-  const membershipUrl = `${EXTENSION_APP_ORIGIN}/membership`;
-  const { remaining, refresh: refreshAllowance } = useAccountToolRemaining(
-    'bookmark',
-    () => (draft.mode === 'formal' ? props.ownerId : ''),
-    () =>
-      extensionRequest<MembershipCenterData>('/api/support/membership', {
-        expectedUserId: props.ownerId,
-        signal: requests.signal,
-        silentAuthFailure: true,
-      }),
-  );
   const authenticated = computed(() => Boolean(props.ownerId));
   const saving = computed(() => Boolean(savingMode.value));
 
@@ -409,7 +389,7 @@
     draft.selectedTagIds = tagIds;
   }
 
-  async function generateWithAi(paidConfirmed = false) {
+  async function generateWithAi() {
     const owner = props.ownerId;
     if (!owner) return emit('auth-required');
     const url = normalizeUrl(draft.url);
@@ -448,7 +428,6 @@
             }
           : null;
       const data = await extensionRequest('/api/ai/skills/execute', {
-        membershipPaidConfirmed: paidConfirmed,
         requireAuth: true,
         expectedUserId: owner,
         signal: requests.signal,
@@ -495,25 +474,14 @@
       attribution.filled(result.requestId, before, adoptionFields(), suggestedNewTags.value);
       aiGenerated.value = true;
     } catch (error: any) {
-      if (error?.code === 'MEMBERSHIP_DAILY_LIMIT' && !paidConfirmed) {
-        Alert.alert({
-          title: '今日书签识别次数已用完',
-          content: '继续将按实际用量扣除 AI 额度。',
-          okText: '使用 AI 额度',
-          onOk: () => {
-            if (owner === props.ownerId && !requests.signal.aborted) void generateWithAi(true);
-          },
-        });
-      } else if (isExtensionAuthError(error)) emit('auth-required');
-      else {
+      if (isExtensionAuthError(error)) emit('auth-required');
+      else if (error?.code === 'AI_SKILL_OUTPUT_EMPTY' || error?.code === 'MEMBERSHIP_DAILY_LIMIT') {
+        errorMessage.value = t('browserExtension.bookmark.aiFailed');
+      } else {
         const quotaFailure = getAiQuotaErrorPresentation(error, (key, params) => t(key, params));
-        errorMessage.value =
-          quotaFailure?.message ||
-          (error?.code === 'AI_SKILL_OUTPUT_EMPTY' ? t('browserExtension.bookmark.aiFailed') : error?.message) ||
-          t('browserExtension.bookmark.aiFailed');
+        errorMessage.value = quotaFailure?.message || error?.message || t('browserExtension.bookmark.aiFailed');
       }
     } finally {
-      if (!requests.signal.aborted && owner === props.ownerId) void refreshAllowance();
       aiLoading.value = false;
     }
   }
