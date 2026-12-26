@@ -6,18 +6,15 @@
         <span><SvgIcon :src="icon.resource.note" size="15" aria-hidden="true" />{{ t('ai.reply.wholeNote') }}</span>
       </div>
       <div class="ai-actions">
-        <BButton v-for="(tool, index) in tools" :key="tool.key" class="action-btn" :class="{ 'is-row': index >= 4 }"
-          :disabled="isLoading" :aria-expanded="tool.key === 'translate' ? choosingLanguage : undefined"
-          @click="tool.key === 'translate' ? choosingLanguage = !choosingLanguage : runAction(tool.key)"
-          v-click-log="{ module: '笔记-AI助手', operation: tool.name }">
-          <SvgIcon :src="tool.icon" size="17" aria-hidden="true" />
-          {{ t('ai.reply.actions.' + tool.key) }}
-          <SvgIcon v-if="tool.key === 'translate'" class="ai-chevron" :src="icon.noteTree.chevron" size="12" aria-hidden="true" />
-        </BButton>
-      </div>
-      <div v-if="choosingLanguage" class="ai-language">
-        <BSelect v-model:value="language" variant="compact" :options="languages" :aria-label="t('selectionAi.target')" />
-        <BButton type="secondary" @click="runAction('translate')">{{ t('ai.reply.actions.translate') }}</BButton>
+        <div v-for="tool in tools" :key="tool.key" class="ai-action" :class="{ 'is-wide': tool.key === 'translate' }">
+          <BButton class="action-btn" :disabled="isLoading" @click="runAction(tool.key)"
+            v-click-log="{ module: '笔记-AI助手', operation: tool.name }">
+            <SvgIcon :src="tool.icon" size="17" aria-hidden="true" />
+            {{ t('ai.reply.actions.' + tool.key) }}
+          </BButton>
+          <BSelect v-if="tool.key === 'translate'" v-model:value="language" variant="compact" :options="languages"
+            :disabled="isLoading" :aria-label="t('selectionAi.target')" />
+        </div>
       </div>
       <div v-if="!showResult && generationFeedback" class="generation-feedback" role="status">{{ generationFeedback.text }}</div>
     </section>
@@ -293,7 +290,7 @@
   import { createAiSkillRequest, executeAiSkillStream } from '@/api/aiSkillApi';
   import { recordAiSkillApplied } from '@/api/aiTelemetry';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import { targetLanguageOptions } from '@/utils/selectionTranslation';
+  import { readTargetLanguage, rememberTargetLanguage, targetLanguageOptions } from '@/utils/selectionTranslation';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import { noteDisplayText } from '@/utils/common.ts';
   import { hasMeaningfulNoteContent } from '@/utils/noteTree';
@@ -324,8 +321,21 @@
   const focusEditorToEnd = inject<(() => void) | null>('focusEditorToEnd', null);
   const prompt = ref('');
   const lastCustomInstruction = ref('');
-  const choosingLanguage = ref(false);
-  const language = ref('en');
+  const pickedLanguage = ref('');
+  // 默认语言与选段翻译同一套规则。只看正文开头的可见文字，标签、实体和链接地址不能算成外文；还没写内容时按界面语言判断。
+  const languageSample = computed(() =>
+    String(note?.content || '')
+      .replace(/<[^>]*>|&#?\w+;|\]\([^)]*\)|https?:\/\/\S+/g, ' ')
+      .trim()
+      .slice(0, 2000) || t('ai.reply.wholeNote'),
+  );
+  const language = computed({
+    get: () => pickedLanguage.value || readTargetLanguage(languageSample.value, locale.value),
+    set: (value) => {
+      pickedLanguage.value = value;
+      rememberTargetLanguage(languageSample.value, value);
+    },
+  });
   const languages = computed(() => targetLanguageOptions(locale.value));
   const tools = [
     { key: 'polishFull', name: '润色全文', icon: icon.drawingNote.pen },
@@ -333,8 +343,8 @@
     { key: 'generateSummary', name: '生成摘要', icon: icon.ai.summary },
     { key: 'optimizeTitle', name: '优化标题', icon: icon.noteDetail.toolbar.heading },
     { key: 'continueWrite', name: '续写', icon: icon.noteDetail.toolbar.paragraph },
-    { key: 'translate', name: '翻译', icon: icon.toolbox.swap },
     { key: 'outline', name: '生成大纲', icon: icon.noteDetail.toolbar.bulletList },
+    { key: 'translate', name: '翻译', icon: icon.toolbox.swap },
   ];
   const resultAction = ref('');
   const followupPrompt = ref('');
@@ -576,7 +586,6 @@
 
   const runAction = (action: string) => {
     if (isLoading.value) return;
-    choosingLanguage.value = false;
     lastAction.value = action;
     generate('action');
   };
@@ -1052,7 +1061,7 @@
   .ai-quick-actions {
     flex: 1 0 auto;
   }
-  .ai-scope, .ai-scope span, .ai-language {
+  .ai-scope, .ai-scope span {
     display: flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
@@ -1070,6 +1079,24 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--ui-space-8, 8px);
   }
+  .ai-action {
+    display: grid;
+    min-width: 0;
+    > * { grid-area: 1 / 1; }
+    &.is-wide { grid-column: 1 / -1; }
+    // 语言选择叠在卡片右端，热区补满卡片上下，避免点偏时直接开始翻译。
+    > .b-select {
+      place-self: center end;
+      max-width: 60%;
+      margin-inline-end: var(--ui-space-7, 7px);
+      :deep(.select-text) { font-weight: 400; }
+      :deep(.select-trigger)::before {
+        content: '';
+        position: absolute;
+        inset: calc(-1 * var(--ui-space-8, 8px));
+      }
+    }
+  }
   .action-btn.b_btn {
     width: 100%;
     min-width: 0;
@@ -1080,21 +1107,15 @@
     gap: var(--ui-space-8, 8px);
     white-space: normal;
     text-align: left;
+    line-height: 1.4;
     border: 1px solid var(--workspace-border);
     background: var(--workspace-content);
     font-size: var(--ui-font-14, 14px);
     > :first-child { color: var(--workspace-purple-text); flex-shrink: 0; }
-    &.is-row {
-      grid-column: 1 / -1;
-      border-color: transparent;
-      background: transparent;
-      min-height: var(--ui-control-38, 38px);
-      &:nth-child(5) { margin-top: var(--ui-space-10, 10px); }
+    @media (hover: hover) and (pointer: fine) {
+      &:not(:disabled):hover { color: var(--workspace-purple-text); background: var(--surface-hover-bg); }
     }
-    &:hover { color: var(--workspace-purple-text); background: var(--surface-hover-bg); }
   }
-  .ai-chevron { margin-left: auto; }
-  .ai-language > :first-child { flex: 1; min-width: 0; }
   .ai-input {
     display: grid;
     gap: var(--ui-space-8, 8px);

@@ -184,6 +184,6 @@ app.mount('#app');
 
 if (state !== 'empty') {
   requestAnimationFrame(() => {
-    document.querySelectorAll<HTMLButtonElement>('.action-btn')[sample === 'short' ? 5 : 2]?.click();
+    document.querySelectorAll<HTMLButtonElement>('.action-btn')[sample === 'short' ? 6 : 2]?.click();
   });
 }

@@ -30,6 +30,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  localStorage.clear();
   vi.clearAllMocks();
   mocks.execute.mockReset();
   vi.restoreAllMocks();
@@ -60,6 +61,9 @@ function mount(content: string, type = 'html') {
   };
   return { host, note, click: () => host.querySelector<HTMLButtonElement>('.action-btn')!.click() };
 }
+
+const translateButton = (host: HTMLElement) =>
+  Array.from(host.querySelectorAll<HTMLButtonElement>('.action-btn')).find((button) => button.textContent?.includes('translate'))!;
 
 const complete = {
   requestId: 'preflight-request',
@@ -232,6 +236,34 @@ describe('笔记 AI 侧栏与预览操作', () => {
     });
     const result = complete.result.content;
     expect(view.note.content).toBe(first ? result + '<p>原正文</p>' : '<p>原正文</p>' + result);
+  });
+
+  it.each([
+    ['中文正文默认译成英文', '<p>先读再存&nbsp;</p>', 'en'],
+    ['外文正文默认译成界面语言', '<p>Read before you save</p>', 'zh-CN'],
+    ['图片和链接地址不算外文', '# 计划\n\n![图](http://a.test/uploads/import-ab-cd-ef-gh.png)\n\nhttps://a.test/b/c/d', 'en', 'markdown'],
+  ])('点一次翻译就开始：%s', async (_name, content, targetLanguage, type = 'html') => {
+    mocks.execute.mockResolvedValue(complete);
+    const view = mount(content, type);
+    translateButton(view.host).click();
+    await vi.waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(1));
+    expect(mocks.execute.mock.calls[0][0].input).toMatchObject({ operation: 'translate', targetLanguage });
+  });
+
+  it('改目标语言只切换选项，点翻译才开始，并记住这次选择', async () => {
+    mocks.execute.mockResolvedValue(complete);
+    const first = mount('<p>先读再存</p>');
+    first.host.querySelector<HTMLElement>('[role="combobox"]')!.click();
+    await nextTick();
+    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent?.includes('日语'))!.click();
+    await nextTick();
+    expect(mocks.execute).not.toHaveBeenCalled();
+    translateButton(first.host).click();
+    await vi.waitFor(() => expect(mocks.execute.mock.calls[0]?.[0].input.targetLanguage).toBe('ja'));
+    cleanup!();
+
+    const second = mount('<p>换一篇中文笔记</p>');
+    expect(second.host.querySelector('[role="combobox"]')?.textContent).toContain('日语');
   });
 
   it('仅标题结果展示并应用标题，不出现替换正文操作', async () => {
