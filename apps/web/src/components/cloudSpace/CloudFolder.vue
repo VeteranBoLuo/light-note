@@ -844,7 +844,7 @@
     align-items: center;
     min-width: 0;
     gap: var(--ui-space-4, 4px);
-    padding-left: var(--ui-space-10, 10px);
+    padding-left: var(--ui-space-8, 8px);
     color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
     > span {

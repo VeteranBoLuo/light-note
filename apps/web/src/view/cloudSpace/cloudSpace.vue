@@ -1675,9 +1675,10 @@
   }
   .content-area :deep(.folder-list) {
     width: 100%;
-    padding: 0 var(--ui-space-14, 14px) 0 0;
+    padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px);
     box-sizing: border-box;
-    border-right: 1px solid var(--workspace-divider);
+    border: 1px solid var(--workspace-border);
+    border-radius: 14px;
   }
   .content-area :deep(.field-list) {
     min-width: 0;
@@ -1726,5 +1727,9 @@
   }
   .content-area :deep(.field-list) {
     .workspace-open-surface();
+  }
+  // 卡片自带边框和底色，直接落在页面上；深色下外层再铺一层底色会露出直角色块。
+  .cloud-space-page--desktop .content-area :deep(.field-list:not(.field-list--table)) {
+    background: transparent;
   }
 </style>

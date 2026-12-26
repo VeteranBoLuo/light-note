@@ -362,11 +362,13 @@
     background: #5d6677;
   }
 
-  :global([data-theme='night'] .storage-usage .storage-status) {
+  :global([data-theme='night'] .storage-usage .storage-status),
+  :global([data-theme='night'] .storage-usage.progress-yellow .storage-percent) {
     color: #ffd782;
   }
 
-  :global([data-theme='night'] .storage-usage.progress-red .storage-status) {
+  :global([data-theme='night'] .storage-usage.progress-red .storage-status),
+  :global([data-theme='night'] .storage-usage.progress-red .storage-percent) {
     color: #ffabb2;
   }
   .storage-detail-panel {
@@ -429,11 +431,12 @@
     mask-image: radial-gradient(ellipse 52% 53% at 54% 50%, black 56%, transparent 100%);
   }
 
+  // 插画自带白底：深色下反转明暗再与底色滤色混合，白底随之消失，只留下暗色的玻璃与云。
+  :global([data-theme='night'] .storage-usage .storage-art),
   :global([data-theme='night'] .storage-detail-panel .balance-art) {
-    // 只保留玻璃面板的正面，避免白底插画在深色背景上留下光圈。
-    mask-image: none;
-    clip-path: inset(16% 17% 7% 27% round 9%);
-    opacity: 0.9;
+    filter: invert(1) hue-rotate(180deg);
+    mix-blend-mode: screen;
+    opacity: 0.85;
   }
 
   .balance-status {
