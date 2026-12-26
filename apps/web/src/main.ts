@@ -61,8 +61,11 @@ async function mountApplication() {
   const restoreContinuousAnimations = hasPrerenderedContent
     ? captureContinuousAnimationHandoff(appRoot)
     : undefined;
+  const scrollTop = window.scrollY;
   app.mount(appRoot);
   restoreContinuousAnimations?.();
+  // 重建节点的瞬间页面高度归零，浏览器可能把刷新后恢复好的滚动位置一并清掉。
+  if (scrollTop) window.scrollTo({ top: scrollTop, behavior: 'instant' });
 }
 
 void mountApplication();

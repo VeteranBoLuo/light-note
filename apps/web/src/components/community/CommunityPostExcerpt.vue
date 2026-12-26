@@ -20,13 +20,13 @@
     color: var(--desc-color);
     font-size: var(--ui-font-14, 14px);
     font-weight: 400;
-    line-height: 1.8;
+    line-height: 1.7;
     display: -webkit-box;
     -webkit-line-clamp: var(--community-excerpt-lines);
     -webkit-box-orient: vertical;
     overflow: hidden;
     /* ui-density-fixed: em 跟随已接入密度的摘要字号 */
-    max-height: calc((var(--community-excerpt-lines) + 1) * 1.8em);
+    max-height: calc((var(--community-excerpt-lines) + 1) * 1.7em);
     white-space: normal;
     overflow-wrap: anywhere;
     :deep(h1),

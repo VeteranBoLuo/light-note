@@ -62,7 +62,7 @@ function tasksData(overrides: Record<string, Partial<GrowthTask>> = {}): GrowthT
 
 async function mount(
   data: GrowthTasksData | null = tasksData(),
-  options: { compact?: boolean; readOnly?: boolean; maxVisible?: number } = {},
+  options: { showCompleted?: boolean; compact?: boolean; readOnly?: boolean; maxVisible?: number } = {},
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -113,6 +113,14 @@ describe('新手任务展示与创建入口', () => {
     view.props.data = tasksData({ first_note: { claimed: true, completed: true } });
     await nextTick();
     expect(view.host.querySelector('[role="status"]')?.textContent).toContain('first_note');
+  });
+
+  it('桌面新手路线直接显示全部阶段，已领取项不重复提供操作', async () => {
+    const data = tasksData({ first_note: { completed: true, claimed: true } });
+    const view = await mount(data, { compact: false, showCompleted: true });
+    expect(view.titles()).toEqual(keys);
+    expect(view.host.querySelector('.growth-task--claimed button')).toBeNull();
+    expect(view.host.querySelector('.growth-task--claimed .growth-task__reward')?.textContent).toContain('30 EXP');
   });
 
   it('全部领取后只显示一处完成提示，已完成路线可以展开和收起', async () => {

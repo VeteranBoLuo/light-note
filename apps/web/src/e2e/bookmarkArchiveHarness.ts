@@ -86,6 +86,18 @@ request.defaults.adapter = async (config) => {
   } else if (config.url === '/api/bookmark/summarize') {
     summary = sample && !queued ? abstract : '网页已重新读取，正文保存在书签中。';
     data = { ok: true, summary };
+  } else if (config.url === '/api/ai/skills/config') {
+    // 选段解释和翻译的流式结果不走这里，验收脚本需拦截 /api/ai/skills/stream。
+    data = {
+      kernelEnabled: true,
+      skills: { bookmark: true },
+      availableSkills: ['bookmark.explain_excerpt', 'bookmark.translate_excerpt'].map((id) => ({
+        id,
+        version: 1,
+        domain: 'bookmark',
+        effect: 'read',
+      })),
+    };
   } else if (config.url === '/api/bookmark/archive') {
     submits++;
     document.body.dataset.submits = String(submits);

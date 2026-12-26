@@ -1,104 +1,113 @@
 <template>
   <div class="community-context">
-    <section v-if="topics?.length">
-      <h2>{{ t('community.feed.topicBrowse') }}</h2>
-      <BSelect
-        variant="compact"
-        :leading-icon="icon.cloudSpace.filter"
-        :highlighted="!!selectedTopic"
-        search-in-dropdown
-        v-if="(topics?.length || 0) > 6"
-        :value="selectedTopic || ''"
-        :options="[{ value: '', label: t('community.feed.allTopics') }, ...(topics || [])]"
-        show-search
-        :aria-label="t('community.feed.topicBrowse')"
-        :placeholder="t('community.feed.topicSearch')"
-        @update:value="$emit('topic', String($event || ''))"
-      />
-      <template v-else
-        ><BButton class="context-topic" :aria-pressed="!selectedTopic" @click="$emit('topic', '')">{{
-          t('community.feed.allTopics')
+    <section v-if="topics.length">
+      <header>
+        <h2>{{ t('community.feed.topics') }}</h2>
+        <BButton v-if="manageable" type="text" :aria-label="t('community.feed.topicActivities')" @click="emit('manage')">{{
+          t('community.feed.manageShort')
         }}</BButton>
-        <BButton
-          v-for="topic in topics"
-          :key="topic.value"
-          class="context-topic"
-          :aria-pressed="selectedTopic === topic.value"
-          @click="$emit('topic', selectedTopic === topic.value ? '' : topic.value)"
-          ><span aria-hidden="true">#</span>{{ topic.label }}</BButton
-        >
-      </template>
-    </section>
-    <section>
-      <h2>{{ t('community.feed.communityWelcome') }}</h2>
-      <p>{{ t('community.feed.communityWelcomeHint') }}</p>
-      <BButton type="text" class="context-link" @click="router.push('/community/chat')"
-        >{{ t('community.feed.visitChat') }} →</BButton
+      </header>
+      <BButton class="context-topic" :aria-pressed="!selectedTopic" @click="emit('topic', '')"
+        ><SvgIcon :src="icon.navigation.portal" size="16" aria-hidden="true" />{{ t('community.feed.all') }}</BButton
+      >
+      <BButton
+        v-for="topic in topics"
+        :key="topic.value"
+        class="context-topic"
+        :aria-pressed="selectedTopic === topic.value"
+        @click="emit('topic', topic.value)"
+        ><span class="context-topic-mark" aria-hidden="true">#</span
+        ><span class="context-topic-name">{{ topic.label }}</span></BButton
       >
     </section>
-    <section
-      ><h2>{{ t('community.feed.communityNote') }}</h2
-      ><p>{{ t('community.feed.communityNoteHint') }}</p></section
-    >
+    <slot />
+    <p>{{ t('community.feed.communityRule') }}</p>
   </div>
 </template>
 <script setup lang="ts">
-  import icon from '@/config/icon';
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import icon from '@/config/icon';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  defineProps<{ topics?: { value: string; label: string }[]; selectedTopic?: string }>();
-  defineEmits<{ topic: [value: string] }>();
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  defineProps<{ topics: { value: string; label: string }[]; selectedTopic?: string; manageable?: boolean }>();
+  const emit = defineEmits<{ topic: [value: string]; manage: [] }>();
   const { t } = useI18n();
-  const router = useRouter();
 </script>
 <style scoped>
-  .community-context section {
-    padding-bottom: var(--ui-space-28, 28px);
-    margin-bottom: var(--ui-space-28, 28px);
+  .community-context > :deep(:not(:last-child)) {
+    margin-bottom: var(--ui-space-20, 20px);
+    padding-bottom: var(--ui-space-20, 20px);
     border-bottom: 1px solid var(--workspace-divider);
   }
-  .community-context section:last-child {
-    border-bottom: 0;
+  .community-context header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--ui-space-8, 8px);
   }
   .community-context h2 {
-    margin: 0 0 var(--ui-space-18, 18px);
-    font-size: var(--ui-font-14, 14px);
-    line-height: 1.6;
+    margin: 0;
+    font-size: var(--ui-font-15, 15px);
+    font-weight: 700;
+    line-height: var(--ui-layout-24, 24px);
   }
-  .community-context p {
-    color: var(--desc-color);
+  .community-context header .b_btn {
+    height: auto;
+    padding: 0;
+    color: var(--workspace-purple-text);
     font-size: var(--ui-font-13, 13px);
-    line-height: 1.9;
   }
-  .context-topic {
-    width: 100%;
+  .community-context > p {
+    margin: 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.8;
+  }
+  .context-topic.b_btn {
+    /* 选中底色比文字外扩一点，文字仍与标题左对齐。 */
+    width: calc(100% + 2 * var(--ui-space-10, 10px));
+    height: var(--ui-control-36, 36px);
+    margin: 0 calc(-1 * var(--ui-space-10, 10px)) var(--ui-space-2, 2px);
+    padding: 0 var(--ui-space-10, 10px);
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
+    border: 0;
+    border-radius: 8px;
     background: transparent;
-    margin: var(--ui-space-4, 4px) 0;
-    outline: 1px solid transparent;
-    outline-offset: 0;
-    transition:
-      color 0.2s,
-      background-color 0.2s;
+    color: var(--text-color);
   }
-  .context-topic:focus-visible {
+  .context-topic.b_btn:focus-visible {
     outline: 1px solid var(--workspace-purple-text);
-    outline-offset: 2px;
+    outline-offset: -1px;
   }
-  .context-topic span,
-  .context-link {
+  .context-topic-mark {
+    flex: none;
+    width: var(--ui-layout-16, 16px);
+    color: var(--workspace-purple-text);
+    font-weight: 700;
+    text-align: center;
+  }
+  .context-topic :deep(svg) {
     color: var(--workspace-purple-text);
   }
-  .context-topic[aria-pressed='true'] {
-    color: var(--workspace-purple-text);
-    background: var(--workspace-hover);
-    outline: 1px solid var(--workspace-purple-text);
+  .context-topic-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .context-link {
-    background: transparent;
-    padding-left: 0;
+  .context-topic.b_btn[aria-pressed='true'] {
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-weight: 700;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .context-topic.b_btn:not([aria-pressed='true']):hover {
+      background: var(--workspace-hover);
+    }
+    .community-context header .b_btn:hover {
+      background: transparent;
+      text-decoration: underline;
+    }
   }
 </style>

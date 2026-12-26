@@ -2,16 +2,17 @@
   <div
     ref="viewport"
     v-auto-scrollbar
+    v-if="rooms?.length || conversations.items.length || next || failed"
     class="community-conversation-list"
     :class="{ 'is-mobile': mobile }"
     @scroll.passive="loadNearEnd"
   >
     <ul :aria-label="t('communityDirect.conversations')">
       <li
-        v-for="room in roomsInOrder"
+        v-for="room in rooms"
         :key="room.slug"
         class="community-room-row"
-        :class="{ selected: selectedRoom === room.slug, 'is-primary': room.slug === 'general' }"
+        :class="{ selected: selectedRoom === room.slug }"
       >
         <BButton
           type="text"
@@ -35,12 +36,8 @@
         </BButton>
       </li>
       <template v-for="(item, index) in conversations.items" :key="item.userPublicId">
-        <li
-          v-if="conversations.pinnedCount > 0 && (index === 0 || index === conversations.pinnedCount)"
-          class="community-conversation-section"
-          aria-hidden="true"
-        >
-          {{ t(index === 0 ? 'communityDirect.pinnedConversations' : 'communityDirect.recentConversations') }}
+        <li v-if="sectionTitle(index)" class="community-conversation-section" aria-hidden="true">
+          {{ sectionTitle(index) }}
         </li>
         <li class="community-direct-row">
           <BActionMenu
@@ -121,7 +118,7 @@
   const props = withDefaults(defineProps<{
     selected?: string;
     selectedRoom?: string;
-    rooms?: readonly CommunityChatRoom[];
+    rooms?: readonly (Pick<CommunityChatRoom, 'slug' | 'name' | 'unreadCount'> & { description?: string | null })[];
     showDirect?: boolean;
     mobile?: boolean;
     preferenceBusy?: boolean;
@@ -140,12 +137,6 @@
   useDensityScrollAnchor(viewport);
   const unread = useCommunityChatUnread();
   const directory = computed(() => props.showDirect ? unread.direct.value : null);
-  const roomsInOrder = computed(() => {
-    const rooms = props.rooms || [];
-    if (!rooms.length) return [{ slug: 'general', name: t('communityChat.title'), description: '', unreadCount: 0 }];
-    const primary = rooms.find((room) => room.slug === 'general');
-    return primary ? [primary, ...rooms.filter((room) => room !== primary)] : rooms;
-  });
   const actions = (item: DirectConversation): MobilePageActionItem[] => [
     {
       key: item.pinned ? 'unpin' : 'pin',
@@ -176,6 +167,14 @@
     const pinned = rows.filter((item) => item.pinned);
     return { items: [...pinned, ...rows.filter((item) => !item.pinned)], pinnedCount: pinned.length };
   });
+  // 没有置顶时，桌面用「私聊」与上方固定页面区分；手机上方已有「会话」标题。
+  function sectionTitle(index: number) {
+    const { pinnedCount } = conversations.value;
+    if (pinnedCount && index === 0) return t('communityDirect.pinnedConversations');
+    if (index !== pinnedCount) return '';
+    if (pinnedCount) return t('communityDirect.recentConversations');
+    return props.mobile ? '' : t('communityDirect.title');
+  }
   watch(
     directory,
     (snapshot) => {
@@ -288,20 +287,15 @@
   }
 
   .community-conversation-section {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px) 0;
+    padding: 0 var(--ui-space-8, 8px);
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 600;
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
     line-height: 1.35;
+  }
 
-    &::after {
-      content: '';
-      flex: 1;
-      border-block-start: 1px solid var(--workspace-divider);
-    }
+  li + .community-conversation-section {
+    margin-block-start: var(--ui-space-8, 8px);
   }
 
   .community-room-row,
@@ -312,13 +306,6 @@
     min-width: 0;
     min-height: var(--ui-layout-50, 50px);
     border-radius: 8px;
-  }
-
-  .community-room-row.is-primary {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--workspace-open-canvas);
   }
 
   .community-room-row.selected,

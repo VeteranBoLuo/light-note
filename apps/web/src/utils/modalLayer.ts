@@ -5,9 +5,25 @@ function appRoot() {
   return typeof document === 'undefined' ? null : document.getElementById('app');
 }
 
+/**
+ * 整页滚动的页面（官网、下载页）据此锁住背后的滚动，样式见 common.less 的 document-scroll。
+ * 滚动条消失会让页面变宽、内容横移，锁定前量出它的宽度补成右内边距。自定义滚动条下 scrollbar-gutter 不生效，不能靠它。
+ */
+function syncModalOpenClass() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const open = modalLayers.length > 0;
+  if (root.classList.contains('modal-layer-open') === open) return;
+  if (open && root.classList.contains('document-scroll')) {
+    root.style.setProperty('--document-scrollbar-width', `${Math.max(0, window.innerWidth - root.clientWidth)}px`);
+  }
+  root.classList.toggle('modal-layer-open', open);
+}
+
 export function acquireModalLayer(layer: symbol) {
   if (modalLayers.includes(layer)) return;
   modalLayers.push(layer);
+  syncModalOpenClass();
   if (modalLayers.length !== 1) return;
   const root = appRoot();
   if (!root) return;
@@ -22,6 +38,7 @@ export function acquireModalLayer(layer: symbol) {
 export function releaseModalLayer(layer: symbol) {
   const index = modalLayers.lastIndexOf(layer);
   if (index >= 0) modalLayers.splice(index, 1);
+  syncModalOpenClass();
   if (modalLayers.length > 0) return;
   const root = appRoot();
   if (!root || !appRestoreState) return;

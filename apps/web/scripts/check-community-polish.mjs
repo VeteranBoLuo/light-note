@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { setEditorMode } from './lib/communityEditor.mjs';
 const browser = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -26,26 +27,33 @@ try {
         });
         assert.ok(box.height <= 58 && Math.abs(box.left) <= 1 && Math.abs(box.right) <= 1, JSON.stringify(box));
       }
-      const topics = p.locator(width >= 1200 ? '.context-topic' : '.feed-mobile-topics button');
-      await topics.nth(1).click();
+      const topics = p.locator('.context-topic');
+      const split = await topics.first().isVisible();
+      const pickTopic = async (index) => {
+        if (split) return topics.nth(index).click();
+        await p.locator('.feed-topic-select').click();
+        await p.getByRole('option').nth(index).click();
+      };
+      await pickTopic(1);
       await p.waitForFunction(() =>
         window.communityFixture.calls.some((c) => c.method === 'get' && c.url.endsWith('/posts') && c.params?.topic),
       );
-      assert.equal(await topics.nth(1).getAttribute('aria-pressed'), 'true');
+      if (split) assert.equal(await topics.nth(1).getAttribute('aria-pressed'), 'true');
+      await p.locator('.feed-hero-back').waitFor();
       await p.locator('.feed-loading-region[aria-busy=false]').waitFor();
       await p.screenshot({ path: `${output}/${width}-${theme}-feed.png` });
-      await topics.first().click();
-      assert.equal(await topics.first().getAttribute('aria-pressed'), 'true');
+      await pickTopic(0);
+      await p.locator('.feed-hero-back').waitFor({ state: 'detached' });
       await go(p, '/community/manage');
       await p.locator('.managed-post').first().waitFor();
       await p.getByRole('tab', { name: '评论', exact: true }).click();
       await p.getByRole('tab', { name: '帖子', exact: true }).click();
       await p.locator('.managed-post').first().waitFor();
-      await p.locator('.feed-loading-region[aria-busy=false]').waitFor();
+      await p.locator('.manage-list[aria-busy=false]').waitFor();
       await p.screenshot({ path: `${output}/${width}-${theme}-manage.png` });
       await p.getByRole('button', { name: '发布内容', exact: true }).click();
       await p.locator('.b-drawer-wrapper.is-settled').waitFor();
-      await p.getByRole('tab', { name: 'Markdown', exact: true }).click();
+      await setEditorMode(p, 'Markdown');
       await p
         .locator('.writing-body .cm-content')
         .fill('整理资料时，先给每个项目留一个入口。\n\n每周回顾一次，让记录成为可复用的经验。');
@@ -56,15 +64,12 @@ try {
       await p.locator('.writing-preview').waitFor();
       await p.getByRole('button', { name: '继续编辑', exact: true }).click();
       assert.match(await p.locator('.writing-body .cm-content').innerText(), /整理资料/);
-      await p.getByRole('button', { name: '发布', exact: true }).click();
-      await p.locator(width < 768 ? '.mobile-submit' : '.community-publish-confirm').waitFor();
-      await p.waitForTimeout(350);
-      await p.screenshot({ path: `${output}/${width}-${theme}-confirm.png` });
+      assert.equal(await p.locator('.editor-submit').isEnabled(), true);
       await p.close();
     }
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: compact full-width account footer; direct topic filtering and clearing; management tabs; writing/preview/confirmation; 8 viewport/theme combinations.',
+    'PASS: compact full-width account footer; direct topic filtering and clearing; management tabs; writing/preview; 8 viewport/theme combinations.',
   );
 } finally {
   await browser.close();

@@ -1,16 +1,16 @@
 <template>
-  <div class="wc">
+  <div class="wc" :class="{ 'wc--desktop': !bookmark.isMobile }">
     <div class="wc-head">
       <div class="wc-title-row">
-        <div class="wc-title"><GrowthTaskIcon task-key="weekly" compact />{{ t('growth.weeklyTitle') }}</div>
-        <strong class="wc-total">{{
+        <div class="wc-title"><GrowthTaskIcon v-if="bookmark.isMobile" task-key="weekly" compact />{{ t(bookmark.isMobile ? 'growth.weeklyTitle' : 'growth.taskRoute.week') }}</div>
+        <strong v-if="weekly" class="wc-total">{{
           t('growth.weeklyPointsProgress', { current: weekly?.earnedPoints || 0, total: weekly?.totalPoints || 0 })
         }}</strong>
       </div>
-      <div class="wc-sub">{{ t('growth.weeklySubtitle') }}</div>
+      <div v-if="bookmark.isMobile" class="wc-sub">{{ t('growth.weeklySubtitle') }}</div>
       <div class="wc-reset">{{ t('growth.weeklyResetTime') }}</div>
     </div>
-    <div v-if="loading && !weekly" class="wc-loading"><BLoading delayed inline loading /></div>
+    <div v-if="loading && !weekly" class="wc-loading"><BLoading :delayed="bookmark.isMobile" inline loading /></div>
     <div v-else-if="loadError && !weekly" class="wc-error">
       <span>{{ t('growth.weeklyLoadFailed') }}</span
       ><BButton size="small" @click="reload">{{ t('common.retry') }}</BButton>
@@ -21,13 +21,17 @@
         <div class="wc-main">
           <div class="wc-name">
             {{ nameOf(c.key) }}
-            <span class="wc-target">{{ c.cur }}/{{ c.target }}</span>
+            <span v-if="bookmark.isMobile" class="wc-target">{{ c.cur }}/{{ c.target }}</span>
           </div>
-          <div v-if="settledKey !== c.key" class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</div>
+          <div v-if="bookmark.isMobile && settledKey !== c.key" class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</div>
           <div v-if="descriptionOf(c.key)" class="wc-description">{{ descriptionOf(c.key) }}</div>
           <InlineReceipt v-if="receivedKey === c.key" v-model="rewardResult" />
           <div class="wc-bar"><div class="wc-fill" :style="{ width: pct(c) + '%' }"></div></div>
         </div>
+        <template v-if="!bookmark.isMobile">
+          <span class="wc-target">{{ c.cur }} / {{ c.target }}</span>
+          <span v-if="settledKey !== c.key" class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</span>
+        </template>
         <div v-if="settledKey !== c.key" class="wc-action">
           <BButton
             v-if="c.claimable"
@@ -38,7 +42,10 @@
             :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
             @click="onClaim(c)"
           >
-            <SvgIcon :src="icon.growth.coin" size="13" /> {{ t('growth.weeklyClaim', { n: c.reward }) }}
+            <template v-if="bookmark.isMobile">
+              <SvgIcon :src="icon.growth.coin" size="13" /> {{ t('growth.weeklyClaim', { n: c.reward }) }}
+            </template>
+            <template v-else>{{ t('growth.tasksClaim') }}</template>
           </BButton>
           <span v-else-if="c.claimed" class="wc-claimed"
             ><SvgIcon :src="icon.message.success" size="13" />{{ t('growth.weeklyClaimed') }}</span
@@ -317,6 +324,69 @@
     .wc-total,
     .wc-reset {
       color: var(--workspace-purple-text);
+    }
+  }
+  .wc--desktop {
+    .wc-title {
+      font-size: var(--ui-font-18, 18px);
+    }
+    .wc-list {
+      gap: 0;
+    }
+    .wc-item {
+      padding: var(--ui-space-16, 16px) 0;
+      background: none;
+      border: 0;
+      border-radius: 0;
+      & + .wc-item {
+        border-top: 1px solid var(--surface-divider-color);
+      }
+    }
+    .wc-main {
+      gap: var(--ui-space-8, 8px);
+    }
+    .wc-name {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .wc-target {
+      font-size: var(--ui-font-13, 13px);
+      white-space: nowrap;
+    }
+    .wc-fill {
+      background: linear-gradient(90deg, var(--primary-color), var(--workspace-purple-text));
+    }
+    .wc-reward,
+    .wc-claimed,
+    .wc-total {
+      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      border-radius: 6px;
+      font-size: var(--ui-font-12, 12px);
+      background: color-mix(in srgb, currentColor 9%, transparent);
+    }
+    .wc-reward {
+      color: var(--warning-color);
+      white-space: nowrap;
+    }
+    .wc-claimed,
+    .wc-today-done {
+      color: var(--success-color);
+    }
+    .wc-action {
+      min-width: var(--ui-layout-72, 72px);
+      text-align: right;
+    }
+    .wc-today-done {
+      max-width: var(--ui-layout-100, 100px);
+      white-space: normal;
+    }
+    .wc-reset {
+      color: var(--desc-color);
+      font-size: var(--ui-font-12, 12px);
+    }
+    .wc-claim {
+      background: var(--primary-color);
+      box-shadow: none;
+      border-radius: 8px;
     }
   }
 </style>

@@ -66,10 +66,9 @@ export function useManorAttention() {
   const user = useUserStore();
   const { growth } = useGrowth();
   const attention = computed(() => (state.value && state.value.owner === user.id ? state.value.value : null));
-  /** 每日任务卡只在庄园入口可见时说明水滴；数据由顶栏入口负责读取，这里复用同一份结果。 */
-  const visibleAttention = computed(() =>
-    attention.value && showManorEntry(growth.value, user.adminContext, locale.value) ? attention.value : null,
-  );
+  /** 顶栏与成长概览共用提醒，移动端二级页没有庄园顶栏入口。 */
+  const entryVisible = computed(() => showManorEntry(growth.value, user.adminContext, locale.value));
+  const visibleAttention = computed(() => entryVisible.value ? attention.value : null);
   /** 入口提醒的原因，按「新开放 → 水滴 → 收获 → 存满／成品 → 等级礼物」排列，空数组表示没有要提醒的。 */
   const reasons = computed(() => {
     if (user.preferences?.manorEntryDot === false) return [];
@@ -86,5 +85,5 @@ export function useManorAttention() {
     ].filter(Boolean);
   });
   const entryLabel = computed(() => [t('manor.title'), ...reasons.value].join(' · '));
-  return { attention, visibleAttention, reasons, entryLabel, refresh: refreshManorAttention };
+  return { attention, entryVisible, visibleAttention, reasons, entryLabel, refresh: refreshManorAttention };
 }

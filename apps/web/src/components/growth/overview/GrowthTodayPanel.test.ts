@@ -6,6 +6,7 @@ import zhCN from '@/i18n/locales/zh-CN';
 import GrowthTodayPanel from './GrowthTodayPanel.vue';
 import type { Growth, Quest, QuestBonus, StreakMilestone } from '@/composables/useGrowth';
 import type { OverviewNextStep } from '@/utils/growthOverview';
+import type { ManorAttention } from '@/composables/useManorAttention';
 import type { CheckinReceipt } from '@/utils/actionReceipts';
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
@@ -50,12 +51,15 @@ const bonus = (patch: Partial<QuestBonus> = {}): QuestBonus => ({
 
 function mount(
   props: {
-    growth?: Growth;
+    growth?: Growth | null;
+    loading?: boolean;
+    error?: boolean;
     quests?: Quest[];
     bonus?: QuestBonus;
     milestones?: StreakMilestone[];
     claimableCount?: number;
     nextStep?: OverviewNextStep | null;
+    manor?: ManorAttention;
     readOnly?: boolean;
     stacked?: boolean;
     totalCheckins?: number;
@@ -70,7 +74,9 @@ function mount(
   const app = createApp({
     render: () =>
       h(GrowthTodayPanel, {
-        growth: props.growth ?? baseGrowth(),
+        growth: props.growth === undefined ? baseGrowth() : props.growth,
+        loading: props.loading,
+        error: props.error,
         quests: props.quests ?? [
           { key: 'checkin', done: false },
           { key: 'daily_bookmark', done: true, cur: 1, target: 1 },
@@ -83,6 +89,8 @@ function mount(
         milestones: props.milestones ?? [],
         claimableCount: props.claimableCount ?? 1,
         nextStep: props.nextStep ?? null,
+        manor: props.manor,
+        onManor: () => events.push(['manor']),
         readOnly: props.readOnly ?? false,
         stacked: props.stacked ?? false,
         receipt: props.receipt ?? null,
@@ -110,6 +118,53 @@ function mount(
 }
 
 describe('成长概览「今天」', () => {
+  it.each([
+    { water: 10, fresh: false, label: '去领取 10 滴' },
+    { water: 0, fresh: false, label: '查看任务' },
+    { water: 0, fresh: true, label: '去看看' },
+  ])('庄园水滴入口按状态显示「$label」，点击只请求导航', ({ water, fresh, label }) => {
+    const { buttons, events } = mount({
+      manor: { water, fresh, ripe: 0, rewards: 0, dailyWater: 20, waterTiers: [10, 15, 20] },
+    });
+    buttons().find(item => item.textContent?.includes(label))?.click();
+    expect(events).toEqual([['manor']]);
+  });
+
+  it('首次等待时同时预留任务和签到，不显示虚假数字或可操作入口', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, buttons } = mount({ loading: true, quests: [] });
+      expect(host.querySelectorAll('.today-content [aria-busy="true"], .today-habit [aria-busy="true"]')).toHaveLength(2);
+      expect(buttons()).toHaveLength(0);
+      expect(host.textContent).not.toContain('0/0');
+      expect(host.querySelector('[role="status"]')).toBeNull();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(host.querySelector('[role="status"]')?.textContent).toContain(zhCN.common.stillLoading);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('等级请求失败后仍保留任务但不显示虚假经验和连签', () => {
+    const { host, button } = mount({ growth: null });
+    expect(host.querySelector('.today-quest')).not.toBeNull();
+    expect(host.querySelector('.today-panel__exp, .today-streak')).toBeNull();
+    expect(button('签到')?.disabled).toBe(true);
+  });
+
+  it('再次请求时保留已有任务和连签进度', () => {
+    const { host } = mount({ loading: true });
+    expect(host.querySelector('.today-quest')).not.toBeNull();
+    expect(host.querySelector('.today-streak')).not.toBeNull();
+    expect(host.querySelector('.overview-placeholder')).toBeNull();
+  });
+
+  it('首次失败时只展示错误及重试入口', () => {
+    const { host, button } = mount({ error: true, quests: [] });
+    expect(host.querySelector('.overview-placeholder, .today-panel__exp')).toBeNull();
+    expect(button(zhCN.common.retry)).toBeTruthy();
+  });
+
   it('未签到时只有签到是实心主按钮，一键领取退为次要操作', () => {
     const { host, button, events } = mount();
     const primaries = [...host.querySelectorAll('.b_btn.primary_btn')];

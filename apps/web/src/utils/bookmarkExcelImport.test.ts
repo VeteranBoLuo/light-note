@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { readFirstExcelSheet } from './excel';
-import { parseBookmarkExcelRows } from './bookmarkExcelImport';
+import { missingBookmarkExcelColumns, parseBookmarkExcelRows } from './bookmarkExcelImport';
 
 async function backupWorkbook(header: string[], row: unknown[]) {
   const book = new ExcelJS.Workbook();
@@ -30,6 +30,11 @@ describe('parseBookmarkExcelRows', () => {
     expect(parseBookmarkExcelRows(rows)).toEqual([
       { name: '轻笺', url: 'https://boluo66.top/', description: '知识管理', tagNames: ['工具', '效率'] },
     ]);
+  });
+
+  it('identifies missing columns without treating legacy titles as missing names', () => {
+    expect(missingBookmarkExcelColumns({ 标题: '旧书签', 描述: '' })).toEqual(['网址']);
+    expect(missingBookmarkExcelColumns({ 网址: 'https://example.test' })).toEqual(['书签名', '描述']);
   });
 
   it('accepts backups made before the header was unified', async () => {

@@ -228,7 +228,7 @@
               <span class="field-label">{{ t('settings.installTitle') }}</span>
               <span class="field-desc">{{ pwaStateLabel }} · {{ t('settings.installStateDesc') }}</span>
             </div>
-            <BButton type="primary" :disabled="isStandalone" @click="openGuide('settings')">
+            <BButton type="primary" :disabled="isStandalone" @click="startInstall('settings')">
               {{ isStandalone ? t('pwa.installed') : t('pwa.install') }}
             </BButton>
           </div>
@@ -274,7 +274,7 @@
   const user = useUserStore(),
     bookmark = bookmarkStore();
   const isAndroidApp = isLightNoteAndroidApp();
-  const { installState, isStandalone, openGuide } = usePwaInstall();
+  const { installState, isStandalone, startInstall } = usePwaInstall();
   const selectedHomePage = computed(() =>
     bookmark.isMobile ? getMobileHomePreference(user.preferences) : getHomePagePreference(user.preferences),
   );

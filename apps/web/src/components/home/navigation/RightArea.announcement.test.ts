@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
-import { CHROME_WEB_STORE_URL } from '@/config/browserExtension';
+import { BROWSER_EXTENSION_LANDING_PATH } from '@/config/browserExtension';
 import icon from '@/config/icon';
 const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(() => Promise.resolve()),
@@ -155,7 +155,7 @@ describe('顶部插件入口', () => {
   function setChrome() {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/140.0.0.0 Safari/537.36');
   }
-  it.each(['user', 'visitor'])('%s 可从菜单直接在新标签页打开商店', async (role) => {
+  it.each(['user', 'visitor'])('%s 可从菜单在新标签页打开插件介绍页', async (role) => {
     setChrome();
     user.role = role;
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -165,9 +165,9 @@ describe('顶部插件入口', () => {
     expect(icon.navigation.browserExtension).toBeTruthy();
     expect(icon.navigation.browserExtension).not.toBe(icon.nullImg);
     entry!.click();
-    expect(open).toHaveBeenCalledWith(CHROME_WEB_STORE_URL, '_blank', 'noopener,noreferrer');
+    expect(open).toHaveBeenCalledWith(BROWSER_EXTENSION_LANDING_PATH, '_blank', 'noopener,noreferrer');
   });
-  it('非桌面布局隐藏安装入口', async () => {
+  it('非桌面布局隐藏插件入口', async () => {
     setChrome();
     bookmark.isDesktop = false;
     const host = await mountRightArea();

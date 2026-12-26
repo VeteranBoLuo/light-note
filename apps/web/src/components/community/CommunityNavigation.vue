@@ -1,33 +1,36 @@
 <template>
   <nav class="community-navigation" :aria-label="t('community.title')">
     <template v-if="!isMobile">
-      <p class="community-navigation-title">{{ t('communityDirect.conversations') }}</p>
+      <div class="community-destinations">
+        <BButton
+          v-for="item in destinations"
+          :key="item.key"
+          class="community-destination"
+          :aria-current="item.selected ? 'page' : undefined"
+          @click="select(item.key)"
+        >
+          <SvgIcon class="community-destination-icon" :src="item.icon" size="18" />
+          <span class="community-destination-label">{{ item.label }}</span>
+          <b
+            v-if="item.unread"
+            class="community-destination-unread"
+            :aria-label="t('communityChat.roomUnread', { room: item.label, count: item.unread })"
+            >{{ item.unread > 99 ? '99+' : item.unread }}</b
+          >
+        </BButton>
+      </div>
       <CommunityRecentChats
+        v-if="authenticated"
         :selected="selectedPeer"
-        :selected-room="selectedRoom"
-        :rooms="unread.rooms.value"
-        :show-direct="authenticated"
         :preference-busy="preferenceBusy"
-        @room="select(roomPath($event))"
         @select="selectPeer"
         @profile="memberCard?.open($event)"
         @preferences="handlePreference"
       />
-      <div v-if="items.length" class="community-destinations">
-        <BButton
-          v-for="item in items"
-          :key="item.key"
-          class="community-destination"
-          :aria-current="isSelected(item.key) ? 'page' : undefined"
-          @click="select(item.key)"
-        >
-          <SvgIcon class="community-destination-icon" :src="item.icon" size="18" />
-          <span>{{ item.label }}</span>
-        </BButton>
-      </div>
-      <BButton v-if="!user.adminContext" class="community-cobuild" @click="select('/co-build')">
-        <SvgIcon :src="icon.coBuild.board" size="18" />{{ t('navigation.coBuild')
-        }}<SvgIcon :src="icon.arrow_right" size="14" />
+      <BButton v-if="!user.adminContext" class="community-destination community-cobuild" @click="select('/co-build')">
+        <SvgIcon class="community-destination-icon" :src="icon.coBuild.board" size="18" />
+        <span class="community-destination-label">{{ t('navigation.coBuild') }}</span>
+        <SvgIcon :src="icon.arrow_right" size="14" />
       </BButton>
     </template>
     <template v-else>
@@ -46,18 +49,33 @@
         ></span>
         <SvgIcon :src="icon.noteTree.chevron" size="16" />
       </BButton>
+      <slot name="actions" />
       <MobilePageActionsDrawer
         v-model:open="mobileOpen"
-        :title="mobileConversation?.item.name || t('communityDirect.conversations')"
+        :title="mobileConversation?.item.name || t('community.title')"
         :actions="mobileActions"
         @action="handleMobileAction"
       >
         <template v-if="!mobileConversation" #before-actions="{ runAction }">
+          <div class="community-mobile-modules" :style="{ '--module-columns': moduleColumns }">
+            <BButton
+              v-for="item in mobileModules"
+              :key="item.key"
+              class="community-mobile-module"
+              role="menuitem"
+              :aria-current="isSelected(item.key) ? 'page' : undefined"
+              @click="runAction(item)"
+            >
+              <SvgIcon :src="item.icon" size="20" aria-hidden="true" />
+              <span>{{ item.label }}</span>
+            </BButton>
+          </div>
+          <h3 class="community-mobile-heading">{{ t('communityDirect.conversations') }}</h3>
           <CommunityRecentChats
             mobile
             :selected="selectedPeer"
             :selected-room="selectedRoom"
-            :rooms="unread.rooms.value"
+            :rooms="rooms"
             :show-direct="authenticated"
             :preference-busy="preferenceBusy"
             @room="runAction({ key: roomPath($event), label: currentLabel })"
@@ -65,16 +83,6 @@
             @profile="runAction({ key: 'card:' + $event, label: currentLabel })"
             @menu="openConversationActions"
           />
-        </template>
-        <template v-if="!mobileConversation" #after-actions="{ runAction }">
-          <BButton
-            v-if="!user.adminContext"
-            class="community-cobuild"
-            @click="runAction({ key: '/co-build', label: t('navigation.coBuild') })"
-          >
-            <SvgIcon :src="icon.coBuild.board" size="18" />{{ t('navigation.coBuild')
-            }}<SvgIcon :src="icon.arrow_right" size="14" />
-          </BButton>
         </template>
       </MobilePageActionsDrawer>
     </template>
@@ -187,7 +195,7 @@
         : '/community/feed',
   );
   const router = useRouter(),
-    { t } = useI18n(),
+    { t, locale } = useI18n(),
     unread = useCommunityChatUnread();
   const isMobile = useMobileLayout();
   const items = computed(() => [
@@ -223,6 +231,31 @@
         ]
       : []),
   ]);
+  // 聊天室全站共用、不能置顶或移除，和广场一样按固定页面列出；私聊单独成组。
+  const rooms = computed(() => {
+    const list = unread.rooms.value;
+    const primary = list.find((room) => room.slug === 'general');
+    if (!list.length) return [{ slug: 'general', name: t('communityChat.title'), description: '', unreadCount: 0 }];
+    return primary ? [primary, ...list.filter((room) => room !== primary)] : [...list];
+  });
+  const destinations = computed(() => [
+    ...rooms.value.map((room) => ({
+      key: roomPath(room.slug),
+      label: room.name,
+      icon: icon.ai.conversations,
+      unread: room.unreadCount,
+      selected: selectedRoom.value === room.slug,
+    })),
+    ...items.value.map((item) => ({ ...item, unread: 0, selected: isSelected(item.key) })),
+  ]);
+  const mobileModules = computed(() => [
+    ...items.value,
+    ...(user.adminContext ? [] : [{ key: '/co-build', label: t('navigation.coBuild'), icon: icon.coBuild.board }]),
+  ]);
+  // 中文名短，五个以内排一行；英文名长或入口更多时一行三个。
+  const moduleColumns = computed(() =>
+    Math.min(mobileModules.value.length, locale.value.startsWith('zh') && mobileModules.value.length <= 5 ? 5 : 3),
+  );
   const selectedPeer = computed(() => props.active === 'chat' && typeof route.query.peer === 'string' ? route.query.peer : '');
   const selectedRoom = computed(() => {
     if (props.active !== 'chat' || selectedPeer.value) return '';
@@ -260,11 +293,7 @@
         dividerBefore: item.key === 'remove',
       })),
     ];
-    return items.value.map((item, index) => ({
-      ...item,
-      selected: isSelected(item.key),
-      dividerBefore: index === 0,
-    }));
+    return [];
   });
   watch([isMobile, authenticated, () => user.id, () => route.path], () => {
     mobileOpen.value = false;
@@ -383,25 +412,6 @@
   }
 </script>
 <style scoped lang="less">
-  .community-cobuild.b_btn {
-    display: flex;
-    flex-shrink: 0;
-    justify-content: flex-start;
-    width: 100%;
-    margin-top: auto;
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    gap: var(--ui-space-8, 8px);
-    background: var(--workspace-purple-selected);
-    color: var(--workspace-purple-text);
-    border: 1px solid var(--primary-color);
-    font-weight: 600;
-  }
-  .community-navigation > .community-cobuild:last-child {
-    margin-block-end: var(--ui-space-20, 20px);
-  }
-  .community-cobuild > :last-child {
-    margin-inline-start: auto;
-  }
   .community-mobile-unread {
     width: var(--ui-layout-8, 8px);
     height: var(--ui-layout-8, 8px);
@@ -412,46 +422,56 @@
   .community-navigation {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-8, 8px);
     height: 100%;
     min-height: 0;
   }
   .community-destination,
-  .community-navigation > .community-cobuild,
   .community-navigation-profile {
     transition-property: color, background-color, border-color;
-  }
-  .community-navigation-title {
-    margin: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    font-size: var(--ui-font-15, 15px);
-    font-weight: 650;
-    color: var(--text-color);
   }
   .community-destinations {
     flex-shrink: 0;
     display: grid;
     gap: var(--ui-space-6, 6px);
-    border-top: 1px solid var(--workspace-divider);
-    padding-block-start: var(--ui-space-6, 6px);
+    margin-block-end: var(--ui-space-14, 14px);
+    padding-block-end: var(--ui-space-12, 12px);
+    border-bottom: 1px solid var(--workspace-divider);
   }
-  .community-destination {
+  .community-destination.b_btn {
     position: relative;
     width: 100%;
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
-    min-height: var(--ui-layout-36, 36px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-8, 8px);
+    height: var(--ui-layout-36, 36px);
+    padding: 0 var(--ui-space-9, 9px);
     border: 0;
     border-radius: 8px;
     background: transparent;
     color: var(--text-color);
   }
-  .community-destination:not([aria-current]):hover,
-  .community-destination:not([aria-current]):focus-visible {
+  .community-destination-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .community-destination-unread {
+    flex: none;
+    padding: 0 var(--ui-space-5, 5px);
+    border-radius: 20px;
+    background: var(--primary-color);
+    color: var(--white-color, #fff);
+    font-size: var(--ui-font-10, 10px);
+    line-height: 1.6;
+  }
+  .community-destination.b_btn:not([aria-current]):hover,
+  .community-destination.b_btn:not([aria-current]):focus-visible {
     background: var(--workspace-hover);
     color: var(--workspace-text);
   }
-  .community-destination[aria-current='page'] {
+  .community-destination.b_btn[aria-current='page'] {
     color: var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
     font-weight: 600;
@@ -465,6 +485,54 @@
     width: 3px;
     border-radius: 2px;
     background: var(--workspace-purple-text);
+  }
+  .community-cobuild.b_btn {
+    flex-shrink: 0;
+    margin-block: auto var(--ui-space-8, 8px);
+  }
+  .community-navigation :deep(.community-conversation-list:not(.is-mobile)) {
+    flex: 1 1 auto;
+    margin-block-end: var(--ui-space-8, 8px);
+  }
+  .community-mobile-modules {
+    display: grid;
+    grid-template-columns: repeat(var(--module-columns), minmax(0, 1fr));
+    gap: 6px;
+    padding-block-end: var(--ui-space-14, 14px);
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .community-mobile-module.b_btn {
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--ui-layout-66, 66px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-2, 2px);
+    gap: var(--ui-space-6, 6px);
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--workspace-canvas);
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+  }
+  .community-mobile-module.b_btn:active {
+    border-color: var(--workspace-purple-text);
+  }
+  .community-mobile-module.b_btn[aria-current='page'] {
+    border-color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-weight: 700;
+  }
+  .community-mobile-heading {
+    margin: var(--ui-space-4, 4px) var(--ui-space-4, 4px) 0;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 700;
   }
   .community-navigation-footer {
     position: relative;
@@ -605,88 +673,60 @@
     min-height: var(--ui-layout-40, 40px);
   }
   @media (min-width: 768px) and (max-height: 420px) {
-    .community-navigation {
-      gap: var(--ui-space-4, 4px);
-
-      .community-navigation-title {
-        margin-block: 0;
-      }
-      > :deep(.community-conversation-list) {
-        flex: 1 1 auto;
-      }
-      :deep(.community-room-row) {
-        min-height: var(--ui-layout-36, 36px);
-      }
-      :deep(.community-room-row__open.b_btn) {
-        padding-block: var(--ui-space-3, 3px);
-      }
-      :deep(.community-room-row__copy .recent-chat__preview) {
-        display: none;
-      }
-      :deep(.recent-chat) {
-        min-height: var(--ui-layout-44, 44px);
-      }
-      .community-destinations {
-        display: flex;
-        padding-block-start: var(--ui-space-4, 4px);
-      }
-      .community-destination {
-        flex: 1 1 max-content;
-        width: auto;
-        min-width: 0;
-        min-height: var(--ui-control-28, 28px);
-        height: var(--ui-control-28, 28px);
-        justify-content: center;
-        padding: 0 var(--ui-space-4, 4px);
-        font-size: var(--ui-font-12, 12px);
-      }
-      .community-destination > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .community-destination-icon {
-        display: none;
-      }
-      .community-cobuild.b_btn {
-        height: var(--ui-control-28, 28px);
-        padding-block: 0;
-      }
-      > .community-cobuild:last-child {
-        margin-block-end: var(--ui-space-6, 6px);
-      }
-      .community-navigation-footer {
-        padding-block: var(--ui-space-3, 3px);
-      }
-      .community-navigation-profile {
-        height: var(--ui-layout-36, 36px);
-        min-height: var(--ui-layout-36, 36px);
-        padding-block: 0;
-      }
-      .community-settings-anchor {
-        inset-block: var(--ui-space-3, 3px);
-      }
+    .community-destinations {
+      gap: 0;
+      margin-block-end: var(--ui-space-4, 4px);
+      padding-block-end: var(--ui-space-4, 4px);
+    }
+    .community-destination.b_btn {
+      height: var(--ui-control-28, 28px);
+      font-size: var(--ui-font-12, 12px);
+    }
+    .community-destination[aria-current='page']::before {
+      top: var(--ui-space-8, 8px);
+      bottom: var(--ui-space-8, 8px);
+    }
+    .community-cobuild.b_btn,
+    .community-navigation :deep(.community-conversation-list:not(.is-mobile)) {
+      margin-block-end: var(--ui-space-3, 3px);
+    }
+    .community-navigation :deep(.recent-chat) {
+      min-height: var(--ui-layout-44, 44px);
+    }
+    .community-navigation-footer {
+      padding-block: var(--ui-space-3, 3px);
+    }
+    .community-navigation-profile {
+      height: var(--ui-layout-36, 36px);
+      min-height: var(--ui-layout-36, 36px);
+      padding-block: 0;
+    }
+    .community-settings-anchor {
+      inset-block: var(--ui-space-3, 3px);
     }
   }
-  @media (min-width: 768px) and (height < 320px) {
-    .community-navigation-title {
-      display: none;
-    }
-    .community-navigation :deep(.community-room-row.is-primary) {
-      position: relative;
+  @media (max-width: 339px) {
+    .community-mobile-modules {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
   @media (max-width: 767px) {
     .community-navigation {
       height: auto;
       min-width: 0;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--ui-space-8, 8px);
     }
     .community-mobile-switch {
+      min-width: 0;
       max-width: 100%;
       height: 32px;
       min-height: 32px;
       padding: 0 4px;
       justify-content: flex-start;
-      gap: 6px;
+      gap: var(--ui-space-6, 6px);
       border: 0;
       background: transparent;
       color: var(--text-color);

@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import { recordOperation } from '@/api/commonApi';
+import { isIosDevice } from '@/config/landingPlatform.ts';
 import { OPERATION_LOG_MAP } from '@/config/logMap';
 import { isLightNoteAndroidApp } from '@/utils/androidBridge';
 
@@ -37,7 +38,6 @@ const standalone = ref(false);
 const prompting = ref(false);
 const guideVisible = ref(false);
 const guidePlatform = ref<PwaGuidePlatform>('harmony');
-const guideSource = ref<PwaInstallSource>('settings');
 const detectedBrowser = ref<PwaBrowserFamily>('other');
 const detectedPlatform = ref<PwaGuidePlatform>('desktop');
 const nativeAndroidApp = isLightNoteAndroidApp();
@@ -78,10 +78,7 @@ export function detectPwaBrowserFamily(userAgent: string): PwaBrowserFamily {
 }
 
 function detectGuidePlatform(userAgent: string): PwaGuidePlatform {
-  const browserNavigator = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const platform = browserNavigator.userAgentData?.platform || navigator.platform || '';
-  const isIPadDesktopMode = platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-  if (/iPad|iPhone|iPod/i.test(userAgent) || isIPadDesktopMode) return 'ios';
+  if (isIosDevice()) return 'ios';
   if (/HarmonyOS|OpenHarmony|HUAWEI|HONOR|HuaweiBrowser/i.test(userAgent)) return 'harmony';
   if (/Android/i.test(userAgent)) return 'android';
   return 'desktop';
@@ -188,7 +185,8 @@ export function usePwaInstall() {
       guideVisible.value = false;
       return;
     }
-    guideSource.value = source;
+    // 从后退缓存回来、或在开发者工具里切换过设备后，加载时的判断可能已经过期。
+    updateDetectedEnvironment();
     guidePlatform.value = platform || detectedPlatform.value;
     guideVisible.value = true;
     void recordOperation(withInstallSource(OPERATION_LOG_MAP.pwa.openGuide, source));
@@ -226,17 +224,26 @@ export function usePwaInstall() {
     }
   }
 
+  /** 浏览器支持就直接弹出它自己的安装窗口；不支持或没能弹出时，再说明怎么手动安装。 */
+  async function startInstall(source: PwaInstallSource) {
+    if (canPrompt.value) {
+      const result = await requestInstall(source);
+      if (result !== 'unsupported' && result !== 'failed') return;
+    }
+    openGuide(source);
+  }
+
   return {
     canPrompt,
     detectedBrowser: computed(() => detectedBrowser.value),
     detectedPlatform: computed(() => detectedPlatform.value),
     guidePlatform,
-    guideSource,
     guideVisible,
     installState,
     isStandalone: computed(() => standalone.value),
     prompting: computed(() => prompting.value),
     openGuide,
     requestInstall,
+    startInstall,
   };
 }

@@ -125,7 +125,7 @@
             <template v-else>{{ t('aiSkills.regenerate') }}</template>
           </BButton>
         </div>
-        <p v-if="loading && streamContent" class="ai-skill-panel__plain-stream">{{ streamContent }}</p>
+        <p v-if="loading && streamContent" class="ai-skill-panel__plain-stream">{{ plainStreamText }}</p>
       </div>
       <div
         v-else-if="loading && !streamContent"
@@ -173,7 +173,7 @@
         aria-live="polite"
         :aria-busy="answering"
       >
-        <p v-if="loading && plainStream" class="ai-skill-panel__plain-stream">{{ streamContent }}</p>
+        <p v-if="loading && plainStream" class="ai-skill-panel__plain-stream">{{ plainStreamText }}</p>
         <AiSkillResultContent
           v-else-if="loading"
           typing
@@ -373,6 +373,8 @@
       showGrounding?: boolean;
       streaming?: boolean;
       plainStream?: boolean;
+      /** 只改变纯文本流的显示，例如隐藏材料编号；不影响最终结果。 */
+      formatStream?: (content: string) => string;
       showResultActions?: boolean;
       clearPromptOnSend?: boolean;
       /** 保留问答供回看和追问，并按账号存在本机，下次打开接着问。配合 clearPromptOnSend 使用。 */
@@ -477,6 +479,7 @@
   const submittedAction = ref<AiSkillPanelAction | null>(null);
   const loading = ref(false);
   const streamContent = ref('');
+  const plainStreamText = computed(() => props.formatStream?.(streamContent.value) ?? streamContent.value);
   const { text: typedText, typing } = useTypedText(
     () => (props.plainStream ? '' : streamContent.value),
     () => loading.value,

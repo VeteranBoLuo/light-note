@@ -32,6 +32,12 @@ const commonRouter: RouteRecordRaw[] = [
     component: () => import('@/components/personCenter/UpdateLogs.vue'),
   },
   {
+    meta: { title: '编辑更新日志', keepAlive: false, requireAuth: true, roles: [RoleEnum.Root] },
+    path: '/updateLogs/edit/:id?',
+    name: 'updateLogEdit',
+    component: () => import('@/components/personCenter/UpdateLogEditor.vue'),
+  },
+  {
     meta: {
       title: '设置',
       keepAlive: true,

@@ -29,7 +29,7 @@
     </div>
     <p v-else class="ach-panel__empty">{{ t('growth.overview.achEmpty') }}</p>
 
-    <div v-if="nearList.length" class="ach-panel__near">
+    <div v-if="nearList.length && (stacked || !ranked.recent.length)" class="ach-panel__near">
       <h4>{{ t('growth.nearestAchievementTitle') }}</h4>
       <div v-for="item in nearList" :key="item.key" class="ach-panel__near-item">
         <AchievementEmblem :achievement-key="item.key" :group="item.group" :size="smallEmblemSize" locked />
@@ -79,7 +79,7 @@
 
   const emblemSize = computed(() => dimension(props.stacked ? 48 : 56, 'layout'));
   const smallEmblemSize = computed(() => dimension(36, 'layout'));
-  const ranked = computed(() => rankAchievements(props.achievements));
+  const ranked = computed(() => rankAchievements(props.achievements, props.stacked ? 3 : 5));
   // 有最近解锁时只保留最接近的一枚；新用户把两枚最容易拿到的成就作为起点。
   const nearList = computed(() => ranked.value.near.slice(0, ranked.value.recent.length ? 1 : 2));
   const fmt = (value: number) => Number(value || 0).toLocaleString('en-US');

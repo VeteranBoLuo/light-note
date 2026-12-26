@@ -183,6 +183,18 @@ describe('achievement collection behavior', () => {
     expect(host.querySelector('.aw-claim')).not.toBeNull();
     expect(onClaim).not.toHaveBeenCalled();
   });
+  it('packs unlocked badges across categories and omits redundant empty-state controls', async () => {
+    const { host } = mount([achievement('streak_7'), achievement('level_5')]);
+    click(host, '.aw-filters [role="tab"]:nth-child(4)');
+    await flush();
+    expect(host.querySelectorAll('.aw-grid')).toHaveLength(1);
+    expect(host.querySelectorAll('.aw-badge')).toHaveLength(2);
+    expect(host.querySelector('.aw-category')).not.toBeNull();
+    click(host, '.aw-filters [role="tab"]:nth-child(3)');
+    await flush();
+    expect(host.querySelector('.aw-empty')?.textContent).toContain('60%');
+    expect(host.querySelector('.aw-empty button, .aw-category')).toBeNull();
+  });
   it('updates a selected detail after claiming and gives an empty filter a way back', async () => {
     const item = { ...achievement('streak_30'), claimed: false, claimable: true };
     const { host, props, onClaim } = mount([item]);
@@ -196,8 +208,10 @@ describe('achievement collection behavior', () => {
     await flush();
     expect(host.querySelector('.awd-claim')).toBeNull();
     expect(host.querySelector('.awd-status')?.textContent).toContain('已领取');
-    expect(host.querySelector('.aw-empty button')?.textContent).toContain('查看全部成就');
-    click(host, '.aw-empty button');
+    expect(host.querySelector('.aw-empty')?.textContent).toContain('暂无待领取的奖励');
+    expect(host.querySelector('.aw-empty button')).toBeNull();
+    expect(host.querySelector('.aw-category')).toBeNull();
+    click(host, '.aw-filters [role="tab"]');
     await flush();
     expect(host.querySelectorAll('.aw-badge')).toHaveLength(1);
   });

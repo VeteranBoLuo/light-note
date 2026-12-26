@@ -82,6 +82,7 @@
       <div
         v-else-if="open"
         class="resource-batch-action-bar"
+        :style="center ? { left: center } : undefined"
         role="toolbar"
         :aria-label="ariaLabel"
         :aria-busy="selectionStore?.busy || undefined"
@@ -183,6 +184,8 @@
       primaryDisabledReason?: string;
       primaryLoading?: boolean;
       aboveNavigation?: boolean;
+      /** 桌面批量栏的水平中心，默认居中于窗口；左右分栏的页面可居中到内容区。 */
+      center?: string;
     }>(),
     {
       mobile: false,

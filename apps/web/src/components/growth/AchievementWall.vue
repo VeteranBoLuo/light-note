@@ -1,5 +1,5 @@
 <template>
-  <div ref="wallRoot" class="aw" :class="{ 'aw--mobile': mobile }">
+  <div ref="wallRoot" class="aw" :class="{ 'aw--mobile': mobile }" :style="{ minHeight: wallMinHeight }">
     <div v-if="showHeading" class="aw-head">
       <span class="aw-title">{{ t('growth.achievementCollectionTitle') }}</span>
       <span v-if="(claimableCount || 0) > 0" class="aw-claimable">
@@ -10,31 +10,40 @@
     <div v-if="showHeading" class="aw-bar">
       <div class="aw-bar-fill" :style="{ width: pct + '%' }"></div>
     </div>
-    <BTabs
-      v-model:active-tab="activeFilter"
-      v-click-log="{ module: '成长', operation: '筛选成就墙' }"
-      class="aw-filters"
-      variant="pill"
-      :options="filterOptions"
-      @select="categories = false"
-    />
+    <div class="aw-toolbar">
+      <BTabs
+        v-model:active-tab="activeFilter"
+        v-click-log="{ module: '成长', operation: '筛选成就墙' }"
+        class="aw-filters"
+        :variant="mobile ? 'pill' : 'line'"
+        :options="filterOptions"
+        @select="categories = false"
+      />
 
-    <InlineReceipt v-if="result && !detailVisible && (summary || !visibleFamilies.some(group => byFamily(group).some(item => item.key === result?.key)))" v-model="result" />
+      <BSelect
+        v-if="!mobile && available.length > 1"
+        v-model:value="chosen"
+        class="aw-category"
+        :aria-label="t('growth.achievementCategory')"
+        :options="categoryOptions"
+      />
+    </div>
+    <InlineReceipt v-if="result && !detailVisible && (summary || !groups.some(group => group.items.some(item => item.key === result?.key)))" v-model="result" />
     <slot v-if="summary" name="summary" :filter="selectFilter" :claim="onClaim" />
     <template v-else>
       <BButton v-if="mobile && categories" type="text" @click="categories = false">{{ t('growth.achievementCollectionTitle') }} · {{ t('common.back') }}</BButton>
-    <div v-for="g in visibleFamilies" :key="g" class="aw-group">
+    <div v-for="{ key: g, items } in groups" :key="g" class="aw-group">
       <BButton v-if="mobile && categories" type="text" class="aw-group-toggle" :aria-expanded="family === g" @click="family = family === g ? null : g">
         {{ t(`growth.achievementFamily.${g}`) }}
-        <span>{{ byFamily(g).filter(a => a.unlocked).length }}/{{ byFamily(g).length }}</span>
+        <span>{{ items.filter(a => a.unlocked).length }}/{{ items.length }}</span>
         <SvgIcon :src="icon.arrow_right" size="14" />
       </BButton>
-      <div v-else class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
+      <div v-else-if="mobile || (activeFilter === 'all' && chosen === 'all')" class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
       <template v-if="!mobile || !categories || family === g">
       <p v-if="g === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
       <div class="aw-grid">
         <div
-          v-for="a in byFamily(g)"
+          v-for="a in items"
           :key="a.key"
           class="aw-badge"
           :class="[{ unlocked: a.unlocked }, achievementCardClass(a)]"
@@ -123,11 +132,19 @@
       </template>
     </div>
 
-    <div v-if="!visibleFamilies.length" class="aw-empty" role="status">
-      <p>{{ t('growth.achievementFilterEmpty') }}</p>
-      <BButton v-if="activeFilter !== 'all'" type="text" @click="activeFilter = 'all'">{{
-        t('growth.achievementViewAll')
-      }}</BButton>
+    <div v-if="!groups.length" class="aw-empty" role="status">
+      <template v-if="!mobile">
+        <SvgIcon :src="activeFilter === 'claimable' ? icon.growth.reward : icon.growth.medal" size="32" />
+        <strong>{{ t('growth.achievementEmpty.' + activeFilter) }}</strong>
+        <p v-if="activeFilter === 'near'">{{ t('growth.achievementEmpty.nearHint', { percent: nearThreshold }) }}</p>
+        <p v-else-if="activeFilter === 'claimable'">{{ t('growth.achievementEmpty.claimHint') }}</p>
+      </template>
+      <template v-else>
+        <p>{{ t('growth.achievementFilterEmpty') }}</p>
+        <BButton v-if="activeFilter !== 'all'" type="text" @click="activeFilter = 'all'">{{
+          t('growth.achievementViewAll')
+        }}</BButton>
+      </template>
     </div>
 
     </template>
@@ -158,6 +175,7 @@
         />
         <div class="awd-name">{{ t(`growth.achName.${detail.key}`) }}</div>
         <div class="awd-desc">{{ conditionOf(detail) }}</div>
+        <p v-if="!mobile && activeFilter !== 'all' && chosen === 'all' && achievementVisualFor(detail.key, detail.group).family === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
         <div v-if="detail.reward" class="awd-reward">
           {{ t('growth.achRewardLabel') }} <SvgIcon :src="icon.growth.coin" size="14" /> {{ detail.reward }}
         </div>
@@ -229,6 +247,7 @@
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import AchievementEmblem from '@/components/growth/AchievementEmblem.vue';
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
@@ -240,6 +259,7 @@
     type CommunityChatOwnProfile,
   } from '@/api/communityChatApi.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
+  import { findScrollContainer } from '@/utils/scrollContainer';
   import { recordOperation } from '@/api/commonApi.ts';
 
   const props = withDefaults(
@@ -264,7 +284,7 @@
   type AchievementFilter = 'all' | 'claimable' | 'near' | 'unlocked';
   const activeFilter = ref<AchievementFilter>('all');
   const categories = ref(false);
-  const family = ref<AchievementFamily | null>(null);
+  const family = ref<AchievementFamily | 'all' | null>(null);
   const summary = computed(() => props.mobile && activeFilter.value === 'all' && !categories.value);
   watch(activeFilter, () => { categories.value = false; });
   const filterOptions = computed(() => [
@@ -319,17 +339,46 @@
     'level',
     'tenure',
   ];
-  const visibleFamilies = computed(() => families.filter((family) => byFamily(family).length > 0));
+  const nearThreshold = 60;
+  const available = computed(() =>
+    families.map(key => ({ key, items: byFamily(key) })).filter(group => group.items.length),
+  );
+  const chosen = ref<AchievementFamily | 'all'>('all');
+  const categoryOptions = computed(() => [
+    { value: 'all', label: t('growth.achievementAllCategories') },
+    ...available.value.map(({ key }) => ({ value: key, label: t('growth.achievementFamily.' + key) })),
+  ]);
+  watch([activeFilter, available], ([filter, list], [oldFilter]) => {
+    if (filter !== oldFilter || list.length < 2 || !list.some(group => group.key === chosen.value)) chosen.value = 'all';
+  });
+  const groups = computed(() => {
+    const list = available.value;
+    if (props.mobile || !list.length) return list;
+    if (chosen.value !== 'all') return list.filter(group => group.key === chosen.value);
+    if (activeFilter.value === 'all') return list;
+    // A filtered wall is one continuous grid, preserving family and tier order.
+    return [{ key: 'all' as const, items: list.flatMap(group => group.items) }];
+  });
+  // 滚到筛选栏后切换到短列表时，只保留当前视口内的高度，避免浏览器回收滚动距离。
+  const wallMinHeight = ref<string>();
+  watch([activeFilter, chosen], () => {
+    const wall = wallRoot.value;
+    if (!wall || props.mobile) return;
+    const scroller = findScrollContainer(wall);
+    wallMinHeight.value = scroller.scrollTop > 0
+      ? Math.ceil(scroller.getBoundingClientRect().bottom - wall.getBoundingClientRect().top) + 'px'
+      : undefined;
+  });
   const pct = computed(() =>
     props.totalAchievements ? Math.round((props.unlockedCount / props.totalAchievements) * 100) : 0,
   );
 
-  function byFamily(g: string) {
+  function byFamily(g: AchievementFamily) {
     return props.achievements
       .filter((a) => {
         if (achievementVisualFor(a.key, a.group).family !== g) return false;
         if (activeFilter.value === 'claimable') return Boolean(a.claimable);
-        if (activeFilter.value === 'near') return !a.unlocked && prog(a) >= 60;
+        if (activeFilter.value === 'near') return !a.unlocked && prog(a) >= nearThreshold;
         if (activeFilter.value === 'unlocked') return a.unlocked;
         return true;
       })
@@ -784,6 +833,44 @@
       &[aria-expanded="true"] :deep(svg) { transform: rotate(90deg); }
     }
   }
+
+  .aw:not(.aw--mobile) {
+    .aw-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--ui-space-12, 12px);
+      border-bottom: 1px solid var(--surface-divider-color);
+    }
+    .aw-filters {
+      align-self: stretch;
+      // 分类选择器只在多个分类时出现，始终为它的高度和底部间距留位。
+      min-height: calc(var(--ui-control-32, 32px) + var(--ui-space-6, 6px));
+      box-sizing: border-box;
+      border-bottom: 0;
+      margin: 0;
+    }
+    .aw-category {
+      flex: 0 0 var(--ui-layout-148, 148px);
+      margin-bottom: var(--ui-space-6, 6px);
+    }
+    .aw-empty {
+      display:grid;
+      justify-items:center;
+      gap:var(--ui-space-8, 8px);
+      background:var(--workbench-subcard-bg);
+      padding:var(--ui-space-40, 40px) var(--ui-space-16, 16px);
+      border:1px solid var(--surface-divider-color);
+      border-radius:16px;
+      strong {color:var(--text-color);font-size:var(--ui-font-15, 15px);}
+      p {margin:0}
+      :deep(svg) {color:var(--workspace-purple-text);margin-bottom:var(--ui-space-4, 4px)}
+    }
+    .aw-badge {background:radial-gradient(ellipse 65% 50% at 50% 25%,color-mix(in srgb,var(--primary-color) 8%,transparent), transparent),var(--workbench-subcard-bg)}
+    .aw-badge.unlocked {background:radial-gradient(ellipse 65% 50% at 50% 25%,color-mix(in srgb,var(--warning-color) 14%,transparent),transparent),var(--workbench-subcard-bg)}
+    .aw-grid {grid-template-columns:repeat(auto-fill,minmax(var(--ui-layout-220, 220px),1fr));gap:var(--ui-space-16, 16px)}
+  }
+
 </style>
 
 <style scoped lang="less">

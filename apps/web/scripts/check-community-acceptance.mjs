@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { leaveEditor, openEditor, setEditorMode, submitEditor } from './lib/communityEditor.mjs';
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -17,21 +18,17 @@ async function page(account, extra = '') {
   return p;
 }
 const go = (p, path) => p.evaluate((path) => window.communityFixture.router.push(path), path);
-const closeDialog = async (p) => {
-  await p.getByRole('dialog').last().getByRole('button', { name: '关闭', exact: true }).click();
-  const exit = p.locator('.bAlert').getByRole('button', { name: '退出发布', exact: true });
-  await exit.click();
-  await p.locator('.community-writing').waitFor({ state: 'hidden' });
-};
 try {
   const root = await page('root'),
     member = await page('b');
-  await root.getByRole('button', { name: '发布内容', exact: true }).click();
+  await openEditor(root);
   const title = '图片与草稿验收 ' + Date.now();
   await root.locator('#feed-title').fill(title);
-  await root.getByRole('tab', { name: 'Markdown', exact: true }).click();
+  await setEditorMode(root, 'Markdown');
   await root.locator('.writing-body .cm-content').fill('本地隔离验收：图片草稿应在关闭编辑器后保留。');
-  await root.locator('input[type=file]').setInputFiles({
+  const chooser = root.waitForEvent('filechooser');
+  await root.locator('.writing-toolbar').getByRole('button', { name: '插入图片' }).click();
+  await (await chooser).setFiles({
     name: 'fixture.png',
     mimeType: 'image/png',
     buffer: Buffer.from(
@@ -39,24 +36,24 @@ try {
       'base64',
     ),
   });
-  await root.locator('.writing-image img').waitFor();
-  await root.getByRole('button', { name: '发布', exact: true }).waitFor({ state: 'visible' });
-  await root.waitForFunction(() => !document.querySelector('.writing-image-actions button')?.disabled);
-  await closeDialog(root);
-  await root.getByRole('button', { name: '发布内容', exact: true }).click();
+  // 新图片进正文；传完之前不能提交，也不能离开。
+  await root.waitForFunction(() => document.querySelector('.writing-body .cm-content')?.textContent.includes('community-image:'));
+  await root.locator('.editor-submit:not([disabled])').waitFor();
+  await leaveEditor(root);
+  await openEditor(root);
   assert.equal(await root.locator('#feed-title').inputValue(), title);
-  assert.equal(await root.locator('.writing-image img').count(), 1);
-  await root.getByRole('button', { name: '发布', exact: true }).click();
-  await root.getByRole('button', { name: '确认发布', exact: true }).click();
-  await root.locator('.community-writing').waitFor({ state: 'hidden' });
+  await setEditorMode(root, 'Markdown');
+  assert.match(await root.locator('.writing-body .cm-content').innerText(), /community-image:/);
+  await submitEditor(root);
   await go(root, '/community/manage');
-  const card = root.locator('.feed-post').filter({ hasText: title });
+  const card = root.locator('.managed-post').filter({ hasText: title });
   await card.getByRole('link', { name: title, exact: true }).click();
   await root.locator('.community-discussion').waitFor();
   const detail = await root.evaluate(() => window.communityFixture.router.currentRoute.value.path);
   await go(member, detail);
-  await member.locator('.community-post-images img').first().waitFor();
-  assert.equal(await member.locator('.community-post-images img').count(), 1);
+  const inlineImage = member.locator('article[data-post-id] img[src*="/images/"]');
+  await inlineImage.first().waitFor();
+  assert.equal(await inlineImage.count(), 1);
   await member.locator('.post-author').first().click();
   await member.getByRole('button', { name: '关注', exact: true }).click();
   await member.getByRole('button', { name: '取消关注', exact: true }).waitFor();

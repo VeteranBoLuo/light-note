@@ -1,48 +1,53 @@
 <template>
   <div class="dq" :class="{ 'dq--compact': compact, 'dq--mobile': mobile }">
     <div class="dq-today">
-    <div class="dq-head">
-      <span class="dq-title-wrap"
-        ><span class="dq-title"><GrowthTaskIcon v-if="!mobile" task-key="daily" compact />{{ t(mobile ? 'growth.mobileGrowth.today' : 'growth.dashTasks') }}</span
-        ><small>{{ t('growth.dailyResetTime') }}</small></span
-      >
-      <span v-if="!mobile" class="dq-count" :class="{ allDone }">{{ doneCount }}/{{ quests.length }}</span>
-    </div>
-    <div v-if="allDone" class="dq-completed" role="status">
-      <span class="dq-completed__icon"><SvgIcon :src="icon.growth.action" size="24" /></span>
-      <div>
-        <strong>{{ t('growth.questAllDone') }}</strong>
-        <small v-if="bonus.claimed || bonus.claimable">{{
-          t(bonus.claimed ? 'growth.questClaimedAlready' : 'growth.questAvailableReward')
-        }}</small>
-      </div>
-    </div>
-    <div class="dq-list">
-      <div v-for="q in orderedQuests" :key="q.key" class="dq-item" :class="{ done: q.done }">
-        <GrowthTaskIcon :task-key="q.key" :completed="q.done && !mobile" :compact="compact" />
-        <span class="dq-label">
-          {{ questLabel(q) }}
-          <small v-if="mobile && q.target && !q.done" class="dq-counted">{{ q.cur ?? 0 }}/{{ q.target }}</small>
-          <small v-if="q.countedEvent" class="dq-counted">
-            {{ t('growth.questCountedEvent', { type: activityTypeLabel(q.countedEvent.type) }) }}
-          </small>
-        </span>
-        <span v-if="!mobile && q.target && !q.done" class="dq-prog">{{ q.cur ?? 0 }}/{{ q.target }}</span>
-        <BButton
-          v-if="!q.done && (mobile || q.key !== 'checkin') && !readOnly"
-          size="small"
-          :type="mobile ? 'soft' : undefined"
-          class="dq-go"
-          v-click-log="{ module: '成长', operation: `前往日常任务-${q.key}` }"
-          @click="$emit('go', q.key)"
+      <div class="dq-head">
+        <template v-if="desktopRoute">
+          <h3 class="dq-title">{{ t('growth.mobileGrowth.today') }}</h3>
+          <span class="dq-date" :title="t('growth.dailyResetTime')">{{ today() }}</span>
+        </template>
+        <span v-else class="dq-title-wrap"
+          ><span class="dq-title"><GrowthTaskIcon v-if="!mobile" task-key="daily" compact />{{ t(mobile ? 'growth.mobileGrowth.today' : 'growth.dashTasks') }}</span
+          ><small>{{ t('growth.dailyResetTime') }}</small></span
         >
-          {{ t(q.key === 'checkin' ? 'growth.checkin' : 'growth.tasksGoTo') }}<SvgIcon v-if="mobile" :src="icon.arrow_right" size="14" />
-        </BButton>
-        <span v-else-if="q.done" class="dq-tag"><SvgIcon v-if="mobile" :src="icon.filterPanel.check" size="14" />{{ t('growth.questDone') }}</span>
+        <span v-if="compact && !mobile" class="dq-count" :class="{ allDone }">{{ doneCount }}/{{ quests.length }}</span>
+      </div>
+      <div v-if="allDone" class="dq-completed" role="status">
+        <span class="dq-completed__icon"><SvgIcon :src="icon.growth.action" size="24" /></span>
+        <div>
+          <strong>{{ t('growth.questAllDone') }}</strong>
+          <small v-if="bonus.claimed || bonus.claimable">{{
+            t(bonus.claimed ? 'growth.questClaimedAlready' : 'growth.questAvailableReward')
+          }}</small>
+        </div>
+      </div>
+      <div class="dq-list">
+        <div v-for="q in orderedQuests" :key="q.key" class="dq-item" :class="{ done: q.done }">
+          <GrowthTaskIcon :task-key="q.key" :completed="q.done && !mobile" :compact="compact" />
+          <span class="dq-label">
+            {{ questLabel(q) }}
+            <small v-if="mobile && q.target && !q.done" class="dq-counted">{{ q.cur ?? 0 }}/{{ q.target }}</small>
+            <small v-if="q.countedEvent" class="dq-counted">
+              {{ t('growth.questCountedEvent', { type: activityTypeLabel(q.countedEvent.type) }) }}
+            </small>
+          </span>
+          <span v-if="!mobile && q.target && q.target > 1 && !q.done" class="dq-prog">{{ q.cur ?? 0 }}/{{ q.target }}</span>
+          <BButton
+            v-if="!q.done && (!compact || mobile || q.key !== 'checkin') && !readOnly"
+            size="small"
+            :type="mobile || desktopRoute ? 'soft' : undefined"
+            class="dq-go"
+            :loading="q.key === 'checkin' && checking"
+            v-click-log="{ module: '成长', operation: `前往日常任务-${q.key}` }"
+            @click="$emit('go', q.key)"
+          >
+            {{ t(q.key === 'checkin' ? 'growth.checkin' : 'growth.tasksGoTo') }}<SvgIcon v-if="mobile" :src="icon.arrow_right" size="14" />
+          </BButton>
+          <span v-else-if="q.done" class="dq-tag"><SvgIcon v-if="mobile" :src="icon.filterPanel.check" size="14" />{{ t('growth.questDone') }}</span>
+        </div>
       </div>
     </div>
-
-    </div>
+    <h3 v-if="desktopRoute" class="dq-title">{{ t('growth.mobileGrowth.stages') }}</h3>
     <div class="dq-stages">
       <h3 v-if="mobile">{{ t('growth.mobileGrowth.stages') }}</h3>
       <div
@@ -51,12 +56,22 @@
         class="dq-stage"
         :class="{ claimable: stage.claimable, claimed: stage.claimed }"
       >
-        <GrowthTaskIcon task-key="reward" :completed="stage.claimed" compact />
+        <SvgIcon v-if="desktopRoute" :src="stage.claimable || stage.claimed ? icon.growth.reward : icon.growth.lock" size="18" />
+        <GrowthTaskIcon v-else task-key="reward" :completed="stage.claimed" compact />
         <span class="dq-stage-main">
           <b>{{ t(mobile ? 'growth.overview.stageCount' : 'growth.questStageTitle', { n: stage.required, total: quests.length || 3 }) }}</b>
           <small>{{ stageReward(stage) }}</small>
         </span>
-        <span class="dq-stage-state">
+        <BButton
+          v-if="inlineClaim && stage.claimable"
+          type="text"
+          size="small"
+          :disabled="claiming"
+          @click="$emit('claim')"
+        >
+          {{ t(claiming ? 'growth.questClaiming' : 'growth.tasksClaim') }}
+        </BButton>
+        <span v-else class="dq-stage-state">
           {{
             stage.claimed
               ? t('growth.questStageClaimed')
@@ -150,7 +165,7 @@
       <p v-else class="dq-exp-guide-disabled">{{ t('growth.questExperienceUnavailable') }}</p>
     </aside>
 
-    <div v-if="showClaimAction && bonus.claimable" class="dq-bonus claimable">
+    <div v-if="showClaimAction && bonus.claimable && !inlineClaim" class="dq-bonus claimable">
       <span class="dq-bonus-text">{{ t('growth.questAvailableReward') }}</span>
       <BButton
         class="dq-claim"
@@ -181,6 +196,7 @@
       quests: Quest[];
       bonus: QuestBonus;
       claiming?: boolean;
+      checking?: boolean;
       readOnly?: boolean;
       showExperienceSources?: boolean;
       showClaimAction?: boolean;
@@ -204,7 +220,9 @@
     },
   );
   defineEmits<{ (e: 'claim'): void; (e: 'go', key: string): void }>();
-  const { t, te } = useI18n();
+  const { t, te, locale } = useI18n();
+  const desktopRoute = computed(() => !props.mobile && !props.compact);
+  const today = () => new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date());
   const compact = computed(() => props.compact);
 
   const QUEST_LABEL_KEYS: Record<string, string> = {
@@ -227,7 +245,7 @@
     if (props.manor.water > 0) return t('growth.questManorCollect', { n: props.manor.water });
     return props.manor.fresh ? t('growth.questManorVisit') : '';
   });
-  const orderedQuests = computed(() => props.mobile
+  const orderedQuests = computed(() => !props.compact
     ? [...props.quests].sort((a,b) => Number(a.done) - Number(b.done))
     : props.quests);
   const allDone = computed(() => props.quests.length > 0 && doneCount.value === props.quests.length);
@@ -245,6 +263,11 @@
           claimable: props.bonus.claimable,
         },
       ],
+  );
+  // 接口会一次领取全部达标阶段。仅剩一档可领时，按钮才跟随该阶段。
+  const inlineClaim = computed(() =>
+    desktopRoute.value && !props.readOnly && props.showClaimAction && props.bonus.claimable &&
+    stages.value.filter((stage) => stage.claimable).length === 1,
   );
   const experienceStageValues = computed(() =>
     stages.value
@@ -711,5 +734,53 @@
     .claimed .dq-stage-state { color: var(--success-color); }
     .dq-stages h3 { margin-bottom: .ui-space(6px)[]; }
     .dq-stage { min-height: .ui-control(64px)[]; }
+  }
+  .dq:not(.dq--mobile):not(.dq--compact) {
+    .dq-title {
+      margin: 0;
+      font-size: var(--ui-font-18, 18px);
+    }
+    .dq-date {
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .dq-list {
+      gap: 0;
+    }
+    .dq-item {
+      padding: var(--ui-space-14, 14px) 0;
+      border: 0;
+      border-radius: 0;
+      border-bottom: 1px solid var(--surface-divider-color);
+      background: none;
+    }
+    .dq-label {
+      font-size: var(--ui-font-14, 14px);
+      font-weight: 600;
+    }
+    .dq-stage {
+      background: var(--surface-panel-bg);
+      border: 1px solid transparent;
+      padding: var(--ui-space-14, 14px);
+      color: var(--desc-color);
+      &.claimable {
+        color: var(--workspace-purple-text);
+        background: var(--hover-background);
+        border-color: currentColor;
+      }
+      &.claimed {
+        color: var(--success-color);
+      }
+      b {
+        color: var(--text-color);
+        font-size: var(--ui-font-13, 13px);
+      }
+      small {
+        font-size: var(--ui-font-12, 12px);
+      }
+    }
+    .dq-tag {
+      font-size: var(--ui-font-13, 13px);
+    }
   }
 </style>

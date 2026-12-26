@@ -16,7 +16,12 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string, params: any) => {
       state.translate(key, params);
-      return key;
+      const value =
+        params &&
+        Object.values(params)
+          .filter((item) => item !== undefined)
+          .join('|');
+      return value ? `${key}(${value})` : key;
     },
   }),
 }));
@@ -29,7 +34,7 @@ vi.mock('@/components/base/BasicComponents/BModal/Alert.ts', () => ({ default: {
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
   default: { success: state.success, warning: state.warning, error: state.error },
 }));
-import { formatTrashDeletedAt, trashNameParts, useTrash } from './useTrash';
+import { useTrash } from './useTrash';
 
 let entries: any[];
 let apps: ReturnType<typeof createApp>[] = [];
@@ -38,11 +43,11 @@ async function settle() {
   for (let i = 0; i < 12; i++) await Promise.resolve();
   await nextTick();
 }
-function mount() {
+function mount(options?: Parameters<typeof useTrash>[0]) {
   let trash!: ReturnType<typeof useTrash>;
   const app = createApp({
     setup() {
-      trash = useTrash();
+      trash = useTrash(options);
       return () => h('div');
     },
   });
@@ -95,6 +100,158 @@ afterEach(() => {
 });
 
 describe('回收站列表与批量操作', () => {
+  it('彻底删除前列出前三条，转义标题并标明整组页面和待办日期', async () => {
+    entries = [
+      { id: '1', name: '<b>项目</b>', resourceType: 'note', batchCount: 4 },
+      { id: '2', name: '晨跑', resourceType: 'todo', occurrenceDate: '2026-03-01' },
+      ...entries.slice(2, 4),
+    ];
+    const trash = mount();
+    await settle();
+    trash.selectedIds.value = trash.items.value.map((item) => item.key);
+    trash.confirmDelete(trash.selectedItems.value);
+    const { title, content, okType } = state.alert.mock.calls[0][0];
+    expect(title).toBe('trash.confirm.deleteTitle(4)');
+    expect(okType).toBe('danger');
+    expect(content).toContain('&lt;b&gt;项目&lt;/b&gt;');
+    expect(content).toContain('trash.pages(4)');
+    expect(content).toContain('2026-03-01');
+    expect(content).toContain('文件 3.jpg');
+    expect(content).not.toContain('文件 4.jpg');
+    expect(content).toContain('trash.confirm.more(1)');
+    trash.confirmDelete(trash.items.value[0]);
+    expect(state.alert.mock.calls[1][0].title).toBe('trash.confirm.deleteOneTitle(1)');
+  });
+
+  it('恢复直接执行，提示说明去向、改名和分享，并能打开恢复后的内容', async () => {
+    entries = [
+      { id: '1', name: '项目', resourceType: 'note', batchCount: 4, location: '规划', shareCount: 1 },
+      { id: '2', name: '草稿', resourceType: 'note', locationLost: true },
+      { id: '3', name: 'a.jpg', resourceType: 'file' },
+    ];
+    const outcomes: Record<string, any> = {
+      1: { restored: 4, topLevel: 0, renamedCount: 0 },
+      2: { restored: 1, topLevel: 1, renamedCount: 0 },
+      3: { restored: 1, topLevel: 0, renamedCount: 1, renamedTo: 'a(1).jpg' },
+    };
+    state.request.mockImplementation(async (url, body) => {
+      const result = adapter(url, body);
+      return url.endsWith('/restore') ? response(outcomes[body.ids[0]]) : result;
+    });
+    const openRestored = vi.fn();
+    const trash = mount({ openRestored });
+    await settle();
+    await trash.restoreEntries(trash.items.value[0]);
+    expect(state.alert).not.toHaveBeenCalled();
+    expect(trash.receipt.value?.text).toBe(
+      'trash.receipt.restoredOne(项目)trash.receipt.placed(trash.place.note / 规划)trash.receipt.sharedOne',
+    );
+    trash.receipt.value!.action!.run();
+    expect(openRestored).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }), '项目');
+    await trash.restoreEntries(trash.items.value[0]);
+    expect(trash.receipt.value?.text).toBe('trash.receipt.restoredOne(草稿)trash.receipt.toTop');
+    await trash.restoreEntries(trash.items.value[0]);
+    expect(trash.receipt.value?.text).toBe(
+      'trash.receipt.restoredOne(a.jpg)trash.receipt.renamedOne(a(1).jpg)trash.receipt.placed(trash.place.file)',
+    );
+  });
+
+  it('批量恢复按列表条目计数，完成后退出批量', async () => {
+    entries = [
+      { id: '1', name: '项目', resourceType: 'note', batchCount: 4, shareCount: 2 },
+      { id: '2', name: '草稿', resourceType: 'note' },
+      { id: '3', name: '文档', resourceType: 'bookmark' },
+    ];
+    state.request.mockImplementation(async (url, body) => {
+      const result = adapter(url, body);
+      return url.endsWith('/restore') && body.resourceType === 'note'
+        ? response({ restored: 5, topLevel: 1, renamedCount: 0 })
+        : result;
+    });
+    const trash = mount();
+    await settle();
+    trash.setBatchMode(true);
+    trash.selectedIds.value = trash.items.value.map((item) => item.key);
+    await trash.restoreEntries(trash.selectedItems.value);
+    expect(trash.receipt.value).toEqual({
+      text: 'trash.receipt.restoredMany(3)trash.receipt.someToTop(1)trash.receipt.sharedMany(2)',
+    });
+    expect(trash.batchMode.value).toBe(false);
+    expect(trash.items.value).toEqual([]);
+  });
+
+  it('选择全部会载入其余内容；恢复超过一页时先确认数量', async () => {
+    const trash = mount();
+    await settle();
+    trash.setBatchMode(true);
+    await trash.selectMatching();
+    expect(trash.items.value).toHaveLength(777);
+    expect(trash.selectedIds.value).toHaveLength(777);
+    void trash.restoreEntries(trash.selectedItems.value);
+    expect(state.alert.mock.calls[0][0].title).toBe('trash.confirm.restoreTitle(777)');
+    expect(state.request.mock.calls.some(([url]) => url.endsWith('/restore'))).toBe(false);
+  });
+
+  it('载入其余内容失败时只选中已加载的部分，可以重试', async () => {
+    const trash = mount();
+    await settle();
+    state.request.mockImplementationOnce(async () => response(null, 500));
+    await trash.selectMatching();
+    expect(trash.selectingMatching.value).toBe(false);
+    expect(trash.selectedIds.value).toHaveLength(100);
+    expect(trash.loadMoreFailed.value).toBe(true);
+    await trash.selectMatching();
+    expect(trash.selectedIds.value).toHaveLength(777);
+  });
+
+  it('撤销分享后更新当前条目，恢复提示不再提到分享', async () => {
+    entries = [{ id: '1', name: '项目', resourceType: 'note', shareCount: 2 }];
+    const trash = mount();
+    await settle();
+    trash.confirmRevokeShare(trash.items.value[0]);
+    expect(state.alert.mock.calls[0][0].title).toBe('trash.confirm.revokeNoteTitle');
+    await state.alert.mock.calls[0][0].onOk();
+    expect(state.request).toHaveBeenCalledWith('/api/trash/revokeShares', { resourceType: 'note', id: '1' });
+    expect(trash.items.value[0].shareCount).toBe(0);
+    expect(trash.receipt.value?.text).toBe('trash.receipt.shareRevoked');
+    trash.confirmRevokeShare(trash.items.value[0]);
+    expect(state.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('保留天数以接口为准，旧接口沿用等级规则；排序随请求发送', async () => {
+    const trash = mount();
+    await settle();
+    expect(trash.retainDays.value).toBeNull();
+    state.growth.value = { trashDays: 30, spaceMb: 1024 };
+    expect(trash.retainDays.value).toBe(30);
+    state.request.mockImplementation(async (url, body) => {
+      const result = adapter(url, body);
+      return url.endsWith('/list') ? response({ ...result.data, retainDays: 180, shareTotal: 3 }) : result;
+    });
+    trash.setSort('expiring');
+    await settle();
+    expect(trash.retainDays.value).toBe(180);
+    expect(state.request).toHaveBeenCalledWith(
+      '/api/trash/list',
+      expect.objectContaining({ sort: 'expiring' }),
+      expect.anything(),
+    );
+    trash.confirmRestoreAll();
+    expect(state.alert.mock.calls[0][0].content).toContain('trash.confirm.restoreShares(3)');
+  });
+
+  it('切换账号后，旧确认框不能删除选中项或清空新账号', async () => {
+    const trash = mount();
+    await settle();
+    trash.confirmDelete(trash.items.value[0]);
+    trash.confirmEmptyAll();
+    state.user.id = 'other';
+    await settle();
+    state.request.mockClear();
+    for (const [dialog] of state.alert.mock.calls) await dialog.onOk();
+    expect(state.request).not.toHaveBeenCalled();
+  });
+
   it('持续浏览全部 777 条；追加不清空选择，容量统计只请求一次', async () => {
     const trash = mount();
     await settle();
@@ -188,8 +345,7 @@ describe('回收站列表与批量操作', () => {
     trash.confirmRestoreAll();
     expect(trash.total.value).toBe(1);
     expect(trash.trashTotal.value).toBe(2);
-    expect(state.translate).toHaveBeenCalledWith('trash.restoreAllConfirm', { count: 2 });
-    expect(state.alert).toHaveBeenCalledWith(expect.objectContaining({ title: 'trash.restoreAll' }));
+    expect(state.alert).toHaveBeenCalledWith(expect.objectContaining({ title: 'trash.confirm.restoreAllTitle(2)' }));
   });
 
   it('230 项删除分为 100/100/30，完成后刷新已加载范围', async () => {
@@ -225,7 +381,7 @@ describe('回收站列表与批量操作', () => {
     await state.alert.mock.calls.at(-1)![0].onOk();
     expect(trash.selectedIds.value).toHaveLength(130);
     expect(trash.selectedIds.value[0]).toBe('file:101');
-    expect(trash.receipt.value).toEqual({ tone: 'warning', text: 'trash.partialSuccess' });
+    expect(trash.receipt.value).toEqual({ tone: 'warning', text: 'trash.partialSuccess(100)' });
     expect(state.warning).not.toHaveBeenCalled();
   });
 
@@ -286,38 +442,18 @@ describe('回收站列表与批量操作', () => {
     );
     const trash = mount();
     await settle();
-    expect(trash.trashFileSizeText.value).toBe('—');
+    expect(trash.trashFileSizeText.value).toBe('');
     expect(trash.trashFileSizeWarnLevel.value).toBe('');
     state.request.mockImplementation(async (url, body) => adapter(url, body));
     await trash.fetchList();
     await settle();
     const known = trash.trashFileSizeText.value;
-    expect(known).not.toBe('—');
+    expect(known).not.toBe('');
     state.request.mockImplementation(async (url, body) =>
       url.endsWith('/fileSize') ? response(null, 500) : adapter(url, body),
     );
     await trash.fetchList();
     await settle();
     expect(trash.trashFileSizeText.value).toBe(known);
-  });
-});
-
-describe('回收站条目信息', () => {
-  it('显示到分钟，移动端只省略当前年份；空时间有回退', () => {
-    expect(formatTrashDeletedAt('2026-11-04 00:58:34')).toBe('2026-11-04 00:58');
-    expect(formatTrashDeletedAt('2026-11-04 00:58:34', true, 2026)).toBe('11-04 00:58');
-    expect(formatTrashDeletedAt('2025-11-04 00:58:34', true, 2026)).toBe('2025-11-04 00:58');
-    expect(formatTrashDeletedAt()).toBe('-');
-  });
-  it('文件名始终保留完整扩展名和尾部识别信息，普通标题不拆分', () => {
-    const name = 'ff392acb3913ff27f32cf3851884b1dc8f5e5338.webp';
-    const parts = trashNameParts({ name, resourceType: 'file' });
-    expect(parts.join('')).toBe(name);
-    expect(parts[1]).toBe('5e5338.webp');
-    expect(trashNameParts({ name: 'abcdefghijklmnop😀12345.jpg', resourceType: 'file' })).toEqual([
-      'abcdefghijklmnop',
-      '😀12345.jpg',
-    ]);
-    expect(trashNameParts({ name: 'V1.2 调研', resourceType: 'note' })).toEqual(['V1.2 调研', '']);
   });
 });

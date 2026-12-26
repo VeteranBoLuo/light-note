@@ -140,6 +140,47 @@ describe('usePwaInstall', () => {
     expect(pwa.guideVisible.value).toBe(false);
   });
 
+  it('安装入口先用浏览器自己的安装窗口，弹不出来才显示说明，用户取消后不再打扰', async () => {
+    const { initializePwaInstall, usePwaInstall } = await import('./usePwaInstall');
+    initializePwaInstall();
+    const pwa = usePwaInstall();
+    const offerPrompt = (outcome?: string) => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      window.dispatchEvent(
+        Object.assign(event, { prompt: vi.fn().mockResolvedValue(outcome && { outcome, platform: 'web' }) }),
+      );
+    };
+
+    await pwa.startInstall('landing');
+    expect(pwa.guideVisible.value).toBe(true);
+    pwa.guideVisible.value = false;
+
+    for (const outcome of ['dismissed', 'accepted']) {
+      offerPrompt(outcome);
+      await pwa.startInstall('landing');
+      expect(pwa.guideVisible.value).toBe(false);
+    }
+
+    offerPrompt();
+    await pwa.startInstall('landing');
+    expect(pwa.guideVisible.value).toBe(true);
+  });
+
+  it('每次打开说明都重新判断设备，不沿用加载页面时的结果', async () => {
+    const setUserAgent = (value: string) =>
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value });
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1');
+    const { initializePwaInstall, usePwaInstall } = await import('./usePwaInstall');
+    initializePwaInstall();
+    const pwa = usePwaInstall();
+    expect(pwa.detectedPlatform.value).toBe('ios');
+
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0 Safari/537.36');
+    pwa.openGuide('landing', 'ios');
+    expect(pwa.guidePlatform.value).toBe('ios');
+    expect(pwa.detectedPlatform.value).toBe('desktop');
+  });
+
   it('轻笺安卓 App 不初始化 PWA 安装能力，也不会打开安装教程', async () => {
     Object.defineProperty(navigator, 'userAgent', {
       configurable: true,

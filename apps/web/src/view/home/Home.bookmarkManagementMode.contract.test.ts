@@ -85,7 +85,7 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(statsIndex).toBeGreaterThan(resultsColumnIndex);
     expect(resultPanelIndex).toBeGreaterThan(statsIndex);
     expect(managementSource).toMatch(/\.hero-stats\s*\{[\s\S]*?repeat\(4, minmax\(0, 1fr\)\)/);
-    expect(managementSource).toMatch(/\.bookmark-grid\s*\{[\s\S]*?min\(100%, 270px\)/);
+    expect(read('components/manage/bookmarkMg/BookmarkVirtualGrid.vue')).toContain("dimension(270, 'layout')");
     expect(managementSource).toMatch(/\.content-layout\s*\{[\s\S]*?auto minmax\(0, 1fr\)/);
     expect(zhLocaleSource).toContain("aiUseBookmark: '问一问'");
   });

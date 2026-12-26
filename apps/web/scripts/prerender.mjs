@@ -63,9 +63,9 @@ const PAGES = [
     waitSelector: '.browser-extension-hero__title',
     critical: true,
     head: {
-      title: '轻笺 · 随手收 - 快速收集网页、笔记与文件 | 轻笺',
+      title: '轻笺 · 随手收 - 在浏览器侧栏收藏网页、记笔记、建待办和上传文件',
       description:
-        '轻笺官方浏览器扩展：在 Chrome 或 Edge 侧栏中快速收集网页书签、Markdown 或富文本笔记和本地文件，支持待整理与 AI 补全后的正式保存。',
+        '在电脑上的 Chrome 或 Edge 侧栏一键收藏当前页、批量保存标签页、摘录笔记、创建待办和上传文件。试用宽窄侧栏演示，了解如何加入待整理或用 AI 补全书签。',
     },
   },
   {

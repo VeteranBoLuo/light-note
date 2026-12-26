@@ -366,6 +366,74 @@
   .bAlert-m-content :deep(.b-alert-rich-content li + li) {
     margin-top: var(--ui-space-3, 3px);
   }
+  // 逐项列出将受影响的内容：类型图标、名称和右侧补充信息。
+  .bAlert-content :deep(.b-alert-rich-content ul.b-alert-rich-content__items),
+  .bAlert-m-content :deep(.b-alert-rich-content ul.b-alert-rich-content__items) {
+    padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    border-radius: 12px;
+    background: var(--surface-panel-bg);
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-10, 10px);
+      min-width: 0;
+      margin: 0;
+      padding-block: var(--ui-space-8, 8px);
+    }
+
+    i {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: var(--ui-layout-28, 28px);
+      height: var(--ui-layout-28, 28px);
+      border-radius: 7px;
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+      font-size: var(--ui-font-16, 16px);
+    }
+
+    i.is-note {
+      color: var(--workspace-note-text);
+      background: var(--workspace-note-selected);
+    }
+
+    i.is-file {
+      color: var(--workspace-file-text);
+      background: var(--workspace-file-selected);
+    }
+
+    i.is-todo {
+      color: var(--chip-todo-fg);
+      background: var(--chip-todo-bg);
+    }
+
+    i img,
+    i svg {
+      display: block;
+      /* ui-density-fixed: 随图标块字号变化 */
+      width: 1em;
+      /* ui-density-fixed: 随图标块字号变化 */
+      height: 1em;
+    }
+
+    span {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--text-color);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      flex: none;
+      color: var(--desc-color);
+      font-size: var(--ui-font-12, 12px);
+    }
+  }
   .bAlert-content :deep(.b-alert-rich-content__file),
   .bAlert-m-content :deep(.b-alert-rich-content__file) {
     min-width: 0;

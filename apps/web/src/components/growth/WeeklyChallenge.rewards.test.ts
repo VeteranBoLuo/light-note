@@ -39,7 +39,7 @@ it('未完成、待领取、已领取三种状态均展示各自奖励', async (
   };
   await nextTick();
   await nextTick();
-  expect([...host.querySelectorAll('.wc-main .wc-reward')].map((el) => el.textContent)).toEqual([
+  expect([...host.querySelectorAll('.wc-item .wc-reward')].map((el) => el.textContent)).toEqual([
     '+20 积分',
     '+60 积分',
     '+40 积分',

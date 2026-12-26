@@ -70,6 +70,7 @@ export const routes: RouteRecordRaw[] = [
         path: '',
         name: 'landing',
         meta: {
+          documentScroll: true,
           seoIndexable: true,
           canonicalPath: '/',
         },
@@ -160,6 +161,7 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '下载轻笺 Android 版',
       seoIndexable: true,
+      documentScroll: true,
       canonicalPath: '/download/android',
     },
     path: '/download/android',
@@ -284,6 +286,9 @@ router.onError((error, to) => {
 router.afterEach((to) => {
   sessionStorage.removeItem(CHUNK_RELOAD_FLAG);
   syncRouteSeoMeta(to);
+  // 官网与下载页用整页滚动（样式见 common.less），应用页面仍固定在一屏内、由各自的内容区滚动。
+  // 跳转失败时 to 不是当前页，以实际停留的路由为准。
+  document.documentElement.classList.toggle('document-scroll', router.currentRoute.value.meta.documentScroll === true);
 });
 
 export default router;

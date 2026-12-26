@@ -1469,6 +1469,94 @@ describe('FilePreview 表格查找快捷键', () => {
   });
 });
 
+describe('FilePreview 文本查找', () => {
+  async function mountText(fileName: string, content: string, props: Record<string, unknown> = {}) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(content)));
+    const file = ref({ id: 'text-1', fileName, fileType: 'text/plain', fileUrl: 'https://files.example/a' });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const app = createApp({ render: () => h(FilePreview, { visible: true, fileInfo: file.value, ...props }) });
+    const pageShortcut = vi.fn();
+    document.addEventListener('keydown', pageShortcut);
+    app.mount(host);
+    cleanup = () => {
+      document.removeEventListener('keydown', pageShortcut);
+      app.unmount();
+      host.remove();
+    };
+    await vi.waitFor(() => expect(document.querySelector('.fullscreen-preview')?.textContent).toContain('预算'));
+    const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+    const bar = () => document.querySelector('.fullscreen-preview [role="search"]');
+    const type = async (value: string) => {
+      const input = bar()!.querySelector('input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await nextTick();
+      press(input, 'Enter');
+      await nextTick();
+      return input;
+    };
+    return { file, pageShortcut, press, bar, type };
+  }
+
+  it.each(['a.txt', 'a.md', 'a.json'])('%s 用快捷键打开查找，可循环切换，Escape 只关闭查找', async (fileName) => {
+    const { pageShortcut, press, bar, type } = await mountText(fileName, '预算 A，预算 B');
+    press(document.body, 'f', { metaKey: true });
+    await vi.waitFor(() => expect(bar()).not.toBeNull());
+    const input = await type('预算');
+    const count = () => bar()!.querySelector('[role="status"]')!.textContent!.trim();
+    expect(count()).toBe('1 / 2');
+    press(input, 'Enter');
+    await nextTick();
+    expect(count()).toBe('2 / 2');
+    press(input, 'Enter');
+    await nextTick();
+    expect(count()).toBe('1 / 2');
+    press(input, 'Escape');
+    await nextTick();
+    expect(bar()).toBeNull();
+    expect(document.querySelector('.fullscreen-preview')).not.toBeNull();
+    expect(pageShortcut).not.toHaveBeenCalled();
+  });
+
+  it('切换到另一个文件后关闭查找，不沿用上一个文件的关键词', async () => {
+    const { file, press, bar, type } = await mountText('a.txt', '预算');
+    press(document.body, 'f', { ctrlKey: true });
+    await vi.waitFor(() => expect(bar()).not.toBeNull());
+    await type('预算');
+    file.value = { ...file.value, id: 'text-2', fileName: 'b.txt' };
+    await vi.waitFor(() => expect(bar()).toBeNull());
+    await vi.waitFor(() => expect(document.querySelector('.preview-text')?.textContent).toBe('预算'));
+    press(document.body, 'f', { ctrlKey: true });
+    await vi.waitFor(() => expect(bar()?.querySelector('input')?.value).toBe(''));
+  });
+
+  it('正文在查找后被替换（如流程图渲染）时，切换会按现在的内容重新查找', async () => {
+    const { press, bar, type } = await mountText('a.md', '预算 A\n\n预算 B\n\n预算 C');
+    press(document.body, 'f', { metaKey: true });
+    await vi.waitFor(() => expect(bar()).not.toBeNull());
+    const input = await type('预算');
+    const count = () => bar()!.querySelector('[role="status"]')!.textContent!.trim();
+    expect(count()).toBe('1 / 3');
+    document.querySelectorAll('.markdown-container p')[1]!.innerHTML = '<svg></svg>';
+    press(input, 'Enter');
+    await vi.waitFor(() => expect(count()).toBe('1 / 2'));
+  });
+
+  it('嵌入页面时，焦点在预览外不抢快捷键，点进正文后才在文件里查找', async () => {
+    const { pageShortcut, press, bar } = await mountText('a.txt', '预算', { embedded: true });
+    press(document.body, 'f', { ctrlKey: true });
+    await nextTick();
+    expect(bar()).toBeNull();
+    expect(pageShortcut).toHaveBeenCalledOnce();
+    document.querySelector<HTMLElement>('.preview-text')!.focus();
+    press(document.activeElement!, 'f', { ctrlKey: true });
+    await vi.waitFor(() => expect(bar()).not.toBeNull());
+    expect(pageShortcut).toHaveBeenCalledOnce();
+  });
+});
+
 
 describe('FilePreview verified image content', () => {
   function mountVerified(

@@ -222,6 +222,7 @@
   import { bookmarkStore, useUserStore } from '@/store';
   import { apiBasePost, apiQueryPost } from '@/http/request.ts';
   import { loadBookmarkIconsProgressively } from '@/api/commonApi.ts';
+  import type { BookmarkInterface } from '@/config/bookmarkCfg';
   import { useRoute, useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
@@ -653,27 +654,12 @@
     };
   };
 
-  // 缓存图片:抓取无图标书签的 favicon 落库,并把返回的新图标当次回填到列表,
-  // 不必等下次进页面(否则这一屏一直用 TagCard 里 ico.kucat.cn 的临时兜底图)
-  const cacheImages = async (items: any[] = bookmark.bookmarkList as any[]) => {
-    if (!items?.length) return;
-    const currentItems = items;
-    // 只有首次缺图标时显示加载占位；已有图标过期检查时继续展示旧图，后台成功后无感替换。
-    const pendingItems = currentItems.filter((item) => item?.id && item?.url && !item.iconUrl);
-    pendingItems.forEach((item) => (item.iconLoading = true));
-    // 渐进式:只抓无图标的,限并发逐个请求,抓到即回填(不再整批等最慢站一起返回)
-    try {
-      await loadBookmarkIconsProgressively(currentItems, (id, icon) => {
-        const item = bookmark.bookmarkList.find((candidate: any) => candidate.id === id);
-        if (item) {
-          item.iconUrl = icon;
-          item.iconLoading = false;
-        }
-      });
-    } finally {
-      pendingItems.forEach((item) => (item.iconLoading = false));
-    }
-  };
+  // 加载状态由图标请求统一维护，缺图但仍在冷却期的书签直接显示默认图标。
+  const cacheImages = (items: BookmarkInterface[]) =>
+    loadBookmarkIconsProgressively(items, (id, iconUrl) => {
+      const item = bookmark.bookmarkList.find((candidate) => candidate.id === id);
+      if (item) item.iconUrl = iconUrl;
+    });
 
   function getBookmarkRequestParams(type = bookmark.type) {
     if (type === 'normal') {
@@ -763,6 +749,8 @@
       // 请求成功且全部页完成前保持 false，避免把刷新时的临时空数组误判成「新用户没有书签」。
       bookmark.bookmarkAllLoaded = false;
       bookmark.bookmarkLoading = true;
+      // 没有旧结果可保留时，标题和占位直接按即将展示的范围呈现。
+      if (!bookmark.bookmarkList.length) bookmark.resultScope = resultScope;
     }
     try {
       let result: Awaited<ReturnType<typeof fetchBookmarkList>> = null;
@@ -809,6 +797,7 @@
         bookmark.bookmarkHasMore = result.hasMore;
         if (requestType === 'all' && archiveFilter.value === 'all') {
           user.bookmarkTotal = result.total;
+          user.bookmarkPinnedTotal = result.items.filter((item: { isTop?: number }) => item.isTop).length;
           bookmark.bookmarkAllLoaded = !result.hasMore;
         }
       } else if (!silent) {

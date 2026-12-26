@@ -155,12 +155,20 @@ describe('积分目标商品定位', () => {
   });
   it('头像框目标被筛选隐藏时，恢复全部并定位精确商品', async () => {
     await mount();
+    const shelf = (label: string) =>
+      [...host.querySelectorAll<HTMLButtonElement>('.ps-shelves [role="tab"]')].find((tab) =>
+        tab.textContent?.includes(label),
+      )!;
+    shelf(zh.growth.shopSectionFrame).click();
+    await flush();
     const basicTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
       tab.textContent?.includes('基础'),
     )!;
     basicTab.click();
     await flush();
     expect(host.querySelector('[data-shop-item-id="frame_rose"]')).toBeNull();
+    shelf(zh.growth.shopSectionConsumable).click();
+    await flush();
     state.target = 'frame_rose';
     locate();
     await flush();
@@ -171,7 +179,7 @@ describe('积分目标商品定位', () => {
   it('个人背景目标也使用同一定位入口', async () => {
     await mount();
     state.target = 'background_mountains';
-    state.model.shop.value.items.push(item('background_mountains'));
+    state.model.shop.value.items.push({ ...item('background_mountains'), type: 'cosmetic', effect: 'background' });
     locate();
     await flush();
     expect(vi.mocked(scrollIntoContainer).mock.calls.at(-1)?.[1].dataset.shopItemId).toBe('background_mountains');

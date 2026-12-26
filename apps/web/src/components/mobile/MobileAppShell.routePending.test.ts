@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computed, createApp, h, nextTick, shallowRef } from 'vue';
+import { computed, createApp, h, nextTick, reactive, shallowRef } from 'vue';
+
+const route = reactive({ name: 'personCenter', fullPath: '/personCenter', query: {} as Record<string, string> });
+const restoreResourceScroll = vi.fn(() => true);
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ name: 'personCenter', fullPath: '/personCenter' }),
+  useRoute: () => route,
   useRouter: () => ({ beforeEach: vi.fn(() => vi.fn()) }),
 }));
 vi.mock('@/config/mobileNavigation', () => ({ getMobileResourcePath: vi.fn(() => null) }));
 vi.mock('@/composables/useMobileNavigationState', () => ({
   useMobileNavigationState: () => ({
-    rememberResourceFromRoute: vi.fn(() => null),
-    restoreResourceScroll: vi.fn(() => false),
+    rememberResourceFromRoute: (name: string) => (name === 'home' ? '/home' : null),
+    restoreResourceScroll,
     saveResourceScroll: vi.fn(),
   }),
 }));
@@ -39,6 +42,8 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   state.value = null;
+  Object.assign(route, { name: 'personCenter', fullPath: '/personCenter', query: {} });
+  restoreResourceScroll.mockClear();
 });
 
 function mountShell() {
@@ -61,6 +66,21 @@ function mountShell() {
 }
 
 describe('MobileAppShell 导航等待态', () => {
+  it('书签定位优先于历史滚动位置，普通返回书签仍恢复位置', async () => {
+    const frame = async () => {
+      await nextTick();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    };
+    mountShell();
+    Object.assign(route, { name: 'home', fullPath: '/home?locate=b1', query: { locate: 'b1' } });
+    await frame();
+    expect(restoreResourceScroll).not.toHaveBeenCalled();
+
+    Object.assign(route, { fullPath: '/home', query: {} });
+    await frame();
+    expect(restoreResourceScroll).toHaveBeenCalledExactlyOnceWith('/home');
+  });
+
   it('不在主布局下的“我的”页切换到未下载模块时，在内容区而不是顶栏或底栏里显示等待态', async () => {
     const host = mountShell();
     expect(host.querySelector('.pending-stub')).toBeNull();

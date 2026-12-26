@@ -486,12 +486,12 @@ try {
           'resourceCenter.viewAll',
           '.resource-center-topbar.is-selection-mode',
         ],
-        ['trash', '.mobile-top-bar__action--auxiliary', 'trash.batchSelect', '.trash-page.is-mobile-batch'],
+        ['trash', '.mobile-top-bar__action--auxiliary', 'trash.batchSelect', '.trash-mobile-batch'],
       ]) {
         currentCase = `${native ? 'Android' : 'header'}/${entryName}/selection`;
         const entry = entries.find((item) => item[0] === entryName);
         await enter(page, entry);
-        if (entryName === 'trash') await page.locator('.trash-mobile-list').waitFor();
+        if (entryName === 'trash') await page.locator('.trash-row').first().waitFor();
         await page.locator(menu).click();
         const label = await page.evaluate(
           (key) => document.querySelector('#app').__vue_app__.config.globalProperties.$t(key),

@@ -9,12 +9,9 @@ import {
   PWA_LAUNCH_QUERY_VALUE,
   PWA_RUNTIME_SESSION_KEY,
 } from '../config/appEntryBootstrap';
+import { LANDING_CLIENT_ATTRIBUTE, LANDING_OS_ATTRIBUTE } from '../config/landingPlatform';
 import { createEarlyAppEntryScript } from './earlyAppEntryBootstrap';
-import {
-  ANDROID_WEBVIEW_CLASS,
-  MOBILE_RENDERING_CLASS,
-  RENDER_PROFILE_SESSION_KEY,
-} from '../config/renderingProfile';
+import { ANDROID_WEBVIEW_CLASS, MOBILE_RENDERING_CLASS, RENDER_PROFILE_SESSION_KEY } from '../config/renderingProfile';
 
 interface ScriptExecutionOptions {
   pathname?: string;
@@ -28,6 +25,10 @@ interface ScriptExecutionOptions {
   standalone?: boolean;
   coarsePointer?: boolean;
   androidBridge?: boolean;
+  platform?: string;
+  maxTouchPoints?: number;
+  userAgentData?: object;
+  prefersDark?: boolean;
 }
 
 function executeBootstrap({
@@ -42,11 +43,19 @@ function executeBootstrap({
   standalone = false,
   coarsePointer = false,
   androidBridge = false,
+  platform = '',
+  maxTouchPoints = 0,
+  userAgentData,
+  prefersDark = false,
 }: ScriptExecutionOptions = {}) {
   const values = new Map(Object.entries(initialStorage));
   const removedKeys: string[] = [];
   let replacedWith = '';
-  const style = { visibility: '' };
+  const styleProperties = new Map<string, string>();
+  const style = {
+    visibility: '',
+    setProperty: (name: string, value: string) => void styleProperties.set(name, value),
+  };
   const classes = new Set<string>();
   const attributes = new Map<string, string>();
   const localStorage = {
@@ -102,9 +111,14 @@ function executeBootstrap({
       navigator: {
         userAgent,
         standalone,
+        platform,
+        maxTouchPoints,
+        ...(userAgentData && { userAgentData }),
       },
       matchMedia(query: string) {
-        return { matches: query === '(pointer: coarse)' ? coarsePointer : standalone };
+        if (query === '(pointer: coarse)') return { matches: coarsePointer };
+        if (query === '(prefers-color-scheme: dark)') return { matches: prefersDark };
+        return { matches: standalone };
       },
       LightNoteAndroid: androidBridge ? { postMessage() {} } : undefined,
       location: {
@@ -125,6 +139,7 @@ function executeBootstrap({
     renderProfile: sessionValues.get(RENDER_PROFILE_SESSION_KEY) ?? '',
     classes,
     attributes,
+    styleProperties,
   };
 }
 
@@ -307,6 +322,74 @@ describe('首屏前移动应用入口守卫', () => {
 
   it('普通 /app 入口不会伪装成 PWA', () => {
     expect(executeBootstrap({ pathname: '/app' }).pwaRuntime).toBe('');
+  });
+
+  it.each([
+    ['Android', { userAgent: 'Mozilla/5.0 (Linux; Android 15) Mobile Safari/537.36' }, 'android'],
+    ['iPhone', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }, 'ios'],
+    [
+      '伪装成 Mac 的 iPad',
+      { viewportWidth: 1024, screenWidth: 1024, screenHeight: 1366, platform: 'MacIntel', maxTouchPoints: 5 },
+      'ios',
+    ],
+    ['电脑', { viewportWidth: 1440, screenWidth: 1440, screenHeight: 900, platform: 'MacIntel' }, 'android'],
+    [
+      '接了触摸设备的 Mac Chrome',
+      { viewportWidth: 1440, screenWidth: 1440, platform: 'MacIntel', maxTouchPoints: 5, userAgentData: {} },
+      'android',
+    ],
+  ])('官网首次绘制前写好机型：%s', (_name, options, expected) => {
+    expect(executeBootstrap(options).attributes.get(LANDING_OS_ATTRIBUTE)).toBe(expected);
+  });
+
+  it.each([
+    ['已选深色', { theme: 'night' }, false, 'night'],
+    ['跟随系统且系统为深色', { theme: 'system' }, true, 'night'],
+    ['跟随系统且系统为浅色', { theme: 'system' }, false, undefined],
+    ['已选浅色时不看系统', { theme: 'day' }, true, undefined],
+  ])('官网首次绘制前套用已保存的主题：%s', (_name, preferences, prefersDark, expected) => {
+    const result = executeBootstrap({ prefersDark, storage: { preferences: JSON.stringify(preferences) } });
+    expect(result.attributes.get('data-theme')).toBe(expected);
+    expect(result.styleProperties.get('color-scheme')).toBe(expected && 'dark');
+  });
+
+  it('保存的偏好损坏时仍保留官网与回访分流', () => {
+    expect(executeBootstrap({ storage: { preferences: '{' } }).replacedWith).toBe('');
+    expect(
+      executeBootstrap({ storage: { preferences: '{', [MOBILE_LANDING_VISIT_STORAGE_KEY]: '1' } }).replacedWith,
+    ).toBe('/app');
+  });
+
+  it.each([
+    ['安卓浏览器', { userAgent: 'Mozilla/5.0 (Linux; Android 15) Mobile Safari/537.36' }, 'android', 'android'],
+    ['鸿蒙浏览器', { userAgent: 'Mozilla/5.0 (Phone; OpenHarmony 5.0) Mobile' }, 'android', 'android'],
+    ['安卓微信', { userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0' }, 'android', 'wechat'],
+    ['iPhone 微信', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) MicroMessenger/8.0' }, 'ios', 'wechat'],
+    ['iPhone 浏览器', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }, 'ios', undefined],
+    ['轻笺 App', { userAgent: 'Mozilla/5.0 (Linux; Android 15) LightNoteAndroid/1.0.4' }, 'android', 'app'],
+    ['电脑', { viewportWidth: 1440, screenWidth: 1440, userAgent: 'Mozilla/5.0 (Macintosh)' }, 'android', undefined],
+    [
+      '电脑微信',
+      { viewportWidth: 1440, screenWidth: 1440, userAgent: 'Mozilla/5.0 MicroMessenger/7' },
+      'android',
+      undefined,
+    ],
+  ])('下载页首次绘制前写好设备与环境，且不参与官网分流：%s', (_name, options, os, client) => {
+    const result = executeBootstrap({
+      pathname: '/download/android/',
+      storage: { [MOBILE_LANDING_VISIT_STORAGE_KEY]: '1', preferences: '{"theme":"night"}' },
+      ...options,
+    });
+    expect(result.attributes.get(LANDING_OS_ATTRIBUTE)).toBe(os);
+    expect(result.attributes.get(LANDING_CLIENT_ATTRIBUTE)).toBe(client);
+    expect(result.attributes.get('data-theme')).toBe('night');
+    expect(result.replacedWith).toBe('');
+  });
+
+  it('设备与主题只写在官网和下载页，应用内页面不受影响', () => {
+    const result = executeBootstrap({ pathname: '/noteLibrary', storage: { preferences: '{"theme":"night"}' } });
+    expect(result.attributes.has(LANDING_OS_ATTRIBUTE)).toBe(false);
+    expect(result.attributes.has('data-theme')).toBe(false);
   });
 
   it('localStorage 不可用时 fail-open 到公开官网', () => {

@@ -195,6 +195,32 @@ body {
   color: var(--text-color);
 }
 
+/*
+ * 应用页面固定在一屏内滚动；官网与下载页改为整页滚动（类由路由维护，也会写进预渲染 HTML）。
+ * 固定层里再套滚动容器时，长截图会错位、手机地址栏不会收起、刷新也回不到原来的位置。
+ */
+html.document-scroll {
+  &,
+  body,
+  #app,
+  .app-root,
+  #tag-container {
+    height: auto;
+    overflow: visible;
+  }
+
+  body {
+    display: block;
+  }
+
+  /* 弹窗打开时锁住背后的页面；右内边距补上消失的滚动条，页面不横移（见 utils/modalLayer.ts）。 */
+  &.modal-layer-open {
+    box-sizing: border-box;
+    padding-right: var(--document-scrollbar-width, 0);
+    overflow: hidden;
+  }
+}
+
 h1 {
   font-size: 3.2em;
   line-height: 1.1;

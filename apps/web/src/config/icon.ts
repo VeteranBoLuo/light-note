@@ -282,6 +282,7 @@ export default {
     ),
     clock: achievementGlyph('<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>'),
     checkSquare: achievementGlyph('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3.5 3.5L17 8"/>'),
+    square: achievementGlyph('<rect x="3" y="3" width="18" height="18" rx="3"/>'),
     star: achievementGlyph('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>'),
     quick: achievementGlyph('<path d="m13 2-8 12h6l-1 8 9-13h-7Z"/>'),
     focus: achievementGlyph('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17v.1"/>'),
@@ -367,6 +368,18 @@ export default {
       <path fill="url(#body)" d="M0 12.8h40v17a7.2 7.2 0 0 1-7.2 7.2H7.2A7.2 7.2 0 0 1 0 29.8Z"/>
       <path fill="url(#sheet)" d="M0 11.8a4.1 4.1 0 0 1 4.1-4.1h31.8a4.1 4.1 0 0 1 4.1 4.1v2.6H0Z"/>
       <path transform="translate(9.6 14.5) scale(.87)" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>
+    </svg>`,
+    trashEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <defs>
+        <linearGradient id="body" x1="7" y1="13" x2="31" y2="40" gradientUnits="userSpaceOnUse"><stop stop-color="#8FA6FF"/><stop offset=".55" stop-color="#6676F7"/><stop offset="1" stop-color="#4A51DB"/></linearGradient>
+        <linearGradient id="lid" x1="4" y1="8" x2="36" y2="16" gradientUnits="userSpaceOnUse"><stop stop-color="#C6D2FF"/><stop offset="1" stop-color="#93A4FF"/></linearGradient>
+      </defs>
+      <path fill="#FFC58A" d="M21.5 1.9 31 4.3a2 2 0 0 1 1.45 2.43L30 16H17.5l2.6-12.7a1.8 1.8 0 0 1 1.4-1.4Z"/>
+      <path fill="#E3E8FF" d="M10.2 3.6a2 2 0 0 1 2-2h9.6a2 2 0 0 1 2 2V16H10.2Z"/>
+      <path stroke="#8C9BFF" stroke-width="1.8" stroke-linecap="round" d="M13.6 5.8h6.8M13.6 9.2h4.6"/>
+      <path fill="url(#body)" d="M6 15h28l-2 18.7A5 5 0 0 1 27 38.2H13a5 5 0 0 1-5-4.5Z"/>
+      <rect x="3" y="11.5" width="34" height="6.4" rx="3.2" fill="url(#lid)"/>
+      <path transform="translate(10.6 18.2) scale(0.98)" fill="none" stroke="#fff" stroke-opacity="1" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5h8a4.6 4.6 0 0 1 0 9.2H7M7.6 3 4 6.5 7.6 10"/>
     </svg>`,
     // 轻笺自研资源图标：统一 24 × 24、圆角线性轮廓，颜色由资源语义色控制。
     cloud: achievementGlyph('<path d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>'),
@@ -761,8 +774,6 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M12 7v7m0 0l-3-3m3 3l3-3M9 18h6"/></g></svg>',
     device:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 17v4M8 9h8M12 6v6"/></g></svg>',
-    harmony:
-      '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><ellipse cx="12" cy="8.1" rx="7.2" ry="3.6"/><path d="M4.8 8.1v3.8c0 2 3.2 3.6 7.2 3.6s7.2-1.6 7.2-3.6V8.1M7.5 14.5v1.4c0 1.4 2 2.5 4.5 2.5s4.5-1.1 4.5-2.5v-1.4"/></g></svg>',
     ios: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="6.2" y="2.5" width="11.6" height="19" rx="3"/><path d="M10 5h4M11.2 18.8h1.6"/></g></svg>',
     android:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M6.5 9.2h11v8.3a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V9.2Z"/><path d="M8 9.2a4 4 0 0 1 8 0M9 5.5L7.7 3.7M15 5.5l1.3-1.8M9.3 12.5h.01M14.7 12.5h.01M9.5 19.5V22M14.5 19.5V22M6.5 11.5H4.8v5M17.5 11.5h1.7v5"/></g></svg>',
@@ -770,7 +781,12 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="2.8" y="3.8" width="18.4" height="13.2" rx="2.4"/><path d="M8.5 20.5h7M12 17v3.5"/></g></svg>',
     check:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path d="m5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>',
-    tip: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 10.8v5M12 7.5h.01"/></g></svg>',
+    // iOS 的「共享」：方框加向上箭头，与分享节点图标不是同一个。
+    iosShare: achievementGlyph('<path d="M8.5 9h-2v11.5h11V9h-2"/><path d="M12 14.5V3.2M8.6 6.4 12 3l3.4 3.4"/>'),
+    // Chrome / Edge 地址栏里的安装图标。
+    installDesktop: achievementGlyph(
+      '<path d="M12.5 4H4.2v12h15.6v-3.5"/><path d="M9 20h6"/><path d="M17 3.2v6.6M14 7l3 3 3-3"/>',
+    ),
   },
 
   // 登录页面图标
@@ -783,6 +799,12 @@ export default {
   },
 
   // 导航栏图标
+  extensionDemo: {
+    panel: achievementGlyph('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M10 9v11"/>'),
+    pointer: achievementGlyph('<path d="M9 3v2M3 9h2M5 5l1.4 1.4M14 5l-1 1M5 14l1-1M9 9l12 4-5 2 4 4-1 1-4-4-2 5z"/>'),
+    enlarge: achievementGlyph('<path d="M4 9V4h5M4 4l6 6m10-1V4h-5m5 0-6 6M4 15v5h5m-5 0 6-6m10 1v5h-5m5 0-6-6"/>'),
+    journal: achievementGlyph('<path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/>'),
+  },
   navigation: {
     browserExtension: achievementGlyph(
       '<path d="M9 3H5a2 2 0 0 0-2 2v4h2a3 3 0 0 1 0 6H3v4a2 2 0 0 0 2 2h4v-2a3 3 0 0 1 6 0v2h4a2 2 0 0 0 2-2v-4h-2a3 3 0 0 1 0-6h2V5a2 2 0 0 0-2-2h-4v2a3 3 0 0 1-6 0V3Z"/>',
@@ -1061,6 +1083,8 @@ export default {
       orderedList:
         '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4 4.5h1v4M3.7 13c.2-1 2.3-1.1 2.3.1c0 .8-2.2 1.8-2.2 2.4H6M3.8 18.2c.7-.6 2.2-.3 2.2.7c0 .9-1.5 1.2-2.2.6c.7-.7 2.4-.3 2.4.8c0 1.1-1.7 1.4-2.5.7"/></g></svg>',
       link: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="m9.5 14.5l5-5"/><path d="m7.3 16.7l-1.1 1.1a3.5 3.5 0 0 1-5-5l3.1-3.1a3.5 3.5 0 0 1 5 0" transform="translate(3)"/><path d="m16.7 7.3l1.1-1.1a3.5 3.5 0 0 1 5 5l-3.1 3.1a3.5 3.5 0 0 1-5 0" transform="translate(-3)"/></g></svg>',
+      unlink:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M4 4l16 16"/><path d="m7.3 16.7l-1.1 1.1a3.5 3.5 0 0 1-5-5l3.1-3.1a3.5 3.5 0 0 1 5 0" transform="translate(3)"/><path d="m16.7 7.3l1.1-1.1a3.5 3.5 0 0 1 5 5l-3.1 3.1a3.5 3.5 0 0 1-5 0" transform="translate(-3)"/></g></svg>',
       insert:
         '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" d="M12 5v14M5 12h14"/></svg>',
       more: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M5 10a2 2 0 1 0 0 4a2 2 0 0 0 0-4m7 0a2 2 0 1 0 0 4a2 2 0 0 0 0-4m7 0a2 2 0 1 0 0 4a2 2 0 0 0 0-4"/></svg>',

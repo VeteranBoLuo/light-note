@@ -93,5 +93,8 @@ describe('noteBatchExport', () => {
     const archive = await JSZip.loadAsync(await result.blob!.arrayBuffer());
     expect(Object.keys(archive.files).sort()).toEqual(['更新日志.md', '项目计划.html'].sort());
     expect(Object.keys(archive.files).some((name) => name.endsWith('.json'))).toBe(false);
+    // 重新导入时靠这两处注释认出导出包，并把站内链接接回新笔记。
+    expect(archive.comment).toBe('lightnote-notes');
+    expect(archive.files['更新日志.md'].comment).toBe('md-1');
   });
 });

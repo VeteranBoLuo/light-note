@@ -44,135 +44,144 @@
         </BActionMenu>
       </template>
     </template>
-    <div ref="reader" class="bsnap">
-      <template v-if="snap?.content">
-        <h2 v-if="snap.title" class="bsnap-doc-title">{{ snap.title }}</h2>
-        <div class="bsnap-meta">
-          <span v-if="bookmarkHost" class="bsnap-host">{{ bookmarkHost }}</span>
-          <span v-if="snap.updateTime || snap.update_time" class="bsnap-time">{{
-            $t(draftContext ? 'organizeWorkspace.archiveGeneratedAt' : 'bookmarkMg.snapshotUpdatedAt', {
-              t: fmtTime(snap.updateTime || snap.update_time),
-            })
-          }}</span>
-          <span v-if="!draftContext && !taskActive" class="bsnap-saved" role="status">
-            <SvgIcon :src="icon.message.success" size="15" aria-hidden="true" />
-            <strong>{{ $t(archiveFailed ? 'bookmarkMg.savedContent' : 'bookmarkMg.archiveState_succeeded') }}</strong>
-          </span>
-        </div>
-      </template>
-      <p v-if="draftContext" class="bsnap-time">{{ $t('organizeWorkspace.archiveReadyHint') }}</p>
-      <div v-if="archiveFailed" class="bsnap-failure" :class="{ kept: snap.content }" role="status">
-        <div class="bsnap-failure-body">
-          <span class="bsnap-warning" aria-hidden="true"><SvgIcon :src="icon.message.warning" size="22" /></span>
-          <div>
-            <strong>{{
-              $t(snap.content ? 'bookmarkMg.archiveUpdateFailed' : 'bookmarkMg.archiveState_failed')
-            }}</strong>
-            <p>{{ failureMessage }}</p>
-            <div v-if="snap.content || bookmarkUrl" class="bsnap-kept">
-              <SvgIcon :src="icon.message.success" size="14" aria-hidden="true" />
-              <span>{{
-                $t(
-                  snap.content
-                    ? snap.summary
-                      ? 'bookmarkMg.savedBoth'
-                      : 'bookmarkMg.archivePreserved'
-                    : 'bookmarkMg.archiveBookmarkSafe',
-                )
-              }}</span>
-              <span v-if="!snap.content && bookmarkHost" class="bsnap-host">{{ bookmarkHost }}</span>
+    <div ref="workspace" class="bsnap-workspace">
+      <div ref="reader" class="bsnap">
+        <template v-if="snap?.content">
+          <h2 v-if="snap.title" class="bsnap-doc-title">{{ snap.title }}</h2>
+          <div class="bsnap-meta">
+            <span v-if="bookmarkHost" class="bsnap-host">{{ bookmarkHost }}</span>
+            <span v-if="snap.updateTime || snap.update_time" class="bsnap-time">{{
+              $t(draftContext ? 'organizeWorkspace.archiveGeneratedAt' : 'bookmarkMg.snapshotUpdatedAt', {
+                t: fmtTime(snap.updateTime || snap.update_time),
+              })
+            }}</span>
+            <span v-if="!draftContext && !taskActive" class="bsnap-saved" role="status">
+              <SvgIcon :src="icon.message.success" size="15" aria-hidden="true" />
+              <strong>{{ $t(archiveFailed ? 'bookmarkMg.savedContent' : 'bookmarkMg.archiveState_succeeded') }}</strong>
+            </span>
+          </div>
+        </template>
+        <p v-if="draftContext" class="bsnap-time">{{ $t('organizeWorkspace.archiveReadyHint') }}</p>
+        <div v-if="archiveFailed" class="bsnap-failure" :class="{ kept: snap.content }" role="status">
+          <div class="bsnap-failure-body">
+            <span class="bsnap-warning" aria-hidden="true"><SvgIcon :src="icon.message.warning" size="22" /></span>
+            <div>
+              <strong>{{
+                $t(snap.content ? 'bookmarkMg.archiveUpdateFailed' : 'bookmarkMg.archiveState_failed')
+              }}</strong>
+              <p>{{ failureMessage }}</p>
+              <div v-if="snap.content || bookmarkUrl" class="bsnap-kept">
+                <SvgIcon :src="icon.message.success" size="14" aria-hidden="true" />
+                <span>{{
+                  $t(
+                    snap.content
+                      ? snap.summary
+                        ? 'bookmarkMg.savedBoth'
+                        : 'bookmarkMg.archivePreserved'
+                      : 'bookmarkMg.archiveBookmarkSafe',
+                  )
+                }}</span>
+                <span v-if="!snap.content && bookmarkHost" class="bsnap-host">{{ bookmarkHost }}</span>
+              </div>
             </div>
           </div>
+          <div v-if="recoveryActions.length" class="bsnap-recovery-actions">
+            <BButton
+              v-for="(action, index) in recoveryActions"
+              :key="action"
+              :type="index === recoveryActions.length - 1 ? 'primary' : undefined"
+              :loading="action === 'retry' && archiving"
+              :disabled="action === 'retry' && (busy || loading || loadError)"
+              @click="action === 'retry' ? confirmAction('archive') : openOriginal()"
+            >
+              {{ action === 'retry' ? retryLabel : $t('bookmarkMg.archiveOpenOriginal') }}
+            </BButton>
+          </div>
         </div>
-        <div v-if="recoveryActions.length" class="bsnap-recovery-actions">
+        <div v-if="canArchive && !snap?.content && !archiveFailed && !taskActive" class="bsnap-bar">
           <BButton
-            v-for="(action, index) in recoveryActions"
-            :key="action"
-            :type="index === recoveryActions.length - 1 ? 'primary' : undefined"
-            :loading="action === 'retry' && archiving"
-            :disabled="action === 'retry' && (busy || loading || loadError)"
-            @click="action === 'retry' ? confirmAction('archive') : openOriginal()"
+            type="secondary"
+            :loading="archiving"
+            :disabled="busy || loading || loadError"
+            @click="generateArchive"
           >
-            {{ action === 'retry' ? retryLabel : $t('bookmarkMg.archiveOpenOriginal') }}
+            {{ $t(archiving ? 'bookmarkMg.snapshotArchiving' : 'bookmarkMg.snapshotCreateArchive') }}
           </BButton>
         </div>
-      </div>
-      <div v-if="canArchive && !snap?.content && !archiveFailed && !taskActive" class="bsnap-bar">
-        <BButton
-          type="secondary"
-          :loading="archiving"
-          :disabled="busy || loading || loadError"
-          @click="generateArchive"
-        >
-          {{ $t(archiving ? 'bookmarkMg.snapshotArchiving' : 'bookmarkMg.snapshotCreateArchive') }}
-        </BButton>
-      </div>
-      <div v-if="canSummarize && !snap?.summary && !taskActive" class="bsnap-bar">
-        <span class="bsnap-time">{{ $t(replaced ? 'bookmarkMg.updatedContent' : 'bookmarkMg.summaryHint') }}</span>
-        <BButton
-          type="soft"
-          :leading-icon="icon.ai.summary"
-          :loading="summarizing"
-          :disabled="busy || loading || loadError"
-          @click="confirmAction('summary')"
-        >
-          {{ summarizing ? $t('bookmarkMg.aiSummaryGenerating') : summaryLabel }}
-        </BButton>
-      </div>
-      <p v-if="summarizing && snap?.summary" role="status" class="bsnap-time">{{
-        $t('bookmarkMg.aiSummaryGenerating')
-      }}</p>
-      <p v-if="archiving && snap?.content && !archiveFailed" role="status" class="bsnap-time">{{
-        $t('bookmarkMg.snapshotArchiving')
-      }}</p>
-      <div v-if="snap?.archiveTask && !archiveFailed && !archiveSaved" class="bsnap-task" role="status">
-        <strong>{{ $t(`bookmarkMg.archiveState_${snap.archiveTask.status}`) }}</strong>
-        <p v-if="failureMessage">{{ failureMessage }}</p>
-        <p v-if="snap.content">{{ $t('bookmarkMg.archivePreserved') }}</p>
-      </div>
-      <div v-if="archiveSubmitError" class="bsnap-task bsnap-task--failed" role="alert">
-        {{ archiveSubmitError }}
-      </div>
-      <div v-if="loadError" class="bsnap-task bsnap-task--failed" role="alert"
-        >{{ $t('bookmarkMg.archiveLoadError') }}
-        <BButton size="small" :loading="loading" :disabled="loading" @click="loadSnap()">{{
-          $t('common.retry')
-        }}</BButton>
-      </div>
-      <section v-if="snap?.summary" class="bsnap-summary">
-        <BButton type="ghost" class="bsnap-summary-head" :aria-expanded="!folded" @click="folded = !folded">
-          <SvgIcon :src="icon.ai.summary" size="16" aria-hidden="true" />
-          {{ $t('bookmarkMg.aiSummaryTitle') }}
-          <span class="bsnap-fold">{{ foldLabel }}</span>
-          <SvgIcon :src="icon.pagination.chevron" :class="{ expanded: !folded }" size="12" />
-        </BButton>
-        <div v-if="folded && longSummary" class="bsnap-abstract">{{ summaryLead }}</div>
-        <div v-show="!folded" class="bsnap-summary-body">
-          <template v-for="(block, index) in summaryBlocks" :key="index">
-            <ul v-if="block.list">
-              <li v-for="(line, i) in block.lines" :key="i">{{ line }}</li>
-            </ul>
-            <p v-else>{{ block.lines[0] }}</p>
-          </template>
+        <div v-if="canSummarize && !snap?.summary && !taskActive" class="bsnap-bar">
+          <span class="bsnap-time">{{ $t(replaced ? 'bookmarkMg.updatedContent' : 'bookmarkMg.summaryHint') }}</span>
+          <BButton
+            type="soft"
+            :leading-icon="icon.ai.summary"
+            :loading="summarizing"
+            :disabled="busy || loading || loadError"
+            @click="confirmAction('summary')"
+          >
+            {{ summarizing ? $t('bookmarkMg.aiSummaryGenerating') : summaryLabel }}
+          </BButton>
         </div>
-        <p v-if="summaryLimit" class="bsnap-limit">{{ t('bookmarkMg.summaryScope', { count: summaryLimit }) }}</p>
-        <p v-if="temporarySummary" class="bsnap-limit">{{ t('bookmarkMg.onlyForSession') }}</p>
-      </section>
-      <div v-if="loading && !snap?.content" class="bsnap-empty">…</div>
-      <div v-else-if="snap?.content" class="bsnap-content">
-        <div class="bsnap-content-label">
-          <span class="bsnap-content-heading">
-            <SvgIcon :src="icon.bookmarkManage.snapshot" size="16" aria-hidden="true" />
-            {{ $t(draftContext ? 'organizeWorkspace.archiveDraftText' : 'bookmarkMg.snapshotFullText') }}
-          </span>
-          <span class="bsnap-time">{{ archiveInfo }}</span>
+        <p v-if="summarizing && snap?.summary" role="status" class="bsnap-time">{{
+          $t('bookmarkMg.aiSummaryGenerating')
+        }}</p>
+        <p v-if="archiving && snap?.content && !archiveFailed" role="status" class="bsnap-time">{{
+          $t('bookmarkMg.snapshotArchiving')
+        }}</p>
+        <div v-if="snap?.archiveTask && !archiveFailed && !archiveSaved" class="bsnap-task" role="status">
+          <strong>{{ $t(`bookmarkMg.archiveState_${snap.archiveTask.status}`) }}</strong>
+          <p v-if="failureMessage">{{ failureMessage }}</p>
+          <p v-if="snap.content">{{ $t('bookmarkMg.archivePreserved') }}</p>
         </div>
-        <div class="bsnap-text">{{ snap.content }}</div>
+        <div v-if="archiveSubmitError" class="bsnap-task bsnap-task--failed" role="alert">
+          {{ archiveSubmitError }}
+        </div>
+        <div v-if="loadError" class="bsnap-task bsnap-task--failed" role="alert"
+          >{{ $t('bookmarkMg.archiveLoadError') }}
+          <BButton size="small" :loading="loading" :disabled="loading" @click="loadSnap()">{{
+            $t('common.retry')
+          }}</BButton>
+        </div>
+        <section v-if="snap?.summary" class="bsnap-summary">
+          <BButton type="ghost" class="bsnap-summary-head" :aria-expanded="!folded" @click="folded = !folded">
+            <SvgIcon :src="icon.ai.summary" size="16" aria-hidden="true" />
+            {{ $t('bookmarkMg.aiSummaryTitle') }}
+            <span class="bsnap-fold">{{ foldLabel }}</span>
+            <SvgIcon :src="icon.pagination.chevron" :class="{ expanded: !folded }" size="12" />
+          </BButton>
+          <div v-if="folded && longSummary" class="bsnap-abstract">{{ summaryLead }}</div>
+          <div v-show="!folded" class="bsnap-summary-body">
+            <template v-for="(block, index) in summaryBlocks" :key="index">
+              <ul v-if="block.list">
+                <li v-for="(line, i) in block.lines" :key="i">{{ line }}</li>
+              </ul>
+              <p v-else>{{ block.lines[0] }}</p>
+            </template>
+          </div>
+          <p v-if="summaryLimit" class="bsnap-limit">{{ t('bookmarkMg.summaryScope', { count: summaryLimit }) }}</p>
+          <p v-if="temporarySummary" class="bsnap-limit">{{ t('bookmarkMg.onlyForSession') }}</p>
+        </section>
+        <div v-if="loading && !snap?.content" class="bsnap-empty">…</div>
+        <div v-else-if="snap?.content" class="bsnap-content">
+          <div class="bsnap-content-label">
+            <span class="bsnap-content-heading">
+              <SvgIcon :src="icon.bookmarkManage.snapshot" size="16" aria-hidden="true" />
+              {{ $t(draftContext ? 'organizeWorkspace.archiveDraftText' : 'bookmarkMg.snapshotFullText') }}
+            </span>
+            <span class="bsnap-time">{{ archiveInfo }}</span>
+          </div>
+          <div ref="archiveText" class="bsnap-text">{{ snap.content }}</div>
+        </div>
+        <div v-else-if="taskActive" class="bsnap-empty">{{ $t('organizeWorkspace.archiveWaitingPreview') }}</div>
+        <div v-else-if="!loadError && snap?.archiveTask?.status !== 'failed'" class="bsnap-empty">{{
+          $t(readOnly ? 'resourceCenter.archiveEmpty' : 'bookmarkMg.snapshotEmpty')
+        }}</div>
       </div>
-      <div v-else-if="taskActive" class="bsnap-empty">{{ $t('organizeWorkspace.archiveWaitingPreview') }}</div>
-      <div v-else-if="!loadError && snap?.archiveTask?.status !== 'failed'" class="bsnap-empty">{{
-        $t(readOnly ? 'resourceCenter.archiveEmpty' : 'bookmarkMg.snapshotEmpty')
-      }}</div>
+      <ContentSelectionMenu
+        v-if="snap?.content"
+        :workspace="workspace"
+        :viewport="reader"
+        :content="archiveText"
+        :source="selectionSource"
+      />
     </div>
     <MobilePageActionsDrawer
       v-if="mobile"
@@ -186,7 +195,7 @@
 
 <script lang="ts" setup>
   import { getOrganizeArchiveDraft } from '@/api/organizeSuggestionApi';
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { apiBasePost } from '@/http/request.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -228,6 +237,14 @@
   const mobile = useMobileLayout();
   const reader = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(reader);
+  // 首页书签卡片也会挂载本组件，打开存档后才加载划词菜单。
+  const ContentSelectionMenu = defineAsyncComponent(() => import('@/components/ContentSelectionMenu.vue'));
+  // 划词按钮和解释卡片浮在正文上，定位在不随正文滚动的外层。
+  const workspace = ref<HTMLElement | null>(null);
+  const archiveText = ref<HTMLElement | null>(null);
+  const selectionSource = computed(() =>
+    props.bookmarkId ? { type: 'bookmark' as const, id: props.bookmarkId } : undefined,
+  );
   const actionsOpen = ref(false);
   const snap = ref<any>(null);
   const folded = ref(false);
@@ -566,6 +583,11 @@
 </script>
 
 <style scoped lang="less">
+  .bsnap-workspace {
+    position: relative;
+    height: 100%;
+    min-width: 0;
+  }
   /* 固定宽度:约束 BModal 的 min-width:max-content,否则长文本会把弹框撑到整行宽 */
   .bsnap {
     display: flex;

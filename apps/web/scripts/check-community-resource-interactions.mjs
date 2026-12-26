@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { openEditor } from './lib/communityEditor.mjs';
 const b = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -12,8 +13,8 @@ try {
       await p.goto(
         `http://localhost:5173/e2e/community-p2.html?account=a&theme=${theme}${width < 768 ? '&renderProfile=mobile' : ''}`,
       );
-      await p.getByRole('button', { name: '发布内容', exact: true }).click();
-      if (width < 768) await p.locator('.writing-mobile-dock button').first().click();
+      await openEditor(p);
+      if (width < 768) await p.locator('.writing-mobile-set button').first().click();
       const add = p.getByRole('button', { name: '分享我的资源', exact: true });
       for (const name of ['我的知识整理方法', 'MDN 网页开发文档']) {
         await add.click();
@@ -42,9 +43,9 @@ try {
         .getByRole('button', { name: /我的知识整理方法/ })
         .click();
       await p.getByRole('button', { name: '确认并添加', exact: true }).click();
-      assert.equal(await add.isDisabled(), true);
+      await add.waitFor({ state: 'detached' });
       assert.equal(await p.locator('.publish-materials .resource-row').count(), 3);
-      const scroll = p.locator(width < 768 ? '.b-drawer-body:has(.mobile-submit)' : '.writing-materials');
+      const scroll = p.locator(width < 768 ? '.b-drawer-body:has(.publish-materials)' : '.writing-materials');
       await scroll.hover();
       await p.mouse.wheel(0, 4000);
       await p.waitForTimeout(400);

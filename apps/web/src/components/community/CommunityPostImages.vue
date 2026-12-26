@@ -2,10 +2,10 @@
   <div
     v-if="images?.length"
     class="community-post-images"
-    :class="{ 'is-single': images.length === 1, 'is-article': article }"
+    :class="{ 'is-single': images.length === 1, 'is-article': article, 'is-thumb': thumb }"
   >
     <BButton
-      v-for="(item, index) in images"
+      v-for="(item, index) in thumb ? images.slice(0, 3) : images"
       :key="item.publicId"
       :aria-label="
         failed.has(item.publicId) || imageUnavailable(item.url)
@@ -26,6 +26,9 @@
         :height="item.height"
         @error="failed.add(item.publicId)"
       />
+      <span v-if="thumb && index === 2 && images.length > 3" class="image-more" aria-hidden="true"
+        >+{{ images.length - 3 }}</span
+      >
     </BButton>
   </div>
   <BImageViewer v-if="visible" v-model:visible="visible" :images="viewerImages" :initial-id="selected" />
@@ -38,7 +41,12 @@
   import type { FeedImage } from '@/api/communityFeedApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   const BImageViewer = defineAsyncComponent(() => import('@/components/base/Viewer/BImageViewer.vue'));
-  const props = defineProps<{ images?: FeedImage[]; article?: boolean }>();
+  const props = defineProps<{
+    images?: FeedImage[];
+    article?: boolean;
+    /** 列表里的配图：一张放在文字右侧，多张只排前三张，点开仍能看到全部。 */
+    thumb?: boolean;
+  }>();
   const { t } = useI18n();
   const { imageSource, imageUnavailable } = useCommunityPreviewImages(() =>
     (props.images || []).map((image) => image.url),
@@ -131,5 +139,49 @@
     object-fit: contain;
     max-height: var(--ui-layout-360, 360px);
     height: auto;
+  }
+  .community-post-images.is-thumb {
+    max-width: none;
+    margin: var(--ui-space-12, 12px) 0 0;
+  }
+  .community-post-images.is-thumb .b_btn {
+    position: relative;
+    height: var(--ui-layout-128, 128px);
+    aspect-ratio: auto;
+  }
+  .community-post-images.is-thumb.is-single {
+    flex: none;
+    width: var(--ui-layout-168, 168px);
+    margin: 0;
+  }
+  .community-post-images.is-thumb.is-single .b_btn {
+    height: var(--ui-layout-112, 112px);
+  }
+  .community-post-images.is-thumb.is-single img {
+    height: 100%;
+    object-fit: cover;
+  }
+  .image-more {
+    position: absolute;
+    right: var(--ui-space-6, 6px);
+    bottom: var(--ui-space-6, 6px);
+    padding: 0 var(--ui-space-6, 6px);
+    border-radius: 6px;
+    background: rgba(22, 24, 36, 0.72);
+    color: #fff;
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.7;
+  }
+  @media (max-width: 767px) {
+    .community-post-images.is-thumb .b_btn {
+      height: var(--ui-layout-80, 80px);
+    }
+    .community-post-images.is-thumb.is-single {
+      width: var(--ui-layout-100, 100px);
+      margin-top: var(--ui-space-4, 4px);
+    }
+    .community-post-images.is-thumb.is-single .b_btn {
+      height: var(--ui-layout-76, 76px);
+    }
   }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="inv" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice }">
     <header v-if="showHeading" class="inv-head">
-      <h2>{{ t('growth.inventoryTitle') }}</h2>
+      <h2><SvgIcon :src="icon.growth.backpack" size="22" /> {{ t('growth.inventoryTitle') }}</h2>
       <MembershipEntry v-if="canOpenMembership && !bookmark.isMobile" :active="growth?.memberActive" />
     </header>
     <BTabs
@@ -20,7 +20,7 @@
       </div>
       <div v-if="inv" class="inv-assets" :aria-label="t('growth.inventoryAssetsTitle')">
         <article v-if="!bookmark.isMobile" class="asset">
-          <span class="asset-icon"><SvgIcon :src="icon.growth.coin" :size="22" /></span>
+          <img class="asset-art" src="@/assets/growth/coins.svg" alt="" />
           <div class="asset-body">
             <span>{{ t('growth.assetPoints') }}</span>
             <strong>{{ (inv?.assets.points || 0).toLocaleString(locale) }}</strong>
@@ -35,8 +35,7 @@
           </footer>
         </article>
         <article class="asset asset-ai">
-          <img v-if="bookmark.isMobile" class="asset-art" src="@/assets/growth/power.svg" alt="" />
-          <span v-else class="asset-icon"><SvgIcon :src="icon.growth.ai" :size="22" /></span>
+          <img class="asset-art" src="@/assets/growth/power.svg" alt="" />
           <div class="asset-body">
             <span>{{ t('growth.assetAiBalance') }}</span>
             <strong :title="(inv?.assets.aiBonusTokens || 0).toLocaleString(locale) + ' tokens'">
@@ -53,8 +52,7 @@
           </footer>
         </article>
         <article class="asset asset-storage">
-          <img v-if="bookmark.isMobile" class="asset-art" src="@/assets/growth/storage.svg" alt="" />
-          <span v-else class="asset-icon"><SvgIcon :src="icon.growth.storage" :size="22" /></span>
+          <img class="asset-art" src="@/assets/growth/storage.svg" alt="" />
           <div class="asset-body">
             <span>{{ t('growth.assetStorage') }}</span>
             <strong>
@@ -81,8 +79,8 @@
         </header>
         <div class="inv-items">
           <div v-for="it in visibleItems" :key="it.id" class="inv-item">
-            <img v-if="bookmark.isMobile && it.id === 'makeup_card'" src="@/assets/growth/checkcard.svg" class="asset-art" alt="" />
-            <img v-else-if="bookmark.isMobile && it.id === 'ai_pack'" src="@/assets/growth/power.svg" class="asset-art" alt="" />
+            <img v-if="it.id === 'makeup_card'" src="@/assets/growth/checkcard.svg" class="asset-art" alt="" />
+            <img v-else-if="it.id === 'ai_pack'" src="@/assets/growth/power.svg" class="asset-art" alt="" />
             <span v-else class="item-icon"><SvgIcon :src="itemIcon(it.id)" :size="26" /></span>
             <div class="item-main">
               <div class="item-name-row"
@@ -531,4 +529,13 @@
     .inv-item { padding: 0; gap: .ui-space(10px)[]; }
     .inv-item + .inv-item { padding-top: .ui-space(12px)[]; margin-top: .ui-space(12px)[]; }
   }
+
+.inv:not(.is-mobile) {
+  .inv-assets {border:0;background:none;gap:var(--ui-space-16, 16px)}
+  .asset {border:1px solid var(--workspace-divider);background:var(--workbench-subcard-bg);border-radius:14px;}
+  .asset-art {width:var(--ui-layout-48, 48px);height:var(--ui-layout-48, 48px);object-fit:contain}
+  .inv-head h2 {display:flex;align-items:center;gap:var(--ui-space-10, 10px);font-size:var(--ui-font-24, 24px);}
+  .inv-head h2 :deep(svg) {color:var(--workspace-purple-text)}
+  .asset footer {flex-wrap:wrap}
+}
 </style>

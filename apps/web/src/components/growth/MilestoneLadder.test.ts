@@ -1,4 +1,4 @@
-import { createApp } from 'vue';
+import { createApp, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./AchievementEmblem.vue', () => ({
@@ -12,11 +12,12 @@ import MilestoneLadder from './MilestoneLadder.vue';
 import zh from '@/i18n/locales/zh-CN';
 let cleanup: () => void;
 afterEach(() => cleanup?.());
-function mount(streak: number, animated = true) {
+function mount(streak: number, animated = true, compact = false) {
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp(MilestoneLadder, {
     currentStreak: streak,
+    compact,
     animated,
     milestones: [7, 30, 100, 365].map((days, index) => ({
       days,
@@ -24,6 +25,7 @@ function mount(streak: number, animated = true) {
       cards: [1, 2, 3, 5][index],
       storageMb: [0, 512, 1024, 2048][index],
       reached: streak >= days,
+      granted: compact && days === 7,
     })),
   });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
@@ -47,6 +49,23 @@ describe('current streak milestones', () => {
     const host = mount(days);
     expect(parseFloat((host.querySelector('.ml-line span') as HTMLElement).style.width)).toBeCloseTo(pct);
     expect(host.querySelectorAll('.ml-node.reached')).toHaveLength([7, 30, 100, 365].filter((n) => n <= days).length);
+  });
+  it('keeps all four markers visible and skips rewards already granted before a streak reset', async () => {
+    const host = mount(1, false, true);
+    expect(host.querySelectorAll('.ml-day')).toHaveLength(4);
+    expect(host.querySelector('.ml-next')?.textContent).toContain('距 30 天还差 29 天');
+    expect(host.querySelector('.ml-summary')?.textContent).toContain('512 MB');
+    expect(host.querySelector('.ml-hint')).toBeNull();
+    const toggle = host.querySelector<HTMLButtonElement>('.ml-summary button')!;
+    toggle.click();
+    await nextTick();
+    expect(host.querySelectorAll('.ml-rewards')).toHaveLength(4);
+    expect(host.querySelector('.ml-state')?.textContent).toContain('已发放');
+    expect(host.textContent).toContain(zh.growth.milestoneRuleShort);
+    toggle.click();
+    await nextTick();
+    expect(host.querySelectorAll('.ml-day')).toHaveLength(4);
+    expect(host.querySelector('.ml-hint')).toBeNull();
   });
   it('displays the supplied reward quantities', () => {
     const host = mount(30);

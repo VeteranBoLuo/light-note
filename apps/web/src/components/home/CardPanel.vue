@@ -1,26 +1,12 @@
 <template>
   <div
+    ref="panel"
     v-range-selection-scroll="rangeSelection"
     class="card-panel-wrap"
     :data-mobile-resource-scroll="bookmark.isMobile ? '' : null"
   >
     <TagInfo v-if="!batchMode" @reset="emit('reset')" />
-    <div v-if="!getBookList.length && waiting" v-show="hint" class="card-panel skeleton-panel" :aria-label="hint">
-      <span v-if="hint === t('common.stillLoading')" role="status">{{ hint }}</span>
-      <div v-for="n in skeletonCount" :key="n" class="card-skeleton">
-        <div class="skeleton-title">
-          <div class="skeleton-avatar"></div>
-          <div class="skeleton-line short"></div>
-        </div>
-        <div class="skeleton-line"></div>
-        <div class="skeleton-line"></div>
-        <div class="skeleton-tags">
-          <div class="skeleton-chip"></div>
-          <div class="skeleton-chip"></div>
-        </div>
-      </div>
-    </div>
-    <BookmarkShelf v-else-if="!getBookList.length && plain" class="welcome">
+    <BookmarkShelf v-if="empty && plain" class="welcome">
       <h2>{{ t('bookmarkMg.welcome') }}</h2>
       <p>{{ t('bookmarkMg.welcomeHint') }}</p>
       <div class="group-heading">
@@ -28,7 +14,7 @@
         <BButton v-if="bookmark.isDesktop" @click="emit('import')">{{ t('bookmarkMg.importBrowser') }}</BButton>
       </div>
     </BookmarkShelf>
-    <div v-else-if="!getBookList.length" class="bookmark-empty-state">
+    <div v-else-if="empty" class="bookmark-empty-state">
       <span class="bookmark-empty-icon"><SvgIcon :src="icon.resource.bookmark" size="28" /></span>
       <template v-if="searchKeyword">
         <strong>{{ t('home.noSearchMatch', { kw: searchKeyword }) }}</strong>
@@ -49,48 +35,49 @@
         <BButton type="primary" @click="emit('add')">{{ t('home.addBookmark') }}</BButton>
       </template>
     </div>
-    <template v-else>
+    <template v-else-if="showGrid">
       <component
-        v-for="group in groups"
-        :key="group.key"
-        :is="group.hero ? BookmarkShelf : 'section'"
+        v-show="!skeleton || hint"
+        :is="single ? BookmarkShelf : 'section'"
         class="bookmark-group"
-        :inert="bookmark.bookmarkLoading || undefined"
-        :class="{ 'pin-group': group.pinned, 'single-group': single }"
+        :inert="(bookmark.bookmarkLoading && !skeleton) || undefined"
+        :class="{ 'single-group': single }"
       >
-        <component
-          :is="group.banner ? BookmarkShelf : 'div'"
-          class="group-heading"
-          :class="{ 'mobile-secondary': bookmark.isMobile && !group.hero && plain, 'collection-banner': group.banner }"
-        >
-          <SvgIcon v-if="group.pinned" :src="icon.contextMenu.pin" size="16" />
-          <h2>{{ group.banner && isGuest ? t('home.guestDemoTitle') : group.title }}</h2>
-          <span>{{ group.count }}</span>
+        <div v-if="!plain || single || showDemo || slow" class="group-heading">
+          <h2>{{ showDemo ? t('home.guestDemoTitle') : title }}</h2>
+          <span>{{ total }}</span>
+          <span v-if="slow" role="status">{{ hint }}</span>
           <BButton v-if="searchKeyword && bookmark.isMobile" type="text" @click="emit('clear')">
             {{ t('home.clearSearch') }}
           </BButton>
-          <span v-if="group.banner && isGuest" class="demo-hint">
-            <BButton type="text" size="inline" trailing-chevron @click="bookmark.openAuthModal('注册', 'home_demo_hint')">
+          <span v-if="showDemo" class="demo-hint">
+            <BButton
+              type="text"
+              size="inline"
+              trailing-chevron
+              @click="bookmark.openAuthModal('注册', 'home_demo_hint')"
+            >
               {{ t('home.guestDemoLink') }}
             </BButton>
-          </span>
-          <span v-else-if="group.banner" class="pin-hint">
-            <SvgIcon :src="icon.contextMenu.pin" size="15" aria-hidden="true" />
-            <span v-if="bookmark.isDesktop" class="pin-hover">{{ t('bookmarkMg.pinHint') }}</span>
-            <span class="pin-touch">{{ t('bookmarkMg.pinHintTouch') }}</span>
           </span>
           <BButton v-if="searchKeyword && resultTag" type="text" @click="emit('search-all')">
             {{ t('bookmarkMg.searchEverywhere') }}
           </BButton>
-        </component>
+        </div>
+        <div v-if="skeleton" class="card-panel" aria-hidden="true">
+          <div v-for="n in placeholders" :key="n" class="bookmark-card-wrap">
+            <TagCard :skeleton="shapes[n - 1] ?? DEFAULT_CARD_SHAPE" />
+          </div>
+        </div>
         <VueDraggable
+          v-else
           filter=".card-actions, .card-footer"
           :prevent-on-filter="false"
           :animation="200"
           :disabled="sortDisabled"
-          :model-value="group.items"
+          :model-value="getBookList"
           class="card-panel"
-          :id="group.pinned ? 'pinned-panel' : 'card-panel'"
+          id="card-panel"
           @start="onDragStart"
           @update:model-value="onDragReorder"
           @end="onEnd"
@@ -99,13 +86,13 @@
           :delay="50"
         >
           <div
-            v-for="item in group.items"
+            v-for="item in getBookList"
             v-range-select="{ controller: rangeSelection, key: String(item.id) }"
             :key="item.id"
             :data-bookmark-id="item.id"
             class="bookmark-card-wrap"
             :class="{
-              'card-locate-hl': locateId === item.id,
+              'card-locate-hl': locateId === String(item.id),
               'bookmark-card-wrap--selected': batchMode && selectedIds.includes(String(item.id)),
             }"
           >
@@ -118,14 +105,15 @@
               @update:checked="emit('toggle-selection', String(item.id))"
             />
             <RightMenu v-if="!batchMode" :menu="menuFor(item)" @select="rightMenuClick($event, item)">
-              <TagCard :card-info="item" :compact="group.pinned" @snapshot="openArchive(item)">
-                <template #more>
+              <TagCard :card-info="item" @snapshot="openArchive(item)">
+                <template #more="{ onOpenChange }">
                   <BActionMenu
                     v-if="bookmark.isDesktop"
                     v-slot="{ open }"
                     :items="menuFor(item)"
                     :triggers="['click']"
                     placement="bottom-right"
+                    @open-change="onOpenChange"
                     @select="rightMenuClick($event, item)"
                   >
                     <BButton
@@ -166,6 +154,11 @@
             />
           </div>
         </VueDraggable>
+        <div v-if="showPinHint" class="pin-hint">
+          <SvgIcon :src="icon.contextMenu.pin" size="15" aria-hidden="true" />
+          <span v-if="bookmark.isDesktop" class="pin-hover">{{ t('bookmarkMg.pinHint') }}</span>
+          <span class="pin-touch">{{ t('bookmarkMg.pinHintTouch') }}</span>
+        </div>
         <div v-if="single && bookmark.isDesktop" class="single-import">
           {{ t('bookmarkMg.moreFromBrowser') }}
           <BButton type="text" @click="emit('import')">{{ t('bookmarkMg.importBrowser') }}</BButton>
@@ -180,7 +173,7 @@
       @action="activeItem && rightMenuClick($event.key, activeItem)"
     />
     <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapId" />
-    <BLoading v-if="getBookList.length && hint" class="both-center is-refreshing" loading :title="hint" />
+    <BLoading v-if="hint && !(skeleton && showGrid)" class="both-center is-refreshing" loading :title="hint" />
     <div
       v-show="bookmark.bookmarkHasMore || bookmark.bookmarkLoadingMore"
       ref="loadMoreSentinel"
@@ -212,6 +205,7 @@
   import TagCard from '@/components/home/TagCard.vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
+  import { scrollCenterIntoContainer } from '@/utils/scrolling';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import RightMenu from '@/components/base/RightMenu.vue';
   import router from '@/router';
@@ -222,6 +216,8 @@
   import { recordOperation } from '@/api/commonApi.ts';
   import { copyTextToClipboard } from '@/utils/common.ts';
   import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { useExpectedBookmarkTotal } from '@/composables/useExpectedBookmarkTotal';
+  import { DEFAULT_CARD_SHAPE, readCardShapes, saveCardShapes, tagShape } from '@/utils/bookmarkCardShape';
   import { useI18n } from 'vue-i18n';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -363,50 +359,44 @@
   const resultTag = computed(() => bookmark.resultScope?.tag);
   const searchKeyword = computed(() => bookmark.resultScope?.keyword ?? '');
   const filteredByArchive = computed(() => !!bookmark.resultScope && bookmark.resultScope.archive !== 'all');
-  const plain = computed(
-    () => !resultTag.value && !searchKeyword.value && !filteredByArchive.value && !props.batchMode,
-  );
-  const single = computed(() => plain.value && bookmark.bookmarkTotal === 1 && getBookList.value.length === 1);
-  const groups = computed(() => {
-    const all = getBookList.value;
-    const pinned = plain.value && !single.value ? all.filter((item) => item.isTop) : [];
-    const others = pinned.length ? all.filter((item) => !item.isTop) : all;
-    const title =
-      searchKeyword.value || filteredByArchive.value
-        ? t(resultTag.value ? 'bookmarkMg.tagMatches' : 'bookmarkMg.matches')
-        : pinned.length
-          ? t('bookmarkMg.others')
-          : resultTag.value
-            ? t('bookmarkMg.matches')
-            : t('home.allBookmarks');
-    const countingPins = bookmark.bookmarkHasMore && !others.length;
-    return [
-      {
-        key: 'pins',
-        items: pinned,
-        banner: false,
-        hero: true,
-        pinned: true,
-        title: t('bookmarkMg.pinned'),
-        count: String(pinned.length) + (countingPins ? '+' : ''),
-      },
-      {
-        key: 'rest',
-        items: others,
-        banner: plain.value && !pinned.length && !single.value && !bookmark.isMobile,
-        hero: single.value,
-        pinned: false,
-        title,
-        count: bookmark.bookmarkTotal - pinned.length,
-      },
-    ].filter((group) => group.items.length);
-  });
 
   // 首次打开标签要先取目录，此时列表请求可能还没发出。
   const waiting = computed(() => bookmark.bookmarkLoading || (bookmark.tagLoading && !bookmark.bookmarkPage));
   const hint = useLoadingHint(() => waiting.value && !bookmark.bookmarkSearchPending);
   const moreHint = useLoadingHint(() => bookmark.bookmarkLoadingMore);
-  const skeletonCount = computed(() => (bookmark.isMobile ? 8 : 24));
+  const slow = computed(() => skeleton.value && hint.value === t('common.stillLoading'));
+
+  // 没有旧卡片可保留时，用同一网格排占位卡片。
+  const PLACEHOLDER_LIMIT = 24;
+  const skeleton = computed(() => !getBookList.value.length && waiting.value);
+  const empty = computed(() => !getBookList.value.length && !waiting.value);
+  const expectedTotal = useExpectedBookmarkTotal();
+  const total = computed(() => (skeleton.value ? expectedTotal.value : bookmark.bookmarkTotal));
+
+  const plain = computed(
+    () => !resultTag.value && !searchKeyword.value && !filteredByArchive.value && !props.batchMode,
+  );
+  const single = computed(() => plain.value && total.value === 1 && (skeleton.value || getBookList.value.length === 1));
+  // 服务端按置顶优先排序后分页，整页沿用同一网格和拖拽顺序。
+  const desktopCollection = computed(() => plain.value && !single.value && !bookmark.isMobile);
+  const showDemo = computed(() => desktopCollection.value && isGuest.value);
+  const hasPins = computed(() =>
+    skeleton.value ? user.bookmarkPinnedTotal > 0 : getBookList.value.some((item) => item.isTop),
+  );
+  const showPinHint = computed(() => desktopCollection.value && !isGuest.value && !hasPins.value);
+  const title = computed(() => {
+    if (searchKeyword.value || filteredByArchive.value) {
+      return t(resultTag.value ? 'bookmarkMg.tagMatches' : 'bookmarkMg.matches');
+    }
+    return t(resultTag.value ? 'bookmarkMg.matches' : 'home.allBookmarks');
+  });
+  const placeholders = computed(() => Math.min(total.value ?? PLACEHOLDER_LIMIT, PLACEHOLDER_LIMIT));
+  // 「全部书签」按该账号上次看到的版面占位，加载前后每行高度一致。
+  const shapes = computed(() => (skeleton.value && plain.value ? readCardShapes(user) : []));
+  // 未拿到标签目录或已知为空时仅显示加载提示。
+  const showGrid = computed(
+    () => !skeleton.value || (placeholders.value > 0 && (bookmark.type === 'all' || !!resultTag.value)),
+  );
 
   const snapVisible = ref(false);
   const snapId = ref('');
@@ -521,14 +511,7 @@
 
   function onDragReorder(items: typeof bookmark.bookmarkList) {
     // The drag library reports its preview before the drop is checked against the current view.
-    if (!activeDrag || !items.length) return;
-    const { source } = activeDrag;
-    activeDrag.reordered =
-      items.length === source.length
-        ? items
-        : items[0].isTop
-          ? [...items, ...source.filter((item) => !item.isTop)]
-          : [...source.filter((item) => item.isTop), ...items];
+    if (activeDrag && items.length === activeDrag.source.length) activeDrag.reordered = items;
   }
 
   function onEnd() {
@@ -564,43 +547,88 @@
     }
   }
 
-  // ── 全局搜索「定位」:轮询等目标卡片真渲染出来(切「全部」+加载有延迟,骨架屏期间卡片还不在 DOM),再滚动到它并脉冲高亮,随后 3.5s 或点击任意处消除 ──
-  const locateId = computed(() => String(route.query.locate || ''));
-  let retryTimer = 0;
-  function runLocate(id: string, attempt = 0) {
-    if (locateId.value !== id) return; // 目标已变更/取消
-    const el = document.querySelector(`[data-bookmark-id="${id}"]`) as HTMLElement | null;
-    // 列表仍加载中 或 卡片尚未渲染 → 重试(最多 ~5s),否则会 scroll 不动
-    if (bookmark.bookmarkLoading || !el) {
-      if (attempt < 25) retryTimer = window.setTimeout(() => runLocate(id, attempt + 1), 200);
-      return;
-    }
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    let hlTimer = 0;
-    const clear = () => {
-      if (String(route.query.locate || '') === id) router.replace({ path: '/home', query: {} });
-      document.removeEventListener('click', clear, true);
-      window.clearTimeout(hlTimer);
-    };
-    hlTimer = window.setTimeout(clear, 4000);
-    // 稍后再挂点击监听,避免被本次跳转残留的点击立即清掉
-    window.setTimeout(() => document.addEventListener('click', clear, true), 400);
+  const panel = ref<HTMLElement | null>(null);
+
+  function rememberShapes() {
+    if (waiting.value || !plain.value || bookmark.type !== 'all' || !getBookList.value.length) return;
+    const cards = panel.value?.querySelectorAll('.bookmark-card-wrap') ?? [];
+    saveCardShapes(
+      user,
+      getBookList.value.slice(0, PLACEHOLDER_LIMIT).map((item, index) => {
+        const text = cards[index]?.querySelector('.card-description');
+        return {
+          // 手机不显示描述，量不到行数时按两行记。
+          lines: text ? Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)) || 2 : 0,
+          tags: item.tagList?.map((tag) => tagShape(tag.name)) ?? [],
+          archive: !!cards[index]?.querySelector('.card-archive'),
+          pin: !!item.isTop,
+        };
+      }),
+    );
   }
+  onMounted(rememberShapes);
+  watch([getBookList, waiting], rememberShapes, { flush: 'post' });
+
+  // 等目标所在分页渲染后再定位，切换目标时取消上一次的滚动校正和高亮。
+  const locateId = computed(() => {
+    const value = route.query.locate;
+    return (Array.isArray(value) ? value[0] : value) || '';
+  });
+  const readyLocateId = computed(() => {
+    const id = locateId.value;
+    if (!id || !panel.value || !props.active || bookmark.bookmarkLoading) return '';
+    return getBookList.value.some((item) => String(item.id) === id) ? id : '';
+  });
   watch(
-    locateId,
-    (id) => {
-      window.clearTimeout(retryTimer);
-      if (id) runLocate(id);
+    readyLocateId,
+    (id, _, onCleanup) => {
+      if (!id) return;
+      const el = panel.value?.querySelector<HTMLElement>(`[data-bookmark-id="${CSS.escape(id)}"]`);
+      const container = el?.closest<HTMLElement>('[data-mobile-resource-scroll]');
+      if (!el || !container) return;
+
+      // 只滚动书签列表，保持外层页面位置不变。
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      scrollCenterIntoContainer(container, el, reducedMotion ? 'auto' : 'smooth');
+
+      // 长列表的离屏卡片使用估算高度。滚动停止后仅在目标仍被裁切时校正一次。
+      let settleTimer = 0;
+      const stopCorrection = () => {
+        window.clearTimeout(settleTimer);
+        container.removeEventListener('scroll', scheduleCorrection);
+        container.removeEventListener('wheel', stopCorrection);
+        container.removeEventListener('pointerdown', stopCorrection);
+      };
+      const scheduleCorrection = () => {
+        window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          stopCorrection();
+          const view = container.getBoundingClientRect();
+          const card = el.getBoundingClientRect();
+          if (card.top < view.top || card.bottom > view.bottom) scrollCenterIntoContainer(container, el);
+        }, 120);
+      };
+      container.addEventListener('scroll', scheduleCorrection, { passive: true });
+      container.addEventListener('wheel', stopCorrection, { passive: true });
+      container.addEventListener('pointerdown', stopCorrection);
+      scheduleCorrection();
+
+      const clear = () => {
+        if (locateId.value !== id) return;
+        const query = { ...route.query };
+        delete query.locate;
+        void router.replace({ query });
+      };
+      const highlightTimer = window.setTimeout(clear, 4000);
+      const clickTimer = window.setTimeout(() => document.addEventListener('click', clear, true), 400);
+      onCleanup(() => {
+        stopCorrection();
+        window.clearTimeout(highlightTimer);
+        window.clearTimeout(clickTimer);
+        document.removeEventListener('click', clear, true);
+      });
     },
-    { immediate: true },
-  );
-  watch(
-    () => (locateId.value ? bookmark.bookmarkList.some((item: any) => String(item.id) === locateId.value) : false),
-    (isPresent) => {
-      if (!isPresent || !locateId.value) return;
-      window.clearTimeout(retryTimer);
-      runLocate(locateId.value);
-    },
+    { flush: 'post' },
   );
 </script>
 
@@ -639,18 +667,18 @@
     font-size: var(--ui-font-13, 13px);
     color: var(--workspace-muted);
     padding-inline: var(--ui-space-4, 4px);
-    > :first-child:not(h2) {
-      color: var(--workspace-purple-text);
-    }
   }
   @media (min-width: 768px) {
-    .bookmark-group:not(.pin-group, .single-group) {
+    .bookmark-group:not(.single-group) {
       flex: 1 0 auto;
-      grid-template-rows: auto 1fr;
+      display: flex;
+      flex-direction: column;
+      .card-panel {
+        flex: 1 0 auto;
+      }
     }
   }
-  .demo-hint,
-  .pin-hint {
+  .demo-hint {
     display: inline-flex;
     align-items: center;
     min-height: var(--ui-control-28, 28px);
@@ -664,23 +692,26 @@
     }
   }
   .pin-hint {
-    flex: 1;
-    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-6, 6px);
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
     text-wrap: balance;
-    > :first-child { flex: none; }
+    > :first-child {
+      flex: none;
+    }
   }
-  .pin-hover { display: none; }
+  .pin-hover {
+    display: none;
+  }
   @media (hover: hover) and (pointer: fine) {
-    .pin-hover { display: inline; }
-    .pin-hover + .pin-touch { display: none; }
-  }
-  .collection-banner {
-    --art-size: var(--ui-font-10, 10px);
-    --art-width: 32%;
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
-    padding-right: 24%;
-    h2 {
-      font-size: var(--ui-font-18, 18px);
+    .pin-hover {
+      display: inline;
+    }
+    .pin-hover + .pin-touch {
+      display: none;
     }
   }
   .welcome,
@@ -696,19 +727,9 @@
       font-size: var(--ui-font-20, 20px);
     }
   }
-  .pin-group {
-    padding: var(--ui-space-14, 14px);
-    padding-right: 23%;
-    .card-panel {
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-180, 180px)), 1fr));
-    }
-  }
-  .single-group .card-panel,
-  .pin-group .card-panel {
+  .single-group .card-panel {
     padding: 0;
     background: transparent;
-  }
-  .single-group .card-panel {
     grid-template-columns: minmax(0, var(--ui-layout-400, 400px));
   }
   .bookmark-card-wrap :deep(.right-menu-anchor) {
@@ -719,6 +740,10 @@
   .card-locate-hl {
     border-radius: 14px;
     animation: card-locate-pulse 0.7s ease-in-out 5;
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      outline: 2px solid var(--workspace-purple-text);
+    }
   }
   @keyframes card-locate-pulse {
     0%,
@@ -823,64 +848,6 @@
   .empty-add-button {
     margin-top: var(--ui-space-6, 6px);
   }
-  .skeleton-panel {
-    margin-top: 0;
-  }
-  .card-skeleton {
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
-    height: var(--ui-layout-150, 150px);
-    border-radius: 1rem;
-    padding: var(--ui-space-14, 14px);
-    box-sizing: border-box;
-    background: var(--card-background);
-    position: relative;
-    overflow: hidden;
-    box-shadow: none;
-  }
-  .card-skeleton::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -60%;
-    width: 60%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, var(--skeleton-body-bg-color), transparent);
-    animation: skeleton-shine 1.2s infinite;
-  }
-  .skeleton-title {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    margin-bottom: var(--ui-space-10, 10px);
-  }
-  .skeleton-avatar {
-    width: var(--ui-layout-24, 24px);
-    height: var(--ui-layout-24, 24px);
-    border-radius: 8px;
-    background: rgba(120, 120, 120, 0.18);
-  }
-  .skeleton-line {
-    height: var(--ui-layout-10, 10px);
-    border-radius: 6px;
-    background: rgba(120, 120, 120, 0.18);
-    margin-bottom: var(--ui-space-8, 8px);
-  }
-  .skeleton-line.short {
-    width: var(--ui-layout-120, 120px);
-  }
-  .skeleton-tags {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    position: absolute;
-    bottom: var(--ui-space-14, 14px);
-    left: var(--ui-space-14, 14px);
-  }
-  .skeleton-chip {
-    width: var(--ui-layout-50, 50px);
-    height: var(--ui-layout-16, 16px);
-    border-radius: 8px;
-    background: rgba(120, 120, 120, 0.18);
-  }
   :global(body.drag-active) {
     .card-panel {
       cursor: grabbing;
@@ -890,14 +857,6 @@
     min-width: 0;
     content-visibility: auto;
     contain-intrinsic-size: var(--ui-card-164, 164px);
-  }
-  @keyframes skeleton-shine {
-    0% {
-      left: -60%;
-    }
-    100% {
-      left: 120%;
-    }
   }
   @media (max-width: 767px) {
     .card-panel-wrap {
@@ -923,32 +882,21 @@
     .welcome p {
       width: 65%;
     }
-    .mobile-secondary {
-      display: none;
-    }
     .card-panel {
       grid-template-columns: minmax(0, 1fr);
       padding: 0;
       gap: 0;
       background: transparent;
     }
-    .pin-group {
-      padding: var(--ui-space-10, 10px);
-      padding-right: 28%;
-      --art-size: var(--ui-font-10, 10px);
-      --art-inset: 7%;
-      gap: 0;
-      .card-panel {
-        width: 100%;
-        // 每格容纳网站图标和更多按钮，窄屏自动减列，最多三列。
-        grid-template-columns: repeat(auto-fill, minmax(clamp(33.33%, var(--ui-layout-80, 80px), 100%), 1fr));
-        > div {
-          contain-intrinsic-size: var(--ui-layout-80, 80px);
-        }
-      }
-    }
     .card-panel > div {
       contain-intrinsic-size: var(--ui-layout-90, 90px);
+    }
+    // 行高常带半像素，底边会被下一行的底色盖住，分隔线画在下一行顶边。
+    .bookmark-card-wrap + .bookmark-card-wrap:not(.bookmark-card-wrap--selected) :deep(.card-body) {
+      border-top-color: var(--workspace-border);
+    }
+    .bookmark-card-wrap--selected {
+      z-index: 1;
     }
   }
 </style>

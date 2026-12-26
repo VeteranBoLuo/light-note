@@ -1,9 +1,20 @@
 <template>
   <div class="tl">
-    <div class="tl-head">{{ t('growth.dashTimeline') }}</div>
-    <div v-if="!items.length" class="tl-empty">{{ t('growth.timelineEmpty') }}</div>
+    <template v-if="weekExp != null">
+      <header class="tl-summary">
+        <span
+          >{{ t('growth.guide.week') }}<b>+{{ n(weekExp) }} EXP</b></span
+        >
+        <span v-if="dailyExp != null"
+          >{{ t('growth.taskTodayExperience') }}<b>+{{ n(dailyExp) }} EXP</b></span
+        >
+      </header>
+      <BTabs v-model:active-tab="active" :options="filters" variant="segment" />
+    </template>
+    <div v-else class="tl-head">{{ t('growth.dashTimeline') }}</div>
+    <div v-if="!filtered.length" class="tl-empty">{{ t('growth.timelineEmpty') }}</div>
     <div v-else class="tl-list">
-      <div v-for="(it, i) in items" :key="i" class="tl-row">
+      <div v-for="(it, i) in filtered" :key="i" class="tl-row" :class="'event-' + it.source">
         <span class="tl-dot" :class="`src-${it.source}`"></span>
         <span class="tl-icon"><SvgIcon :src="iconOf(it)" size="16" /></span>
         <span class="tl-label">
@@ -11,7 +22,7 @@
           <span v-if="it.name" class="tl-name">{{ it.name }}</span>
         </span>
         <span v-if="it.amount > 0" class="tl-exp">+{{ it.amount }}</span>
-        <span class="tl-time">{{ fmtTime(it.time) }}</span>
+        <span class="tl-time" :title="String(it.time)">{{ fmtTime(it.time) }}</span>
       </div>
     </div>
   </div>
@@ -23,8 +34,20 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
 
-  defineProps<{ items: TimelineItem[] }>();
-  const { t, te, locale } = useI18n();
+  import { ref, computed } from 'vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  const props = defineProps<{ items: TimelineItem[]; weekExp?: number; dailyExp?: number }>();
+  const { t, te, locale, n } = useI18n();
+  const active = ref('all');
+  const filters = computed(() =>
+    ['all', 'milestone', 'note', 'bookmark', 'file'].map((key, i) => ({
+      key,
+      label: t('growth.guide.' + ['recent', 'levels', 'notes', 'bookmarks', 'files'][i]),
+    })),
+  );
+  const filtered = computed(() =>
+    active.value === 'all' ? props.items : props.items.filter((item) => item.source === active.value),
+  );
 
   const ICONS: Record<string, string> = {
     checkin: icon.growth.checkin,
@@ -159,5 +182,66 @@
     opacity: 0.85;
     min-width: var(--ui-layout-52, 52px);
     text-align: right;
+  }
+
+  .tl-summary {
+    display: flex;
+    gap: var(--ui-space-48, 48px);
+    padding: var(--ui-space-20, 20px);
+    border-radius: 12px;
+    background: linear-gradient(110deg, var(--workspace-purple-selected), var(--surface-card-bg));
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
+    b {
+      display: block;
+      color: var(--text-color);
+      font-size: var(--ui-font-24, 24px);
+      margin-top: var(--ui-space-6, 6px);
+    }
+  }
+  .tl-row {
+    position: relative;
+    gap: var(--ui-space-14, 14px);
+    padding: var(--ui-space-12, 12px);
+    --accent: var(--workspace-purple-text);
+    &.event-note {
+      --accent: var(--resource-note-color);
+    }
+    &.event-file {
+      --accent: var(--resource-file-color);
+    }
+    &.event-milestone {
+      background: var(--workspace-purple-selected);
+      border-radius: 10px;
+      .tl-kind {
+        color: var(--workspace-purple-text);
+        font-weight: 600;
+      }
+    }
+    .tl-icon {
+      width: var(--ui-layout-36, 36px);
+      height: var(--ui-layout-36, 36px);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--surface-card-bg));
+      border-radius: 10px;
+    }
+    .tl-label {
+      flex-direction: column;
+      gap: var(--ui-space-2, 2px);
+    }
+    .tl-kind {
+      white-space: normal;
+    }
+    .tl-name {
+      max-width: 100%;
+      font-weight: 600;
+      font-size: var(--ui-font-14, 14px);
+    }
+    .tl-time {
+      order: -1;
+      text-align: start;
+      min-width: var(--ui-layout-80, 80px);
+      font-size: var(--ui-font-13, 13px);
+    }
   }
 </style>

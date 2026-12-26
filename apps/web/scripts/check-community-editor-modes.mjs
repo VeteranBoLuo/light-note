@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { openEditor, setEditorMode } from './lib/communityEditor.mjs';
 const b = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -17,7 +18,8 @@ try {
         `http://localhost:5173/e2e/community-p2.html?account=a&theme=${theme}${width < 768 ? '&renderProfile=mobile' : ''}`,
       );
       await p.locator('.feed-post').first().waitFor();
-      await p.locator('.feed-search input').fill('unsubmitted-search');
+      if (width < 768) await p.locator('.feed-search-open').click();
+      await p.locator(width < 768 ? '.feed-mobile-search input' : '.feed-search input').fill('unsubmitted-search');
       await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((e) => (e.scrollTop = e.scrollHeight));
       await p.waitForFunction(() => window.communityFixture.calls.some((c) => c.params?.before));
       assert.ok(
@@ -30,33 +32,28 @@ try {
       await p.screenshot({ path: `/tmp/community-${width}-${theme}-actions.png` });
       assert.equal(await p.locator('.discussion-actions .discussion-open-comments').count(), 1);
       await p.evaluate(() => window.communityFixture.router.push('/community/feed'));
-      await p.getByRole('button', { name: '发布内容', exact: true }).click();
-      assert.equal(await p.getByRole('tab', { name: '富文本', exact: true }).getAttribute('aria-selected'), 'true');
-      await p.getByRole('tab', { name: 'Markdown', exact: true }).click();
+      await openEditor(p);
+      await p.locator('.writing-body iframe').waitFor();
+      await setEditorMode(p, 'Markdown');
       await p.locator('.writing-body .cm-content').fill('## 保留标题\n\n这段内容有 **加粗**，还有一段正文。');
-      await p.getByRole('tab', { name: '富文本', exact: true }).click();
+      await setEditorMode(p, '富文本');
       const rich = p.frameLocator('.writing-body iframe').locator('body[contenteditable=true]');
       await rich.waitFor();
       assert.match(await rich.innerText(), /保留标题/);
       await rich.fill('富文本新增的内容');
-      await p.getByRole('tab', { name: 'Markdown', exact: true }).click();
+      await setEditorMode(p, 'Markdown');
       assert.match(await p.locator('.writing-body .cm-content').innerText(), /富文本新增的内容/);
-      await p.getByRole('tab', { name: '富文本', exact: true }).click();
+      await setEditorMode(p, '富文本');
       await rich.waitFor();
       await p.screenshot({ path: `/tmp/community-${width}-${theme}-rich.png` });
       await p.getByRole('button', { name: '预览', exact: true }).click();
       assert.match(await p.locator('.writing-preview').innerText(), /富文本新增的内容/);
-      await p.getByRole('button', { name: '发布', exact: true }).click();
-      await p.locator(width < 768 ? '.mobile-submit' : '.community-publish-confirm').waitFor();
-      assert.equal(
-        await p.locator('.community-publish-confirm').getByRole('button', { name: '分享', exact: true }).count(),
-        0,
-      );
+      assert.equal(await p.locator('.editor-submit').innerText(), '提交审核');
       if (width === 1440 && theme === 'day') {
         const response = p.waitForResponse(
           (r) => r.url().includes('19092/api/community/posts') && r.request().method() === 'POST',
         );
-        await p.getByRole('button', { name: '提交审核', exact: true }).click();
+        await p.locator('.editor-submit').click();
         const result = await response;
         assert.equal(result.status(), 200);
         const payload = result.request().postDataJSON();

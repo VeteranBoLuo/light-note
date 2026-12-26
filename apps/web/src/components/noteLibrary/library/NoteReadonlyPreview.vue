@@ -208,6 +208,7 @@
   import { normalizeReferencedFilePreviewInfo, type ReferencedFilePreviewInfo } from '@/utils/noteResourceNavigation';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import { scrollCenterIntoContainer, scrollIntoContainer } from '@/utils/scrolling';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import { handleNoteAnchorActivation } from '@/utils/noteAnchors';
   import { resolveAiSourceNavigation, type AiSource, type AiSourceTarget } from '@/utils/aiSourceNavigation';
 
@@ -394,7 +395,7 @@
     const target = event.target;
     const anchor = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href]') : null;
     const ref = anchor ? parseResourceHref(anchor.getAttribute('href')) : null;
-    if (!ref || !anchor) return;
+    if (!ref || !anchor) return openContentLinkInNewWindow(event);
     event.preventDefault();
     event.stopPropagation();
     if (props.variant === 'reference' && (ref.type === 'note' || ref.type === 'file')) {

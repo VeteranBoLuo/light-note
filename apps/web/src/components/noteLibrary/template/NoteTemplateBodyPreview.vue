@@ -6,6 +6,7 @@
     ref="bodyRef"
     class="note-template-body note-rich-content"
     :class="{ 'note-template-body--markdown': type === 'markdown', 'is-mobile': isMobile }"
+    @click="openContentLinkInNewWindow"
     v-html="html"
     v-mermaid
   ></div>
@@ -18,6 +19,7 @@
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { normalizeNoteContentResourceUrls, noteContentToHtml } from '@/utils/common';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   const props = defineProps<{ content: string; type: 'html' | 'markdown' }>();
   const { t } = useI18n();
   const isMobile = useMobileLayout();

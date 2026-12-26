@@ -3,6 +3,7 @@
     ref="stage"
     class="lt-stage lr-stage"
     :class="{
+      'has-illustration': illustrated,
       'is-free': mode === 'free',
       'is-paid': mode === 'paid',
       'is-charging': phase === 'charging',
@@ -63,7 +64,7 @@
       </div>
     </div>
     <div v-else class="lr-idle">
-      <div v-if="phase !== 'uncertain'" class="lr-art" aria-hidden="true">
+      <div v-if="!illustrated && phase !== 'uncertain'" class="lr-art" aria-hidden="true">
         <template v-if="mode === 'free'">
           <div class="lr-gift-halo"><span></span><span></span></div>
           <div class="lr-gift">
@@ -81,7 +82,7 @@
         </template>
         <span class="lr-ground"></span>
       </div>
-      <SvgIcon v-else class="lr-uncertain-icon" :src="icon.message.info" :size="40" aria-hidden="true" />
+      <SvgIcon v-else-if="phase === 'uncertain'" class="lr-uncertain-icon" :src="icon.message.info" :size="40" aria-hidden="true" />
       <h3>{{ title }}</h3>
       <p>{{ hint }}</p>
       <BLoading v-if="phase === 'waiting'" inline loading />
@@ -94,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+  import { drawLotteryScene } from './lotteryScene';
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { LotteryPrize } from '@/composables/useGrowth';
@@ -127,6 +129,8 @@
   const stage = ref<HTMLElement>();
   const particles = ref<HTMLCanvasElement>();
   const showResults = computed(() => props.results.length > 0 && ['revealing', 'result'].includes(props.phase));
+  const canvasReady = ref(false);
+  const illustrated = computed(() => canvasReady.value && !props.narrow && !showResults.value && props.phase !== 'uncertain');
   // Only the reveal order changes; the receipt remains in its original draw order.
   const displayedPrizes = computed(() =>
     props.results.length === 10
@@ -183,6 +187,11 @@
   let context: CanvasRenderingContext2D | null = null;
   function paint(progress = 0, active = false) {
     if (!context || !width || !height) return;
+    if (illustrated.value) {
+      const charge = props.phase === 'charging' ? progress : props.phase === 'idle' ? 0 : 1;
+      drawLotteryScene(context, props.mode === 'paid', charge, props.phase === 'opening' ? progress : 0);
+      return;
+    }
     const ctx = context;
     const free = props.mode === 'free';
     const tone = golden.value ? '245,212,134' : free ? '145,111,200' : '211,191,255';
@@ -243,12 +252,11 @@
     }
     const duration =
       props.phase === 'charging' ? LOTTERY_TIMINGS[props.mode].charge : LOTTERY_TIMINGS[props.mode].opening;
-    const progress = Math.min(1, (now - phaseStarted) / duration);
+    const progress = Math.max(0, Math.min(1, (now - phaseStarted) / duration));
     paint(progress, true);
     if (progress < 1) frame = requestAnimationFrame(animate);
     else {
       stopParticles();
-      paint();
     }
   }
   function resizeParticles() {
@@ -262,7 +270,7 @@
     paint();
   }
   watch(
-    [() => props.phase, () => props.mode, () => props.motionReduced],
+    [() => props.phase, () => props.mode, () => props.motionReduced, () => props.narrow],
     () => {
       stopParticles();
       phaseStarted = performance.now();
@@ -280,6 +288,7 @@
       context = null;
     }
     if (!context || !stage.value) return;
+    canvasReady.value = true;
     observer = new ResizeObserver(resizeParticles);
     observer.observe(stage.value);
     resizeParticles();
@@ -1109,4 +1118,8 @@
   :global(.disable-animations .lr-stage *::after) {
     animation: none !important;
   }
+
+  .has-illustration.is-free { --lr-text: #352456; --lr-muted: #5d4b73; }
+  .has-illustration .lr-idle { align-self: end; }
+
 </style>

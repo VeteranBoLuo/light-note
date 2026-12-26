@@ -10,6 +10,9 @@ export interface ContentExcerpt {
 /** 选段可以主动请求的 AI 处理，与服务端 `*.explain_excerpt`、`*.translate_excerpt` 对应。 */
 export type ExcerptAiAction = 'explain' | 'translate';
 
+/** 选段所在的正文，决定使用哪个模块的只读选段能力：笔记、云文件或网页存档。 */
+export type ExcerptSourceType = 'note' | 'file' | 'bookmark';
+
 export interface PdfExcerptSource {
   fileId: string;
   fileName: string;

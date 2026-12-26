@@ -3,7 +3,7 @@ import {
   BROWSER_EXTENSION_LANDING_PATH,
   CHROME_WEB_STORE_EXTENSION_ID,
   CHROME_WEB_STORE_URL,
-  openChromeWebStore,
+  openBrowserExtensionLanding,
   canShowExtensionStoreEntry,
 } from './browserExtension.ts';
 
@@ -15,10 +15,14 @@ describe('浏览器扩展公开入口配置', () => {
     expect(BROWSER_EXTENSION_LANDING_PATH).toBe('/browser-extension');
   });
 
-  it('用隔离的新标签页打开商店', () => {
-    const opener = vi.fn();
-    expect(openChromeWebStore(opener)).toBe(true);
-    expect(opener).toHaveBeenCalledWith(CHROME_WEB_STORE_URL, '_blank', 'noopener,noreferrer');
+  it('用隔离的新标签页打开轻笺插件介绍页', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      openBrowserExtensionLanding();
+      expect(open).toHaveBeenCalledWith(BROWSER_EXTENSION_LANDING_PATH, '_blank', 'noopener,noreferrer');
+    } finally {
+      open.mockRestore();
+    }
   });
 });
 

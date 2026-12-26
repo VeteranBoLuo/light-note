@@ -398,6 +398,7 @@
   const identityOptionalRoutes = [
     'help',
     'updateLogs',
+    'downloadAndroid',
     'githubCallBack',
     'not-found',
     'not-role',

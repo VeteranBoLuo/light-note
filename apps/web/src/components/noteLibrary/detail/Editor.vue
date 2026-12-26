@@ -765,6 +765,14 @@
     <NoteSelectionAi v-if="aiSelection && (aiSelectionExpanded || !usesNativeTextSelectionMenu)"
       :selection="aiSelection" :touch="usesNativeTextSelectionMenu" :expanded="aiSelectionExpanded"
       @expand="aiSelectionExpanded = true" @close="closeSelectionPanel" />
+    <NoteLinkBar
+      v-if="linkRequest"
+      :editor="editorRef"
+      :request="linkRequest"
+      :touch="usesNativeTextSelectionMenu"
+      @change="syncRichContent"
+      @close="linkRequest = null"
+    />
     <FilePreview
       v-if="inlineFilePreviewInfo"
       v-model:visible="inlineFilePreviewVisible"
@@ -857,6 +865,7 @@
   import { CODE_LANGUAGES } from '@/config/codeLanguages';
   import { useMarkdownScrollSync } from '@/composables/useMarkdownScrollSync';
   import { renderMarkdownScrollMap, SOURCE_ATTRIBUTE } from '@/utils/markdownScrollMap';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import { handleNoteAnchorActivation } from '@/utils/noteAnchors';
   import { useNoteCodeHighlight } from '@/composables/useNoteCodeHighlight';
   import { configureNoteMarkdownRenderer } from '@/utils/markdownRenderer.ts';
@@ -939,6 +948,7 @@
   } from '@/utils/richTextEffects';
   import type { CloudUploadResult } from '@/api/cloudFileUploadApi';
   import NoteSelectionAi, { type NoteTextSelection } from './NoteSelectionAi.vue';
+  import NoteLinkBar, { type NoteLinkRequest } from './NoteLinkBar.vue';
   import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
 
   // 两套重型编辑引擎按笔记类型分包，Markdown 不再下载 TinyMCE，富文本也不下载 CodeMirror。
@@ -1688,7 +1698,7 @@
     if (!(target instanceof Element)) return;
     const anchor = target.closest<HTMLAnchorElement>('a[href]');
     const ref = anchor ? parseResourceHref(anchor.getAttribute('href')) : null;
-    if (!ref || !anchor) return;
+    if (!ref || !anchor) return openContentLinkInNewWindow(event);
     event.preventDefault();
     event.stopPropagation();
     if (isDuplicateMobileResourceActivation(anchor)) return;
@@ -2926,6 +2936,27 @@
     selectionAvailable.value = false;
   }
   watch([currentType, mdView, usesNativeTextSelectionMenu, () => props.noteId, () => props.readonly, () => user.id, () => user.adminContext?.id], closeSelectionPanel);
+
+  // ---- 链接小条：单击链接查看和操作，工具栏或 ⌘K 直接编辑 ----
+  const linkRequest = shallowRef<NoteLinkRequest | null>(null);
+  watch([currentType, usesNativeTextSelectionMenu, () => props.readonly], () => (linkRequest.value = null));
+
+  function openLinkBar(editor: any, node: Element | null, editing: boolean) {
+    if (props.readonly || editor !== editorRef.value) return;
+    const anchor = editor.dom.getParent(node, 'a[href]') as HTMLAnchorElement | null;
+    // 资料引用有自己的详情和操作。
+    if (anchor && parseResourceHref(anchor.getAttribute('href'))) return;
+    if (!anchor && !editing) return;
+    linkRequest.value = { anchor, editing };
+  }
+
+  /** TinyMCE 的插入事件不一定同步 v-model，直接改正文后显式更新。 */
+  function syncRichContent() {
+    const editor = editorRef.value;
+    if (!editor) return;
+    content.value = editor.getContent({ format: 'html' });
+    editor.nodeChanged?.();
+  }
 
   function markdownAiSelection(): NoteTextSelection | null {
     const editor = mdCodeMirrorRef.value;
@@ -5844,7 +5875,7 @@
           !editor.selection.isCollapsed() &&
           !node.matches('img, figure.image') &&
           editor.dom.isEditable(node),
-        items: 'aiEdit | myHeadingMenu noteFontSize | bold italic | forecolor backcolor | removeformat quicklink',
+        items: 'aiEdit | myHeadingMenu noteFontSize | bold italic | forecolor backcolor | removeformat link',
         position: 'selection',
         scope: 'editor',
       });
@@ -6026,6 +6057,7 @@
       });
       editor.on('remove', () => {
         releaseContentCache();
+        linkRequest.value = null;
         contextToolbarObserver?.disconnect();
         contextToolbarObserver = null;
         if (contextToolbarAdjustFrame !== null) window.cancelAnimationFrame(contextToolbarAdjustFrame);
@@ -6573,7 +6605,18 @@
           return;
         }
         if (handleTinyMceResourceReferenceActivation(event)) return;
+        if (props.readonly) openContentLinkInNewWindow(event);
+        // 按住 Ctrl/⌘ 点击时编辑器会直接打开链接；图片链接点到的是图片本身。
+        else if (!image && !event.metaKey && !event.ctrlKey && editor.selection.isCollapsed()) {
+          openLinkBar(editor, target as Element, false);
+        }
         syncCheckboxAttribute(target);
+      });
+      // 工具栏、划词条和 ⌘K 都执行 mceLink，统一换成链接小条。
+      editor.on('BeforeExecCommand', (event: any) => {
+        if (String(event.command).toLowerCase() !== 'mcelink') return;
+        event.preventDefault();
+        openLinkBar(editor, editor.selection.getNode(), true);
       });
       editor.on('change', (event: Event) => {
         syncCheckboxAttribute(event.target);
@@ -7615,6 +7658,10 @@
   }
   code[data-mce-selected='inline-boundary'] {
     background-color: unset !important;
+  }
+  // 光标所在的链接：编辑器自带的亮蓝底在深色下看不清字。
+  a[data-mce-selected='inline-boundary'] {
+    background-color: var(--workspace-purple-selected) !important;
   }
   .note-editor-body pre[class*='language-'],
   .mce-content-body pre[class*='language-'] {

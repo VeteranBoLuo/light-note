@@ -73,6 +73,7 @@
           <div
             v-else-if="activeId && previewMode === 'preview'"
             class="preview-html"
+            @click="openContentLinkInNewWindow"
             v-html="activePreviewHtml"
             v-mermaid
           ></div>
@@ -176,6 +177,7 @@
   import { recordOperation } from '@/api/commonApi.ts';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import { noteContentToHtml, noteDisplayText } from '@/utils/common.ts';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import {
     buildNoteLineDiff,

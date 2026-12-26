@@ -121,6 +121,12 @@ describe('编辑器 V2 交互回归', () => {
     expect(warmupPreviewSource).toContain('padding: 14px 16px clamp(160px, 35vh, 360px)');
   });
 
+  it('工具栏、划词条和快捷键的链接命令统一打开链接小条，不出现编辑器自带弹窗', () => {
+    const setup = sourceBetween(editorSource, "editor.on('BeforeExecCommand'", "editor.on('change'");
+    expect(setup).toMatch(/!== 'mcelink'\) return;\s*event\.preventDefault\(\);\s*openLinkBar\(/);
+    expect(editorSource).not.toContain('quicklink');
+  });
+
   it('外置工具栏不再检查不存在的 TinyMCE 内置工具栏并循环重建编辑器', () => {
     const guard = sourceBetween(editorSource, 'const ensureToolbarRendered', 'const currentLang');
     expect(guard).not.toMatch(/querySelector\([^)]*tox-toolbar/u);

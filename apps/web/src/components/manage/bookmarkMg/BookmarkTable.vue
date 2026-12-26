@@ -256,76 +256,37 @@
               </div>
             </div>
 
-            <!-- 导入状态：与首次加载、列表和空状态互斥，避免多个动画叠加。 -->
-            <div
-              v-if="isImporting"
-              class="result-status import-status"
-              role="status"
-              aria-live="polite"
-              aria-busy="true"
-            >
-              <div class="result-status-icon result-status-icon--import">
-                <SvgIcon :src="icon.bookmarkManage.importExport" color="currentColor" size="30" aria-hidden="true" />
-              </div>
-              <h3>{{ importStatusTitle }}</h3>
-              <p>{{ importStatusDescription }}</p>
-              <div class="import-progress-track" aria-hidden="true">
-                <span class="import-progress-value" />
-              </div>
-              <div class="import-steps" aria-hidden="true">
-                <div
-                  v-for="(step, index) in importSteps"
-                  :key="step"
-                  class="import-step"
-                  :class="{
-                    'import-step--active': importStageIndex === index,
-                    'import-step--done': importStageIndex > index,
-                  }"
-                >
-                  <span class="import-step-dot">{{ index + 1 }}</span>
-                  <span>{{ step }}</span>
-                </div>
-              </div>
-            </div>
-
             <!-- 首次请求只展示结构骨架，不提前渲染空状态。 -->
             <div
-              v-else-if="initialLoading"
+              v-if="initialLoading"
               v-show="loadingHint"
               class="bookmark-skeleton"
               :aria-label="loadingHint"
               aria-busy="true"
             >
-              <div v-if="viewMode === 'card'" class="bookmark-grid bookmark-skeleton-grid">
-                <BCard
-                  v-for="index in 6"
-                  :key="`bookmark-card-skeleton-${index}`"
-                  variant="card"
-                  padding="14px"
-                  class="bookmark-card bookmark-skeleton-card"
-                >
-                  <div class="skeleton-head">
+              <BookmarkVirtualGrid v-if="viewMode === 'card'" :items="placeholderRows">
+                <BCard variant="card" padding="14px" class="bookmark-card bookmark-skeleton-card">
+                  <div class="bookmark-identity">
                     <span class="skeleton-block skeleton-avatar"></span>
-                    <span class="skeleton-lines">
-                      <span class="skeleton-block skeleton-line skeleton-line--title"></span>
-                      <span class="skeleton-block skeleton-line skeleton-line--url"></span>
-                    </span>
+                    <div class="bookmark-meta">
+                      <div class="bookmark-name"><span class="skeleton-block skeleton-line skeleton-line--title"></span></div>
+                      <div class="bookmark-url"><span class="skeleton-block skeleton-line skeleton-line--url"></span></div>
+                    </div>
                   </div>
-                  <span class="skeleton-block skeleton-line skeleton-line--body"></span>
-                  <div class="skeleton-chip-row">
-                    <span class="skeleton-block skeleton-chip"></span>
-                    <span class="skeleton-block skeleton-chip skeleton-chip--short"></span>
-                  </div>
+                  <div class="bookmark-desc"><span class="skeleton-block skeleton-line"></span></div>
+                  <div class="section-block"><span class="skeleton-block skeleton-chip"></span></div>
+                  <div class="bookmark-card__footer"></div>
                 </BCard>
-              </div>
-              <div v-else class="table-skeleton">
-                <div v-for="index in 7" :key="`bookmark-row-skeleton-${index}`" class="table-skeleton-row">
-                  <span class="skeleton-block table-skeleton-cell table-skeleton-cell--name"></span>
-                  <span class="skeleton-block table-skeleton-cell"></span>
-                  <span class="skeleton-block table-skeleton-cell table-skeleton-cell--tag"></span>
-                  <span class="skeleton-block table-skeleton-cell table-skeleton-cell--action"></span>
-                </div>
-              </div>
+              </BookmarkVirtualGrid>
+              <BTable v-else :data="placeholderRows" :columns="tagColumns" virtual class="bookmark-table-view">
+                <template #bodyCell="{ column }">
+                  <div v-if="column.key === 'name'" class="table-bookmark">
+                    <span class="skeleton-block skeleton-avatar"></span>
+                    <span class="skeleton-block skeleton-line skeleton-line--title"></span>
+                  </div>
+                  <span v-else class="skeleton-block skeleton-line skeleton-line--cell"></span>
+                </template>
+              </BTable>
             </div>
 
             <div v-else-if="showLoadError" class="result-status" role="alert">
@@ -492,12 +453,11 @@
                 </template>
                 <template v-else-if="column.key === 'archive'">
                   <BookmarkCapabilityBadge
-                    v-if="hasArchiveBadge(record as BookmarkInterface)"
+                    table
                     :bookmark="record as BookmarkInterface"
                     @click="handleBookmarkSnapshotClick(record as BookmarkInterface)"
                     v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
                   />
-                  <span v-else class="result-subtitle">{{ t('bookmarkMg.archiveFilter.missing') }}</span>
                 </template>
                 <template v-else-if="column.key === 'tagList'">
                   <div class="flex-align-center-gap">
@@ -527,7 +487,7 @@
                 <template v-else-if="column.key === 'operation'">
                   <BActionMenu
                     v-if="!selectionMode"
-                    :items="rowActions(record as BookmarkInterface)"
+                    :items="rowActions"
                     :triggers="['click']" placement="bottom-right"
                     @select="handleRowAction($event, record as BookmarkInterface)"
                   >
@@ -587,28 +547,18 @@
         </div>
       </section>
 
-      <div class="hidden-upload">
-        <BUpload ref="importFileInput" accept=".xlsx" :multiple="false" raw-file @change="handleExcelFiles" />
-        <BUpload ref="importHTMLFileInput" accept=".html,.htm" :multiple="false" raw-file @change="handleHtmlFiles" />
-      </div>
-
-      <ActionCardModal
+      <BookmarkTransferModal
         v-if="importExportModalVisible"
         v-model:visible="importExportModalVisible"
-        :title="$t('bookmarkMg.importExport')"
-        :sections="importExportSections"
-        :note="$t('bookmarkMg.exportNote')"
-      />
-      <BookmarkImportPreview
-        v-if="htmlPreviewOpen"
-        v-model:visible="htmlPreviewOpen"
-        :filename="htmlPreviewFile?.name || ''"
-        :preview="htmlPreview"
-        :loading="htmlPreviewLoading"
+        :selection-count="exportSnapshot?.items.length ?? 0"
+        :total="embedded ? externalTotal : filteredBookmarks.length"
+        :filtered="hasActiveFilters || Boolean(embedded && bookmark.bookmarkSearch)"
         :importing="isImporting"
-        :error="htmlPreviewError"
-        @replace="importHTMLFileInput?.open()"
-        @confirm="confirmHTMLImport"
+        :result="transferResult"
+        :exporting="exporting"
+        @export="exportBookmarks"
+        @confirm-excel="confirmExcelImport"
+        @confirm-html="confirmHTMLImport"
       />
       <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapBookmarkId" />
       <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
@@ -643,6 +593,9 @@
           </span>
         </template>
         <template #actions>
+          <BButton :disabled="!selectedRows.length || selection.busy.value" :leading-icon="icon.toolbox.download" @click="showImportExportModal">
+            {{ t('bookmarkMg.transfer.export') }}
+          </BButton>
           <BButton :disabled="!selectedRows.length || selection.busy.value" @click="selection.openTags('add')">
             <SvgIcon :src="icon.resource.tag" size="16" aria-hidden="true" />
             {{ $t('resourceCenter.batch.manageTags') }}
@@ -689,7 +642,7 @@
 </template>
 
 <script lang="ts" setup>
-  import InlineReceipt from '@/components/base/InlineReceipt.vue';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { bookmarkImportReceipt } from '@/utils/actionReceipts';
   import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
@@ -718,11 +671,10 @@
   import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
   import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
   import { bookmarkTagDescendants, bookmarkTagTree } from '@/utils/bookmarkTagTree';
-  import { type ArchiveFilter, archiveLabelKey, parseArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
+  import { type ArchiveFilter, parseArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import BookmarkVirtualGrid from './BookmarkVirtualGrid.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import BActionButton from '@/components/base/BasicComponents/BActionButton.vue';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import type {
@@ -733,18 +685,18 @@
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { useExpectedBookmarkTotal } from '@/composables/useExpectedBookmarkTotal';
   import { useI18n } from 'vue-i18n';
   import { BookmarkInterface } from '@/config/bookmarkCfg.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import { useBookmarkManage } from '@/composables/useBookmarkManage.ts';
   import { refreshAfterBookmarkImport, useBookmarkIconBatchTracking } from '@/composables/useBookmarkIconBatch';
-  import { exportExcelFile, readFirstExcelSheet } from '@/utils/excel';
-  import { parseBookmarkExcelRows } from '@/utils/bookmarkExcelImport';
+  import { exportExcelFile } from '@/utils/excel';
+  import type { BookmarkExcelImportItem } from '@/utils/bookmarkExcelImport';
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { resolveBookmarkUrlInput } from '@lightnote/shared';
   import { buildNetscapeBookmarkHtml, groupBookmarksForHtml } from '@/utils/bookmarkHtml';
-  import BookmarkImportPreview, { type BookmarkImportDirectoryPreview } from './BookmarkImportPreview.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import { useTagDirectoryTree } from '@/composables/useTagDirectoryTree';
   import TagDirectoryBranch from '@/components/tagSpace/TagDirectoryBranch.vue';
@@ -758,7 +710,7 @@
     type ResourceOutcomeResource,
   } from '@/components/resourceActions/ResourceOutcomeDrawer.vue';
 
-  const ActionCardModal = defineAsyncComponent(() => import('@/components/base/ActionCardModal.vue'));
+  const BookmarkTransferModal = defineAsyncComponent(() => import('./BookmarkTransferModal.vue'));
 
   const props = withDefaults(
     defineProps<{
@@ -824,6 +776,11 @@
       ? props.externalLoading && props.externalBookmarks.length === 0
       : internalManage.initialLoading.value,
   );
+  const expectedTotal = useExpectedBookmarkTotal();
+  const placeholderRows = computed(() => {
+    const count = Math.min((props.embedded ? expectedTotal.value : undefined) ?? 12, 12);
+    return Array.from({ length: count }, (_, id) => ({ id: String(id) }) as BookmarkInterface);
+  });
   const loadError = computed(() => (props.embedded ? props.externalLoadError : internalManage.loadError.value));
   async function init(options: { refreshIcons?: boolean } = {}) {
     if (props.embedded) return props.reloadBookmarks?.(options) ?? true;
@@ -870,8 +827,12 @@
   const outcomeDrawerOpen = ref(false);
   const outcomeResources = ref<ResourceOutcomeResource[]>([]);
   const importExportModalVisible = ref(false);
+  const transferResult = ref<Receipt>();
+  const exporting = ref(false);
+  const isImporting = ref(false);
   let exportSnapshot: Awaited<ReturnType<typeof selection.prepare>> = null;
   watch(importExportModalVisible, (open) => {
+    if (!open) transferResult.value = undefined;
     if (!open && exportSnapshot) {
       selection.finish(exportSnapshot);
       exportSnapshot = null;
@@ -921,27 +882,6 @@
     },
   });
   const tableSearchValue = ref(props.embedded ? '' : String(route.query.q || ''));
-  type ImportStage = 'idle' | 'reading' | 'importing' | 'refreshing';
-  const importStage = ref<ImportStage>('idle');
-  const importFileName = ref('');
-  const isImporting = computed(() => importStage.value !== 'idle');
-  const importStageIndex = computed(() => ['reading', 'importing', 'refreshing'].indexOf(importStage.value));
-  const importSteps = computed(() => [
-    t('bookmarkMg.importState.steps.reading'),
-    t('bookmarkMg.importState.steps.importing'),
-    t('bookmarkMg.importState.steps.refreshing'),
-  ]);
-  const importStatusTitle = computed(() => {
-    const stage = importStage.value === 'idle' ? 'importing' : importStage.value;
-    return t(`bookmarkMg.importState.${stage}.title`);
-  });
-  const importStatusDescription = computed(() => {
-    const stage = importStage.value === 'idle' ? 'importing' : importStage.value;
-    return t(`bookmarkMg.importState.${stage}.desc`, {
-      file: importFileName.value || t('bookmarkMg.importState.unknownFile'),
-    });
-  });
-
   type FilterValue = 'all' | string;
   const activeFilter = ref<FilterValue>(props.embedded ? 'all' : String(route.query.tag || 'all'));
   const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu'];
@@ -1265,7 +1205,6 @@
   });
 
   const resultSubtitle = computed(() => {
-    if (isImporting.value) return importStatusTitle.value;
     if (initialLoading.value) return loadingHint.value;
     if (props.embedded) {
       return t('bookmarkMg.resultSubtitlePaged', {
@@ -1315,46 +1254,6 @@
     });
   }
 
-  // ── 导入导出配置 ──
-  const importExportSections = computed(() => [
-    {
-      key: 'export',
-      title: t('bookmarkMg.exportSection'),
-      actions: [
-        {
-          key: 'exportExcel',
-          label: t('bookmarkMg.exportExcel'),
-          description: t('bookmarkMg.exportExcelDesc'),
-          onClick: exportBookmark,
-        },
-        {
-          key: 'exportHTML',
-          label: t('bookmarkMg.exportHTML'),
-          description: t('bookmarkMg.exportHTMLDesc'),
-          onClick: exportBookmarksHTML,
-        },
-      ],
-    },
-    {
-      key: 'import',
-      title: t('bookmarkMg.importSection'),
-      actions: [
-        {
-          key: 'importExcel',
-          label: t('bookmarkMg.importExcel'),
-          description: t('bookmarkMg.importExcelDesc'),
-          onClick: handleImport,
-        },
-        {
-          key: 'importHTML',
-          label: t('bookmarkMg.importHTML'),
-          description: t('bookmarkMg.importHTMLDesc'),
-          onClick: handleImportHTML,
-        },
-      ],
-    },
-  ]);
-
   // ── 表格列 ──
   type BookmarkColumn = {
     title: string;
@@ -1363,16 +1262,12 @@
     width?: string | number;
     ellipsis?: boolean;
   };
-  function rowActions(item: BookmarkInterface): BActionMenuItem[] {
-    return resourceActionMenu(t, {
-      edit: true,
-      ask: { label: t('bookmarkMg.aiUseBookmark') },
-      archive: { key: 'snapshot', label: t('bookmarkMg.' + archiveLabelKey(item)) },
-      trash: { key: 'delete' },
-    });
-  }
+  const rowActions = computed(() => resourceActionMenu(t, {
+    edit: true,
+    ask: { label: t('bookmarkMg.aiUseBookmark') },
+    trash: { key: 'delete' },
+  }));
   function handleRowAction(key: string, item: BookmarkInterface) {
-    if (key === 'snapshot') handleBookmarkSnapshotClick(item);
     if (key === 'edit') edit(item.id);
     if (key === 'ask') openBookmarksInAi([item]);
     if (key === 'delete') handleDeleteTag(item);
@@ -1503,79 +1398,76 @@
     return all;
   }
 
-  async function exportBookmark() {
-    loading.value = true;
+  async function exportBookmarks(format: 'excel' | 'html') {
+    if (exporting.value || isImporting.value) return;
+    exporting.value = true;
+    const session = importSession;
     try {
-      const bookmarksToExport = await resolveBookmarksToExport();
-      if (bookmarksToExport.length === 0) {
+      const items = await resolveBookmarksToExport();
+      if (session !== importSession || !importExportModalVisible.value) return;
+      if (!items.length) {
         message.warning(t('bookmarkMg.exportEmpty'));
         return;
       }
-      const exportData = bookmarksToExport.map((item: BookmarkInterface) => ({
-        书签名: item.name,
-        网址: item.url,
-        描述: item?.description,
-        标签: (item.tagList || [])
-          .map((tag) => String(tag?.name || '').trim())
-          .filter(Boolean)
-          .join(' | '),
-      }));
-      const maxLen = [
-        Math.max(...exportData.map((item) => item.书签名.length)),
-        Math.max(...exportData.map((item) => item.网址.length)),
-        Math.max(...exportData.map((item) => item.描述?.length || 0)),
-        Math.max(...exportData.map((item) => item.标签.length)),
-      ];
-      await exportExcelFile(
-        exportData,
-        [
-          { header: '书签名', key: '书签名', width: Math.max(maxLen[0], 12) },
-          { header: '网址', key: '网址', width: Math.max(maxLen[1], 20) },
-          { header: '描述', key: '描述', width: 50 },
-          { header: '标签', key: '标签', width: Math.min(Math.max(maxLen[3], 12), 40) },
-        ],
-        '书签集合.xlsx',
-      );
-      importExportModalVisible.value = false;
-      message.success('Excel导出成功');
-      recordOperation({
-        ...OPERATION_LOG_MAP.bookmarkMg.exportToExcel,
-        operation: `导出 Excel 书签成功【${bookmarksToExport.length}个】`,
-      });
-    } catch (error: any) {
-      message.error(`Excel导出失败：${error.message || '未知错误'}`);
+      if (format === 'excel') await exportBookmarkExcel(items);
+      else exportBookmarksHTML(items);
+      if (session !== importSession) return;
+      transferResult.value = {
+        text: t('bookmarkMg.transfer.exported', { count: items.length }),
+        details: format === 'excel' ? '书签集合.xlsx' : 'bookmarks.html',
+      };
+    } catch (error) {
+      if (session === importSession) message.error(error instanceof Error ? error.message : t('bookmarkMg.exportLoadFailed'));
     } finally {
-      loading.value = false;
+      exporting.value = false;
     }
   }
 
-  async function exportBookmarksHTML() {
-    loading.value = true;
-    try {
-      const bookmarksToExport = await resolveBookmarksToExport();
-      if (bookmarksToExport.length === 0) {
-        message.warning(t('bookmarkMg.exportEmpty'));
-        return;
-      }
-      const grouped = groupBookmarksForHtml(bookmarksToExport, bookmark.tagList);
-      const html = buildNetscapeBookmarkHtml(grouped.folders, { rootBookmarks: grouped.rootBookmarks });
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'bookmarks.html';
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-      importExportModalVisible.value = false;
-      message.success('HTML书签导出成功');
-      recordOperation({ module: '书签管理', operation: `导出 HTML 书签成功【${bookmarksToExport.length}个】` });
-    } catch (error: any) {
-      message.error(error?.message || t('bookmarkMg.exportLoadFailed'));
-    } finally {
-      loading.value = false;
-    }
+  async function exportBookmarkExcel(bookmarksToExport: BookmarkInterface[]) {
+    const exportData = bookmarksToExport.map((item: BookmarkInterface) => ({
+      书签名: item.name,
+      网址: item.url,
+      描述: item?.description,
+      标签: (item.tagList || [])
+        .map((tag) => String(tag?.name || '').trim())
+        .filter(Boolean)
+        .join(' | '),
+    }));
+    const maxLen = [
+      Math.max(...exportData.map((item) => item.书签名.length)),
+      Math.max(...exportData.map((item) => item.网址.length)),
+      Math.max(...exportData.map((item) => item.描述?.length || 0)),
+      Math.max(...exportData.map((item) => item.标签.length)),
+    ];
+    await exportExcelFile(
+      exportData,
+      [
+        { header: '书签名', key: '书签名', width: Math.max(maxLen[0], 12) },
+        { header: '网址', key: '网址', width: Math.max(maxLen[1], 20) },
+        { header: '描述', key: '描述', width: 50 },
+        { header: '标签', key: '标签', width: Math.min(Math.max(maxLen[3], 12), 40) },
+      ],
+      '书签集合.xlsx',
+    );
+    recordOperation({
+      ...OPERATION_LOG_MAP.bookmarkMg.exportToExcel,
+      operation: `导出 Excel 书签成功【${bookmarksToExport.length}个】`,
+    });
+  }
+
+  function exportBookmarksHTML(bookmarksToExport: BookmarkInterface[]) {
+    const grouped = groupBookmarksForHtml(bookmarksToExport, bookmark.tagList);
+    const html = buildNetscapeBookmarkHtml(grouped.folders, { rootBookmarks: grouped.rootBookmarks });
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'bookmarks.html';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+    recordOperation({ module: '书签管理', operation: `导出 HTML 书签成功【${bookmarksToExport.length}个】` });
   }
 
   // 兜底展示层:新增/编辑书签时后端已统一补协议头,但存量数据可能是补全前存的裸域名;
@@ -1584,43 +1476,17 @@
     return resolveBookmarkUrlInput(url, { allowTextExtraction: false }).canonicalUrl;
   }
 
-  type BUploadExpose = { open: () => void };
-  const importFileInput = ref<BUploadExpose | null>(null);
-  const handleImport = () => {
-    if (blockGuestWrite('import-bookmark')) return;
-    if (isImporting.value) {
-      message.info(t('bookmarkMg.importInProgress'));
-      return;
-    }
-    importFileInput.value?.open();
-    importExportModalVisible.value = false;
-  };
-
-  const importHTMLFileInput = ref<BUploadExpose | null>(null);
-  const handleImportHTML = () => {
-    if (blockGuestWrite('import-bookmark')) return;
-    if (isImporting.value) {
-      message.info(t('bookmarkMg.importInProgress'));
-      return;
-    }
-    importHTMLFileInput.value?.open();
-    importExportModalVisible.value = false;
-  };
-
-  const handleExcelFiles = (files: File[]) => {
-    const file = files?.[0];
-    if (file) handleFileChange(file);
-  };
-
   let importSession = 0;
-  watch([() => user.id, () => user.adminContext, () => route.path], () => { importSession++; }, { flush: 'sync' });
+  watch([() => user.id, () => user.adminContext, () => route.path], () => {
+    importSession++;
+    importExportModalVisible.value = false;
+  }, { flush: 'sync' });
   onUnmounted(() => { importSession++; });
 
   type ImportSummary = Parameters<typeof bookmarkImportReceipt>[1] & {
     iconBatch?: Parameters<typeof refreshAfterBookmarkImport>[0];
   };
   async function finishImport(data: ImportSummary | undefined, session: number) {
-    importStage.value = 'refreshing';
     const result = bookmarkImportReceipt(t, data || {}, openOrganizeCenter);
     try {
       await refreshAfterBookmarkImport(data?.iconBatch, startIconBatchTracking, async (options) => {
@@ -1631,25 +1497,15 @@
       result.tone = 'warning';
       result.hint = [result.hint, t('common.refreshFailed')].filter(Boolean).join(' · ');
     }
-    if (session === importSession) selection.store.receipt = result;
+    if (session === importSession) transferResult.value = result;
   }
 
-  const handleFileChange = async (file: File) => {
-    if (!file || isImporting.value) return;
+  const confirmExcelImport = async (bookmarksToImport: BookmarkExcelImportItem[]) => {
+    if (!bookmarksToImport.length || isImporting.value || blockGuestWrite('import-bookmark')) return;
     const session = ++importSession;
     selection.store.receipt = null;
-    importFileName.value = file.name;
-    importStage.value = 'reading';
+    isImporting.value = true;
     try {
-      const jsonData = await readFirstExcelSheet(file);
-      if (session !== importSession) return;
-      // 兼容书签页导出与「数据与备份」里的书签表（含早期「标题」表头的备份）。
-      const bookmarksToImport = parseBookmarkExcelRows(jsonData);
-      if (!bookmarksToImport) {
-        message.error(t('bookmarkMg.excelImportFormatInvalid'));
-        return;
-      }
-      importStage.value = 'importing';
       const res = await apiBasePost(
         '/api/bookmark/importBookmarksExcel',
         { items: bookmarksToImport },
@@ -1674,56 +1530,15 @@
       if (session !== importSession) return;
       message.error(err?.message || t('bookmarkMg.excelImportFailed'));
     } finally {
-      importStage.value = 'idle';
-      importFileName.value = '';
+      isImporting.value = false;
     }
   };
 
-  const htmlPreviewOpen = ref(false);
-  const htmlPreviewFile = ref<File | null>(null);
-  const htmlPreview = ref<BookmarkImportDirectoryPreview | null>(null);
-  const htmlPreviewLoading = ref(false);
-  const htmlPreviewError = ref('');
-  let htmlPreviewGeneration = 0;
-  watch(htmlPreviewOpen, (open) => {
-    if (open) return;
-    htmlPreviewGeneration++;
-    htmlPreviewFile.value = null;
-    htmlPreview.value = null;
-    htmlPreviewLoading.value = false;
-    htmlPreviewError.value = '';
-  });
-
-  const handleHtmlFiles = async (files: File[]) => {
-    const file = files?.[0];
-    if (!file || isImporting.value) return;
-    const request = ++htmlPreviewGeneration;
-    htmlPreviewOpen.value = true;
-    htmlPreviewFile.value = file;
-    htmlPreview.value = null;
-    htmlPreviewError.value = '';
-    htmlPreviewLoading.value = true;
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await apiBasePost('/api/bookmark/importBookmarksHtml?preview=true', formData, { silent: true });
-      if (request !== htmlPreviewGeneration) return;
-      if (res.status === 200) htmlPreview.value = res.data;
-      else htmlPreviewError.value = res.msg || t('bookmarkHierarchy.previewFailed');
-    } catch {
-      if (request === htmlPreviewGeneration) htmlPreviewError.value = t('bookmarkHierarchy.previewFailed');
-    } finally {
-      if (request === htmlPreviewGeneration) htmlPreviewLoading.value = false;
-    }
-  };
-
-  const confirmHTMLImport = async (foldersAsTags: boolean) => {
-    const file = htmlPreviewFile.value;
-    if (!file || !htmlPreview.value || htmlPreviewLoading.value || isImporting.value) return;
+  const confirmHTMLImport = async (file: File, foldersAsTags: boolean) => {
+    if (isImporting.value || blockGuestWrite('import-bookmark')) return;
     const session = ++importSession;
     selection.store.receipt = null;
-    importFileName.value = file.name;
-    importStage.value = 'importing';
+    isImporting.value = true;
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -1740,7 +1555,6 @@
           operation: `导入 HTML 书签成功【新增书签${createdBookmarks || 0}个/标签${createdTags || 0}个】`,
         });
         clearGlobalSearchCache();
-        htmlPreviewOpen.value = false;
         await finishImport(res.data, session);
       } else {
         message.error(res.msg || t('bookmarkHierarchy.importFailed'));
@@ -1748,8 +1562,7 @@
     } catch (err: any) {
       if (session === importSession) message.error(t('bookmarkHierarchy.importFailed'));
     } finally {
-      importStage.value = 'idle';
-      importFileName.value = '';
+      isImporting.value = false;
     }
   };
 
@@ -1778,6 +1591,7 @@
 </script>
 
 <style lang="less" scoped>
+  @import (reference) '@/assets/css/skeleton.less';
   @color-mix-hover: 10%;
   @color-mix-active: 14%;
   @opacity-primary: 0.72;
@@ -1938,6 +1752,7 @@
     flex-direction: column;
     .result-toolbar { flex: none; }
     .bookmark-table-view { min-height: 0; flex: 1; height: auto; }
+    .bookmark-skeleton { flex: 1; min-height: 0; }
   }
 
   :deep(.resource-page-actions .resource-action) {
@@ -1970,10 +1785,6 @@
     border-radius: 10px;
     box-sizing: border-box;
     box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--resource-bookmark-color) 72%, transparent);
-  }
-
-  .hidden-upload {
-    display: none;
   }
 
   .hero-stats-section {
@@ -2237,6 +2048,10 @@
     &:hover, &:focus-visible { color: var(--workspace-purple-text); }
   }
 
+  .bookmark-table-view :deep(.table-row:hover) {
+    background-color: var(--surface-panel-bg);
+  }
+
   .result-panel :deep(.table-container) {
     border: 1px solid var(--surface-border-color);
     background: var(--card-background);
@@ -2249,12 +2064,6 @@
   }
 
   // ── 卡片视图 ──
-  .bookmark-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-270, 270px)), 1fr));
-    gap: var(--ui-space-12, 12px);
-  }
-
   .bookmark-card {
     --b-card-background: linear-gradient(
       145deg,
@@ -2423,36 +2232,14 @@
 
   // ── 首次加载骨架 ──
   .bookmark-skeleton {
-    min-height: var(--ui-layout-320, 320px);
-  }
-
-  .bookmark-skeleton-card {
-    min-height: var(--ui-card-188, 188px);
-    pointer-events: none;
-  }
-
-  .skeleton-head,
-  .skeleton-lines {
     display: flex;
-    align-items: center;
-  }
-
-  .skeleton-head {
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .skeleton-lines {
-    min-width: 0;
-    flex: 1;
+    flex: 1 0 auto;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--ui-space-8, 8px);
   }
 
   .skeleton-block {
     display: block;
-    background: color-mix(in srgb, var(--resource-bookmark-color) 9%, var(--bm-muted-bg));
-    animation: bm-skeleton-pulse 1.2s ease-in-out infinite alternate;
+    .skeleton-fill();
   }
 
   .skeleton-avatar {
@@ -2460,6 +2247,16 @@
     height: var(--ui-layout-34, 34px);
     flex: 0 0 var(--ui-layout-34, 34px);
     border-radius: 10px;
+  }
+
+  // 与表格内站点图标同为 28px 外框、20px 图形。
+  .table-bookmark .skeleton-avatar {
+    box-sizing: border-box;
+    width: var(--ui-layout-28, 28px);
+    height: var(--ui-layout-28, 28px);
+    flex-basis: var(--ui-layout-28, 28px);
+    padding: var(--ui-space-4, 4px);
+    background-clip: content-box;
   }
 
   .skeleton-line {
@@ -2472,80 +2269,37 @@
   }
 
   .skeleton-line--url {
-    width: min(var(--ui-layout-260, 260px), 88%);
+    width: 55%;
   }
 
-  .skeleton-line--body {
-    width: 64%;
-    margin-top: var(--ui-space-22, 22px);
+  .skeleton-line--cell {
+    width: 45%;
   }
 
   .skeleton-chip {
     width: var(--ui-layout-58, 58px);
-    height: var(--ui-layout-24, 24px);
+    height: var(--ui-layout-22, 22px);
     border-radius: 999px;
   }
 
-  .skeleton-chip--short {
-    width: var(--ui-layout-44, 44px);
-  }
+  // 色块放在真实卡片的行内，由文字行高撑开，卡片高度与加载后一致。
+  .bookmark-skeleton-card {
+    pointer-events: none;
 
-  .skeleton-chip-row {
-    min-height: var(--ui-layout-26, 26px);
-    margin-top: auto;
-    padding: var(--ui-space-12, 12px) 0;
-    display: flex;
-    gap: var(--ui-space-6, 6px);
-    border-bottom: 1px solid var(--surface-divider-color);
-  }
-
-  .table-skeleton {
-    display: grid;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    overflow: hidden;
-    background: var(--card-background);
-  }
-
-  .table-skeleton-row {
-    display: grid;
-    grid-template-columns: 1.2fr 1.5fr 1fr var(--ui-layout-76, 76px);
-    align-items: center;
-    gap: var(--ui-space-24, 24px);
-    min-height: var(--ui-layout-54, 54px);
-    padding: 0 var(--ui-space-18, 18px);
-    border-bottom: 1px solid var(--surface-border-color);
-
-    &:last-child {
-      border-bottom: 0;
+    .bookmark-meta .skeleton-line {
+      display: inline-block;
+      vertical-align: middle;
     }
-  }
-
-  .table-skeleton-cell {
-    width: 100%;
-    height: var(--ui-layout-10, 10px);
-    border-radius: 999px;
-  }
-
-  .table-skeleton-cell--name {
-    width: 78%;
-  }
-
-  .table-skeleton-cell--tag {
-    width: 62%;
-  }
-
-  .table-skeleton-cell--action {
-    width: var(--ui-layout-54, 54px);
-    justify-self: end;
-  }
-
-  @keyframes bm-skeleton-pulse {
-    from {
-      opacity: 0.5;
+    .bookmark-url,
+    .bookmark-desc {
+      opacity: 1;
     }
-    to {
-      opacity: 0.9;
+    .bookmark-desc {
+      display: block;
+      height: calc(var(--ui-layout-18, 18px) * 2);
+    }
+    .bookmark-card__footer {
+      height: var(--ui-control-32, 32px);
     }
   }
 
@@ -2592,12 +2346,6 @@
     box-shadow: 0 14px 32px -24px color-mix(in srgb, var(--resource-bookmark-color) 82%, transparent);
   }
 
-  .result-status-icon--import {
-    background: color-mix(in srgb, var(--primary-color) 10%, var(--card-background));
-    border-color: color-mix(in srgb, var(--primary-color) 24%, var(--surface-border-color));
-    color: var(--primary-color);
-  }
-
   .result-status-icon--error {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 10%, var(--card-background));
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 24%, var(--surface-border-color));
@@ -2613,139 +2361,8 @@
     margin-top: var(--ui-space-22, 22px);
   }
 
-  .import-status {
-    border-style: solid;
-    border-color: color-mix(in srgb, var(--primary-color) 18%, var(--surface-border-color));
-  }
-
-  .import-status .result-status-icon {
-    animation: bm-import-icon-breathe 1.5s ease-in-out infinite;
-  }
-
-  .import-progress-track {
-    width: min(var(--ui-layout-420, 420px), 100%);
-    height: 6px;
-    margin-top: var(--ui-space-22, 22px);
-    overflow: hidden;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-color) 10%, var(--bm-muted-bg));
-  }
-
-  .import-progress-value {
-    display: block;
-    width: 38%;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--primary-color) 60%, transparent),
-      var(--primary-color),
-      color-mix(in srgb, var(--resource-bookmark-color) 70%, var(--primary-color))
-    );
-    box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 28%, transparent);
-    animation: bm-import-progress 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-  }
-
-  .import-steps {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-10, 10px) var(--ui-space-18, 18px);
-    margin-top: var(--ui-space-24, 24px);
-  }
-
-  .import-step {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-7, 7px);
-    color: var(--sub-text-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  .import-step-dot {
-    display: grid;
-    width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-22, 22px);
-    place-items: center;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 50%;
-    background: var(--card-background);
-    color: var(--sub-text-color);
-    font-size: var(--ui-font-11, 11px);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .import-step--active {
-    color: var(--primary-color);
-    font-weight: 600;
-
-    .import-step-dot {
-      border-color: var(--primary-color);
-      color: var(--primary-color);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 10%, transparent);
-      animation: bm-import-step-pulse 1.2s ease-in-out infinite;
-    }
-  }
-
-  .import-step--done {
-    color: var(--text-color);
-
-    .import-step-dot {
-      border-color: color-mix(in srgb, var(--resource-bookmark-color) 40%, var(--surface-border-color));
-      background: color-mix(in srgb, var(--resource-bookmark-color) 12%, var(--card-background));
-      color: var(--resource-bookmark-color);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .skeleton-block,
-    .import-status .result-status-icon,
-    .import-progress-value,
-    .import-step--active .import-step-dot,
-    .icon-batch-progress-value--active::after {
-      animation: none;
-    }
-
-    .skeleton-block {
-      opacity: 0.72;
-    }
-
-    .import-progress-value {
-      width: 64%;
-      transform: none;
-    }
-  }
-
-  @keyframes bm-import-progress {
-    from {
-      transform: translateX(-110%);
-    }
-    to {
-      transform: translateX(275%);
-    }
-  }
-
-  @keyframes bm-import-icon-breathe {
-    0%,
-    100% {
-      transform: translateY(0);
-      box-shadow: 0 14px 32px -24px color-mix(in srgb, var(--primary-color) 82%, transparent);
-    }
-    50% {
-      transform: translateY(-3px);
-      box-shadow: 0 18px 38px -20px color-mix(in srgb, var(--primary-color) 92%, transparent);
-    }
-  }
-
-  @keyframes bm-import-step-pulse {
-    0%,
-    100% {
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 10%, transparent);
-    }
-    50% {
-      box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary-color) 5%, transparent);
-    }
+    .icon-batch-progress-value--active::after { animation: none; }
   }
 
   @keyframes bm-icon-progress-shimmer {
@@ -2773,9 +2390,6 @@
     .content-layout {
       --workspace-splitter-gap: var(--ui-space-10, 10px);
       gap: var(--workspace-splitter-gap);
-    }
-    .bookmark-grid {
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-300, 300px)), 1fr));
     }
   }
 

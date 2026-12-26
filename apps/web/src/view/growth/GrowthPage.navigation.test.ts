@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import * as growthApi from '@/api/growthApi';
 import { getPointsLeaderboard, getWeeklyLeaderboardRank, type LeaderboardData } from '@/api/pointsLeaderboardApi';
 import zh from '@/i18n/locales/zh-CN';
 import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
@@ -68,7 +69,7 @@ vi.mock('@/components/growth/overview/GrowthAchievementPanel.vue', () => ({ defa
 vi.mock('@/components/growth/overview/GrowthFootprintPanel.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/RankLadder.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/LevelUpOverlay.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/growth/GrowthTasks.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/store/inbox', () => ({ default: () => ({ quickCaptureVisible: false, openQuickCapture: vi.fn() }) }));
 vi.mock('@/components/growth/SigninCalendar.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/DailyQuests.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/AchievementWall.vue', () => ({ default: { render: () => null } }));
@@ -145,6 +146,9 @@ beforeEach(() => {
   mocks.bookmark.isCompactLayout = false;
   mocks.state.growth.value = { points: 52, features: { growthCenterV2: true, pointsCenter: true } };
   mocks.state.claimable.value = null;
+  mocks.state.dashboard.value = null;
+  mocks.state.weekly.value = null;
+  mocks.state.growthTasks.value = null;
   mocks.state.shop.value = null;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
@@ -156,6 +160,67 @@ afterEach(() => {
   vi.unstubAllGlobals();
   if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});
+
+it('移动端直达概览时等庄园开放后再读取水滴，不依赖顶栏', async () => {
+  Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+  vi.stubGlobal('CSS', { supports: () => true });
+  const attention = vi.spyOn(growthApi, 'getManorAttention').mockResolvedValue({
+    status: 200, data: { fresh: false, water: 10, ripe: 0, rewards: 0, waterTiers: [10, 15, 20], dailyWater: 20 },
+  });
+  try {
+    mocks.state.dashboard.value = { quests: [{ key: 'checkin', done: false }] };
+    const { host } = await mount('/growth?renderProfile=mobile');
+    expect(attention).not.toHaveBeenCalled();
+    mocks.state.growth.value.features.manor = true;
+    await settle();
+    expect(attention).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain('去领取 10 滴');
+  } finally {
+    attention.mockRestore();
+  }
+});
+
+it('任务路线按真实进度更新下一步，周挑战预览可直接打开完整列表', async () => {
+  const { host } = await mount('/growth?section=tasks');
+  expect(host.querySelector('.task-daily [aria-busy="true"]')).toBeTruthy();
+  mocks.state.dashboard.value = {
+    quests: [{ key: 'checkin', done: false }, { key: 'daily_note', done: false }],
+    questBonus: { stages: [{ key: 'two', required: 2, points: 5, exp: 5 }] },
+  };
+  mocks.state.weekly.value = {
+    challenges: [
+      { key: 'wk_note', metric: 'note', done: true, cur: 3, target: 3, reward: 25 },
+      { key: 'wk_bookmark', metric: 'bookmark', done: false, cur: 1, target: 5, reward: 20 },
+    ],
+  };
+  await nextTick();
+  const goal = () => host.querySelector('.goal-preview')?.textContent;
+  expect(goal()).toContain(zh.growth.quest_checkin);
+  mocks.state.growth.value.checkedInToday = true;
+  await nextTick();
+  expect(goal()).toContain(zh.growth.quest_daily_note);
+  expect(host.querySelector('.week-item')?.textContent).toContain(zh.growth.weeklyName.wk_bookmark);
+  host.querySelector<HTMLButtonElement>('.task-week-preview button')!.click();
+  await settle();
+  expect(host.querySelector('#growth-weekly')).toBeTruthy();
+  expect(host.querySelector('.task-daily')).toBeNull();
+  expect(goal()).toContain(zh.growth.weeklyName.wk_bookmark);
+  const first = { taskKey: 'profile_avatar', titleKey: 'growth.tasksTitle', descriptionKey: 'growth.tasksSubtitle', rewardExp: 50 };
+  mocks.state.growthTasks.value = { allTasks: [first], tasks: [first], totalCount: 1, completedCount: 0 };
+  const profile = vi.fn();
+  window.addEventListener('light-note:open-profile', profile);
+  try {
+    host.querySelectorAll<HTMLElement>('.growth-task-tabs [role="tab"]')[2].click();
+    await settle();
+    host.querySelector<HTMLButtonElement>('.goal-preview button')!.click();
+    expect(profile).toHaveBeenCalledOnce();
+    mocks.state.growthTasks.value.completedCount = 1;
+    await nextTick();
+    expect(goal()).toContain(zh.growth.taskRoute.tryWeek);
+  } finally {
+    window.removeEventListener('light-note:open-profile', profile);
+  }
 });
 
 describe('成长中心周榜名次', () => {

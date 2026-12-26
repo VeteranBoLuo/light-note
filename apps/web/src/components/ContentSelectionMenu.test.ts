@@ -6,6 +6,7 @@ import ContentSelectionMenu from './ContentSelectionMenu.vue';
 import zhCN from '@/i18n/locales/zh-CN';
 import useUserStore from '@/store/useUser';
 import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
+import type { ExcerptSourceType } from '@/utils/pdfExcerpt';
 
 type PanelRun = { skillId: string; surface: string; input: Record<string, unknown> };
 const runs = vi.hoisted(() => [] as PanelRun[]);
@@ -38,7 +39,7 @@ async function flush() {
   }
 }
 
-async function mount(type: 'note' | 'file', { role = 'user', text = 'Read before you save', mobile = true } = {}) {
+async function mount(type: ExcerptSourceType, { role = 'user', text = 'Read before you save', mobile = true } = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   Object.assign(useUserStore(), { id: 'u1', role });
@@ -108,14 +109,18 @@ afterEach(() => {
 });
 
 describe('正文选区菜单', () => {
-  it.each(['note', 'file'] as const)('%s 正文的翻译只发送选段和目标语言，并计入对应模块', async (type) => {
+  it.each([
+    ['note', 'note.preview'],
+    ['file', 'file.preview'],
+    ['bookmark', 'bookmark.archive'],
+  ] as const)('%s 正文的翻译只发送选段和目标语言，并计入对应模块', async (type, surface) => {
     await mount(type);
     expect(actions()).toEqual(['解释这段', '翻译', '复制']);
     await click('.pdf-excerpt-bar__translate');
     expect(runs).toEqual([
       {
         skillId: `${type}.translate_excerpt`,
-        surface: `${type}.preview`,
+        surface,
         input: { text: 'Read before you save', targetLanguage: 'zh-CN' },
       },
     ]);

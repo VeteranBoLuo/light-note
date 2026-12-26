@@ -2,7 +2,7 @@
   <div id="tag-container">
     <!-- 导航栏默认显示，少数页面通过配置隐藏 -->
     <Navigation v-if="showNavigation" />
-    <router-view :key="routeViewKey" :style="viewStyle" @manor-immersive-change="manorImmersive = $event" />
+    <router-view :key="routeViewKey" :style="documentScroll ? undefined : viewStyle" @manor-immersive-change="manorImmersive = $event" />
     <RoutePendingIndicator
       v-if="pendingTarget && pendingVisible && !mobileShellRoute"
       class="route-pending-layer"
@@ -33,6 +33,9 @@
   const manorImmersive = ref(false);
   watch(() => route.name, () => { manorImmersive.value = false; }, { flush: 'sync' });
 
+  // 官网按内容撑开，由整个页面滚动；其余页面固定在一屏内。
+  const documentScroll = computed(() => route.meta.documentScroll === true);
+
   // 导航栏显示逻辑
   const showNavigation = computed(() => {
     if (bookmark.isMobile) return false;
@@ -61,7 +64,7 @@
   // 模块代码下载期间覆盖在当前页面上：PC 位于顶部导航之下，无外壳的手机页覆盖整页。
   const pendingStyle = computed(() =>
     bookmark.isMobile
-      ? { position: 'absolute', inset: '0' }
+      ? { position: documentScroll.value ? 'fixed' : 'absolute', inset: '0' }
       : {
           position: 'fixed',
           left: '0',

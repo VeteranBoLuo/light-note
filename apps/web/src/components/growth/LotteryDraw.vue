@@ -2,7 +2,7 @@
   <div class="lt" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice, 'lt-assets': embedded }">
     <header class="lt-header">
       <div class="lt-heading"
-        ><h2 id="lottery-title">{{ t('growth.lotteryTitle') }}</h2
+        ><h2 id="lottery-title"><SvgIcon v-if="!embedded" :src="icon.growth.reward" size="22"/> {{ t('growth.lotteryTitle') }}</h2
         ><p>{{ t('growth.lotterySubtitle') }}</p></div
       >
       <div v-if="!embedded" class="lt-wallet"
@@ -840,4 +840,7 @@
     }
   }
   .lt-side + .lt-side { margin-top: .ui-space(12px)[]; }
+
+.lt:not(.is-mobile) .lt-heading h2 {display:flex;align-items:center;gap:var(--ui-space-10, 10px);font-size:var(--ui-font-24, 24px); :deep(svg){color:var(--workspace-purple-text)}}
+
 </style>

@@ -23,6 +23,18 @@ vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
   default: messageMocks,
 }));
+// 划词菜单另有测试；这里只确认交给它的正文范围和来源。
+const selectionMenu = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
+vi.mock('@/components/ContentSelectionMenu.vue', () => ({
+  __esModule: true,
+  default: {
+    props: ['workspace', 'viewport', 'content', 'source'],
+    setup: (props: Record<string, any>) => {
+      selectionMenu.props = props;
+      return () => null;
+    },
+  },
+}));
 const confirm = vi.hoisted(() => vi.fn((options: { onOk: () => void }) => options.onOk()));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: confirm } }));
 vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
@@ -96,6 +108,7 @@ function mountModal(
 }
 
 beforeEach(() => {
+  selectionMenu.props = null;
   Object.assign(userState, { id: 'user-1', role: 'user', adminContext: null });
 });
 afterEach(() => {
@@ -140,6 +153,28 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     button(host, 'bookmarkMg.archiveOpenOriginal').click();
     expect(openOriginal).toHaveBeenCalledWith('https://example.com/article', { resourceId: 'bookmark-1' });
     expect(requestMocks.apiBasePost.mock.calls.map(([path]) => path)).toEqual(['/api/bookmark/snapshot']);
+  });
+
+  it('存档正文可以划词，范围只含正文，按书签存档计入', async () => {
+    requestMocks.apiBasePost.mockResolvedValue({
+      status: 200,
+      data: { title: '网页标题', content: '已保存正文', summary: '已保存摘要' },
+    });
+    mountModal('bookmark-1', undefined, { readOnly: true });
+    await vi.waitFor(() => expect(selectionMenu.props?.content?.textContent).toBe('已保存正文'));
+    const { workspace, viewport, content, source } = selectionMenu.props!;
+    expect(source).toEqual({ type: 'bookmark', id: 'bookmark-1' });
+    expect(viewport.contains(content)).toBe(true);
+    // 按钮条要停在原处，定位容器不能是正文滚动区本身。
+    expect(workspace).not.toBe(viewport);
+    expect(workspace.contains(viewport)).toBe(true);
+  });
+
+  it('没有存档正文时不加载划词菜单', async () => {
+    requestMocks.apiBasePost.mockResolvedValue({ status: 200, data: null });
+    const host = mountModal();
+    await vi.waitFor(() => expect(host.textContent).toContain('bookmarkMg.snapshotEmpty'));
+    expect(selectionMenu.props).toBeNull();
   });
 
   it('只读入口的空存档保留原网页操作，不自动创建存档或消耗 AI', async () => {

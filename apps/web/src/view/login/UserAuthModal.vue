@@ -1,11 +1,6 @@
 <template>
   <teleport to="body">
-    <div
-      class="auth-overlay"
-      :class="{ 'auth-overlay--landing': isLanding }"
-      data-drawer-keep-open
-      @click.self="closeModal"
-    >
+    <div class="auth-overlay" data-drawer-keep-open @click.self="closeModal">
       <section
         class="auth-card"
         :class="{ 'auth-card--reset': title === '重置', 'auth-card--compact': title === '注册' }"
@@ -73,7 +68,6 @@
 <script lang="ts" setup>
   import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRoute } from 'vue-router';
   import { bookmarkStore } from '@/store';
   import { trackConversion } from '@/utils/conversion';
   import LoginPage from '@/components/login/LoginPage.vue';
@@ -82,15 +76,14 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { clearAuthNavigationIntent } from '@/utils/authNavigationIntent.ts';
+  import { acquireModalLayer, releaseModalLayer } from '@/utils/modalLayer.ts';
 
   type AuthMode = '登录' | '注册' | '重置';
 
   const { t } = useI18n();
-  const route = useRoute();
   const bookmark = bookmarkStore();
   const title = ref<AuthMode>(bookmark.authModalTab);
-  const isLanding = computed(() => route.name === 'landing');
-  const previousBodyOverflow = document.body.style.overflow;
+  const modalLayer = Symbol('auth-modal');
 
   const panelMeta = computed(() => {
     const meta: Record<AuthMode, { eyebrow: string; title: string; description: string }> = {
@@ -174,14 +167,14 @@
   });
 
   onMounted(() => {
-    document.body.style.overflow = 'hidden';
+    acquireModalLayer(modalLayer);
     document.addEventListener('keydown', handleKeyboard);
     bookmark.authModalTab = '登录';
     focusFirstField();
   });
 
   onUnmounted(() => {
-    document.body.style.overflow = previousBodyOverflow;
+    releaseModalLayer(modalLayer);
     document.removeEventListener('keydown', handleKeyboard);
   });
 </script>
@@ -215,24 +208,6 @@
     background: rgba(12, 15, 28, 0.58);
     backdrop-filter: blur(12px) saturate(110%);
     animation: auth-overlay-in 0.22s ease-out;
-  }
-
-  .auth-overlay--landing {
-    color-scheme: dark;
-    --auth-card-bg: rgba(12, 13, 25, 0.96);
-    --auth-card-border: rgba(135, 128, 255, 0.27);
-    --auth-title: #f7f7ff;
-    --auth-muted: rgba(224, 225, 242, 0.66);
-    --auth-error-color: #ff8080;
-    --auth-input-bg: rgba(255, 255, 255, 0.065);
-    --auth-input-hover: rgba(255, 255, 255, 0.095);
-    --auth-autofill-base: #0c0d19;
-    --auth-divider: rgba(255, 255, 255, 0.11);
-    --auth-secondary-bg: rgba(255, 255, 255, 0.055);
-    --auth-secondary-hover: rgba(255, 255, 255, 0.1);
-    --auth-brand-bg: rgba(116, 108, 255, 0.12);
-
-    background: radial-gradient(circle at 50% 38%, rgba(101, 92, 237, 0.18), transparent 35%), rgba(3, 4, 10, 0.78);
   }
 
   .auth-card {

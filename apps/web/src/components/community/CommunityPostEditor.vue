@@ -2,7 +2,8 @@
   <BDrawer
     :open="drawerOpen"
     full-screen
-    :title="t(post ? 'community.feed.edit' : 'community.feed.newPost')"
+    panel-class="community-editor-drawer"
+    :title="t(post ? 'community.feed.editPost' : 'community.feed.newPost')"
     :mobile-full-screen="isHtml"
     :mobile-page-header="isHtml"
     :close-disabled="busy || uploading || pickingResource || htmlEditor?.busy"
@@ -11,12 +12,29 @@
     body-padding="0"
     @close="requestClose"
   >
-    <template v-if="isHtml && !isMobile && !post" #header-leading>
-      <BTabs variant="line" class="html-header-tabs" :options="modes" :active-tab="editorMode" @change="changeEditorMode" />
+    <template #header-leading>
+      <BButton
+        type="text"
+        tone="muted"
+        icon-only
+        class="editor-back"
+        :disabled="busy || uploading || pickingResource || htmlEditor?.busy"
+        :aria-label="t('community.feed.back')"
+        @click="requestClose()"
+        ><SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true"
+      /></BButton>
+      <BTabs
+        v-if="isHtml && !post"
+        variant="line"
+        class="html-header-tabs"
+        :options="modes"
+        :active-tab="editorMode"
+        @change="changeEditorMode"
+      />
     </template>
     <template v-if="isHtml" #header-actions>
-      <span v-if="!isMobile && htmlEditor?.hasFile && htmlEditor.hasLocalChanges" class="draft-save-state" :class="{ saved: htmlEditor.saved }">
-        <i />{{ t(htmlEditor.saveFailed ? 'community.feed.htmlSaveFailed' :
+      <span v-if="!isMobile && htmlEditor?.hasFile && htmlEditor.hasLocalChanges" class="draft-save-state">
+        {{ t(htmlEditor.saveFailed ? 'community.feed.htmlSaveFailed' :
           htmlEditor.saved ? 'community.feed.draftSaved' : 'community.feed.htmlDraftSaving') }}
       </span>
       <BButton v-if="htmlEditor?.hasFile" :type="isMobile ? 'text' : 'ghost'"
@@ -27,21 +45,13 @@
       </BButton>
     </template>
     <template v-else #header-actions>
-      <span class="draft-save-state" :class="{ saved: draftSaved }" :title="t('community.feed.localDraft')"
-        ><i />{{ t(draftSaved ? 'community.feed.draftSaved' : 'community.feed.localDraft') }}</span
-      >
-      <span v-if="!isMobile && !imagesReady" class="publish-blocker" role="status">{{
-        t(uploading ? 'community.feed.imageUploading' : 'community.feed.imagePublishBlocked')
-      }}</span>
-      <BButton :disabled="busy" :aria-pressed="preview" @click="preview = !preview">{{
+      <span v-if="!isMobile" class="draft-save-state">{{ draftHint }}</span>
+      <BButton type="text" tone="muted" :disabled="busy" :aria-pressed="preview" @click="preview = !preview">{{
         t(preview ? 'community.feed.continueEditing' : 'community.feed.preview')
       }}</BButton>
-      <BButton
-        type="primary"
-        :disabled="!canContinue || busy"
-        @click="isMobile ? (mobileSettings = true) : (confirming = true)"
-        >{{ t('community.feed.publishNext') }}</BButton
-      >
+      <BButton type="primary" class="editor-submit" :loading="busy" :disabled="Boolean(blocker)" @click="submit">{{
+        t(directPublish ? 'community.feed.publishDirect' : 'community.feed.submit')
+      }}</BButton>
     </template>
     <div v-if="isHtml && directPublish" class="html-workspace">
       <BTabs v-if="isMobile && !post" variant="line" :options="modes" :active-tab="editorMode" @change="changeEditorMode" />
@@ -51,188 +61,141 @@
     <section
       v-else-if="!post?.htmlRevision"
       class="community-writing"
+      :style="keyboardInset ? { paddingBottom: keyboardInset + 'px' } : undefined"
       @paste="pasteImages"
       @dragover="allowFileDrop"
       @drop="dropImages"
       @keydown.capture="historyKey"
     >
-      <p v-if="isMobile && !imagesReady" class="mobile-publish-blocker" role="status">{{
-        t(uploading ? 'community.feed.imageUploading' : 'community.feed.imagePublishBlocked')
-      }}</p>
-      <p v-if="inlineImagesEnabled && !imageReferencesValid" class="mobile-publish-blocker" role="alert">{{
-        t('community.feed.invalidInlineImage')
-      }}</p>
-      <div class="writing-workspace" :class="{ 'has-materials': !isMobile && !preview }">
-        <div class="writing-main">
-          <div class="writing-paper">
-            <div v-if="!preview" class="writing-mode" :class="{ 'has-html': modes.length > 2 }"
-              ><BTabs
-                variant="line"
-                :active-tab="editorMode"
-                :options="modes"
-                @change="changeEditorMode"
-              />
-              <div
-                v-if="editorMode === 'markdown' && isMobile"
-                class="writing-view-switch mobile-view-switch"
-                role="group"
-                :aria-label="t('noteDetail.editor.viewMode')"
-              >
-                <BButton
-                  v-for="option in mdViewOptions"
-                  :key="option.key"
-                  size="small"
-                  :aria-label="option.label"
-                  :title="option.label"
-                  :aria-pressed="mdView === option.key"
-                  :class="{ 'is-active': mdView === option.key }"
-                  @click="mdView = option.key"
-                  ><SvgIcon :src="option.icon" size="17"
-                /></BButton>
-              </div>
+      <div
+        class="writing-workspace"
+        :class="{ 'is-preview': preview, 'is-split': !preview && editorMode === 'markdown' && split }"
+      >
+        <div class="writing-paper">
+          <template v-if="!preview">
+            <div class="writing-toolbar">
+              <EditorToolbarV2
+                minimal
+                :show-image="inlineImagesEnabled"
+                compact
+                :mobile="isMobile"
+                :ariaLabel="t('community.feed.formatToolbar')"
+                v-bind="richToolbarProps"
+                @action="runEditorAction"
+                ><template #trailing>
+                  <div class="writing-modes">
+                    <BTooltip v-if="editorMode === 'markdown'" :title="t('note.mdEditPreview')">
+                      <BButton
+                        type="text"
+                        tone="muted"
+                        class="writing-split"
+                        :aria-label="t('note.mdEditPreview')"
+                        :aria-pressed="split"
+                        @click="split = !split"
+                        ><SvgIcon :src="icon.noteDetail.toolbar.viewSplit" size="17" aria-hidden="true"
+                      /></BButton>
+                    </BTooltip>
+                    <BTabs variant="pill" :active-tab="editorMode" :options="modes" @change="changeEditorMode" />
+                  </div> </template
+              ></EditorToolbarV2>
             </div>
-            <template v-if="!preview">
-              <div class="writing-rich-toolbar">
-                <EditorToolbarV2
-                  minimal
-                  :show-image="inlineImagesEnabled"
-                  compact
-                  :mobile="isMobile"
-                  :ariaLabel="t('community.feed.formatToolbar')"
-                  v-bind="richToolbarProps"
-                  @action="runEditorAction"
-                  ><template v-if="editorMode === 'markdown' && !isMobile" #trailing>
-                    <div class="writing-view-switch" role="group" :aria-label="t('noteDetail.editor.viewMode')">
-                      <BTooltip v-for="option in mdViewOptions" :key="option.key" :title="option.label">
-                        <BButton
-                          size="small"
-                          :aria-label="option.label"
-                          :aria-pressed="mdView === option.key"
-                          :class="{ 'is-active': mdView === option.key }"
-                          @click="mdView = option.key"
-                        >
-                          <SvgIcon :src="option.icon" size="17" />
-                        </BButton>
-                      </BTooltip>
-                    </div> </template
-                ></EditorToolbarV2>
-              </div>
-              <BInput
-                id="feed-title"
-                v-model:value="draft.title"
-                class="writing-title"
+            <div v-if="inlineImagesEnabled && failedImage" class="inline-image-error" role="status">
+              <span>{{
+                t(
+                  imageFiles.has(failedImage.publicId)
+                    ? 'community.feed.imageUploadFailedShort'
+                    : 'community.feed.imageReselect',
+                )
+              }}</span>
+              <BButton
+                v-if="imageFiles.has(failedImage.publicId)"
+                size="small"
                 :disabled="busy"
-                :aria-label="t('community.feed.titleLabel')"
-                :placeholder="t('community.feed.titlePlaceholder')"
-              />
-              <div
-                v-if="inlineImagesEnabled && selectedInline?.status === 'error'"
-                class="inline-image-error"
-                role="status"
+                @click="retryImage(failedImage)"
+                >{{ t('community.feed.retry') }}</BButton
               >
-                <span>{{
-                  t(
-                    imageFiles.has(selectedInline.publicId)
-                      ? 'community.feed.imageUploadFailedShort'
-                      : 'community.feed.imageReselect',
-                  )
-                }}</span>
-                <BButton
-                  v-if="imageFiles.has(selectedInline.publicId)"
-                  size="small"
-                  :disabled="busy"
-                  @click="retryImage(selectedInline)"
-                  >{{ t('community.feed.retry') }}</BButton
-                >
-                <BButton size="small" :disabled="busy" @click="removeInlineImage(selectedInlineImage)">{{
-                  t('community.feed.removeImage')
-                }}</BButton>
-              </div>
-              <div
-                class="writing-body"
-                @focusin="bodyCaretActive = true"
-                @paste.capture="pasteBodyImages"
-                @drop.capture="dropBodyImages"
-              >
-                <div
-                  v-if="editorMode === 'markdown'"
-                  key="markdown"
-                  class="writing-md-panes"
-                  :class="{ split: mdView === 'split' && !isMobile }"
-                >
-                  <div v-show="mdView !== 'preview'" class="writing-md-source"
-                    ><MarkdownCodeMirror
-                      ref="markdownEditor"
-                      v-model="draft.body"
-                      :readonly="busy"
-                      :mobile="isMobile"
-                      :locale="locale"
-                      :placeholder="t('community.feed.bodyPlaceholder')"
-                      @history-change="markdownHistory = $event"
-                      @selection-change="refreshMarkdownState"
-                      @input="refreshMarkdownState"
-                      @ready="refreshMarkdownState"
-                      @command="runMarkdownAction" /></div
-                  ><div v-show="mdView !== 'edit'" class="writing-md-preview"
-                    ><CommunityPostBody
-                      v-if="inlineImagesEnabled"
-                      :body="draft.body"
-                      :images="activeImages"
-                      hide-attachments /><CommunityMarkdown v-else :body="draft.body" /></div></div
-                ><div v-else :key="'rich-' + user.currentTheme + locale"
-                  ><TinyMceEditorRuntime
-                    license-key="gpl"
-                    :model-value="richHtml"
-                    :disabled="busy"
-                    :init="richConfig"
-                    @update:model-value="updateRichBody"
-                /></div>
-              </div>
-            </template>
-            <div v-else class="writing-preview">
-              <div><CommunityPostCard :post="previewPost" preview can-like /></div>
+              <BButton size="small" :disabled="busy" @click="removeInlineImage(failedImage.publicId)">{{
+                t('community.feed.removeImage')
+              }}</BButton>
             </div>
-            <div v-if="!preview" class="writing-status"
-              ><span>{{ Array.from(draft.body).length }} / 4000</span></div
+            <BInput
+              id="feed-title"
+              ref="titleInput"
+              v-model:value="draft.title"
+              type="textarea"
+              :rows="1"
+              submit-on-enter
+              class="writing-title"
+              :disabled="busy"
+              :aria-label="t('community.feed.titleLabel')"
+              :placeholder="t('community.feed.titlePlaceholder')"
+              @enter="focusBody"
+            />
+            <div
+              class="writing-body"
+              @focusin="bodyCaretActive = true"
+              @paste.capture="pasteBodyImages"
+              @drop.capture="dropBodyImages"
             >
+              <div v-if="editorMode === 'markdown'" key="markdown" class="writing-md-panes">
+                <div class="writing-md-source"
+                  ><MarkdownCodeMirror
+                    ref="markdownEditor"
+                    v-model="draft.body"
+                    :readonly="busy"
+                    :mobile="isMobile"
+                    :locale="locale"
+                    :placeholder="t('community.feed.bodyPlaceholder')"
+                    @history-change="markdownHistory = $event"
+                    @selection-change="refreshMarkdownState"
+                    @input="refreshMarkdownState"
+                    @ready="refreshMarkdownState"
+                    @command="runMarkdownAction" /></div
+                ><div v-if="split && !isMobile" class="writing-md-preview"
+                  ><CommunityPostBody
+                    v-if="inlineImagesEnabled"
+                    :body="draft.body"
+                    :images="activeImages"
+                    hide-attachments /><CommunityMarkdown v-else :body="draft.body" /></div></div
+              ><div v-else :key="'rich-' + user.currentTheme + locale"
+                ><TinyMceEditorRuntime
+                  license-key="gpl"
+                  :model-value="richHtml"
+                  :disabled="busy"
+                  :init="richConfig"
+                  @update:model-value="updateRichBody"
+              /></div>
+            </div>
+            <div v-if="isMobile" class="writing-mobile-set">
+              <BButton :class="{ 'is-on': topicLabel }" @click="mobileSettings = true"
+                ># {{ topicLabel || t('community.feed.chooseTopic') }}</BButton
+              >
+              <BButton
+                v-if="resourcesEnabled || attachmentImages.length"
+                @click="
+                  draft.resources.length || attachmentImages.length ? (mobileSettings = true) : (pickingResource = true)
+                "
+                ><SvgIcon :src="icon.resource.note" size="15" aria-hidden="true" />{{
+                  draft.resources.length
+                    ? t('community.feed.resourcesAttached', { count: draft.resources.length })
+                    : t('community.feed.attachResource')
+                }}</BButton
+              >
+            </div>
+          </template>
+          <div v-else class="writing-preview"><CommunityPostCard :post="previewPost" preview /></div>
+          <div class="writing-status">
+            <span v-if="problem" class="is-problem" role="alert">{{ t('community.feed.' + problem) }}</span>
+            <span v-else-if="blocker" :class="{ 'is-problem': !uploading }" role="status">{{
+              t('community.feed.' + blocker)
+            }}</span>
+            <span v-else>{{ isMobile || preview || !inlineImagesEnabled ? draftHint : t('community.feed.editorImageHint') }}</span>
+            <span class="writing-count" :class="{ 'is-problem': bodyLength > 4000 }">{{ bodyLength }} / 4000</span>
           </div>
         </div>
         <aside v-if="!isMobile && !preview" class="writing-materials"
-          ><CommunityPublishMaterials
-            :draft="materialDraft"
-            :topics="topics"
-            :busy="busy"
-            :preview="preview"
-            :uploading="uploading"
-            :picking-resource="pickingResource"
-            :images-enabled="imagesEnabled"
-            :resources-enabled="resourcesEnabled"
-            :image-error="imageError"
-            :retryable-ids="[...imageFiles.keys()]"
-            :image-count="activeImages.length"
-            :inline-enabled="inlineImagesEnabled"
-            @topic="draft.topics = $event"
-            @pick-resource="pickingResource = true"
-            @add-images="addImages"
-            @retry-image="retryImage"
-            @remove-image="removeImage"
-            @remove-resource="removeResource"
-            @preview-image="
-              selectedImage = $event;
-              imageViewerOpen = true;
-            "
+          ><CommunityPublishMaterials v-bind="materialProps" v-on="materialEvents"
         /></aside>
-      </div>
-      <div v-if="isMobile && !preview" class="writing-mobile-dock">
-        <BButton v-if="imagesEnabled" @click="mobileSettings = true"
-          >{{ t('community.feed.imageSection') }} {{ attachmentImages.length }}</BButton
-        >
-        <BButton v-if="resourcesEnabled" @click="mobileSettings = true"
-          >{{ t('community.feed.resourceSection') }} {{ draft.resources.length }}</BButton
-        >
-        <BButton @click="mobileSettings = true"
-          ># {{ topics.find((topic) => topic.value === draft.topics[0])?.label || t('community.feed.topics') }}</BButton
-        >
       </div>
     </section>
     <BDrawer
@@ -240,44 +203,12 @@
       :open="mobileSettings"
       placement="bottom"
       show-handle
-      height="84vh"
+      height="min(64dvh, 460px)"
       :title="t('community.feed.publishSettings')"
       :close-disabled="busy || uploading || pickingResource"
       @close="mobileSettings = false"
     >
-      <CommunityPublishMaterials
-        :draft="materialDraft"
-        :topics="topics"
-        :busy="busy"
-        :preview="preview"
-        :uploading="uploading"
-        :picking-resource="pickingResource"
-        :images-enabled="imagesEnabled"
-        :resources-enabled="resourcesEnabled"
-        :image-error="imageError"
-        :retryable-ids="[...imageFiles.keys()]"
-        :image-count="activeImages.length"
-        :inline-enabled="inlineImagesEnabled"
-        @topic="draft.topics = $event"
-        @pick-resource="pickingResource = true"
-        @add-images="addImages"
-        @retry-image="retryImage"
-        @remove-image="removeImage"
-        @remove-resource="removeResource"
-        @preview-image="
-          selectedImage = $event;
-          imageViewerOpen = true;
-        "
-      />
-
-      <p v-if="error" role="alert">{{ t('community.feed.error') }}</p>
-      <div class="mobile-submit"
-        ><p>{{ t(directPublish ? 'community.feed.publishDirectHint' : 'community.feed.publishReviewHint') }}</p
-        ><p v-if="draft.resources.length">{{ t('community.feed.snapshotConfirm') }}</p
-        ><BButton type="primary" :loading="busy" :disabled="!valid" @click="submit">{{
-          t(directPublish ? 'community.feed.confirmPublish' : 'community.feed.submit')
-        }}</BButton></div
-      >
+      <CommunityPublishMaterials v-bind="materialProps" v-on="materialEvents" />
     </BDrawer>
     <BUpload
       v-if="inlineImagesEnabled"
@@ -295,29 +226,6 @@
       @close="pickingResource = false"
       @add="draft.resources.push($event)"
     />
-    <BModal
-      v-if="confirming"
-      :visible="true"
-      :title="t('community.feed.publishConfirm')"
-      width="min(var(--ui-layout-520, 520px), 94vw)"
-      :show-footer="false"
-      :mask-closable="false"
-      :close-disabled="busy"
-      @close="confirming = false"
-    >
-      <section class="community-publish-confirm">
-        <p>{{ t(directPublish ? 'community.feed.publishDirectHint' : 'community.feed.publishReviewHint') }}</p>
-        <p v-if="draft.resources.length">{{ t('community.feed.snapshotConfirm') }}</p>
-
-        <p v-if="error" role="alert" class="feed-error">{{ t('community.feed.error') }}</p>
-        <div class="composer-actions"
-          ><BButton :disabled="busy" @click="confirming = false">{{ t('community.feed.continueEditing') }}</BButton
-          ><BButton type="primary" :loading="busy" :disabled="!valid" @click="submit">{{
-            t(directPublish ? 'community.feed.confirmPublish' : 'community.feed.submit')
-          }}</BButton></div
-        >
-      </section>
-    </BModal>
     <BImageViewer
       v-if="imageViewerOpen"
       v-model:visible="imageViewerOpen"
@@ -370,7 +278,6 @@
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import CommunityMarkdown from './CommunityMarkdown.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
@@ -398,8 +305,12 @@
   const emit = defineEmits<{ close: []; saved: [result: { status: string }] }>();
   const { t, locale } = useI18n();
   const BImageViewer = defineAsyncComponent(() => import('@/components/base/Viewer/BImageViewer.vue'));
-  const mobileSettings = ref(false),
-    draftSaved = ref(false);
+  const mobileSettings = ref(false);
+  /** 草稿只在这台设备：empty 还没写，saved 已保存，failed 浏览器拒绝写入。 */
+  const draftState = ref<'empty' | 'saved' | 'failed'>('empty');
+  const draftHint = computed(() =>
+    t('community.feed.' + { empty: 'localDraft', saved: 'draftSaved', failed: 'draftFailed' }[draftState.value]),
+  );
   const imageViewerOpen = ref(false),
     selectedImage = ref('');
   const viewerImages = computed(() =>
@@ -452,20 +363,20 @@
     richHtml.value = html;
     draft.body = communityHtmlToMarkdown(html, props.inlineImagesEnabled ? draft.images : undefined);
   }
+  const isMobile = useMobileLayout();
   const richEditor = shallowRef<RichEditor | null>(null);
   const { density } = useUiDensity();
-  watch(
-    density,
-    () => {
-      const editor = richEditor.value;
-      if (!editor?.initialized || editor.removed) return;
-      const theme = getComputedStyle(window.document.documentElement);
-      for (const token of ['--ui-space-16', '--ui-layout-120'])
-        editor.getDoc().documentElement.style.setProperty(token, theme.getPropertyValue(token));
-      editor.nodeChanged();
-    },
-    { flush: 'post' },
-  );
+  // 富文本正文在 iframe 里，密度和左右留白要单独带进去。
+  function syncRichMetrics(editor = richEditor.value) {
+    if (!editor?.initialized || editor.removed) return;
+    const theme = getComputedStyle(window.document.documentElement);
+    const target = editor.getDoc().documentElement.style;
+    for (const token of ['--ui-space-16', '--ui-layout-120'])
+      target.setProperty(token, theme.getPropertyValue(token));
+    target.setProperty('--writing-inset', isMobile.value ? '20px' : theme.getPropertyValue('--ui-space-32') || '32px');
+    editor.nodeChanged();
+  }
+  watch([density, isMobile], () => syncRichMetrics(), { flush: 'post' });
   const richState = ref({
     block: 'p',
     canUndo: false,
@@ -517,7 +428,6 @@
       selected,
       disabled:
         busy.value ||
-        (isMarkdown && mdView.value === 'preview') ||
         !(isMarkdown ? markdownEditor.value : richEditor.value),
     });
     const headingActions = [
@@ -527,7 +437,20 @@
       ),
       action('codeBlock', 'codeBlock', state.block === 'pre'),
     ];
+    const blockLabel = headingActions.find((a) => a.selected)?.label || t('noteDetail.editor.paragraph');
     const unused = action('more');
+    // 手机工具栏放不下编辑方式，收进「更多」。
+    const modeActions: EditorToolbarAction[] = !isMobile.value
+      ? []
+      : modes.value
+          .filter((mode) => mode.key !== editorMode.value)
+          .map((mode, index) => ({
+            key: 'mode:' + mode.key,
+            label: t('community.feed.switchMode', { mode: mode.label }),
+            icon: glyph.viewEdit,
+            dividerBefore: index === 0,
+            disabled: busy.value || ('disabled' in mode && Boolean(mode.disabled)),
+          }));
     return {
       undoAction: {
         ...action('undo'),
@@ -547,7 +470,9 @@
               : 'codeBlock',
           state.block !== 'p',
         ),
-        label: headingActions.find((a) => a.selected)?.label || t('noteDetail.editor.paragraph'),
+        label: blockLabel,
+        // 桌面直接写出当前段落样式；手机工具栏只留图标。
+        valueLabel: isMobile.value ? undefined : blockLabel,
       },
       boldAction: action('bold', 'bold', state.bold),
       italicAction: action('italic', 'italic', state.italic),
@@ -559,14 +484,14 @@
         action('bulletList', 'bulletList', state.bulletList),
         action('orderedList', 'orderedList', state.orderedList),
       ],
-      desktopFormatActions: [action('strike', 'strike', state.strike), action('quote', 'quote', state.quote)],
+      desktopFormatActions: [action('quote', 'quote', state.quote)],
       moreActions: [
-        action('italic', 'italic', state.italic),
+        ...(isMobile.value ? [action('italic', 'italic', state.italic), action('link')] : []),
         action('strike', 'strike', state.strike),
         action('quote', 'quote', state.quote),
-        action('link'),
         action('codeBlock'),
         ...(!isMarkdown ? [action('clearFormatting', 'clearFormat')] : []),
+        ...modeActions,
       ],
       repeatAction: unused,
       imageAction: {
@@ -576,7 +501,7 @@
         disabled:
           busy.value ||
           activeImages.value.length >= 9 ||
-          (editorMode.value === 'markdown' ? !markdownEditor.value || mdView.value === 'preview' : !richEditor.value),
+          !(isMarkdown ? markdownEditor.value : richEditor.value),
       },
       insertAction: unused,
       shortcutsAction: unused,
@@ -585,6 +510,10 @@
   });
   function runEditorAction(action: EditorToolbarAction) {
     if (busy.value) return;
+    if (action.key.startsWith('mode:')) {
+      changeEditorMode(action.key.slice(5));
+      return;
+    }
     if (action.key === 'communityImage') {
       rememberInsertion();
       inlineUpload.value?.open();
@@ -677,6 +606,7 @@
     resize: false,
     autoresize_bottom_margin: 24,
     plugins: 'autolink lists link',
+    placeholder: t('community.feed.bodyPlaceholder'),
     setup: (editor: RichEditor) => {
       bodyCaretActive = false;
       const refresh = () => {
@@ -724,6 +654,7 @@
         editor.getDoc().addEventListener('paste', editorPaste, true);
         editor.getDoc().addEventListener('drop', editorDrop, true);
         editor.getDoc().addEventListener('dragover', allowFileDrop, true);
+        syncRichMetrics(editor);
       });
       editor.on('remove', () => {
         editor.getDoc()?.removeEventListener('paste', editorPaste, true);
@@ -745,7 +676,6 @@
     automatic_uploads: false,
     content_style: communityRichContentStyle(),
   }));
-  const isMobile = useMobileLayout();
   const user = useUserStore();
   type DraftImage = FeedImage & { status: 'uploading' | 'ready' | 'error'; errorCode?: string; uploadId?: string };
   const draft = reactive({
@@ -782,7 +712,13 @@
   const selectedInlineImage = ref('');
   const inlineUpload = ref<InstanceType<typeof BUpload>>();
   let bodyCaretActive = false;
-  const selectedInline = computed(() => draft.images.find((i) => i.publicId === selectedInlineImage.value));
+  // 上传失败的图优先处理光标所在的那张，没有选中时也要能直接重试或移除。
+  const failedImage = computed(() => {
+    const failed = activeImages.value.filter(
+      (item) => item.status === 'error' && document.value.imageIds.includes(item.publicId),
+    );
+    return failed.find((item) => item.publicId === selectedInlineImage.value) || failed[0];
+  });
   function renderBody() {
     return props.inlineImagesEnabled
       ? communityRichPostHtml(draft.body, draft.images)
@@ -790,34 +726,33 @@
   }
   const pickingResource = ref(false);
   const imageFiles = new Map<string, File>();
-  const imageError = ref(false);
   const uploading = computed(() => activeImages.value.some((i) => i.status === 'uploading'));
   const imagesReady = computed(() => activeImages.value.every((i) => i.status === 'ready'));
   const drawerOpen = ref(true);
-  const mdView = ref('edit');
-  const mdViewOptions = computed(() => [
-    { key: 'edit', label: t('note.mdEdit'), icon: icon.noteDetail.toolbar.viewEdit },
-    ...(!isMobile.value
-      ? [{ key: 'split', label: t('note.mdEditPreview'), icon: icon.noteDetail.toolbar.viewSplit }]
-      : []),
-    { key: 'preview', label: t('note.mdPreview'), icon: icon.noteDetail.toolbar.viewPreview },
-  ]);
-  watch(
-    () => isMobile.value,
-    () => {
-      if (isMobile.value && mdView.value === 'split') mdView.value = 'edit';
-    },
-  );
-  const preview = ref(false),
-    confirming = ref(false);
-  const busy = ref(false),
-    error = ref(false);
+  /** Markdown 左边写、右边看，只在电脑上提供。 */
+  const split = ref(false);
+  const preview = ref(false);
+  const busy = ref(false);
+  /** 提交或加图失败后的说明，继续编辑就收起。 */
+  const problem = ref<'' | 'bodyRequired' | 'imageFailure' | 'error'>('');
   let submitted = false,
     editorDisposed = false;
+  let pristine = '';
   let generation = 0,
     operation: (() => Promise<any>) | null = null,
     fingerprint = '';
   const directPublish = computed(() => user.role === 'root' && !user.adminContext);
+  const hasContent = computed(() =>
+    Boolean(draft.title.trim() || draft.body.trim() || draft.images.length || draft.resources.length),
+  );
+  const draftContent = () =>
+    JSON.stringify([
+      draft.title,
+      draft.body,
+      draft.topics,
+      activeImages.value.map((item) => item.publicId),
+      draft.resources.map((item) => item.publicId),
+    ]);
   const owner = computed(() => `${user.id}|${user.role}|${user.adminContext?.id || ''}`);
   const key = () => `community-post-draft:${owner.value}:${props.post?.publicId || 'new'}`;
   const historyEnabled = computed(() => Boolean(props.inlineImagesEnabled));
@@ -859,8 +794,9 @@
       imageFiles.clear();
       bodyCaretActive = false;
       selectedInlineImage.value = '';
-      imageError.value = false;
-      busy.value = error.value = confirming.value = preview.value = mobileSettings.value = draftSaved.value = false;
+      problem.value = '';
+      draftState.value = 'empty';
+      busy.value = preview.value = mobileSettings.value = split.value = false;
       operation = null;
       fingerprint = '';
       Object.assign(draft, {
@@ -872,7 +808,8 @@
         images: (props.post?.images || []).map((i) => ({ ...i, status: 'ready' })),
         attachmentIds: [],
       });
-      let restoredDraftV2 = false;
+      let restored = false,
+        restoredDraftV2 = false;
       try {
         const saved = JSON.parse(readCommunityPostDraft(key()) || 'null');
         if (
@@ -894,6 +831,7 @@
               status: i.status === 'ready' ? 'ready' : 'error',
             })),
           });
+          restored = true;
           restoredDraftV2 = saved.version === 2 && Array.isArray(saved.draft.attachmentIds);
         }
       } catch {}
@@ -906,6 +844,8 @@
       richHtml.value = renderBody();
       documentHistory.reset();
       draft.topics = Array.isArray(draft.topics) ? draft.topics.slice(0, 1) : [];
+      pristine = restored ? '' : draftContent();
+      if (restored && hasContent.value) draftState.value = 'saved';
     },
     { immediate: true },
   );
@@ -913,6 +853,13 @@
     draft,
     () => {
       if (props.post?.htmlRevision) return;
+      problem.value = '';
+      // 打开后没有改动，或内容已经删空，就不留草稿。
+      if (!hasContent.value || draftContent() === pristine) {
+        removeCommunityPostDraft(key());
+        draftState.value = 'empty';
+        return;
+      }
       try {
         writeCommunityPostDraft(
           key(),
@@ -923,11 +870,12 @@
               images: activeImages.value.map((i) => ({ ...i, url: i.status === 'ready' ? i.url : '' })),
             },
             revision: props.post?.revision,
+            savedAt: Date.now(),
           }),
         );
-        draftSaved.value = true;
+        draftState.value = 'saved';
       } catch {
-        draftSaved.value = false;
+        draftState.value = 'failed';
       }
     },
     { deep: true },
@@ -958,11 +906,12 @@
       onStay();
       return;
     }
-    const hasContent = isHtml.value ? htmlEditor.value?.hasFile : Boolean(
-      draft.title.trim() || draft.body.trim() || draft.images.length || draft.resources.length,
-    );
-    if (!hasContent) {
+    if (!(isHtml.value ? htmlEditor.value?.hasFile : hasContent.value)) {
       finishClose(true, onExit);
+      return;
+    }
+    if (!isHtml.value && draftContent() === pristine) {
+      finishClose(false, onExit);
       return;
     }
     exitPromptOpen = true;
@@ -1029,34 +978,83 @@
     resources: draft.resources,
     images: activeImages.value,
   }));
-  const valid = computed(
-    () =>
-      !pickingResource.value &&
-      draft.resources.length <= 3 &&
-      imagesReady.value &&
-      !document.value.invalid &&
-      document.value.imageIds.every((id) => activeImages.value.some((i) => i.publicId === id)) &&
-      draft.body.trim() &&
-      Array.from(draft.body.trim()).length <= 4000 &&
-      Array.from(draft.title.trim()).length <= 80 &&
-      draft.topics.length <= 1,
+  const topicLabel = computed(() => props.topics.find((topic) => topic.value === draft.topics[0])?.label || '');
+  const bodyLength = computed(() => Array.from(draft.body.trim()).length);
+  /** 不能提交的原因，直接写在正文下方；没写正文等点了提交再提醒。 */
+  const blocker = computed(() => {
+    if (uploading.value) return 'imagesUploading';
+    if (!imagesReady.value) return 'imagePublishBlocked';
+    if (!imageReferencesValid.value) return 'invalidInlineImage';
+    if (bodyLength.value > 4000) return 'bodyTooLong';
+    return Array.from(draft.title.trim()).length > 80 ? 'titleTooLong' : '';
+  });
+  const materialProps = computed(() => ({
+    draft: materialDraft.value,
+    topics: props.topics,
+    busy: busy.value,
+    uploading: uploading.value,
+    pickingResource: pickingResource.value,
+    imagesEnabled: props.imagesEnabled,
+    resourcesEnabled: props.resourcesEnabled,
+    retryableIds: [...imageFiles.keys()],
+    imageCount: activeImages.value.length,
+    inlineEnabled: props.inlineImagesEnabled,
+    publishHint: directPublish.value
+      ? 'publishDirectHint'
+      : props.post?.hasPublishedVersion || props.post?.status === 'published'
+        ? 'publishEditHint'
+        : 'publishReviewHint',
+  }));
+  const materialEvents = {
+    topic: (value: string[]) => (draft.topics = value),
+    'pick-resource': () => (pickingResource.value = true),
+    'add-images': (files: File[]) => void addImages(files),
+    'retry-image': (item: DraftImage) => void retryImage(item),
+    'remove-image': (item: DraftImage) => removeImage(item),
+    'remove-resource': (item: FeedResource) => removeResource(item),
+    'preview-image': (id: string) => {
+      selectedImage.value = id;
+      imageViewerOpen.value = true;
+    },
+  };
+  const titleInput = ref<InstanceType<typeof BInput>>();
+  // 标题写多行时跟着变高；粘贴进来的换行并成一行。
+  function fitTitle() {
+    const input = titleInput.value?.inputEl;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  }
+  watch(
+    () => draft.title,
+    (title) => {
+      if (/[\r\n]/.test(title)) draft.title = title.replace(/\s*[\r\n]+\s*/g, ' ');
+    },
   );
-  const canContinue = computed(
-    () =>
-      !pickingResource.value &&
-      draft.resources.length <= 3 &&
-      imagesReady.value &&
-      !document.value.invalid &&
-      document.value.imageIds.every((id) => activeImages.value.some((i) => i.publicId === id)) &&
-      Boolean(draft.body.trim()) &&
-      Array.from(draft.body.trim()).length <= 4000 &&
-      Array.from(draft.title.trim()).length <= 80,
-  );
+  watch([() => draft.title, isMobile, density, preview, titleInput], fitTitle, { flush: 'post' });
+  function focusBody() {
+    if (preview.value) preview.value = false;
+    void nextTick(() => (editorMode.value === 'markdown' ? markdownEditor.value : richEditor.value)?.focus());
+  }
+  // iOS 的软键盘盖在页面上面，给底部工具栏让出位置。
+  const keyboardInset = ref(0);
+  function syncKeyboard() {
+    const viewport = window.visualViewport;
+    keyboardInset.value =
+      isMobile.value && viewport
+        ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))
+        : 0;
+  }
   async function submit() {
-    if (!valid.value || busy.value) return;
+    if (busy.value || pickingResource.value || blocker.value) return;
+    if (!draft.body.trim()) {
+      problem.value = 'bodyRequired';
+      focusBody();
+      return;
+    }
     const current = generation;
     busy.value = true;
-    error.value = false;
+    problem.value = '';
     const body = {
       topics: draft.topics,
       mentions: [],
@@ -1086,21 +1084,14 @@
       } catch {}
       await closeCurrentMobileOverlayThen(
         () => {
-          confirming.value = false;
-          mobileSettings.value = false;
+          drawerOpen.value = false;
         },
-        () =>
-          closeCurrentMobileOverlayThen(
-            () => {
-              drawerOpen.value = false;
-            },
-            () => {
-              if (current === generation) emit('saved', result);
-            },
-          ),
+        () => {
+          if (current === generation) emit('saved', result);
+        },
       );
     } catch {
-      if (current === generation) error.value = true;
+      if (current === generation) problem.value = 'error';
     } finally {
       if (current === generation) busy.value = false;
     }
@@ -1131,6 +1122,9 @@
             node.width = result.width;
             node.height = result.height;
           }
+        } else if (!editor && editorMode.value === 'rich') {
+          // 图片先传完、编辑器后就绪时，换掉已经失效的本地预览地址。
+          richHtml.value = renderBody();
         }
       }
       if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
@@ -1143,22 +1137,24 @@
       }
     }
   }
-  // 入口只提供一张待附加的图片，走同一套草稿恢复、上传、预览与发布确认。
+  // 入口只提供一张图片，放在正文末尾，走同一套草稿恢复、上传和预览。
   onMounted(() => {
-    if (props.initialImage && !props.post) void addImages([props.initialImage]);
+    if (props.initialImage && !props.post) addImagesAtEnd([props.initialImage]);
+    window.visualViewport?.addEventListener('resize', syncKeyboard);
+    window.visualViewport?.addEventListener('scroll', syncKeyboard);
   });
 
   async function addImages(files: File[], inline = false) {
     if (editorDisposed || !props.imagesEnabled || busy.value || (!inline && uploading.value)) return;
     if (inline && insertionTarget?.generation !== generation) return;
-    imageError.value = false;
+    problem.value = '';
     if (
       activeImages.value.length + files.length > 9 ||
       files.some(
         (f) => !['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 5 * 1024 * 1024 || !f.size,
       )
     ) {
-      imageError.value = true;
+      problem.value = 'imageFailure';
       return;
     }
     const selected = files.map((file) => ({
@@ -1207,8 +1203,7 @@
   function insertImageReferences(ids: string[]) {
     const target = insertionTarget;
     if (!target || target.generation !== generation || target.mode !== editorMode.value || target.body !== draft.body) {
-      draft.attachmentIds.push(...ids.filter((id) => !draft.attachmentIds.includes(id)));
-      imageError.value = true;
+      appendImageReferences(ids);
       return;
     }
     const markdown = ids.map((id) => communityImageMarkdown(id)).join('\n\n');
@@ -1219,8 +1214,7 @@
     } else {
       const editor = richEditor.value;
       if (!editor) {
-        draft.attachmentIds.push(...ids);
-        imageError.value = true;
+        appendImageReferences(ids);
         return;
       }
       editor.focus();
@@ -1248,6 +1242,19 @@
     draft.attachmentIds = draft.attachmentIds.filter((id) => !ids.includes(id));
     selectedInlineImage.value = '';
     documentHistory.record(true);
+  }
+  // 编辑器还没就绪或位置已经变化时，图片接在正文末尾，不丢失也不另存一份附图。
+  function appendImageReferences(ids: string[]) {
+    replaceDocumentBody([draft.body.trimEnd(), ...ids.map((id) => communityImageMarkdown(id))].filter(Boolean).join('\n\n'));
+    documentHistory.record(true);
+  }
+  function addImagesAtEnd(files: File[]) {
+    if (!props.inlineImagesEnabled) {
+      void addImages(files);
+      return;
+    }
+    rememberInsertion(false);
+    void addInlineImages(files);
   }
   async function addInlineImages(files: File[]) {
     await addImages(files, true);
@@ -1307,13 +1314,13 @@
     const files = Array.from(event.clipboardData?.files || []);
     if (files.length && props.imagesEnabled) {
       event.preventDefault();
-      void addImages(files);
+      addImagesAtEnd(files);
     }
   }
   function dropImages(event: DragEvent) {
     if (event.defaultPrevented || !event.dataTransfer?.files.length) return;
     event.preventDefault();
-    void addImages(Array.from(event.dataTransfer?.files || []));
+    addImagesAtEnd(Array.from(event.dataTransfer?.files || []));
   }
   async function retryImage(item: DraftImage) {
     const file = imageFiles.get(item.publicId);
@@ -1338,177 +1345,168 @@
     void discardFeedImage(item.publicId).catch(() => {});
   }
   onBeforeUnmount(() => {
+    window.visualViewport?.removeEventListener('resize', syncKeyboard);
+    window.visualViewport?.removeEventListener('scroll', syncKeyboard);
     editorDisposed = true;
     generation++;
     for (const item of draft.images) if (item.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
   });
 </script>
 
-<style scoped>
-  .inline-image-error {
-    flex-shrink: 0;
-    margin: 0 var(--ui-space-20, 20px) var(--ui-space-8, 8px);
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
+<style scoped lang="less">
   .community-writing {
     height: 100%;
+    box-sizing: border-box;
     overflow: hidden;
+    background: var(--workspace-canvas);
     color: var(--text-color);
-    background: var(--workspace-open-canvas);
   }
   .writing-workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-360, 360px);
-    align-items: stretch;
+    grid-template-columns: minmax(0, var(--ui-layout-740, 740px)) var(--ui-layout-264, 264px);
+    justify-content: center;
+    gap: var(--ui-space-32, 32px);
     height: 100%;
     min-height: 0;
-    gap: var(--ui-space-40, 40px);
-    max-width: var(--ui-layout-1400, 1400px);
-    margin: 0 auto;
     padding: var(--ui-space-24, 24px);
     box-sizing: border-box;
   }
-  .writing-workspace:not(.has-materials) {
-    grid-template-columns: minmax(0, 1fr);
+  .writing-workspace.is-preview {
+    grid-template-columns: minmax(0, var(--ui-layout-740, 740px));
   }
-  .mobile-publish-blocker {
-    margin: 0;
-    padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-  }
-  .publish-blocker {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-    max-width: var(--ui-layout-240, 240px);
-  }
-  .writing-main {
-    min-width: 0;
-    min-height: 0;
+  // 左右对照时放宽正文，否则两栏都太窄。
+  .writing-workspace.is-split {
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-264, 264px);
+    max-width: var(--ui-layout-1400, 1400px);
+    margin: 0 auto;
   }
   .writing-paper {
-    position: relative;
-    height: 100%;
-    min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--workspace-open-canvas);
-    border: 0;
-    border-radius: 0;
-    overflow: hidden;
-  }
-  .writing-mode {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    flex-wrap: wrap;
-    padding: var(--ui-space-20, 20px) var(--ui-space-36, 36px) 0;
-  }
-  .writing-mode :deep(.tab-container) {
-    display: inline-flex;
-    width: auto;
-    padding: 0;
-    margin: 0;
-    gap: var(--ui-space-24, 24px);
-    border: 0;
-    background: transparent;
-  }
-  .writing-mode :deep(.tab) {
-    border: 0;
-    border-radius: 0;
-    padding: var(--ui-space-10, 10px) 0;
-    font-size: var(--ui-font-13, 13px);
     min-width: 0;
-  }
-  .writing-mode :deep(.tab.is-active) {
-    background: transparent;
-    color: var(--primary-color);
-    box-shadow: none;
-    font-weight: 600;
-  }
-  .writing-rich-toolbar {
-    flex-shrink: 0;
-    padding: var(--ui-space-8, 8px) var(--ui-space-36, 36px);
-    border-bottom: 1px solid var(--workspace-border);
-  }
-  .writing-rich-toolbar :deep(.is-narrow-840 .editor-toolbar-v2__more-group .editor-toolbar-v2__button-label),
-  .writing-rich-toolbar :deep(.is-narrow-840 .editor-toolbar-v2__more-group .editor-toolbar-v2__chevron),
-  .writing-rich-toolbar :deep(.is-narrow-680 .editor-toolbar-v2__button-label),
-  .writing-rich-toolbar :deep(.is-narrow-680 .editor-toolbar-v2__chevron) {
-    display: none;
-  }
-  .writing-rich-toolbar :deep(.editor-toolbar-v2) {
-    border: 0;
-    background: transparent;
-    padding: 0;
-  }
-  @media (max-width: 767px) {
-    .writing-rich-toolbar {
-      padding: 8px 20px;
-    }
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--workspace-border);
+    border-radius: 16px;
+    background: var(--workspace-content);
   }
   .writing-toolbar {
-    display: flex;
-    gap: var(--ui-space-4, 4px);
-    flex-wrap: wrap;
-    padding: var(--ui-space-8, 8px) var(--ui-space-36, 36px);
-    min-height: var(--ui-layout-40, 40px);
-    box-sizing: border-box;
+    flex: none;
+    border-bottom: 1px solid var(--workspace-divider);
   }
-  .writing-toolbar .b_btn {
+  // 左右内边距各档保持一致：共用工具栏按内容区宽度分档，内边距随档位变化会在临界宽度来回切换。
+  .writing-toolbar :deep(.editor-toolbar-v2) {
+    min-height: var(--ui-layout-52, 52px);
+    padding: 0 var(--ui-space-16, 16px) 0 var(--ui-space-24, 24px);
+    border: 0;
     background: transparent;
-    min-width: var(--ui-layout-32, 32px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-9, 9px);
+  }
+  .writing-toolbar :deep(.is-narrow-840 .editor-toolbar-v2__desktop-formats) {
+    display: inline-flex;
+  }
+  .writing-toolbar :deep(.is-narrow-840 .is-value + .editor-toolbar-v2__chevron) {
+    display: inline;
+  }
+  .writing-toolbar :deep(.is-narrow-680 .editor-toolbar-v2__desktop-formats),
+  .writing-toolbar :deep(.is-narrow-680 .editor-toolbar-v2__button > span:not(.is-value)) {
+    display: none;
+  }
+  .writing-modes {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+  }
+  .writing-modes :deep(.tab-container) {
+    margin: 0;
+    padding: var(--ui-space-3, 3px);
+    gap: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--workspace-canvas);
+  }
+  .writing-modes :deep(.tab) {
+    min-width: 0;
+    height: var(--ui-control-26, 26px);
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--ui-space-10, 10px);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+  }
+  .writing-modes :deep(.tab.is-active) {
+    background: var(--workspace-content);
+    color: var(--text-color);
+    font-weight: 600;
+  }
+  .writing-toolbar :deep(.editor-toolbar-v2__button) {
+    gap: var(--ui-space-5, 5px);
+  }
+  .writing-split.b_btn {
+    width: var(--ui-control-32, 32px);
+    height: var(--ui-control-32, 32px);
+    padding: 0;
+  }
+  .writing-split.b_btn[aria-pressed='true'] {
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+  }
+  .inline-image-error {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-32, 32px);
+    border-bottom: 1px solid var(--workspace-divider);
+    color: var(--danger-color);
     font-size: var(--ui-font-13, 13px);
   }
   .writing-title {
-    margin: var(--ui-space-30, 30px) var(--ui-space-36, 36px) var(--ui-space-16, 16px);
+    flex: none;
     width: auto;
+    margin: var(--ui-space-24, 24px) var(--ui-space-32, 32px) 0;
   }
-  .writing-title :deep(input),
-  .writing-title :deep(input:focus) {
-    font-size: 28px;
-    font-weight: 650;
-    height: auto;
-    padding: var(--ui-space-8, 8px) 0 !important;
+  .writing-title :deep(textarea),
+  .writing-title :deep(textarea:is(:focus, :hover, :disabled)) {
+    display: block;
+    max-height: var(--ui-layout-120, 120px);
+    padding: 0 !important;
+    overflow: auto;
     border: 0;
+    outline: none;
     background: transparent;
     box-shadow: none;
-    outline: none;
+    font-size: var(--ui-font-26, 26px);
+    font-weight: 700;
+    line-height: 1.45;
+    resize: none;
+    scrollbar-width: none;
   }
-  .writing-view-switch {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
+  .writing-body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    cursor: text;
   }
-  .writing-view-switch .b_btn {
-    width: var(--ui-layout-30, 30px);
-    height: var(--ui-layout-28, 28px);
-    padding: 0;
-    background: transparent;
-    color: var(--desc-color);
+  .writing-body > div,
+  .writing-body :deep(.tox-tinymce) {
+    height: 100% !important;
+    min-height: 0;
   }
-  .writing-view-switch .b_btn.is-active {
-    color: var(--primary-color);
-    border-color: var(--primary-color);
-    background: var(--workspace-hover);
+  .writing-body :deep(.tox-tinymce) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
-  .writing-rich-toolbar :deep(.editor-toolbar-v2__trailing) {
-    margin-left: var(--ui-space-8, 8px);
+  .writing-body :deep(.tox-edit-area::before) {
+    border: 0;
   }
-  .mobile-view-switch {
-    flex-shrink: 0;
-    padding: 0;
-  }
-  .writing-preview > div {
-    max-width: var(--ui-layout-920, 920px);
-    margin: 0 auto;
+  .writing-body :deep(.tox-edit-area__iframe) {
+    background: var(--workspace-content);
   }
   .writing-md-panes {
     display: flex;
@@ -1523,226 +1521,98 @@
     overflow: auto;
   }
   .writing-md-preview {
-    padding: var(--ui-space-16, 16px);
+    padding: var(--ui-space-16, 16px) var(--ui-space-32, 32px);
+    border-inline-start: 1px solid var(--workspace-divider);
+    box-sizing: border-box;
     overflow-wrap: anywhere;
   }
-  .writing-md-panes.split .writing-md-preview {
-    border-left: 1px solid var(--surface-border-color);
-  }
-  .writing-body {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    cursor: text;
-    padding: 0 var(--ui-space-36, 36px);
-  }
   .writing-body :deep(.cm-editor) {
-    cursor: text;
     height: 100%;
     min-height: 0;
     background: transparent;
-  }
-  .writing-body > div,
-  .writing-body :deep(.tox-tinymce) {
-    height: 100% !important;
-    min-height: 0;
+    cursor: text;
   }
   .writing-body :deep(.cm-scroller) {
     overflow: auto;
+    font-size: var(--ui-font-16, 16px);
+    line-height: 1.85;
   }
   .writing-body :deep(.cm-content) {
-    padding: var(--ui-space-16, 16px) 0;
+    padding: var(--ui-space-16, 16px) var(--ui-space-32, 32px);
   }
   .writing-body :deep(.cm-line) {
     padding: 0;
-  }
-  .writing-body :deep(.cm-scroller) {
-    font-size: 16px;
-    line-height: 1.9;
+    line-height: 1.85;
   }
   .writing-body :deep(.cm-focused) {
     outline: none;
   }
-  .writing-body :deep(.tox-tinymce) {
-    border-radius: 0;
-    box-shadow: none;
-    border: 0;
-  }
-  .writing-body :deep(.tox-edit-area::before) {
-    border: 0;
-  }
-  .writing-body :deep(.tox-editor-header) {
-    box-shadow: none !important;
-  }
   .writing-preview {
     flex: 1;
     min-height: 0;
+    padding: var(--ui-space-24, 24px) var(--ui-space-32, 32px);
     overflow: auto;
-    padding: var(--ui-space-16, 16px) var(--ui-space-36, 36px);
-    line-height: 1.9;
+    overscroll-behavior: contain;
   }
   .writing-status {
     display: flex;
+    flex: none;
+    align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);
-    margin: var(--ui-space-10, 10px) var(--ui-space-24, 24px) 0;
-    padding: var(--ui-space-14, 14px) 0;
-    border-top: 1px solid var(--workspace-border);
-    font-size: var(--ui-font-11, 11px);
-    color: var(--desc-color);
-  }
-  .writing-materials {
-    position: sticky;
-    top: var(--ui-space-24, 24px);
-    min-width: 0;
-    padding: var(--ui-space-20, 20px);
-    background: var(--workspace-open-canvas);
-    border: 0;
-    border-left: 1px solid var(--workspace-divider);
-    border-radius: 0;
-    min-height: 0;
-    max-height: 100%;
-
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    min-height: var(--ui-layout-44, 44px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-32, 32px);
     box-sizing: border-box;
-  }
-  .draft-save-state {
-    display: flex;
-    gap: var(--ui-space-6, 6px);
-    align-items: center;
-    font-size: var(--ui-font-11, 11px);
+    border-top: 1px solid var(--workspace-divider);
     color: var(--desc-color);
-    margin-right: var(--ui-space-12, 12px);
-  }
-  .draft-save-state i {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--desc-color);
-  }
-  .draft-save-state.saved i {
-    background: #20975b;
-  }
-  .community-publish-confirm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-16, 16px);
-  }
-  .community-publish-confirm p,
-  .mobile-submit p {
     font-size: var(--ui-font-12, 12px);
-    line-height: 1.7;
-    color: var(--desc-color);
-    margin: 0;
+    line-height: 1.5;
   }
-  .composer-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
+  .writing-count {
+    flex: none;
+    font-variant-numeric: tabular-nums;
   }
-  .feed-error {
+  .is-problem {
     color: var(--danger-color);
   }
-  .mobile-submit {
-    position: sticky;
-    bottom: 0;
-    background: var(--workspace-open-canvas);
-    padding: var(--ui-space-12, 12px) 0 max(var(--ui-space-10, 10px), env(safe-area-inset-bottom));
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-  }
-  .mobile-submit .b_btn {
-    width: 100%;
-    min-height: var(--ui-layout-42, 42px);
-  }
-  .writing-mobile-dock {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 1;
-    display: flex;
-    gap: var(--ui-space-6, 6px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px)
-      max(var(--ui-space-10, 10px), env(safe-area-inset-bottom));
-    background: var(--workspace-open-canvas);
-    border-top: 1px solid var(--workspace-border);
-  }
-  .writing-mobile-dock .b_btn {
-    flex: 1;
+  .writing-materials {
     min-width: 0;
-    min-height: var(--ui-layout-38, 38px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-6, 6px);
-    font-size: var(--ui-font-12, 12px);
+    min-height: 0;
+    padding-block: var(--ui-space-6, 6px);
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  @media (max-width: 767px) {
-    .community-writing {
-      padding-bottom: calc(62px + env(safe-area-inset-bottom));
-      box-sizing: border-box;
-    }
-    .writing-workspace {
-      display: block;
-      padding: 0;
-    }
-    .writing-main {
-      height: 100%;
-      width: 100%;
-    }
-    .writing-paper {
-      height: 100%;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      border: 0;
-      border-radius: 0;
-      min-height: 0;
-    }
-    .writing-mode {
-      flex-wrap: nowrap;
-      gap: 8px;
-      padding: 12px 20px 6px;
-    }
-    .writing-toolbar {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      padding: 6px 12px;
-      gap: 2px;
-    }
-    .writing-toolbar .b_btn {
-      flex-shrink: 0;
-    }
-    .writing-title {
-      margin: 20px 20px 12px;
-    }
-    .writing-title :deep(input),
-    .writing-title :deep(input:focus) {
-      font-size: 24px;
-    }
-    .writing-body {
-      cursor: text;
-      padding: 0 20px;
-    }
-    .writing-body :deep(.cm-editor) {
-      cursor: text;
-      min-height: 0;
-    }
-    .writing-preview {
-      flex: 1;
-      min-height: 0;
-      overflow: auto;
-      padding: 12px 20px;
-      min-height: 0;
-    }
-    .writing-status {
-      margin: 16px 20px 0;
-    }
-    .draft-save-state {
-      margin-right: 0;
-      font-size: 0;
-      gap: 0;
-    }
+  .draft-save-state {
+    margin-inline-end: auto;
+    overflow: hidden;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .writing-mobile-set {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: var(--ui-space-8, 8px) var(--ui-space-20, 20px) var(--ui-space-4, 4px);
+  }
+  .writing-mobile-set .b_btn {
+    height: var(--ui-control-36, 36px);
+    padding: 0 var(--ui-space-12, 12px);
+    gap: var(--ui-space-6, 6px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .writing-mobile-set .b_btn.is-on {
+    border-color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-weight: 700;
   }
   .html-workspace {
     display: flex;
@@ -1758,28 +1628,130 @@
       overflow-x: auto;
     }
   }
-  @media (max-width: 767px) {
-    .writing-mode.has-html {
-      flex-wrap: wrap;
-      :deep(.tab-container) { max-width: 100%; overflow-x: auto; }
-    }
-  }
-  .html-header-tabs :deep(.tab.is-active), .html-workspace > .tab-container :deep(.tab.is-active) {
+  .html-header-tabs :deep(.tab.is-active),
+  .html-workspace > .tab-container :deep(.tab.is-active) {
     color: var(--workspace-purple-text);
     font-weight: 600;
   }
   .html-header-tabs {
-    margin-bottom: 0;
-    padding-bottom: 0;
-    border-bottom: none;
-    order: 0;
-    margin-left: var(--ui-space-24, 24px);
-    margin-right: auto;
-    padding-left: var(--ui-space-20, 20px);
-    border-left: 1px solid var(--workspace-border);
+    order: 2;
+    margin: 0 0 0 var(--ui-space-12, 12px);
+    padding: 0 0 0 var(--ui-space-20, 20px);
+    border: 0;
+    border-inline-start: 1px solid var(--workspace-border);
   }
-  :global(.html-header-tabs + .b-drawer-title) { order: -1; }
-  @media (max-width: 1024px) {
-    .html-header-tabs ~ :deep(.b-drawer-header-actions .draft-save-state) { display: none; }
+  @media (max-width: 1199px) {
+    .writing-workspace {
+      grid-template-columns: minmax(0, 1fr) var(--ui-layout-240, 240px);
+      gap: var(--ui-space-24, 24px);
+      padding: var(--ui-space-20, 20px);
+    }
+  }
+  @media (max-width: 899px) {
+    .writing-workspace:not(.is-preview) {
+      grid-template-columns: minmax(0, 1fr) var(--ui-layout-200, 200px);
+      gap: var(--ui-space-16, 16px);
+    }
+  }
+  @media (max-width: 767px) {
+    .writing-workspace {
+      display: block;
+      padding: 0;
+    }
+    .writing-paper {
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+    }
+    // 格式按钮放到底部，离拇指和键盘近。
+    .writing-toolbar {
+      order: 1;
+      padding-bottom: env(safe-area-inset-bottom);
+      border-top: 1px solid var(--workspace-divider);
+      border-bottom: 0;
+    }
+    .writing-toolbar :deep(.editor-toolbar-v2.is-mobile) {
+      min-height: var(--ui-control-52, 52px);
+      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    }
+    .writing-toolbar :deep(.editor-toolbar-v2__mobile-button) {
+      height: var(--ui-control-44, 44px);
+      min-height: var(--ui-control-44, 44px);
+      border-color: transparent !important;
+    }
+    .writing-toolbar :deep(.editor-toolbar-v2__mobile-button.is-active) {
+      background: var(--workspace-purple-selected);
+      color: var(--workspace-purple-text);
+    }
+    .writing-toolbar :deep(.editor-toolbar-v2__mobile-button > span) {
+      display: none;
+    }
+    .inline-image-error {
+      padding: var(--ui-space-10, 10px) var(--ui-space-20, 20px);
+    }
+    .writing-title {
+      margin: var(--ui-space-18, 18px) var(--ui-space-20, 20px) 0;
+    }
+    .writing-title :deep(textarea),
+    .writing-title :deep(textarea:is(:focus, :hover, :disabled)) {
+      font-size: var(--ui-font-22, 22px);
+    }
+    .writing-body :deep(.cm-content) {
+      padding: 12px 20px;
+    }
+    .writing-preview {
+      padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
+    }
+    .writing-status {
+      min-height: var(--ui-control-32, 32px);
+      padding: var(--ui-space-4, 4px) var(--ui-space-20, 20px);
+      border-top: 0;
+    }
+  }
+</style>
+<style lang="less">
+  // 抽屉内容被移到 body 下，页头的排法只能从面板类名进入。
+  .community-editor-drawer {
+    .b-drawer-header {
+      justify-content: flex-start;
+      gap: var(--ui-space-8, 8px);
+      min-height: var(--ui-layout-56, 56px);
+      padding: var(--ui-space-8, 8px) var(--ui-space-20, 20px) var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+      box-sizing: border-box;
+      background: var(--workspace-open-canvas);
+    }
+    .editor-back.b_btn {
+      flex: none;
+      width: var(--ui-control-36, 36px);
+      height: var(--ui-control-36, 36px);
+    }
+    .b-drawer-title {
+      flex: none;
+      order: 1;
+    }
+    .b-drawer-header-actions {
+      flex: 1;
+      order: 3;
+      justify-content: flex-end;
+    }
+    // 返回按钮已经在左边。
+    .b-drawer-header-actions > .b-drawer-close {
+      display: none;
+    }
+  }
+  @media (max-width: 767px) {
+    .community-editor-drawer {
+      .b-drawer-header {
+        gap: 0;
+        padding: calc(var(--ui-space-6, 6px) + env(safe-area-inset-top)) var(--ui-space-12, 12px) var(--ui-space-6, 6px) var(--ui-space-4, 4px);
+      }
+      .editor-back.b_btn {
+        width: var(--ui-control-44, 44px);
+        height: var(--ui-control-44, 44px);
+      }
+      .b-drawer-title {
+        flex: 0 1 auto;
+      }
+    }
   }
 </style>

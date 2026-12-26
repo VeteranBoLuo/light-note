@@ -1,6 +1,6 @@
 <template>
   <div v-if="resources?.length || selected" class="community-resources" :class="{ 'is-comment-resources': forComment }">
-    <div v-for="item in resources" :key="item.publicId" class="resource-row" :class="{ 'is-compact': compact }">
+    <div v-for="item in resources" :key="item.publicId" class="resource-row" :class="{ 'is-line': line }">
       <BButton
         class="resource-card"
         :disabled="forComment && disabled"
@@ -10,11 +10,11 @@
         <span class="resource-copy"
           ><strong>{{ item.title }}</strong
           ><span
-            >{{ t('community.feed.resource' + (item.kind === 'note' ? 'Note' : 'Bookmark')) }} ·
-            {{ t('community.feed.fixedVersion') }}</span
+            >{{ t('community.feed.resource' + (item.kind === 'note' ? 'Note' : 'Bookmark'))
+            }}<template v-if="!line"> · {{ t('community.feed.fixedVersion') }}</template></span
           ></span
         >
-        <span class="resource-read">{{ t('community.feed.preview') }}</span>
+        <span v-if="!line" class="resource-read">{{ t('community.feed.preview') }}</span>
       </BButton>
       <BButton
         class="resource-remove"
@@ -22,7 +22,9 @@
         :disabled="disabled"
         :aria-label="t('community.feed.removeResource', { title: item.title })"
         @click="$emit('remove', item)"
-        >{{ t('community.feed.removeImage') }}</BButton
+        ><SvgIcon v-if="line" :src="icon.common.close" size="14" aria-hidden="true" /><template v-else>{{
+          t('community.feed.removeImage')
+        }}</template></BButton
       >
     </div>
     <BModal
@@ -102,7 +104,8 @@
     editable?: boolean;
     draft?: boolean;
     disabled?: boolean;
-    compact?: boolean;
+    /** 列表和发布设置里的单行样式。 */
+    line?: boolean;
     forComment?: boolean;
     externalPreview?: boolean;
     previewResource?: FeedResource;
@@ -247,66 +250,64 @@
   .resource-read {
     flex-shrink: 0;
   }
-  .resource-row.is-compact {
-    display: block;
-    position: relative;
+  .resource-row.is-line {
+    gap: 0;
     border: 1px solid var(--workspace-border);
     border-radius: 10px;
-    background: var(--workspace-open-canvas);
-    overflow: hidden;
+    background: var(--workspace-content);
   }
-  .is-compact .resource-card.b_btn {
-    display: grid;
-    grid-template-columns: var(--ui-layout-28, 28px) minmax(0, 1fr);
+  .is-line .resource-card.b_btn {
     gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-12, 12px);
+    min-height: var(--ui-control-44, 44px);
+    padding: 0 var(--ui-space-12, 12px) 0 var(--ui-space-8, 8px);
     border: 0;
-    border-radius: 0;
     background: transparent;
   }
-  .is-compact .resource-glyph {
-    padding: var(--ui-space-5, 5px);
-    border-radius: 6px;
-    background: var(--workspace-hover);
+  .is-line .resource-glyph {
+    padding: var(--ui-space-6, 6px);
+    border-radius: 7px;
+    background: var(--workspace-purple-selected);
   }
-  .is-compact .resource-glyph :deep(svg) {
-    width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
+  .is-line .resource-glyph.note {
+    background: var(--workspace-note-selected);
   }
-  .is-compact .resource-copy strong {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  .is-line .resource-glyph :deep(svg) {
+    width: var(--ui-layout-16, 16px);
+    height: var(--ui-layout-16, 16px);
+  }
+  .is-line .resource-copy {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+  }
+  .is-line .resource-copy strong {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
-    line-height: 1.5;
-  }
-  .is-compact .resource-copy > span {
-    overflow: hidden;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--ui-font-11, 11px);
   }
-  .is-compact .resource-read {
-    display: block;
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--workspace-border);
-    padding-top: var(--ui-space-10, 10px);
-    line-height: var(--ui-layout-28, 28px);
-    color: var(--workspace-purple-text);
+  .is-line .resource-copy > span {
+    flex: none;
   }
-  .is-compact .resource-remove.b_btn {
-    position: absolute;
-    right: var(--ui-space-10, 10px);
-    bottom: var(--ui-space-12, 12px);
-    min-height: var(--ui-layout-28, 28px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
-    font-size: var(--ui-font-12, 12px);
+  .is-line .resource-remove.b_btn {
+    flex: none;
+    width: var(--ui-control-32, 32px);
+    height: var(--ui-control-32, 32px);
+    margin-inline-end: var(--ui-space-4, 4px);
+    padding: 0;
+    border: 0;
     background: transparent;
     color: var(--desc-color);
   }
-  .is-compact .resource-remove.b_btn:hover {
-    color: var(--danger-color);
-    background: var(--workspace-hover);
+  @media (hover: hover) and (pointer: fine) {
+    .resource-row.is-line:hover {
+      border-color: var(--workspace-purple-text);
+    }
+    .is-line .resource-remove.b_btn:not(:disabled):hover {
+      color: var(--danger-color);
+    }
   }
   .reader-heading {
     display: flex;
@@ -473,6 +474,14 @@
     .resource-card.b_btn {
       padding: 12px;
       gap: 8px;
+    }
+    .is-line .resource-card.b_btn {
+      padding: 0 var(--ui-space-12, 12px) 0 var(--ui-space-8, 8px);
+    }
+    .is-line .resource-remove.b_btn {
+      width: var(--ui-control-44, 44px);
+      height: var(--ui-control-44, 44px);
+      margin: 0;
     }
     .resource-read {
       display: none;

@@ -41,6 +41,7 @@
         }}</span
       >
       <b v-if="manor.water > 0">{{ t('growth.questManorCollect', { n: manor.water }) }}</b>
+      <span v-else class="today-next__manor-link">{{ t(manor.fresh ? 'growth.questManorVisit' : 'growth.questManorTasks') }}</span>
       <SvgIcon :src="icon.arrow_right" size="12" />
     </BButton>
   </div>
@@ -147,6 +148,11 @@
   }
   .today-next__manor.b_btn:hover {
     color: var(--text-color);
+  }
+  .today-next__manor-link,
+  .today-next__manor b {
+    white-space: nowrap;
+    color: var(--workspace-purple-text);
   }
   .today-next__manor b {
     color: var(--success-color);

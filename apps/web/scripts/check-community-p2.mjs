@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { openEditor, setEditorMode, submitEditor } from './lib/communityEditor.mjs';
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -45,19 +46,17 @@ try {
     b = await page('b'),
     root = await page('root');
   const title = '双账号讨论 ' + Date.now();
-  await a.getByRole('button', { name: '发布内容', exact: true }).click();
+  await openEditor(a);
   await a.locator('#feed-title').fill(title);
-  await a.getByRole('tab', { name: 'Markdown', exact: true }).click();
+  await setEditorMode(a, 'Markdown');
   await a.locator('.writing-body .cm-content').fill('想请大家分享整理资料的方法。');
-  await a.getByRole('button', { name: '发布', exact: true }).click();
-  await a.getByRole('button', { name: '提交审核', exact: true }).click();
-  await a.waitForTimeout(800);
+  await submitEditor(a);
   await go(a, '/community/manage');
   await a.waitForSelector('.feed-status');
-  assert.match(await a.locator('body').innerText(), /待审核/);
+  assert.match(await a.locator('body').innerText(), /审核中/);
   await go(root, '/community/moderation');
   await root
-    .locator('.feed-post')
+    .locator('.managed-post')
     .filter({ hasText: title })
     .getByRole('button', { name: '批准', exact: true })
     .click();
@@ -66,8 +65,8 @@ try {
   await root.getByRole('dialog').waitFor({ state: 'hidden' });
   await go(b, '/community/chat');
   await b.getByRole('button', { name: '广场', exact: true }).click();
-  await b.getByRole('textbox', { name: '搜索标题和正文', exact: true }).fill(title);
-  await b.getByRole('button', { name: '搜索', exact: true }).click();
+  await b.getByRole('textbox', { name: '搜索帖子', exact: true }).fill(title);
+  await b.getByRole('textbox', { name: '搜索帖子', exact: true }).press('Enter');
   await b.getByRole('link', { name: title, exact: true }).click();
   await b.locator('.discussion-open-comments').click();
   await b.locator('.comment-composer textarea').fill('可以先按项目分组，再每周整理。');

@@ -1,5 +1,17 @@
 <template>
   <div v-if="ranks.length" class="rank-ladder">
+    <template v-if="preview && growth && current">
+      <GrowthLevelBanner :growth="growth"/>
+      <div class="level-assets">
+        <div><img src="@/assets/growth/storage.svg" alt=""/><span>{{ t('growth.space') }}<b>{{ fmtMb(current.spaceMb) }}</b></span></div>
+        <div><img src="@/assets/growth/power.svg" alt=""/><span>{{ t(permanentOnly?'growth.guide.gift':'growth.overview.aiDailyColumn') }}<b>{{ permanentOnly ? '+'+fmtToken(current.aiLevelGift?.tokens||0) : fmtToken(current.aiTokenDaily) }}</b></span></div>
+        <div><img src="@/assets/growth/parcel.svg" alt=""/><span>{{ t('growth.guide.daily') }}<b>{{ t('growth.timesVal',{n:current.freeDraws || 0}) }}</b></span></div>
+      </div>
+      <div v-if="next" class="level-next">
+        {{ t('growth.guide.upgrade',{lv:next.level,size:fmtMb(next.spaceMb-current.spaceMb)}) }}
+        <span v-if="permanentOnly && growth.aiNextLevelGift?.level === next.level"> · {{ t('growth.guide.giftUpgrade',{n:fmtToken(growth.aiNextLevelGift.tokens)}) }}</span>
+      </div>
+    </template>
     <p class="rl-hint">{{ t(permanentOnly ? 'aiQuotaOneTime.ladderHint' : 'growth.rankLadderHint') }}</p>
     <div class="rl-table" role="table" :aria-label="t('growth.rankLadder')">
       <div class="rl-row rl-row--head" role="row">
@@ -12,7 +24,7 @@
         <span class="rl-num" role="columnheader">{{ t('growth.trashRetain') }}</span>
         <span class="rl-num" role="columnheader">{{ t('growth.dailySurprise') }}</span>
       </div>
-      <div ref="listEl" class="rl-list" role="rowgroup">
+      <div class="rl-list" role="rowgroup">
         <div
           v-for="r in ranks"
           :key="r.level"
@@ -54,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onMounted, ref, watch } from 'vue';
+  import { computed, onMounted } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useGrowth } from '@/composables/useGrowth.ts';
   import { tierOf, TIER_GRADIENTS } from '@/config/growthTier';
@@ -62,9 +74,11 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
 
+  import GrowthLevelBanner from './overview/GrowthLevelBanner.vue';
+
+  defineProps<{ preview?: boolean }>();
   const { t, locale } = useI18n();
   const { growth, ranks, load, loadRanks } = useGrowth();
-  const listEl = ref<HTMLElement | null>(null);
 
   onMounted(async () => {
     await Promise.all([load(), loadRanks()]);
@@ -74,6 +88,8 @@
     () => growth.value?.billingMode === 'permanent_only' || ranks.value[0]?.billingMode === 'permanent_only',
   );
   const curLevel = computed(() => growth.value?.level || 1);
+  const current=computed(()=>ranks.value.find(r=>r.level===curLevel.value));
+  const next=computed(()=>ranks.value.find(r=>r.level===curLevel.value+1));
   const maxLevel = computed(() => ranks.value.length || 15);
 
   function fmtMb(mb: number) {
@@ -83,38 +99,23 @@
   function fmtToken(value: number) {
     return new Intl.NumberFormat(locale.value, { notation: 'compact' }).format(Number(value || 0));
   }
-
-  // 当前段位仅在段位小列表内滚动到可见。scrollIntoView 会继续滚动外层 growth-page，
-  // 导致刷新「我的成长」后页面被意外带离顶部。
-  function scrollCurrentRankIntoList() {
-    const list = listEl.value;
-    const current = list?.querySelector<HTMLElement>('.rl-row.cur');
-    if (!list || !current) return;
-    const listRect = list.getBoundingClientRect();
-    const currentRect = current.getBoundingClientRect();
-    if (currentRect.top < listRect.top) {
-      list.scrollTop += currentRect.top - listRect.top;
-    } else if (currentRect.bottom > listRect.bottom) {
-      list.scrollTop += currentRect.bottom - listRect.bottom;
-    }
-  }
-
-  // 当前段位滚动到可见(高段位用户列表靠下)
-  watch(
-    [ranks, curLevel],
-    async () => {
-      await nextTick();
-      scrollCurrentRankIntoList();
-    },
-    { flush: 'post' },
-  );
 </script>
 
 <style scoped lang="less">
+  /* 顶部留白随内容滚走，让吸顶表头紧贴弹窗标题栏。 */
+  :global(.modal-content.growth-rank-content) {
+    padding-top: 0;
+  }
   .rank-ladder {
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-10, 10px);
+    padding-top: var(--ui-space-16, 16px);
+  }
+  @media (max-width: 767px) {
+    .rank-ladder {
+      padding-top: var(--ui-space-12, 12px);
+    }
   }
   .rl-hint {
     margin: 0;
@@ -122,8 +123,9 @@
     font-size: var(--ui-font-12, 12px);
     line-height: 1.5;
   }
+  /* 横向溢出和纵向滚动都交给弹窗正文，表头和等级行始终共用同一列宽。 */
   .rl-table {
-    min-width: 0;
+    min-width: min-content;
   }
   /* 表头与每行共用同一组固定列宽，数字列右对齐并使用等宽数字，保证上下对齐。 */
   .rl-row {
@@ -140,6 +142,10 @@
     font-size: var(--ui-font-13, 13px);
   }
   .rl-row--head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--background-color);
     padding-bottom: var(--ui-space-8, 8px);
     border-bottom-color: var(--surface-divider-color);
     border-radius: 0;
@@ -151,9 +157,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-2, 2px);
-    max-height: min(var(--ui-layout-460, 460px), 60vh);
     margin-top: var(--ui-space-4, 4px);
-    overflow-y: auto;
   }
   .rl-row.done {
     color: var(--desc-color);
@@ -213,10 +217,6 @@
     font-weight: 400;
   }
   @media (max-width: 640px) {
-    /* 窄屏保持各列对齐，表格整体可横向滚动，不把段位名称挤成一列。 */
-    .rl-table {
-      overflow-x: auto;
-    }
     .rl-row {
       grid-template-columns:
         minmax(var(--ui-layout-120, 120px), 1fr) var(--ui-layout-64, 64px) var(--ui-layout-64, 64px)
@@ -224,11 +224,16 @@
       gap: var(--ui-space-8, 8px);
       padding: var(--ui-space-7, 7px) var(--ui-space-6, 6px);
       font-size: var(--ui-font-12, 12px);
-      width: max-content;
-      min-width: 100%;
     }
     .rl-row--head {
       font-size: var(--ui-font-11, 11px);
     }
   }
+
+  .level-assets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-10, 10px);
+    >div {display:flex;align-items:center;gap:var(--ui-space-10, 10px);padding:var(--ui-space-12, 12px);border-radius:12px;border:1px solid var(--card-border-color);font-size:var(--ui-font-12, 12px);color:var(--desc-color)}
+    img {width:var(--ui-layout-36, 36px)} b{display:block;color:var(--text-color);font-size:var(--ui-font-16, 16px)}
+  }
+  .level-next {border-radius:10px;padding:var(--ui-space-12, 12px);background:color-mix(in srgb,var(--primary-color) 9%,transparent);color:var(--workspace-purple-text)}
+
 </style>

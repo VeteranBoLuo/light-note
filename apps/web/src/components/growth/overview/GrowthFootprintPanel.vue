@@ -6,7 +6,7 @@
       <header class="footprint-recent__head">
         <h3>{{ t('growth.overview.recentTitle') }}</h3>
         <BButton
-          v-if="entries.length > collapsedLimit"
+          v-if="stacked && entries.length > collapsedLimit"
           type="text"
           size="small"
           class="footprint-recent__toggle"
@@ -15,6 +15,7 @@
         >
           {{ expanded ? t('common.collapse') : t('growth.overview.recentExpand', { n: entries.length }) }}
         </BButton>
+        <BButton v-if="!stacked" type="text" size="small" trailing-chevron @click="timelineOpen=true">{{ t('growth.guide.timeline') }}</BButton>
       </header>
       <p v-if="!entries.length" class="footprint-recent__empty">{{ t('growth.footprintEmpty') }}</p>
       <ol v-else class="footprint-recent__list">
@@ -30,21 +31,27 @@
         </li>
       </ol>
     </aside>
+    <BModal v-if="!stacked" v-model:visible="timelineOpen" :title="t('growth.guide.timeline')" width="720px" :show-footer="false">
+      <GrowthTimeline v-if="timelineOpen" :items="timeline" :week-exp="weekExp" :daily-exp="dailyExp"/>
+    </BModal>
   </section>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import GrowthTimeline from '../GrowthTimeline.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import ActivityHeatmap from '@/components/growth/ActivityHeatmap.vue';
   import GrowthTaskIcon from '@/components/growth/GrowthTaskIcon.vue';
   import { aggregateTimeline, type FootprintEntry } from '@/utils/growthOverview';
   import type { TimelineItem } from '@/composables/useGrowth.ts';
 
-  const props = withDefaults(defineProps<{ timeline: TimelineItem[]; stacked?: boolean }>(), { stacked: false });
+  const props = withDefaults(defineProps<{ timeline: TimelineItem[]; weekExp?:number;dailyExp?:number; stacked?: boolean }>(), { stacked: false });
   const { t, te, locale } = useI18n();
   const heatmapRef = ref<{ reload: () => void | Promise<void> } | null>(null);
+  const timelineOpen=ref(false);
   const expanded = ref(false);
 
   const entries = computed(() => aggregateTimeline(props.timeline));

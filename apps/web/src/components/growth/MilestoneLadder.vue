@@ -1,5 +1,5 @@
 <template>
-  <div class="ml">
+  <div class="ml" :class="{ compact }">
     <header class="ml-head">
       <h2>{{ t('growth.milestoneLadderTitle') }}</h2>
       <span class="ml-current-label">{{ t('growth.milestoneCurrent') }}</span>
@@ -24,7 +24,7 @@
         <AchievementEmblem
           :achievement-key="`streak_${m.days}`"
           group="checkin"
-          :size="dimension(72, 'layout')"
+          :size="dimension(compact ? 38 : 72, 'layout')"
           :animated="animated && m.reached"
           :locked="!m.reached && next?.days !== m.days"
         />
@@ -32,14 +32,16 @@
           ><SvgIcon v-if="m.reached" :src="icon.filterPanel.check" size="12"
         /></span>
         <strong class="ml-day">{{ t('growth.milestoneDayN', { n: m.days }) }}</strong>
-        <span class="ml-state">{{
-          m.reached
-            ? t('growth.milestoneReached')
-            : next?.days === m.days
-              ? t('growth.milestoneNextStop')
-              : t('growth.milestoneRemaining', { n: Math.max(0, m.days - streak) })
+        <span v-if="!compact || expanded" class="ml-state">{{
+          compact && m.granted
+            ? t('growth.guide.granted')
+            : m.reached
+              ? t('growth.milestoneReached')
+              : next?.days === m.days
+                ? t('growth.milestoneNextStop')
+                : t('growth.milestoneRemaining', { n: Math.max(0, m.days - streak) })
         }}</span>
-        <div class="ml-rewards">
+        <div v-if="!compact || expanded" class="ml-rewards">
           <span><SvgIcon :src="icon.growth.coin" size="12" />{{ m.points }}</span>
           <span v-if="m.storageMb"><SvgIcon :src="icon.growth.storage" size="12" />{{ fmtMb(m.storageMb) }}</span>
           <span v-if="m.cards"
@@ -48,7 +50,13 @@
         </div>
       </div>
     </div>
-    <div class="ml-hint" :title="t('growth.milestoneLadderHint')">
+    <footer v-if="compact" class="ml-summary">
+      <span>{{ next ? formatMilestoneReward(next, t) : t('growth.overview.milestoneAllDone') }}</span>
+      <BButton type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">{{
+        t(expanded ? 'growth.guide.hideRewards' : 'growth.guide.allRewards')
+      }}</BButton>
+    </footer>
+    <div v-if="!compact || expanded" class="ml-hint" :title="t('growth.milestoneLadderHint')">
       <p>{{ t('growth.milestoneRuleShort') }}</p
       ><p>{{ t('growth.milestoneRuleState') }}</p>
     </div>
@@ -56,7 +64,9 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import { formatMilestoneReward, pickNextStreakMilestone } from '@/utils/growthOverview';
   import { useI18n } from 'vue-i18n';
   import { useUiDensity } from '@/composables/useUiDensity';
   import type { StreakMilestone } from '@/composables/useGrowth';
@@ -66,12 +76,13 @@
   const { t } = useI18n();
   const { dimension } = useUiDensity();
   const props = withDefaults(
-    defineProps<{ milestones: StreakMilestone[]; currentStreak?: number; animated?: boolean }>(),
+    defineProps<{ compact?: boolean; milestones: StreakMilestone[]; currentStreak?: number; animated?: boolean }>(),
     { animated: true },
   );
   const streak = computed(() => Math.max(0, Number(props.currentStreak) || 0));
   const ordered = computed(() => [...props.milestones].sort((a, b) => a.days - b.days));
-  const next = computed(() => ordered.value.find((m) => m.days > streak.value));
+  const expanded = ref(false);
+  const next = computed(() => pickNextStreakMilestone(ordered.value, streak.value));
   // Stations are equally spaced, so interpolate inside the current interval, not against 365.
   const railProgress = computed(() => {
     const stops = ordered.value;
@@ -236,6 +247,54 @@
   @media (prefers-reduced-motion: reduce) {
     .ml-line span {
       transition: none;
+    }
+  }
+  .ml.compact {
+    gap: var(--ui-space-8, 8px);
+    height: auto;
+    .ml-head,
+    .ml-summary {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    }
+    .ml-head h2 {
+      margin: 0 auto 0 0;
+      font-size: var(--ui-font-16, 16px);
+    }
+    .ml-current {
+      gap: var(--ui-space-3, 3px);
+      strong {
+        font-size: var(--ui-font-18, 18px);
+      }
+      span {
+        font-size: var(--ui-font-13, 13px);
+      }
+    }
+    .ml-next {
+      margin: 0;
+      font-size: var(--ui-font-12, 12px);
+    }
+    .ml-node {
+      gap: var(--ui-space-3, 3px);
+    }
+    .ml-line {
+      top: calc(var(--ui-layout-38, 38px) + var(--ui-space-3, 3px) + var(--ui-layout-14, 14px) / 2 - var(--ui-space-2, 2px) / 2);
+      height: var(--ui-space-2, 2px);
+    }
+    .ml-stop {
+      width: var(--ui-layout-14, 14px);
+      height: var(--ui-layout-14, 14px);
+      border-width: 2px;
+    }
+    .next .ml-day {
+      color: var(--workspace-purple-text, var(--primary-color));
+    }
+    .ml-summary {
+      justify-content: space-between;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--warning-color);
     }
   }
 </style>

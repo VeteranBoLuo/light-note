@@ -276,7 +276,11 @@ try {
       assert(titleSize.height <= titleSize.lineHeight * 2 + 1, 'List titles use at most two lines');
       assert(titleSize.fullHeight > titleSize.height, 'Long title fixture must exercise truncation');
       assert.equal(
-        (await title.locator('..').textContent()).trim(),
+        await title.locator('..').evaluate((node) => {
+          const content = node.cloneNode(true);
+          content.querySelector('.todo-item__priority')?.remove();
+          return content.textContent.trim();
+        }),
         items[0].title,
         'Time status belongs in the time column',
       );
@@ -319,7 +323,7 @@ try {
       );
       if (theme === 'day' && density === 'medium' && lang === 'zh-CN')
         await page.screenshot({ path: `${output}/detail-${width}.png`, animations: 'disabled' });
-      await page.locator('.b-drawer-close:visible').first().click();
+      await page.locator(width < 768 ? '.b-drawer-page-header .mobile-page-header__back:visible' : '.b-drawer-close:visible').first().click();
       await detailTitle.waitFor({ state: 'hidden' });
 
       // Re-enter on the same page after clearing the scope; old search must not hide the counted task.

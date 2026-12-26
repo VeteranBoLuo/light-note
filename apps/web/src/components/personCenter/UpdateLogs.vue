@@ -1,212 +1,164 @@
 <template>
-  <CommonContainer :title="t('changelog.title')" @back-click="goBack">
-    <template #actions>
+  <main class="update-logs logs-container" :class="{ 'is-mobile': isMobile, 'is-tablet': isTablet }">
+    <MobilePageHeader v-if="isMobile" :title="mobileTitle" @back="goBack">
+      <template v-if="!reading">
+        <BButton
+          type="ghost"
+          icon-only
+          class="update-logs__icon update-logs__heart"
+          :aria-label="t('entitlementStore.sponsor.title')"
+          v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
+          @click="openDonation"
+        >
+          <SvgIcon :src="icon.support.heart" size="18" aria-hidden="true" />
+        </BButton>
+        <BButton
+          v-if="isRoot"
+          type="ghost"
+          icon-only
+          class="update-logs__icon"
+          :aria-label="t('changelog.newLog')"
+          v-click-log="{ module: '更新日志', operation: '新建更新日志' }"
+          @click="editLog()"
+        >
+          <SvgIcon :src="icon.common.plus" size="20" aria-hidden="true" />
+        </BButton>
+      </template>
+    </MobilePageHeader>
+    <header v-else class="update-logs__header">
+      <h1 class="intro-title">{{ t('changelog.pageTitle') }}</h1>
       <BButton
-        type="ghost"
-        icon-only
-        class="mobile-changelog-nav__support"
-        :aria-label="t('entitlementStore.sponsor.title')"
+        v-if="isTablet && published.length"
+        type="secondary"
+        class="update-logs__all"
+        :leading-icon="icon.filterPanel.list"
+        @click="directoryOpen = true"
+      >
+        {{ t('changelog.allVersions') }}
+      </BButton>
+      <span class="update-logs__spacer"></span>
+      <BButton
+        type="text"
+        tone="muted"
+        class="update-logs__support update-logs__heart"
+        :leading-icon="icon.support.heart"
         v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
         @click="openDonation"
       >
-        <SvgIcon :src="icon.support.heart" size="17" aria-hidden="true" />
+        {{ t('entitlementStore.sponsor.title') }}
       </BButton>
       <BButton
-        v-if="user.role === 'root'"
-        type="ghost"
-        icon-only
-        :aria-label="t('changelog.newLog')"
-        :title="t('changelog.newLog')"
-        :loading="creating"
-        @click="createLog"
-      >
-        <SvgIcon :src="icon.common.plus" size="20" aria-hidden="true" />
-      </BButton>
-    </template>
-    <div v-if="user.role === 'root' && !bookmark.isMobile" class="page-actions">
-      <BButton
+        v-if="isRoot"
         type="primary"
-        size="small"
-        :loading="creating"
         v-click-log="{ module: '更新日志', operation: '新建更新日志' }"
-        @click="createLog"
+        @click="editLog()"
       >
         {{ t('changelog.newLog') }}
       </BButton>
+    </header>
+
+    <div v-if="!published.length && !groups.drafts.length" class="update-logs__state">
+      <BLoading v-if="loading" delayed :loading="true" inline :title="t('common.loading')" />
+      <div v-else-if="failed" role="alert">
+        <p>{{ t('changelog.errorInfo') }}</p>
+        <BButton type="secondary" @click="load">{{ t('common.retry') }}</BButton>
+      </div>
+      <p v-else>{{ t('changelog.empty') }}</p>
     </div>
 
-    <div class="logs-container">
-      <header v-if="!bookmark.isMobile" class="logs-intro">
-        <div class="logs-intro__heading">
-          <h1 class="intro-title">{{ t('changelog.pageTitle') }}</h1>
-          <BButton
-            class="logs-intro__support"
-            size="small"
-            v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
-            @click="openDonation"
-          >
-            <SvgIcon :src="icon.support.heart" size="16" aria-hidden="true" />
-            <span>{{ t('entitlementStore.sponsor.title') }}</span>
-          </BButton>
+    <template v-else>
+      <aside v-if="!isTablet" v-show="!isMobile || !reading" class="update-logs__side">
+        <UpdateLogDirectory ref="directoryRef" v-model:keyword="keyword" v-bind="directoryProps" @open="open" @edit="editLog" />
+      </aside>
+      <BDrawer
+        v-else
+        :open="directoryOpen"
+        placement="left"
+        width="min(400px, 88vw)"
+        body-padding="var(--ui-space-12, 12px) 0 0 var(--ui-space-10, 10px)"
+        :title="t('changelog.allVersions')"
+        @close="directoryOpen = false"
+      >
+        <UpdateLogDirectory v-model:keyword="keyword" v-bind="directoryProps" @open="open" @edit="editLog" />
+      </BDrawer>
+
+      <div
+        v-if="reading"
+        ref="mainRef"
+        v-auto-scrollbar
+        class="update-logs__main"
+        @scroll.passive="handleScroll"
+      >
+        <div v-if="failed" class="update-logs__notice" role="alert">
+          {{ t('changelog.errorInfo') }}
+          <BButton type="text" @click="load">{{ t('common.retry') }}</BButton>
         </div>
-        <p class="intro-desc">{{ t('changelog.pageDesc') }}</p>
-      </header>
-
-      <div v-if="loadFailed" class="logs-state" role="alert">
-        {{ t('changelog.errorInfo') }}
-        <BButton size="small" @click="getLogs">{{ t('common.retry') }}</BButton>
+        <UpdateLogArchive
+          v-if="archiveOpen"
+          class="update-logs__content"
+          :items="groups.archive"
+          :keyword="highlight"
+          :editable="isRoot"
+          @edit="editLog"
+        />
+        <UpdateLogArticle
+          v-else-if="rendered"
+          :key="rendered.item.id"
+          class="update-logs__content"
+          :log="rendered"
+          :latest="rendered.item.id === groups.entries[0]?.id"
+        >
+          <template #actions>
+            <BButton
+              type="ghost"
+              icon-only
+              class="update-logs__icon"
+              :aria-label="t('changelog.copyLink')"
+              :title="t('changelog.copyLink')"
+              @click="copyLink(rendered.item)"
+            >
+              <SvgIcon :src="icon.noteDetail.toolbar.link" size="16" aria-hidden="true" />
+            </BButton>
+            <BButton
+              v-if="isRoot"
+              :type="isMobile ? 'ghost' : 'text'"
+              tone="muted"
+              :icon-only="isMobile"
+              :leading-icon="isMobile ? undefined : icon.card_edit"
+              :class="isMobile ? 'update-logs__icon' : 'update-logs__edit'"
+              :aria-label="t('changelog.editLog')"
+              v-click-log="{ module: '更新日志', operation: '编辑更新日志' }"
+              @click="editLog(rendered.item.id)"
+            >
+              <SvgIcon v-if="isMobile" :src="icon.card_edit" size="16" aria-hidden="true" />
+              <template v-else>{{ t('common.edit') }}</template>
+            </BButton>
+          </template>
+          <template #footer>
+            <nav v-if="newer || older" class="update-logs__siblings">
+              <a v-if="newer" :href="hrefFor(newer.key)" @click="follow($event, newer.key)">
+                <SvgIcon :src="icon.arrow_left" size="16" aria-hidden="true" />
+                <span
+                  ><small>{{ t('changelog.newer') }}</small
+                  >{{ newer.label }}</span
+                >
+              </a>
+              <a v-if="older" class="is-older" :href="hrefFor(older.key)" @click="follow($event, older.key)">
+                <span
+                  ><small>{{ t('changelog.older') }}</small
+                  >{{ older.label }}</span
+                >
+                <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+              </a>
+            </nav>
+          </template>
+        </UpdateLogArticle>
+        <div v-else class="update-logs__state">
+          <BLoading v-if="loading || current" delayed :loading="true" inline :title="t('common.loading')" />
+          <p v-else>{{ t('changelog.empty') }}</p>
+        </div>
       </div>
-      <div v-if="loading && !logs.length" class="logs-state">
-        <BLoading delayed :loading="true" inline :title="t('common.loading')" />
-      </div>
-      <div v-else-if="!logs.length && !loadFailed" class="logs-state">{{ t('changelog.empty') }}</div>
-
-      <div v-else-if="logs.length && bookmark.isMobile" class="mobile-changelog">
-        <section v-if="latestPublishedLog" class="mobile-changelog__latest">
-          <h2>{{ t('changelog.latestVersion') }}</h2>
-          <article v-if="latestPublishedLog" class="mobile-latest-card">
-            <div class="mobile-latest-card__meta">
-              <BChip v-if="latestPublishedLog.productVersion" tone="neutral" class="log-version" max-width="100%">
-                v{{ latestPublishedLog.productVersion }}
-              </BChip>
-              <time :datetime="latestPublishedLog.publishDate">{{ latestPublishedLog.publishDate }}</time>
-              <BChip tone="pin" class="latest-badge">{{ t('changelog.latest') }}</BChip>
-            </div>
-            <h3>{{ latestPublishedLog.title }}</h3>
-            <div v-if="latestPublishedLog.tags.length" class="log-tags">
-              <span v-for="tag in latestPublishedLog.tags" :key="tag">{{ tag }}</span>
-            </div>
-            <p v-if="latestPublishedLog.summary" class="log-summary">{{ latestPublishedLog.summary }}</p>
-            <div
-              v-if="isExpanded(latestPublishedLog.id) && renderedContent[latestPublishedLog.id]"
-              class="log-markdown markdown-body"
-              v-html="renderedContent[latestPublishedLog.id]"
-              v-mermaid
-            ></div>
-            <ol v-else-if="!isExpanded(latestPublishedLog.id) && latestPublishedLog.headings.length" class="log-highlights">
-              <li v-for="(heading, index) in latestPublishedLog.headings" :key="index">{{ heading }}</li>
-            </ol>
-            <ol v-else-if="isExpanded(latestPublishedLog.id) && latestPublishedLog.highlights.length" class="log-highlights">
-              <li v-for="(highlight, index) in latestPublishedLog.highlights" :key="index">{{ highlight }}</li>
-            </ol>
-            <div class="mobile-latest-card__actions">
-              <BButton v-if="canToggle(latestPublishedLog)" class="expand-button" @click="toggleExpanded(latestPublishedLog.id)">
-                {{ isExpanded(latestPublishedLog.id) ? t('changelog.collapse') : t('changelog.expand') }}
-              </BButton>
-              <BButton v-if="user.role === 'root'" @click="editLog(latestPublishedLog.id)">{{ t('common.edit') }}</BButton>
-            </div>
-          </article>
-        </section>
-
-        <section v-if="historyLogs.length" class="mobile-changelog__history">
-          <h2>{{ t(hasDraftEntries ? 'changelog.otherUpdates' : 'changelog.history') }}</h2>
-          <MobileListSurface>
-            <template v-for="item in historyLogs" :key="item.id">
-              <MobileListRow interactive @click="toggleExpanded(item.id)">
-                <template #title>
-                  <span class="mobile-history-title">
-                    <span class="log-meta-row">
-                      <BChip v-if="item.productVersion" tone="neutral" class="log-version" max-width="100%">
-                        v{{ item.productVersion }}
-                      </BChip>
-                      <time class="mobile-history-date" :datetime="item.publishDate">{{ item.publishDate }}</time>
-                      <BChip v-if="item.status === 'draft'" tone="neutral" class="draft-badge">
-                        {{ t('changelog.status.draft') }}
-                      </BChip>
-                    </span>
-                    <span class="mobile-history-name">{{ item.title }}</span>
-                  </span>
-                </template>
-                <template #subtitle>{{ item.summary || item.tags.join(' · ') }}</template>
-                <template v-if="!isExpanded(item.id) && item.headings.length" #meta>
-                  <span v-for="(heading, index) in item.headings" :key="index" class="mobile-history-heading">
-                    {{ index + 1 }}. {{ heading }}
-                  </span>
-                </template>
-                <template #trailing><SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" /></template>
-              </MobileListRow>
-              <div v-if="isExpanded(item.id)" class="mobile-history-detail">
-                <div
-                  v-if="renderedContent[item.id]"
-                  class="log-markdown markdown-body"
-                  v-html="renderedContent[item.id]"
-                  v-mermaid
-                ></div>
-                <ol v-else-if="item.highlights.length" class="log-highlights">
-                  <li v-for="(highlight, index) in item.highlights" :key="index">{{ highlight }}</li>
-                </ol>
-                <BButton v-if="user.role === 'root'" size="small" @click="editLog(item.id)">{{
-                  t('common.edit')
-                }}</BButton>
-              </div>
-            </template>
-          </MobileListSurface>
-        </section>
-      </div>
-
-      <div v-else-if="logs.length" class="timeline" role="list">
-        <article v-for="item in logs" :key="item.id" class="timeline-item" role="listitem">
-          <div class="timeline-marker" aria-hidden="true">
-            <span></span>
-          </div>
-
-          <section class="log-card" :class="{ 'is-latest': item.id === latestPublishedId }">
-            <div class="log-card-head">
-              <div class="log-heading">
-                <div class="log-meta-row">
-                  <BChip v-if="item.productVersion" tone="neutral" class="log-version" max-width="100%">
-                    v{{ item.productVersion }}
-                  </BChip>
-                  <time :datetime="item.publishDate">{{ item.publishDate }}</time>
-                  <BChip v-if="item.id === latestPublishedId" tone="pin" class="latest-badge">
-                    {{ t('changelog.latest') }}
-                  </BChip>
-                  <BChip v-if="item.status === 'draft'" tone="neutral" class="draft-badge">
-                    {{ t('changelog.status.draft') }}
-                  </BChip>
-                </div>
-                <div class="log-title-row"><h2>{{ item.title }}</h2></div>
-              </div>
-
-              <BButton
-                v-if="user.role === 'root'"
-                size="small"
-                v-click-log="{ module: '更新日志', operation: '编辑更新日志' }"
-                @click="editLog(item.id)"
-              >
-                {{ t('common.edit') }}
-              </BButton>
-            </div>
-
-            <div v-if="item.tags.length" class="log-tags" :aria-label="t('changelog.fields.tags')">
-              <span v-for="tag in item.tags" :key="tag">{{ tag }}</span>
-            </div>
-
-            <p v-if="item.summary" class="log-summary">{{ item.summary }}</p>
-
-            <ol v-if="visibleHighlights(item).length" class="log-highlights">
-              <li v-for="(highlight, highlightIndex) in visibleHighlights(item)" :key="highlightIndex">
-                {{ highlight }}
-              </li>
-            </ol>
-
-            <div
-              v-if="isExpanded(item.id) && renderedContent[item.id]"
-              class="log-markdown markdown-body"
-              :class="{ 'has-meta-divider': item.tags.length > 0 || Boolean(item.summary) }"
-              v-html="renderedContent[item.id]"
-              v-mermaid
-            ></div>
-
-            <div v-if="canToggle(item)" class="log-card-footer">
-              <BButton class="expand-button" size="small" @click="toggleExpanded(item.id)">
-                {{ isExpanded(item.id) ? t('changelog.collapse') : t('changelog.expand') }}
-              </BButton>
-            </div>
-          </section>
-        </article>
-      </div>
-    </div>
+    </template>
 
     <SupportDonationModal
       v-model:visible="donationVisible"
@@ -221,44 +173,217 @@
       :alipay-desktop="alipayDesktop"
       @view-orders="openPurchaseHistory"
     />
-    <UpdateLogEditor
-      v-if="editorVisible"
-      v-model:visible="editorVisible"
-      :log-id="editingId"
-      :discard-on-close="discardNewDraft"
-      @saved="handleEditorSaved"
-      @deleted="handleEditorDeleted"
-    />
-  </CommonContainer>
+  </main>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, onDeactivated, onMounted, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
-  import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
+  import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import UpdateLogEditor from '@/components/personCenter/UpdateLogEditor.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import { bookmarkStore, useUserStore } from '@/store';
-  import { updateLogHeadings } from '@/utils/updateLogSummary';
-  import { noteContentToHtml } from '@/utils/common';
-  import { returnToPreviousPage } from '@/utils/pageReturn';
-  import { createUpdateLogDraft, listManagedUpdateLogs, listUpdateLogs, type UpdateLogItem } from '@/api/updateLogApi';
-  import { getSupportCatalog } from '@/api/supportApi';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
   import SupportDonationModal from '@/view/entitlementStore/SupportDonationModal.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import icon from '@/config/icon';
-  import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
-  import MobileListRow from '@/components/mobile/MobileListRow.vue';
+  import { bookmarkStore, useUserStore } from '@/store';
+  import { getSupportCatalog } from '@/api/supportApi';
+  import type { UpdateLogItem } from '@/api/updateLogApi';
+  import { copyTextToClipboard } from '@/utils/clipboard';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { restoreScrollTop } from '@/utils/scrollContainer';
+  import { scrollIntoContainer } from '@/utils/scrolling';
+  import {
+    findUpdateLog,
+    formatUpdateLogDate,
+    keepMixedWords,
+    UPDATE_LOG_ARCHIVE_KEY,
+    updateLogKey,
+    updateLogTitle,
+  } from '@/utils/updateLogReading';
+  import UpdateLogArchive from './updateLogs/UpdateLogArchive.vue';
+  import UpdateLogArticle from './updateLogs/UpdateLogArticle.vue';
+  import UpdateLogDirectory from './updateLogs/UpdateLogDirectory.vue';
+  import { useRenderedUpdateLog, useUpdateLogs } from './updateLogs/useUpdateLogs';
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const route = useRoute();
   const router = useRouter();
   const user = useUserStore();
   const bookmark = bookmarkStore();
+  const { isRoot, groups, loading, loaded, failed, load } = useUpdateLogs();
+
+  const isMobile = computed(() => bookmark.isMobile);
+  const isTablet = computed(() => bookmark.isTablet);
+  const published = computed(() => [...groups.value.entries, ...groups.value.archive]);
+
+  const routeKey = computed(() => (typeof route.query.v === 'string' ? route.query.v : ''));
+  const target = computed(() =>
+    routeKey.value === UPDATE_LOG_ARCHIVE_KEY ? undefined : findUpdateLog(routeKey.value, published.value),
+  );
+  const archiveOpen = computed(() => {
+    const { archive } = groups.value;
+    if (!archive.length) return false;
+    return routeKey.value === UPDATE_LOG_ARCHIVE_KEY || Boolean(target.value && archive.includes(target.value));
+  });
+  const current = computed(() => (archiveOpen.value ? undefined : target.value || groups.value.entries[0]));
+  // 手机上目录和正文是两层；桌面与平板始终显示正文。
+  const reading = computed(() => !isMobile.value || Boolean(routeKey.value));
+
+  const keyword = ref('');
+  // 点开搜索结果时才标出命中，输入过程中正文保持不动；清空搜索后撤掉。
+  const highlight = ref('');
+  watch(keyword, (value) => {
+    if (!value.trim()) highlight.value = '';
+  });
+  const rendered = useRenderedUpdateLog(
+    () => (reading.value ? current.value : undefined),
+    () => highlight.value,
+  );
+
+  const directoryProps = computed(() => ({
+    groups: groups.value,
+    mobile: isMobile.value,
+    currentId: isMobile.value ? undefined : (target.value || current.value)?.id,
+    archiveSelected: !isMobile.value && archiveOpen.value,
+  }));
+
+  const hrefFor = (key: string) => router.resolve({ name: 'updateLogs', query: { v: key } }).href;
+  /** 手机从列表进入某一版要能用系统返回退回；其余只是换一版看，不堆积历史。 */
+  function show(key: string) {
+    const method = isMobile.value && !reading.value ? 'push' : 'replace';
+    return router[method]({ name: 'updateLogs', query: key ? { v: key } : {} });
+  }
+  async function open(key: string) {
+    const term = keyword.value.trim();
+    const alreadyOpen =
+      term === highlight.value && (key === routeKey.value || (current.value && key === updateLogKey(current.value, published.value)));
+    directoryOpen.value = false;
+    highlight.value = term;
+    await show(key);
+    // 再点一次正在看的这条，回到命中处或开头。
+    if (alreadyOpen) await positionContent();
+  }
+  function follow(event: MouseEvent, key: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
+    event.preventDefault();
+    highlight.value = '';
+    void show(key);
+  }
+  watch([target, loading], () => {
+    // 网址里的版本不存在时回到默认内容，同时去掉无效参数。
+    if (!loaded.value || loading.value || failed.value || !routeKey.value || target.value) return;
+    if (routeKey.value !== UPDATE_LOG_ARCHIVE_KEY || !groups.value.archive.length) {
+      void router.replace({ name: 'updateLogs' });
+    }
+  });
+
+  const siblingLabel = (item: UpdateLogItem) =>
+    keepMixedWords([item.productVersion, updateLogTitle(item)].filter(Boolean).join(' '));
+  const currentIndex = computed(() => groups.value.entries.findIndex((item) => item.id === rendered.value?.item.id));
+  const toSibling = (item?: UpdateLogItem) =>
+    item && { key: updateLogKey(item, published.value), label: siblingLabel(item) };
+  const newer = computed(() => toSibling(groups.value.entries[currentIndex.value - 1]));
+  const older = computed(() => {
+    if (currentIndex.value < 0) return undefined;
+    const next = toSibling(groups.value.entries[currentIndex.value + 1]);
+    if (next || !groups.value.archive.length) return next;
+    return { key: UPDATE_LOG_ARCHIVE_KEY, label: t('changelog.earlier') };
+  });
+
+  const directoryOpen = ref(false);
+  const directoryRef = ref<InstanceType<typeof UpdateLogDirectory> | null>(null);
+  const mainRef = ref<HTMLElement | null>(null);
+  const titlePassed = ref(false);
+  let listScrollTop = 0;
+  const HIT_OFFSET = 120;
+  const ENTRY_OFFSET = 12;
+
+  /** 换内容后的落点：命中的旧记录或第一处命中，否则从头看起。 */
+  async function positionContent() {
+    await nextTick();
+    const main = mainRef.value;
+    if (!main) return;
+    const entry =
+      archiveOpen.value && target.value
+        ? Array.from(main.querySelectorAll<HTMLElement>('[data-entry]')).find(
+            (element) => element.dataset.entry === target.value?.id,
+          )
+        : undefined;
+    const hit = highlight.value
+      ? main.querySelector<HTMLElement>('.update-article__summary mark, .update-article__body mark')
+      : null;
+    if (entry) scrollIntoContainer(main, entry, ENTRY_OFFSET, 'auto');
+    else if (hit) scrollIntoContainer(main, hit, HIT_OFFSET, 'auto');
+    else main.scrollTop = 0;
+    handleScroll();
+  }
+  watch(
+    [() => rendered.value?.item.id, () => rendered.value?.keyword, archiveOpen, () => archiveOpen.value && target.value?.id],
+    ([id, term, archived, entry], [previousId, , previousArchived, previousEntry]) => {
+      // 只是清空搜索时停在原处，不打断正在读的内容。
+      if (id === previousId && archived === previousArchived && entry === previousEntry && !term) return;
+      void positionContent();
+    },
+    { flush: 'post' },
+  );
+
+  // 手机顶栏：标题滚出后改显示版本号，往下读时也知道在看哪一版。
+  function handleScroll() {
+    const main = mainRef.value;
+    const heading = isMobile.value ? main?.querySelector('h2') : null;
+    titlePassed.value =
+      Boolean(main && heading) && heading!.getBoundingClientRect().bottom < main!.getBoundingClientRect().top + 4;
+  }
+  // 手机进入某一版后，列表位置要留着，返回时回到刚才那一行。
+  watch(
+    reading,
+    (open) => {
+      if (open) listScrollTop = directoryRef.value?.listRef?.scrollTop || 0;
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    reading,
+    (open) => {
+      titlePassed.value = false;
+      const list = directoryRef.value?.listRef;
+      if (!open && list) restoreScrollTop(list, listScrollTop);
+    },
+    { flush: 'post' },
+  );
+
+  const mobileTitle = computed(() => {
+    if (!reading.value || !titlePassed.value) return t('changelog.pageTitle');
+    if (archiveOpen.value) return t('changelog.earlier');
+    const item = rendered.value?.item;
+    return item?.productVersion || (item ? formatUpdateLogDate(item.publishDate, locale.value, false) : '');
+  });
+  function goBack() {
+    if (isMobile.value && reading.value) returnToPreviousPage(router, '/updateLogs');
+    else returnToPreviousPage(router, isMobile.value ? '/personCenter' : '/home');
+  }
+  useMobileTopBar(['updateLogs'], {
+    title: () => mobileTitle.value,
+    onBack: goBack,
+    ownTopBar: true,
+    showNotification: false,
+  });
+
+  function editLog(id = '') {
+    directoryOpen.value = false;
+    void router.push({ name: 'updateLogEdit', params: id ? { id } : {} });
+  }
+  async function copyLink(item: UpdateLogItem) {
+    const copied = await copyTextToClipboard(`${location.origin}${hrefFor(updateLogKey(item, published.value))}`);
+    if (copied) message.success(t('changelog.linkCopied'));
+    else message.error(t('changelog.copyFailed'));
+  }
+
   const donationOpened = ref(false);
   const donationVisible = ref(false);
   const donationProgress = ref<InstanceType<typeof EntitlementPurchaseProgress> | null>(null);
@@ -268,122 +393,16 @@
     () => alipayDesktop.value && !!user.id && user.role !== 'visitor' && !user.adminContext,
   );
   const donationAlipayAvailable = computed(() => canCheckAlipay.value && donationAlipayAccount.value === user.id);
-  const goBack = () => returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
-  type LogCard = UpdateLogItem & { headings: string[] };
-  const logs = ref<LogCard[]>([]);
-  const renderedContent = ref<Record<string, string>>({});
-  const expandedIds = ref(new Set<string>());
-  const loading = ref(false);
-  const loadFailed = ref(false);
-  const creating = ref(false);
-  const editorVisible = ref(false);
-  const editingId = ref('');
-  const discardNewDraft = ref(false);
-  const latestPublishedLog = computed(() => logs.value.find((item) => item.status === 'published'));
-  const latestPublishedId = computed(() => latestPublishedLog.value?.id || '');
-  const historyLogs = computed(() => logs.value.filter((item) => item.id !== latestPublishedId.value));
-  const hasDraftEntries = computed(() => logs.value.some((item) => item.status === 'draft'));
-  let loadSequence = 0;
-
-  async function getLogs() {
-    const sequence = ++loadSequence;
-    loading.value = true;
-    loadFailed.value = false;
-    try {
-      let res = user.role === 'root' ? await listManagedUpdateLogs() : await listUpdateLogs();
-      if (user.role === 'root' && res.status !== 200) {
-        res = await listUpdateLogs();
-      }
-      if (res.status !== 200) throw new Error(res.msg || 'CHANGELOG_LIST_FAILED');
-      const items = Array.isArray(res.data?.items) ? (res.data.items as UpdateLogItem[]) : [];
-      const renderedPairs = await Promise.all(
-        items.map(
-          async (item) =>
-            [item.id, item.contentMarkdown ? await noteContentToHtml(item.contentMarkdown, 'markdown') : ''] as const,
-        ),
-      );
-      if (sequence !== loadSequence) return;
-      logs.value = items.map((item) => ({ ...item, headings: updateLogHeadings(item.contentMarkdown) }));
-      renderedContent.value = Object.fromEntries(renderedPairs);
-      const first = latestPublishedLog.value || logs.value[0];
-      expandedIds.value = first && !first.headings.length && !bookmark.isMobile ? new Set([first.id]) : new Set();
-    } catch (error) {
-      if (sequence !== loadSequence) return;
-      console.error(error);
-      loadFailed.value = true;
-    } finally {
-      if (sequence === loadSequence) loading.value = false;
-    }
-  }
-
-  function isExpanded(id: string) {
-    return expandedIds.value.has(id);
-  }
-
-  function toggleExpanded(id: string) {
-    const next = new Set(expandedIds.value);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    expandedIds.value = next;
-  }
-
-  function visibleHighlights(item: LogCard) {
-    if (item.headings.length) return isExpanded(item.id) ? [] : item.headings;
-    if (item.contentMarkdown && isExpanded(item.id)) return [];
-    return isExpanded(item.id) ? item.highlights : item.highlights.slice(0, 3);
-  }
-
-  function canToggle(item: UpdateLogItem) {
-    return Boolean(item.contentMarkdown || item.highlights.length > 3);
-  }
-
-  async function createLog() {
-    if (creating.value) return;
-    creating.value = true;
-    try {
-      const res = await createUpdateLogDraft();
-      const item = res.data?.item as UpdateLogItem | undefined;
-      if (res.status !== 200 || !item?.id) {
-        message.error(res.msg || t('changelog.createFailed'));
-        return;
-      }
-      editingId.value = item.id;
-      discardNewDraft.value = true;
-      editorVisible.value = true;
-    } catch {
-      message.error(t('changelog.createFailed'));
-    } finally {
-      creating.value = false;
-    }
-  }
-
-  function editLog(id: string) {
-    editingId.value = id;
-    discardNewDraft.value = false;
-    editorVisible.value = true;
-  }
-
-  function handleEditorSaved() {
-    discardNewDraft.value = false;
-    void getLogs();
-  }
-
-  function handleEditorDeleted() {
-    discardNewDraft.value = false;
-    void getLogs();
-  }
 
   function openDonation() {
     donationOpened.value = true;
     donationVisible.value = true;
   }
-
   function openPurchaseHistory() {
     void router.push({ name: 'entitlementStore', query: { records: 'purchase' } });
   }
-
-  watch([donationVisible, () => user.id, canCheckAlipay], async ([open, owner, eligible], _, onCleanup) => {
-    if (!open) return;
+  watch([donationVisible, () => user.id, canCheckAlipay], async ([visible, owner, eligible], _, onCleanup) => {
+    if (!visible) return;
     donationAlipayAccount.value = '';
     if (!eligible) return;
     let cancelled = false;
@@ -394,507 +413,228 @@
       const catalog = await getSupportCatalog({ allowLocalPreview: false });
       if (!cancelled && catalog.donationAlipayAvailable) donationAlipayAccount.value = owner;
     } catch {
-      // AFDIAN remains available if the per-account Alipay check fails.
+      // 支付宝资格检查失败时，仍可通过爱发电支持。
     }
   });
-  onDeactivated(() => {
-    donationVisible.value = false;
-    donationOpened.value = false;
-  });
-  watch([() => user.id, () => user.role], () => {
-    // 管理员列表可能包含草稿，身份变化时不能沿用上一次结果。
-    logs.value = [];
-    renderedContent.value = {};
-    expandedIds.value.clear();
-    void getLogs();
-  });
-  onMounted(getLogs);
 </script>
 
 <style scoped lang="less">
-  .page-actions {
-    position: absolute;
-    top: 5px;
-    right: 20px;
-    z-index: 10;
-  }
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+  @import (reference) '@/assets/css/ui-density.less';
 
-  .logs-container {
+  .update-logs {
+    .workspace-open-surface();
+    // 目录与正文合起来 1216px，整体居中；两侧各自滚动，正文滚动条留在窗口最右。
+    /* ui-density-fixed: 本页固定标准密度，框架总宽 1216px */
+    --update-gutter: max(var(--ui-space-48, 48px), calc((100% - 1216px) / 2));
+    position: relative;
+    display: grid;
+    grid-template-rows: .ui-layout(68px)[] minmax(0, 1fr);
+    /* ui-density-fixed: 本页固定标准密度，目录宽 412px */
+    grid-template-columns: calc(var(--update-gutter) + 412px) minmax(0, 1fr);
     height: 100%;
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 28px 16px 48px;
+    overflow: hidden;
+    color: var(--workspace-text);
+    font-size: .ui-font(14px)[];
   }
-
-  .logs-container::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  .logs-container::-webkit-scrollbar-thumb {
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--desc-color) 25%, transparent);
-  }
-
-  .logs-intro {
-    margin-bottom: 34px;
-    text-align: center;
-  }
-
-  .logs-intro__heading {
-    margin-bottom: 8px;
-    display: inline-flex;
+  .update-logs__header {
+    display: flex;
+    grid-column: 1 / -1;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
+    gap: .ui-space(8px)[];
+    padding: 0 var(--update-gutter);
   }
-
   .intro-title {
     margin: 0;
-    font-size: 30px;
-    font-weight: 750;
-    background: linear-gradient(135deg, var(--primary-color) 0%, #3d37c9 100%);
-    background-clip: text;
-    color: transparent;
-  }
-
-  .intro-desc {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: 14px;
-  }
-
-  .logs-intro :deep(.logs-intro__support.b_btn) {
-    gap: var(--ui-space-5, 5px);
-    border: 1px solid var(--support-entry-border-color);
-    color: var(--support-entry-text-color);
-    background: var(--support-entry-background);
-    box-shadow: none;
-    min-height: var(--ui-control-32, 32px);
-    padding-inline: var(--ui-space-10, 10px);
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  .logs-intro :deep(.logs-intro__support.b_btn:hover) {
-    background: var(--support-entry-hover-background);
-  }
-
-  .logs-state {
-    min-height: 260px;
-    display: grid;
-    place-items: center;
-    color: var(--desc-color);
-  }
-
-  .timeline {
-    position: relative;
-    max-width: 960px;
-    margin: 0 auto;
-  }
-
-  .timeline::before {
-    content: '';
-    position: absolute;
-    top: 10px;
-    bottom: 12px;
-    left: 7px;
-    width: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--primary-color) 18%, var(--card-border-color));
-  }
-
-  .timeline-item {
-    position: relative;
-    padding: 0 0 26px 38px;
-  }
-
-  .timeline-marker {
-    position: absolute;
-    left: 0;
-    top: 22px;
-    width: 16px;
-    height: 16px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--background-color);
-  }
-
-  .timeline-marker span {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--primary-color);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent);
-  }
-
-  .log-card {
-    padding: 22px 24px;
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
-    border-radius: 16px;
-    background: var(--card-background, var(--background-color));
-    box-shadow: var(--surface-card-shadow);
-  }
-
-  .log-card.is-latest {
-    border-color: color-mix(in srgb, var(--primary-color) 28%, var(--card-border-color));
-    box-shadow: var(--surface-raised-shadow);
-  }
-
-  .log-card-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid color-mix(in srgb, var(--card-border-color) 60%, transparent);
-  }
-
-  .log-heading {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-7, 7px);
-  }
-
-  .log-title-row {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .log-title-row h2 {
-    margin: 0;
-    color: var(--text-color);
-    font-size: var(--ui-font-18, 18px);
-    line-height: 1.45;
-  }
-
-  .log-meta-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    min-width: 0;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .log-version {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .log-heading time {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .log-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 14px;
-  }
-
-  .log-tags span {
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--workspace-panel-bg-color);
-    color: var(--desc-color);
-    font-size: 11px;
-  }
-
-  .log-summary {
-    margin: 16px 0 0;
-    color: var(--text-color);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.65;
-  }
-
-  .log-highlights {
-    margin: 16px 0 0;
-    padding-left: 1.5em;
-    color: var(--text-color);
-  }
-
-  .log-highlights li {
-    margin: 8px 0;
-    padding-left: 5px;
-    color: color-mix(in srgb, var(--text-color) 90%, transparent);
-    font-size: 14px;
-    line-height: 1.75;
-  }
-
-  .log-highlights li::marker {
-    color: var(--primary-color);
+    font-size: .ui-font(24px)[];
     font-weight: 700;
   }
-
-  .log-markdown {
-    margin-top: 18px;
+  .update-logs__all {
+    margin-left: .ui-space(6px)[];
   }
-
-  .log-markdown.has-meta-divider {
-    padding-top: 18px;
-    border-top: 1px dashed color-mix(in srgb, var(--card-border-color) 75%, transparent);
+  .update-logs__spacer {
+    flex: 1;
   }
-
-  .markdown-body {
-    color: var(--text-color);
-    font-size: 14px;
-    line-height: 1.8;
-    overflow-wrap: anywhere;
-  }
-
-  .markdown-body :deep(h1),
-  .markdown-body :deep(h2),
-  .markdown-body :deep(h3) {
-    margin: 1.25em 0 0.55em;
-    line-height: 1.35;
-  }
-
-  .markdown-body :deep(p),
-  .markdown-body :deep(ul),
-  .markdown-body :deep(ol),
-  .markdown-body :deep(blockquote) {
-    margin: 0.75em 0;
-  }
-
-  .markdown-body :deep(a) {
-    color: var(--primary-color);
-  }
-
-  .markdown-body :deep(img) {
-    display: block;
-    max-width: 100%;
-    height: auto;
-    margin: 16px auto;
-    border-radius: 12px;
-    box-shadow: var(--surface-card-shadow);
-  }
-
-  .markdown-body :deep(img[data-ln-size='small']) {
-    width: min(100%, 360px);
-  }
-
-  .markdown-body :deep(img[data-ln-size='medium']) {
-    width: min(100%, 640px);
-  }
-
-  .markdown-body :deep(img[data-ln-size='large']) {
-    width: min(100%, 900px);
-  }
-
-  .markdown-body :deep(img[data-ln-size='full']) {
-    width: 100%;
-  }
-
-  .markdown-body :deep(img[data-ln-size='original']) {
-    width: auto;
-  }
-
-  .markdown-body :deep(pre) {
-    max-width: 100%;
-    overflow-x: auto;
-    padding: 14px;
-    border-radius: 10px;
-    background: var(--workspace-panel-bg-color);
-  }
-
-  .markdown-body :deep(code) {
-    font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
-  }
-
-  .log-card-footer {
-    display: flex;
-    justify-content: center;
-    margin-top: 14px;
-  }
-
-  .expand-button {
-    color: var(--primary-color);
-    background: transparent;
-  }
-
-  .mobile-changelog-nav__support.b_btn {
-    width: var(--ui-control-44, 44px);
-    min-width: var(--ui-control-44, 44px);
-    min-height: var(--ui-control-44, 44px);
+  .update-logs__support.b_btn {
     padding: 0;
-    border: 0;
-    border-radius: var(--ui-space-12, 12px);
-    color: var(--support-entry-text-color);
-    background: transparent !important;
-    box-shadow: none;
   }
-
-  .mobile-changelog-nav__support.b_btn:hover {
-    background: var(--support-entry-hover-background) !important;
+  // 只给爱心上色，与资源商店的珊瑚红爱心对应；文字保持次要层级。
+  .update-logs__heart :deep(.btn-icon) {
+    color: var(--support-heart-color);
   }
-
-  .mobile-changelog h2 {
-    margin: 0 0 8px;
-    color: var(--text-color);
-    font-size: 16px;
+  .update-logs__support + .b_btn {
+    margin-left: .ui-space(8px)[];
   }
-
-  .mobile-changelog__history {
-    margin-top: 18px;
-
-    :deep(.mobile-list-row) {
-      --mobile-row-min-height: 68px;
-
-      height: auto;
+  // 文字按钮内边距比图标按钮小，补齐后文字与正文右边缘对齐。
+  .update-logs__edit.b_btn {
+    margin-right: .ui-space(4px)[];
+  }
+  .update-logs__side {
+    display: flex;
+    justify-content: flex-end;
+    min-height: 0;
+    border-right: 1px solid var(--workspace-divider);
+  }
+  // 目录行向左外扩一个内边距，标题文字与页面标题对齐。
+  .update-logs__side > * {
+    /* ui-density-fixed: 与上面的目录宽一致 */
+    width: calc(412px + var(--ui-space-14, 14px));
+  }
+  .update-logs__main {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 .ui-space(48px)[] 0 .ui-space(60px)[];
+  }
+  .update-logs__content {
+    padding-bottom: .ui-space(64px)[];
+    animation: update-log-in 160ms ease-out;
+  }
+  @keyframes update-log-in {
+    from {
+      opacity: 0.25;
     }
-
-    :deep(.mobile-list-row__title),
-    :deep(.mobile-list-row__subtitle) {
-      white-space: nowrap;
-    }
   }
-
-  .mobile-latest-card {
-    padding: 16px;
-    border: 1px solid var(--primary-color);
-    border-radius: var(--mobile-surface-radius, 16px);
-    background: var(--card-background);
-    box-shadow: none;
+  .update-logs__state {
+    display: grid;
+    grid-column: 1 / -1;
+    place-content: center;
+    justify-items: center;
+    min-height: .ui-layout(240px)[];
+    color: var(--workspace-muted);
+    text-align: center;
   }
-
-  .mobile-latest-card__meta,
-  .mobile-latest-card__actions {
+  .update-logs__state .b_btn {
+    margin: .ui-space(12px)[] auto 0;
+  }
+  .update-logs__notice {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-7, 7px);
+    color: var(--workspace-muted);
   }
-
-  .mobile-latest-card__meta time,
-  .mobile-history-date {
-    color: var(--desc-color);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
+  .update-logs__siblings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .ui-space(12px)[];
+    margin-top: .ui-space(40px)[];
+    padding-top: .ui-space(12px)[];
+    border-top: 1px solid var(--workspace-divider);
   }
-
-  .mobile-latest-card h3 {
-    margin: 10px 0 0;
-    color: var(--text-color);
-    font-size: 17px;
-    line-height: 1.45;
+  .update-logs__siblings a {
+    display: grid;
+    grid-template-columns: .ui-layout(18px)[] minmax(0, 1fr);
+    align-items: center;
+    gap: .ui-space(8px)[];
+    // 外扩一个内边距，悬停底色外溢后文字仍与正文左右对齐。
+    margin-left: calc(-1 * var(--ui-space-14, 14px));
+    padding: .ui-space(12px)[] .ui-space(14px)[];
+    border-radius: 10px;
+    color: var(--workspace-muted);
+    text-decoration: none;
+    transition: background-color 160ms ease-out;
   }
-
-  .mobile-latest-card__actions {
-    margin-top: 14px;
+  .update-logs__siblings a:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--primary-color));
+    outline-offset: -2px;
   }
-
-  .mobile-latest-card__actions :deep(.b_btn) {
-    min-height: 44px;
+  .update-logs__siblings .is-older {
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr) .ui-layout(18px)[];
+    margin-right: calc(-1 * var(--ui-space-14, 14px));
+    margin-left: 0;
+    text-align: right;
   }
-
-  .mobile-history-title {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    gap: var(--ui-space-6, 6px);
-  }
-
-  .mobile-history-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mobile-history-heading {
-    display: block;
+  .update-logs__siblings span {
+    color: var(--workspace-text);
+    font-size: .ui-font(14px)[];
+    font-weight: 600;
+    line-height: .ui-layout(21px)[];
+    word-break: keep-all;
     overflow-wrap: anywhere;
   }
-
-  .mobile-history-detail {
-    padding: 12px 14px 16px;
-    border-left: 3px solid var(--primary-color);
-    background: var(--workspace-panel-bg-color);
+  .update-logs__siblings small {
+    display: block;
+    margin-bottom: .ui-space(2px)[];
+    color: var(--workspace-muted);
+    font-size: .ui-font(12px)[];
+    font-weight: 400;
   }
-
-  @media (min-width: 768px) {
-    .logs-container {
-      padding-right: 10%;
-      padding-left: 10%;
-    }
-  }
-
-  @media (min-width: 1200px) {
-    .logs-container {
-      padding-right: 15%;
-      padding-left: 15%;
+  @media (hover: hover) and (pointer: fine) {
+    .update-logs__siblings a:hover {
+      background: var(--workspace-hover);
     }
   }
 
-  @media (max-width: 767px) {
-    .page-actions {
-      right: 12px;
-    }
+  .update-logs.is-tablet {
+    /* ui-density-fixed: 与正文最大宽度一致 */
+    --update-gutter: max(var(--ui-space-32, 32px), calc((100% - 744px) / 2));
+    grid-template-columns: minmax(0, 1fr);
 
-    .logs-container {
-      padding: 14px 0 36px;
+    .update-logs__main {
+      padding: 0 var(--update-gutter);
     }
+  }
 
-    .logs-intro {
-      margin-bottom: 26px;
-      padding: 0 12px;
+  .update-logs.is-mobile {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+
+    .update-logs__side {
+      border: 0;
     }
-
-    .intro-title {
-      font-size: 27px;
+    .update-logs__side > * {
+      width: 100%;
     }
-
-    .timeline::before {
-      left: 6px;
+    .update-logs__main {
+      padding: 0 .ui-space(16px)[];
+      overscroll-behavior-y: contain;
     }
-
-    .timeline-item {
-      padding-left: 28px;
-      padding-bottom: 18px;
+    .update-logs__content {
+      padding-bottom: calc(var(--ui-space-48, 48px) + env(safe-area-inset-bottom));
     }
-
-    .timeline-marker {
-      width: 14px;
-      height: 14px;
-      top: 18px;
+    .update-logs__icon.b_btn {
+      width: .ui-control(44px)[];
+      min-width: .ui-control(44px)[];
+      height: .ui-control(44px)[];
+      padding: 0;
     }
-
-    .timeline-marker span {
-      width: 9px;
-      height: 9px;
+    :deep(.update-article__meta) {
+      min-height: .ui-control(44px)[];
     }
-
-    .log-card {
-      padding: 17px 16px;
-      border-radius: 14px;
+    // 图标按钮的点击区向外扩，图标本身与正文右边缘对齐。
+    :deep(.update-article__actions) {
+      gap: 0;
+      margin-right: calc(-1 * var(--ui-space-14, 14px));
     }
-
-    .log-card-head {
-      gap: 10px;
-      padding-bottom: 12px;
+    :deep(.update-article__title),
+    :deep(.update-archive__title) {
+      font-size: .ui-font(22px)[];
     }
-
-    .log-title-row h2 {
-      font-size: 16px;
+    :deep(.update-article__summary),
+    :deep(.update-article__body) {
+      font-size: .ui-font(16px)[];
     }
-
-    .log-highlights li,
-    .markdown-body {
-      font-size: 13.5px;
-      line-height: 1.72;
+    :deep(.update-article__sections .b_btn) {
+      min-height: .ui-control(44px)[];
+      font-size: .ui-font(15px)[];
     }
-
-    :deep(.phone-container) {
-      --phone-gutter: var(--mobile-page-gutter, 14px);
-      background: var(--surface-page-bg);
+    :deep(.update-archive__entry) {
+      grid-template-columns: .ui-layout(74px)[] minmax(0, 1fr) auto;
     }
-
-    :deep(.phone-body) {
-      padding-top: 0;
+    .update-logs__siblings {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+    .update-logs__siblings .is-older {
+      grid-column: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update-logs__content {
+      animation: none;
+    }
+    .update-logs__siblings a {
+      transition: none;
     }
   }
 </style>

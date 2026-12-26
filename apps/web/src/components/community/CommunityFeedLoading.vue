@@ -7,7 +7,7 @@
         <span class="author"></span>
         <span class="title"></span>
         <span class="excerpt"></span>
-        <span class="meta"></span>
+        <span class="excerpt is-short"></span>
       </div>
     </div>
   </div>
@@ -24,7 +24,7 @@
     position: absolute;
     z-index: 2;
     padding-inline: var(--ui-space-8, 8px);
-    background: var(--menu-body-bg-color);
+    background: var(--workspace-open-canvas);
     inset-inline-end: 0;
     top: 0;
     pointer-events: none;
@@ -32,46 +32,51 @@
 
   .skeleton-post {
     display: grid;
-    grid-template-columns: var(--ui-layout-34, 34px) minmax(0, 1fr);
+    grid-template-columns: var(--ui-layout-40, 40px) minmax(0, 1fr);
     align-items: center;
-    column-gap: var(--ui-space-12, 12px);
-    row-gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-24, 24px) 0;
-    border-bottom: 1px solid var(--surface-border-color);
+    gap: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
+    padding: var(--ui-space-20, 20px) 0;
+  }
+  .skeleton-post + .skeleton-post {
+    border-top: 1px solid var(--workspace-divider);
   }
 
   .skeleton-post span {
     grid-column: 2;
-    border-radius: var(--ui-space-4, 4px);
-    background: var(--surface-border-color);
+    height: var(--ui-layout-14, 14px);
+    border-radius: 6px;
+    background: var(--workspace-hover);
   }
 
   .skeleton-post .avatar {
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 1 / 3;
+    align-self: start;
+    height: auto;
     aspect-ratio: 1;
     border-radius: 50%;
   }
 
   .author {
-    width: 28%;
-    height: var(--ui-layout-12, 12px);
+    width: 22%;
   }
-  .title {
-    width: 53%;
-    height: var(--ui-layout-16, 16px);
+  .skeleton-post .title {
+    width: 46%;
+    height: var(--ui-layout-20, 20px);
   }
-  .excerpt {
-    width: 83%;
-    height: var(--ui-layout-12, 12px);
-  }
-  .meta {
-    width: 18%;
-    height: var(--ui-layout-10, 10px);
+  .is-short {
+    width: 78%;
   }
 
   @media (max-width: 767px) {
-    .skeleton-post :is(.title, .excerpt, .meta) {
+    .skeleton-post {
+      grid-template-columns: var(--ui-control-28, 28px) minmax(0, 1fr);
+      column-gap: var(--ui-space-8, 8px);
+    }
+    .skeleton-post .avatar {
+      grid-row: 1;
+    }
+    .skeleton-post :is(.title, .excerpt) {
       grid-column: 1 / -1;
     }
   }

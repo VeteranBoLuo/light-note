@@ -513,6 +513,7 @@
     textTruncated: boolean;
     hasText: boolean;
     completed: boolean;
+    partiallySaved?: boolean;
   }
 
   const visible = defineModel<boolean>('visible');
@@ -1074,7 +1075,10 @@
   function settleShareAfterCapture() {
     const share = shareCapture.value;
     if (!share || share.completed) return;
-    if (content.value.trim() || files.value.length) return;
+    if (content.value.trim() || files.value.length) {
+      share.partiallySaved = true;
+      return;
+    }
     share.ids.forEach((id) => completeAndroidShare(id));
     share.completed = true;
   }
@@ -1830,16 +1834,18 @@
     if (submitting.value || confirmingExit.value) return;
     const leave = navigate ?? closeToOpener;
     const note = captureType.value === 'note' ? content.value : textDrafts.note;
-    if (pendingShare.value || (!note.trim() && !noteTitle.value?.trim())) return leave();
+    // 混合分享只保存了一部分时，去查看结果也会关闭抽屉并清掉剩余暂存。
+    const partialShare = pendingShare.value?.partiallySaved && Boolean(content.value.trim() || files.value.length);
+    if (!partialShare && (pendingShare.value || (!note.trim() && !noteTitle.value?.trim()))) return leave();
 
     const generation = captureGeneration;
     const previousFocus = document.activeElement;
     confirmingExit.value = navigate ? 'navigate' : 'close';
     Alert.alert({
-      title: t('inbox.discardQuickNote'),
-      content: t('todoWorkspace.discardHint'),
-      okText: t('todoWorkspace.discardAction'),
-      cancelText: t('todoWorkspace.keepEditing'),
+      title: t(partialShare ? 'inbox.discardRemainingShare' : 'inbox.discardQuickNote'),
+      content: t(partialShare ? 'inbox.discardRemainingShareHint' : 'todoWorkspace.discardHint'),
+      okText: t(partialShare ? 'inbox.discardRemainingAction' : 'todoWorkspace.discardAction'),
+      cancelText: t(partialShare ? 'inbox.keepRemainingShare' : 'todoWorkspace.keepEditing'),
       okType: 'danger',
       keyboard: true,
       onOk: () => {

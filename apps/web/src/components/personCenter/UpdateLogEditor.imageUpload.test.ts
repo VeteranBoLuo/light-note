@@ -1,20 +1,50 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
+import zhCN from '@/i18n/locales/zh-CN-core';
+import { readUpdateLogStash } from './updateLogs/updateLogStash';
 
 const mocks = vi.hoisted(() => ({
   cleanupImages: vi.fn(() => Promise.resolve({ status: 200 })),
+  createDraft: vi.fn(),
   deleteLog: vi.fn(() => Promise.resolve({ status: 200 })),
   listLogs: vi.fn(),
   saveLog: vi.fn(),
   alert: vi.fn(),
   uploadImage: vi.fn(),
   message: {
+    info: vi.fn(),
     success: vi.fn(),
     error: vi.fn(),
     warning: vi.fn(),
   },
   uploadFile: null as File | null,
+  route: { name: 'updateLogEdit', params: {} as Record<string, string> },
+  replace: vi.fn(),
+  push: vi.fn(),
+  leaveGuard: null as null | ((to: { fullPath: string }) => boolean),
+}));
+
+// 首次保存会给网址补上 id，参数变化必须像真实路由一样是响应式的。
+const route = reactive(mocks.route);
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({
+    push: mocks.push,
+    replace: (to: { params?: Record<string, string> }) => {
+      if (to.params) route.params = to.params;
+      return Promise.resolve(mocks.replace(to));
+    },
+    resolve: (to: { query?: Record<string, string> }) => ({ fullPath: `/updateLogs?v=${to.query?.v || ''}`, matched: [] }),
+    options: { history: { state: {} } },
+  }),
+  onBeforeRouteLeave: (guard: typeof mocks.leaveGuard) => {
+    mocks.leaveGuard = guard;
+  },
+}));
+vi.mock('@/store', () => ({
+  useUserStore: () => ({ id: 'root-1', role: 'root' }),
+  bookmarkStore: () => ({ isMobile: false, isTablet: false, isDesktop: true }),
 }));
 
 vi.mock('@/api/updateLogApi', async (importOriginal) => {
@@ -22,6 +52,7 @@ vi.mock('@/api/updateLogApi', async (importOriginal) => {
   return {
     ...original,
     cleanupUpdateLogImages: mocks.cleanupImages,
+    createUpdateLogDraft: mocks.createDraft,
     deleteUpdateLog: mocks.deleteLog,
     listManagedUpdateLogs: mocks.listLogs,
     saveUpdateLog: mocks.saveLog,
@@ -33,17 +64,6 @@ vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/utils/common', () => ({ noteContentToHtml: vi.fn(() => Promise.resolve('')) }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: mocks.message }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: mocks.alert } }));
-
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: {
-    name: 'BModalStub',
-    props: ['visible'],
-    emits: ['update:visible', 'close'],
-    setup(props: { visible: boolean }, { slots }: { slots: Record<string, () => unknown> }) {
-      return () => (props.visible ? h('section', { class: 'modal-stub' }, slots.default?.()) : null);
-    },
-  },
-}));
 
 vi.mock('@/components/base/BasicComponents/BButton.vue', () => ({
   default: {
@@ -113,38 +133,17 @@ function updateLogItem(contentMarkdown = '第一段\n\n第二段', productVersio
   };
 }
 
-async function mountEditor(contentMarkdown?: string, productVersion = '') {
-  mocks.listLogs.mockResolvedValue({ status: 200, data: { items: [updateLogItem(contentMarkdown, productVersion)] } });
+async function mountEditor(contentMarkdown?: string, productVersion = '', { id = 'log-1', status = 'draft' } = {}) {
+  mocks.listLogs.mockResolvedValue({
+    status: 200,
+    data: { items: [{ ...updateLogItem(contentMarkdown, productVersion), status }] },
+  });
+  route.params = id ? { id } : {};
   host = document.createElement('div');
   document.body.append(host);
-  app = createApp(UpdateLogEditor, { visible: true, logId: 'log-1' });
-  app.use(
-    createI18n({
-      legacy: false,
-      locale: 'zh-CN',
-      messages: {
-        'zh-CN': {
-          common: { loading: '加载中', delete: '删除', cancel: '取消', maxTotalSize: '总文件大小不能超过 {n}MB' },
-          changelog: {
-            fields: { productVersion: '产品版本' },
-            placeholders: { productVersion: '例如：1.0.0' },
-            saveDraft: '保存草稿',
-            invalidProductVersion: '请输入三段式版本号',
-            imageAlt: '更新日志图片',
-            imageUploadSuccess: '图片已插入光标位置，可切换到预览查看',
-            imageUploadFailed: '图片上传失败',
-            imageUploadBusy: '上一张图片仍在上传，请稍后再试',
-            imageTypeUnsupported: '仅支持指定图片',
-            status: { draft: '草稿', published: '已发布' },
-            tabs: { edit: '编辑', preview: '预览' },
-            imageSizes: { original: '原始', small: '小', medium: '中', large: '大', full: '通栏' },
-          },
-        },
-      },
-      missingWarn: false,
-      fallbackWarn: false,
-    }),
-  );
+  app = createApp(UpdateLogEditor);
+  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
+  app.directive('auto-scrollbar', {});
   app.directive('mermaid', {});
   app.mount(host);
   await vi.waitFor(() => expect(mocks.listLogs).toHaveBeenCalledTimes(1));
@@ -168,6 +167,7 @@ function imagePasteEvent(file?: File) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   mocks.uploadFile = new File(['button-image'], 'button.png', { type: 'image/png' });
   mocks.uploadImage.mockResolvedValue({
     status: 200,
@@ -202,7 +202,7 @@ describe('UpdateLogEditor 图片插入', () => {
     );
     expect(document.activeElement).toBe(textarea);
     expect(textarea.selectionStart).toBe(textarea.value.indexOf('第二段'));
-    expect(mocks.message.success).toHaveBeenCalledWith('图片已插入光标位置，可切换到预览查看');
+    expect(mocks.message.success).toHaveBeenCalledWith('图片已插入光标位置');
   });
 
   it('图片粘贴复用上传插入链路，纯文字粘贴继续交给 textarea 原生处理', async () => {
@@ -272,7 +272,7 @@ describe('UpdateLogEditor 图片插入', () => {
     const svgPaste = imagePasteEvent(new File(['<svg />'], 'unsafe.svg', { type: 'image/svg+xml' }));
     textarea.dispatchEvent(svgPaste);
     expect(svgPaste.defaultPrevented).toBe(true);
-    expect(mocks.message.warning).toHaveBeenCalledWith('仅支持指定图片');
+    expect(mocks.message.warning).toHaveBeenCalledWith('仅支持 JPG、PNG、WebP、GIF 和 AVIF 图片');
 
     mocks.message.warning.mockClear();
     const oversizedPaste = imagePasteEvent(
@@ -280,52 +280,197 @@ describe('UpdateLogEditor 图片插入', () => {
     );
     textarea.dispatchEvent(oversizedPaste);
     expect(oversizedPaste.defaultPrevented).toBe(true);
-    expect(mocks.message.warning).toHaveBeenCalledWith('总文件大小不能超过 5MB');
+    expect(mocks.message.warning).toHaveBeenCalledWith(zhCN.common.maxTotalSize.replace('{n}', '5'));
     expect(mocks.uploadImage).not.toHaveBeenCalled();
   });
 });
 
-describe('UpdateLogEditor 产品版本', () => {
-  const versionInput = () =>
-    [...host!.querySelectorAll('label')]
-      .find((label) => label.textContent?.includes('产品版本'))!
-      .querySelector<HTMLInputElement>('input')!;
-  const saveButton = () =>
-    [...host!.querySelectorAll('button')].find((button) => button.textContent?.includes('保存草稿'))!;
+const field = (label: string) =>
+  [...host!.querySelectorAll('label')]
+    .find((element) => element.querySelector('span')?.textContent === label)!
+    .querySelector<HTMLInputElement>('input')!;
+async function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  element.value = value;
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  await nextTick();
+}
+const button = (text: string) =>
+  [...host!.querySelectorAll('button')].find((element) => element.textContent?.trim() === text)!;
+const leave = () => mocks.leaveGuard!({ fullPath: '/home' });
+
+describe('UpdateLogEditor 保存', () => {
   it.each(['1.1.0', ''])('回显版本并支持保存或显式清空：%s', async (value) => {
     await mountEditor(undefined, '1.0.0');
-    expect(versionInput().value).toBe('1.0.0');
-    versionInput().value = value;
-    versionInput().dispatchEvent(new Event('input', { bubbles: true }));
-    await nextTick();
+    expect(field('版本号').value).toBe('1.0.0');
+    await type(field('版本号'), value);
     mocks.saveLog.mockResolvedValueOnce({ status: 200, data: { item: updateLogItem(undefined, value) } });
-    saveButton().click();
+    button('存草稿').click();
     await vi.waitFor(() =>
       expect(mocks.saveLog).toHaveBeenCalledWith(expect.objectContaining({ productVersion: value, status: 'draft' })),
     );
   });
+
   it('无效版本保留输入并提示，不发起保存', async () => {
     await mountEditor();
-    versionInput().value = '1.1';
-    versionInput().dispatchEvent(new Event('input', { bubbles: true }));
-    await nextTick();
-    saveButton().click();
-    await vi.waitFor(() => expect(mocks.message.warning).toHaveBeenCalledWith('请输入三段式版本号'));
+    await type(field('版本号'), '1.1');
+    button('存草稿').click();
+    await vi.waitFor(() => expect(mocks.message.warning).toHaveBeenCalledWith(zhCN.changelog.invalidProductVersion));
     expect(mocks.saveLog).not.toHaveBeenCalled();
-    expect(versionInput().value).toBe('1.1');
+    expect(field('版本号').value).toBe('1.1');
+  });
+
+  it('打开新建不写库，首次保存才建记录；失败重试不会再建一条', async () => {
+    const textarea = await mountEditor(undefined, '', { id: '' });
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+    mocks.createDraft.mockResolvedValue({
+      status: 200,
+      data: { item: { ...updateLogItem(''), id: 'new-1', title: '未命名更新' } },
+    });
+    await type(field('标题'), '新版');
+    await type(textarea, '正文');
+    mocks.saveLog.mockResolvedValueOnce({ status: 503, msg: '失败' });
+    button('存草稿').click();
+    await vi.waitFor(() => expect(mocks.message.error).toHaveBeenCalledWith('失败'));
+    expect(textarea.value).toBe('正文');
+    // 记录已建、内容没存上：暂存要跟到新记录名下。
+    expect(readUpdateLogStash('root-1', 'new-1')?.form).toMatchObject({ title: '新版', contentMarkdown: '正文' });
+    expect(readUpdateLogStash('root-1', '')).toBeNull();
+    await nextTick();
+    mocks.saveLog.mockResolvedValueOnce({
+      status: 200,
+      data: { item: { ...updateLogItem('正文'), id: 'new-1', title: '新版' } },
+    });
+    button('存草稿').click();
+    await vi.waitFor(() => expect(mocks.message.success).toHaveBeenCalledWith('草稿已保存'));
+    expect(mocks.createDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.saveLog).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-1', title: '新版' }));
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('发布前确认，确认后才提交为已发布', async () => {
+    await mountEditor('正文', '1.0.0');
+    button('发布').click();
+    expect(mocks.alert).toHaveBeenCalledWith(expect.objectContaining({ title: '发布 1.0.0？' }));
+    expect(mocks.saveLog).not.toHaveBeenCalled();
+    mocks.saveLog.mockResolvedValueOnce({
+      status: 200,
+      data: { item: { ...updateLogItem('正文', '1.0.0'), status: 'published' } },
+    });
+    await mocks.alert.mock.lastCall![0].onOk();
+    expect(mocks.saveLog).toHaveBeenCalledWith(expect.objectContaining({ status: 'published' }));
+    expect(mocks.replace).toHaveBeenLastCalledWith('/updateLogs?v=1.0.0');
+  });
+
+  it.each([
+    ['存草稿', 'draft'],
+    ['发布', 'published'],
+  ])('%s途中继续写的内容不会被覆盖，也不会离开编辑页', async (label, status) => {
+    const textarea = await mountEditor('正文', '1.0.0');
+    await type(textarea, '第一次改动');
+    let finish: (value: unknown) => void = () => {};
+    mocks.saveLog.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    button(label).click();
+    const done = status === 'published' ? mocks.alert.mock.lastCall![0].onOk() : undefined;
+    await vi.waitFor(() => expect(mocks.saveLog).toHaveBeenCalledTimes(1));
+    await type(textarea, '第一次改动，又补了一句');
+    finish({ status: 200, data: { item: { ...updateLogItem('第一次改动', '1.0.0'), status } } });
+    await done;
+    await vi.waitFor(() => expect(mocks.message.success).toHaveBeenCalled());
+    await nextTick();
+    expect(textarea.value).toBe('第一次改动，又补了一句');
+    expect(readUpdateLogStash('root-1', 'log-1')?.form.contentMarkdown).toBe('第一次改动，又补了一句');
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it('更新已发布内容不再弹确认，并提示已更新', async () => {
+    const textarea = await mountEditor('正文', '1.0.0', { status: 'published' });
+    await type(textarea, '改过的正文');
+    mocks.saveLog.mockResolvedValueOnce({
+      status: 200,
+      data: { item: { ...updateLogItem('改过的正文', '1.0.0'), status: 'published' } },
+    });
+    button('更新已发布内容').click();
+    await vi.waitFor(() => expect(mocks.message.success).toHaveBeenCalledWith('已发布内容已更新'));
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.replace).toHaveBeenLastCalledWith('/updateLogs?v=1.0.0');
+  });
+
+  it('没有正文时不能发布', async () => {
+    const textarea = await mountEditor('正文');
+    await type(textarea, ' ');
+    button('发布').click();
+    expect(mocks.message.warning).toHaveBeenCalledWith('发布前请先写正文');
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it('保存途中离开页面，完成后不会再跳转', async () => {
+    await mountEditor('正文', '1.0.0');
+    button('发布').click();
+    let finish: (value: unknown) => void = () => {};
+    mocks.saveLog.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const done = mocks.alert.mock.lastCall![0].onOk();
+    app!.unmount();
+    app = undefined;
+    finish({ status: 200, data: { item: { ...updateLogItem('正文', '1.0.0'), status: 'published' } } });
+    await done;
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 });
 
-it('只修改产品版本后取消也会提示未保存修改', async () => {
-  await mountEditor(undefined, '1.0.0');
-  const input = [...host!.querySelectorAll('label')]
-    .find((label) => label.textContent?.includes('产品版本'))!
-    .querySelector<HTMLInputElement>('input')!;
-  input.value = '1.0.1';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  await nextTick();
-  [...host!.querySelectorAll('button')].find((button) => button.textContent?.includes('取消'))!.click();
-  await vi.waitFor(() => expect(mocks.alert).toHaveBeenCalledOnce());
-  expect(input.value).toBe('1.0.1');
-  expect(mocks.saveLog).not.toHaveBeenCalled();
+describe('UpdateLogEditor 防丢稿', () => {
+  it('离开不拦，再次打开自动恢复，也可以改用已保存的内容', async () => {
+    const textarea = await mountEditor('正文');
+    await type(textarea, '改了一半');
+    expect(leave()).toBe(true);
+    expect(mocks.message.info).toHaveBeenCalledWith(zhCN.changelog.editor.stashed);
+    app!.unmount();
+    host!.remove();
+    mocks.listLogs.mockClear();
+
+    const reopened = await mountEditor('正文');
+    expect(reopened.value).toBe('改了一半');
+    expect(host!.textContent).toContain(zhCN.changelog.editor.restored);
+    button('改用已保存的内容').click();
+    await nextTick();
+    await nextTick();
+    expect(reopened.value).toBe('正文');
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('暂存之后这篇又在别处保存过，要提醒', async () => {
+    await type(await mountEditor('正文'), '改了一半');
+    app!.unmount();
+    host!.remove();
+    mocks.listLogs.mockClear();
+    const reopened = await mountEditor('别处更新过的正文');
+    expect(reopened.value).toBe('改了一半');
+    expect(host!.textContent).toContain('后来又保存过');
+  });
+
+  it('没能暂存时拦下离开，确认后才走', async () => {
+    const textarea = await mountEditor('正文');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    await type(textarea, '改了一半');
+    expect(leave()).toBe(false);
+    expect(host!.textContent).toContain(zhCN.changelog.editor.state.notStashed);
+    mocks.alert.mock.lastCall![0].onOk();
+    expect(mocks.push).toHaveBeenCalledWith('/home');
+    expect(leave()).toBe(true);
+    setItem.mockRestore();
+  });
+
+  it('新建后只传过图又清空，不留下空草稿', async () => {
+    const textarea = await mountEditor(undefined, '', { id: '' });
+    mocks.createDraft.mockResolvedValue({ status: 200, data: { item: { ...updateLogItem(''), id: 'new-1' } } });
+    host!.querySelector<HTMLButtonElement>('.upload-stub button')!.click();
+    await vi.waitFor(() => expect(textarea.value).toContain('<img'));
+    await type(textarea, '');
+    app!.unmount();
+    app = undefined;
+    expect(mocks.deleteLog).toHaveBeenCalledWith('new-1');
+    expect(localStorage).toHaveLength(0);
+  });
 });

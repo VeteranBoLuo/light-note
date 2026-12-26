@@ -1,6 +1,6 @@
 <template>
   <section ref="articleRoot" class="community-discussion">
-    <CommunityPostCard :post="post" detail>
+    <CommunityPostCard :post="post">
       <template #author-actions>
         <BButton
           v-if="post.isOwn && (!post.htmlRevision || (user.role === 'root' && !user.adminContext))"

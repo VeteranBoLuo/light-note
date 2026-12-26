@@ -4,26 +4,28 @@ import { fileURLToPath } from 'node:url';
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = path.join(webRoot, 'src');
-const landingPath = path.join(sourceRoot, 'view/landing/Landing.vue');
 const screenshotRoot = path.join(webRoot, 'public/screenshots');
 const storeScreenshotRoot = path.join(webRoot, 'store-assets/chrome/screenshots');
 const extensionDisplayRoot = path.join(sourceRoot, 'assets/img/browser-extension');
 const maxAssetBytes = 128 * 1024;
-const expectedAssets = ['zh', 'en'].flatMap((lang) => [
-  ...['bookmark', 'tags', 'tasks', 'notes', 'files'].flatMap((key) =>
-    [900, 1800].map((width) => `landing/${lang}-${key}-${width}.webp`),
-  ),
-  `landing/${lang}-today-450.webp`,
-  `landing/${lang}-library-450.webp`,
-]);
-
-const landingSource = await readFile(landingPath, 'utf8');
-const legacyRuntimeReferences = ['bookmark.png', 'note1.png', 'cloud-space.png', 'mobile.png', 'require.png'].filter(
-  (fileName) => landingSource.includes(`/screenshots/${fileName}`),
+// 命名与 src/view/landing/landingShots.ts 一致：语言-主题-画面-宽度，深浅两版缺一不可。
+const expectedAssets = ['zh', 'en'].flatMap((lang) =>
+  ['day', 'night'].flatMap((theme) => [
+    ...['bookmark', 'notes', 'files', 'tasks'].flatMap((key) =>
+      [1200, 1800].map((width) => `landing/${lang}-${theme}-${key}-${width}.webp`),
+    ),
+    ...['today', 'library', 'mtasks', 'community', 'share', 'shareto', 'quick', 'calendar', 'mfiles'].map(
+      (key) => `landing/${lang}-${theme}-${key}-600.webp`,
+    ),
+  ]),
 );
 
-if (legacyRuntimeReferences.length > 0) {
-  throw new Error(`官网仍在运行时引用大体积 PNG：${legacyRuntimeReferences.join(', ')}`);
+const unusedAssets = (await readdir(path.join(screenshotRoot, 'landing')))
+  .map((fileName) => `landing/${fileName}`)
+  .filter((fileName) => fileName.endsWith('.webp') && !expectedAssets.includes(fileName));
+
+if (unusedAssets.length > 0) {
+  throw new Error(`官网截图目录有未使用的图片，请删除或补进清单：${unusedAssets.join(', ')}`);
 }
 
 // 商店截图是约 300 KiB 的 PNG，只供 Chrome 商店提交；页面必须引用同名 WebP 展示副本。
@@ -45,6 +47,18 @@ const displayAssets = [];
 for (const directory of ['localized', 'global']) {
   for (const fileName of await readdir(path.join(storeScreenshotRoot, directory))) {
     if (fileName.endsWith('.png')) displayAssets.push(path.join(directory, fileName.replace(/\.png$/, '.webp')));
+  }
+}
+
+// The desktop simulation serves a single image for the chosen locale, theme, width and step.
+displayAssets.push('demo/lake.webp');
+for (const lang of ['zh', 'en']) {
+  for (const theme of ['day', 'night']) {
+    for (const width of [360, 587]) {
+      for (const view of ['home', 'done', 'bookmark', 'batch', 'note', 'todo', 'file']) {
+        displayAssets.push(`demo/${lang}-${theme}-${width}-${view}.webp`);
+      }
+    }
   }
 }
 

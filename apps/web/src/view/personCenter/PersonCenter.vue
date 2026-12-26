@@ -69,10 +69,17 @@
           </div>
         </div>
         <div class="stat-grid">
-          <div v-for="stat in userStats" :key="stat.label" class="stat-card">
-            <div class="stat-value" :title="String(stat.value)">{{ stat.value }}</div>
+          <BButton
+            v-for="stat in userStats"
+            :key="stat.path"
+            block
+            class="stat-card"
+            v-click-log="{ module: '个人中心', operation: stat.label }"
+            @click="openStat(stat.path)"
+          >
+            <span class="stat-value" :title="String(stat.value)">{{ stat.value }}</span>
             {{ stat.label }}
-          </div>
+          </BButton>
         </div>
         <div class="menu-grid">
           <BButton
@@ -163,7 +170,7 @@
   import PointsBalanceSummary from '@/components/growth/PointsBalanceSummary.vue';
   import AiQuotaSummary from '@/components/aiSkills/AiQuotaSummary.vue';
   import MembershipBadge from '@/view/membership/MembershipBadge.vue';
-  import { bookmarkStore, useUserStore } from '@/store';
+  import { bookmarkStore, useNoteWorkspaceStore, useUserStore } from '@/store';
   import { useGrowth } from '@/composables/useGrowth.ts';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import { formatStorageSize } from '@/utils/common';
@@ -185,6 +192,7 @@
   const { dimension } = useUiDensity();
   const trashMenuEntry = PERSON_CENTER_ENTRIES.trash;
   const bookmark = bookmarkStore();
+  const noteWorkspace = useNoteWorkspaceStore();
   const getPopupContainer = () => document.getElementById('tag-container');
   const menuCard = ref<HTMLElement | null>(null);
   const menuVisible = ref(false);
@@ -225,7 +233,7 @@
 
   function navigateFromProfile(path: RouteLocationRaw) {
     dismissProfilePopover();
-    router.push(path);
+    return router.push(path);
   }
 
   function goGrowth() {
@@ -258,16 +266,34 @@
     {
       label: t('personCenter.menu.bookmarks'),
       value: user.bookmarkTotal,
+      path: '/home',
     },
     {
       label: t('personCenter.menu.notes'),
       value: user.noteTotal,
+      path: '/noteLibrary',
     },
     {
       label: t('personCenter.storageUsed'),
       value: formatStorageSize(user.storageUsed),
+      path: '/cloudSpace',
     },
   ]);
+
+  // 数字统计的是全部资料，与顶栏导航一样回到完整列表，不停留在标签筛选或子目录。
+  async function openStat(path: string) {
+    const noteRootToken = path === '/noteLibrary' ? noteWorkspace.beginLibraryRootEntryRequest() : null;
+    const navigation = navigateFromProfile(path);
+    if (path === '/home') {
+      bookmark.type = 'all';
+      bookmark.refreshData();
+    }
+    try {
+      await navigation;
+    } finally {
+      if (noteRootToken !== null) noteWorkspace.finishLibraryRootEntryRequest(noteRootToken);
+    }
+  }
 
   function menuItemClick(menuItem: PersonCenterEntry) {
     navigateFromProfile(menuItem.path);
@@ -279,8 +305,8 @@
       bookmark.isShowLogin = true;
     } else {
       Alert.alert({
-        title: '提示',
-        content: '此操作将退出登录, 是否继续?',
+        title: t('common.defaultTitle'),
+        content: t('personCenter.logoutConfirm'),
         async onOk() {
           sessionStorage.setItem('manualLogout', '1');
           await userApi.logout();
@@ -356,7 +382,6 @@
   }
 
   .user-card {
-    --menu-soft: color-mix(in srgb, var(--primary-btn-bg-color) 55%, var(--surface-panel-bg));
     --menu-line: var(--surface-divider-color);
     box-sizing: border-box;
     width: var(--ui-layout-384, 384px);
@@ -519,17 +544,19 @@
     }
   }
 
+  .stat-grid .b_btn,
   .menu-grid .b_btn,
   .menu-footer .b_btn {
     gap: var(--ui-space-5, 5px);
-    background: transparent;
     color: inherit;
     padding: 0;
     font-size: inherit;
     font-weight: 500;
     line-height: 1.4;
+    // 本区悬停不铺底色，由图标或文字自身反馈。
+    &,
     &:hover {
-      color: var(--workspace-purple-text);
+      background: transparent;
     }
   }
   .stat-grid {
@@ -537,16 +564,23 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: var(--ui-space-16, 16px) 0;
     border-bottom: 1px solid var(--menu-line);
-    text-align: center;
-    line-height: 1.4;
     color: var(--desc-color);
+    .stat-card {
+      flex-direction: column;
+      gap: var(--ui-space-3, 3px);
+      min-width: 0;
+      height: auto;
+      border-radius: 0;
+      font-weight: 400;
+    }
   }
   .stat-card + .stat-card {
     border-left: 1px solid var(--menu-line);
   }
   .stat-value {
-    margin-bottom: var(--ui-space-3, 3px);
+    max-width: 100%;
     color: var(--text-color);
+    transition: color 160ms ease-out;
     font-size: var(--ui-font-17, 17px);
     line-height: 1.3;
     font-weight: 650;
@@ -607,10 +641,11 @@
       height: auto;
       gap: var(--ui-space-6, 6px);
       white-space: normal;
-      &:hover .menu-entry__icon {
-        box-shadow: 0 0 0 1px currentColor;
-      }
     }
+  }
+  // 深色表面上同色投影不可见，改用黑色。
+  [data-theme='night'] .menu-grid {
+    --entry-lift-shadow: #000;
   }
   .menu-entry__icon {
     display: grid;
@@ -619,8 +654,21 @@
     width: var(--ui-layout-35, 35px);
     height: var(--ui-layout-35, 35px);
     border-radius: 12px;
+    --entry-lift-motion: 200ms cubic-bezier(0.2, 0.8, 0.3, 1.2);
+    transition: transform var(--entry-lift-motion);
     color: var(--person-center-menu-icon-fg);
     background: color-mix(in srgb, var(--person-center-menu-icon-bg) 65%, var(--surface-panel-bg));
+    // 含 currentColor 的混色阴影无法渐变，会在过渡结束时才跳出；预先画好，只过渡不透明度，与上浮同步。
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: 0 6px 12px -4px color-mix(in srgb, var(--entry-lift-shadow, currentColor) 38%, transparent);
+      opacity: 0;
+      transition: opacity var(--entry-lift-motion);
+      pointer-events: none;
+    }
   }
   .menu-entry--membership .menu-entry__icon {
     color: var(--person-center-menu-store-fg);
@@ -653,15 +701,38 @@
       flex: 1;
       height: var(--ui-control-41, 41px);
       gap: var(--ui-space-8, 8px);
-      &:hover {
-        background: var(--menu-soft);
-      }
-    }
-    .logout {
-      color: color-mix(in srgb, var(--danger-color) 80%, var(--desc-color));
     }
   }
   .menu-footer.guest::after {
     display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .stat-card:hover .stat-value,
+    .menu-footer .b_btn:hover {
+      color: var(--workspace-purple-text);
+    }
+    .menu-footer .logout.b_btn:hover {
+      color: var(--danger-color);
+    }
+    .menu-entry:hover .menu-entry__icon {
+      transform: translateY(-3px);
+      &::before {
+        opacity: 1;
+      }
+    }
+    .menu-entry:active .menu-entry__icon {
+      transform: translateY(-1px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stat-value,
+    .menu-entry__icon,
+    .menu-entry__icon::before {
+      transition: none;
+    }
+    .menu-entry:is(:hover, :active) .menu-entry__icon {
+      transform: none;
+    }
   }
 </style>

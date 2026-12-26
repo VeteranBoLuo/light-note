@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
+const origin = process.env.LIGHTNOTE_WEB_ORIGIN || 'http://localhost:5173';
+assert(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
 const browser = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -88,7 +90,7 @@ for (const width of [1440, 390])
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width, height: 950 });
-    await page.goto('http://localhost:5173/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
+    await page.goto(origin + '/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
     await page.locator('.todo-item').first().waitFor();
     await page.evaluate((theme) => document.documentElement.setAttribute('data-theme', theme), theme);
     if (width < 768) {
@@ -106,24 +108,24 @@ for (const width of [1440, 390])
     if (width > 768) {
       assert.equal(await side.locator('.todo-workspace-sidebar__mobile-more').count(), 0);
       await title.hover();
-      await page.getByRole('menuitem', { name: '管理关联', exact: true }).waitFor();
+      await page.getByRole('menuitem', { name: '管理清单待办', exact: true }).waitFor();
       await page.screenshot({ path: `/tmp/ln-todo-associations/menu-${width}-${theme}.png` });
       await page.keyboard.press('Escape');
       await title.click({ button: 'right' });
     } else await side.locator('.todo-workspace-sidebar__mobile-more').first().click();
-    await page.getByRole('menuitem', { name: '管理关联', exact: true }).click();
+    await page.getByRole('menuitem', { name: '管理清单待办', exact: true }).click();
     await page.locator('.todo-list-associations').waitFor();
-    await page.getByRole('tab', { name: '全部待办', exact: true }).click();
+    await page.getByRole('tab', { name: '全部未完成待办', exact: true }).click();
     await page.waitForTimeout(350);
     const target = page.locator('.todo-list-associations__row').filter({ hasText: '整理本周资料' });
     if (width === 1440 && theme === 'day') {
       fail = true;
-      await target.getByRole('button', { name: '关联', exact: true }).click();
+      await target.getByRole('button', { name: '移入本清单', exact: true }).click();
       await page.waitForTimeout(150);
       assert((await target.count()) === 1, 'failure keeps row');
-      await target.getByRole('button', { name: '关联', exact: true }).click();
+      await target.getByRole('button', { name: '移入本清单', exact: true }).click();
       await page.waitForTimeout(150);
-      await target.getByRole('button', { name: '取消关联', exact: true }).click();
+      await target.getByRole('button', { name: '移出本清单', exact: true }).click();
       await page.waitForTimeout(150);
       assert.deepEqual(
         writes.slice(-2).map((q) => [q.ids, q.scope, q.listId]),

@@ -47,7 +47,7 @@
   import useUserStore from '@/store/useUser';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { copyTextToClipboard } from '@/utils/clipboard';
-  import type { ContentExcerpt, ExcerptAiAction, PdfExcerptHandler } from '@/utils/pdfExcerpt';
+  import type { ContentExcerpt, ExcerptAiAction, ExcerptSourceType, PdfExcerptHandler } from '@/utils/pdfExcerpt';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import PdfExcerptBar from './cloudSpace/PdfExcerptBar.vue';
 
@@ -58,7 +58,7 @@
     content: HTMLElement | null;
     readSelection?: () => { range: Range; excerpt: ContentExcerpt } | null;
     excerpt?: PdfExcerptHandler;
-    source?: { type: 'note' | 'file'; id: string };
+    source?: { type: ExcerptSourceType; id: string };
     suspended?: boolean;
   }>();
   const emit = defineEmits<{ 'excerpt-docked': [docked: boolean] }>();

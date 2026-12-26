@@ -25,16 +25,16 @@
         </div>
         <div class="preview-actions">
           <BTooltip
-            v-if="isExcelPreview && !loading && !error"
-            :title="t('cloudSpace.previewPanel.findInWorkbook')"
+            v-if="canFind && !loading && !error"
+            :title="t('cloudSpace.previewPanel.findInFile')"
             :shortcut="getGlobalShortcutLabel('globalSearch')"
           >
             <BButton
               size="small"
               class="action-btn"
-              :aria-label="t('cloudSpace.previewPanel.findInWorkbook')"
-              :aria-expanded="excelPreviewRef?.findVisible ?? false"
-              @click="excelPreviewRef?.openFind()"
+              :aria-label="t('cloudSpace.previewPanel.findInFile')"
+              :aria-expanded="previewFind?.findVisible ?? false"
+              @click="previewFind?.openFind()"
             >
               <SvgIcon :src="icon.navigation.search" size="17" />
             </BButton>
@@ -78,6 +78,16 @@
         </BTooltip>
       </div>
       <div class="preview-content" :class="{ 'worksheet-preview-content': isExcelPreview }" @click.stop>
+        <!-- 表格按单元格查找，由 ExcelPreview 自带；文本和 Word 直接在正文里找。 -->
+        <PreviewFindBar
+          v-if="canFind && !isExcelPreview"
+          ref="textFindRef"
+          :key="previewAttempt"
+          :search="searchText"
+          :detail="textTruncated ? t('cloudSpace.previewPanel.findTruncated') : undefined"
+          :content="findContent"
+          @change="showTextMatch"
+        />
         <!-- 加载状态 -->
         <div v-if="loading" class="preview-loading">
           <BLoading
@@ -222,6 +232,7 @@
             v-else-if="previewType === 'word' && effectiveFileUrl"
             ref="officeContainerRef"
             class="office-preview-container"
+            tabindex="-1"
             @click.capture="handleOfficeLink"
           >
             <VueOfficeDocx
@@ -306,6 +317,7 @@
                 v-show="!textEditing"
                 v-html="markdownContent"
                 class="markdown-container"
+                tabindex="-1"
                 @click="handleMarkdownLink"
                 v-mermaid
               ></div>
@@ -316,6 +328,7 @@
               :class="{ 'text-wrap': wrapText, 'text-no-wrap': !wrapText }"
               ref="plainTextRef"
               class="preview-text"
+              tabindex="-1"
               @scroll="onTextScroll"
             >{{ textContent }}</pre>
             <small v-if="textTruncated && !textEditing" class="text-truncated">{{ t('cloudSpace.previewPanel.contentTruncated') }}</small>
@@ -350,6 +363,23 @@
           "
           class="preview-controls"
         >
+          <!-- 嵌入页面局部时没有标题栏，查找入口放在这里。 -->
+          <div v-if="embedded && canFind" class="preview-control-group">
+            <BTooltip
+              :title="t('cloudSpace.previewPanel.findInFile')"
+              :shortcut="getGlobalShortcutLabel('globalSearch')"
+            >
+              <BButton
+                size="small"
+                :aria-label="t('cloudSpace.previewPanel.findInFile')"
+                :aria-expanded="previewFind?.findVisible ?? false"
+                class="action-btn"
+                @click="previewFind?.openFind()"
+              >
+                <SvgIcon :src="icon.navigation.search" size="17" />
+              </BButton>
+            </BTooltip>
+          </div>
           <div v-if="showNext" class="preview-control-group">
             <BTooltip :title="t('cloudSpace.previewPanel.previous')">
               <BButton size="small" :aria-label="t('cloudSpace.previewPanel.previous')" @click="handlePrev" class="action-btn">
@@ -412,6 +442,7 @@
 <script setup lang="ts">
   import { useForegroundLoading } from '@/composables/useForegroundLoading';
   import { useUserStore } from '@/store';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import { personalDeskOwner, recordDeskVisit } from '@/utils/deskHistory';
   import { captureResourceOpen } from '@/utils/resourceReuseRuntime';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -426,6 +457,7 @@
   import { takeRememberedPdfPage } from '@/utils/pdfExcerptHandoff';
   import type { PdfExcerptHandler } from '@/utils/pdfExcerpt';
   import ArchivePreview from '@/components/cloudSpace/ArchivePreview.vue';
+  import PreviewFindBar, { type PreviewFindExpose } from '@/components/cloudSpace/PreviewFindBar.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -465,6 +497,7 @@
     type MobileOverlayHistoryHandle,
   } from '@/utils/mobileOverlayHistory';
   import { readTextPreviewSource } from '@/utils/textPreviewSource';
+  import { createTextHighlighter, findTextRanges, revealTextRange } from '@/utils/previewTextSearch';
   import { CLOUD_TEXT_EDIT_MAX_BYTES } from '@lightnote/shared/cloud-upload';
   import type { CloudTextEditResult } from '@/api/cloudTextEditApi';
   import type { CloudFolderNode } from '@/types/cloudFolder';
@@ -634,6 +667,11 @@
   );
   const textEditing = ref(false);
   const textEditorRef = ref<{ requestClose: () => void }>();
+  const canFind = computed(
+    () => isExcelPreview.value || (['text', 'word'].includes(previewType.value) && !textEditing.value),
+  );
+  const textFindRef = ref<PreviewFindExpose>();
+  const previewFind = computed(() => (isExcelPreview.value ? excelPreviewRef.value : textFindRef.value));
   const canEditText = computed(
     () =>
       !!props.fileInfo?.id &&
@@ -700,6 +738,27 @@
     if (fileName.lastIndexOf('.') > 0) return fileName.endsWith('.md') || fileName.endsWith('.markdown');
     return /^text\/(?:x-)?markdown(?:\s*;|$)/i.test(props.fileInfo?.fileType || '');
   });
+
+  const findContent = computed(() => {
+    if (previewType.value === 'word') return officeContainerRef.value;
+    return isMarkdownFile.value ? markdownContainerRef.value : plainTextRef.value;
+  });
+  const highlightText = createTextHighlighter();
+
+  function searchText(query: string) {
+    return findContent.value ? findTextRanges(findContent.value, query) : [];
+  }
+
+  function showTextMatch(matches: StaticRange[], index: number) {
+    const current = matches[index];
+    // 流程图会晚一步替换掉代码块，原来的位置随之失效，要按现在的正文重新找。
+    if (current && !findContent.value?.contains(current.startContainer)) {
+      void textFindRef.value?.openFind();
+      return;
+    }
+    highlightText(matches, index);
+    if (current && findContent.value) revealTextRange(findContent.value, current);
+  }
 
   function buildHeadingId(text: string) {
     return text
@@ -1387,7 +1446,7 @@
     const href = (link.getAttribute('href') || '').trim();
     if (!href) return;
 
-    if (/^(https?:|mailto:|tel:)/i.test(href)) return;
+    if (/^(https?:|mailto:|tel:)/i.test(href)) return openContentLinkInNewWindow(event);
 
     const hashIndex = href.indexOf('#');
     if (hashIndex === -1) {
@@ -1778,7 +1837,7 @@
 
   // 键盘事件
   function handleFindShortcut(e: KeyboardEvent) {
-    if (!props.visible || !isExcelPreview.value) return;
+    if (!props.visible || !canFind.value) return;
     if (eventOutsideEmbeddedPreview(document.activeElement)) return;
     if (e.shiftKey || !(e.ctrlKey || e.metaKey) || !matchesGlobalShortcut(e, 'globalSearch')) return;
     // An overlaid dialog (including global search) owns its own keyboard input.
@@ -1787,8 +1846,8 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat || loading.value || error.value) return;
-    const preview = excelPreviewRef.value;
-    if (preview && !preview.closeFind()) void preview.openFind();
+    const find = previewFind.value;
+    if (find && !find.closeFind()) void find.openFind();
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -1799,7 +1858,7 @@
       e.stopImmediatePropagation();
       if (e.repeat) return;
       if (pdfPreviewRef.value?.closeExplanation?.() || textMenuRef.value?.closeExplanation()) return;
-      if (excelPreviewRef.value?.closeFind()) return;
+      if (previewFind.value?.closeFind()) return;
       if (isHtmlFullscreen.value) {
         void exitHtmlFullscreen();
         return;
@@ -2037,6 +2096,7 @@
       min-width: 0;
       min-height: 0;
       display: flex;
+      flex-direction: column;
       justify-content: center;
       align-items: center;
       overflow: hidden;
@@ -2045,8 +2105,6 @@
         var(--background-color);
 
       &.worksheet-preview-content {
-        flex-direction: column;
-
         .preview-main {
           flex: 1;
         }
@@ -2299,6 +2357,7 @@
             font-size: 14px;
             line-height: 1.5;
             color: var(--text-color);
+            outline: none;
           }
 
           .text-wrap {
@@ -2417,6 +2476,7 @@
     overflow: auto;
     color: var(--text-color);
     line-height: 1.7;
+    outline: none;
 
     :deep(h1),
     :deep(h2),
@@ -2548,5 +2608,16 @@
         grid-template-rows: 40px minmax(0, 1fr);
       }
     }
+  }
+</style>
+
+<style>
+  ::highlight(preview-find-match) {
+    background-color: rgb(97 92 237 / 28%);
+  }
+
+  ::highlight(preview-find-current) {
+    background-color: var(--primary-color, #615ced);
+    color: #fff;
   }
 </style>

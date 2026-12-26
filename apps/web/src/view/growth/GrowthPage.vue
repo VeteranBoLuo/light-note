@@ -156,6 +156,14 @@
           />
 
           <template v-if="activeSection === 'overview'">
+            <GrowthLevelBanner
+              v-if="!bookmark.isMobile && (growth || growthPending)"
+              :growth="growth"
+              :stats="stats"
+              :stats-pending="!dashboard"
+              @levels="ranksVisible = true"
+              @rules="rulesVisible = true"
+            />
             <section class="growth-panel growth-panel--today">
               <GrowthTodayPanel
                 :growth="growth"
@@ -170,8 +178,8 @@
                 :show-claim-all="growthV2Enabled"
                 :next-step="growthV2Enabled ? overviewNextStep : null"
                 :manor="dailyQuestManor"
-                :loading="!dashboard && (dashboardLoading || !dashboardError)"
-                :error="Boolean(dashboardError)"
+                :loading="dashboardPending || (!bookmark.isMobile && growthPending)"
+                :error="!dashboard && dashboardError"
                 :read-only="isAdminContext"
                 :low-pressure="lowPressureMode"
                 :claiming="claimingRewards"
@@ -194,7 +202,8 @@
 
             <div class="growth-overview-row">
               <section class="growth-panel growth-panel--rank">
-                <div v-if="!growth && (growthLoading || !growthError)" class="growth-state"
+                <GrowthOverviewSkeleton v-if="!bookmark.isMobile && growthPending" kind="benefits" />
+                <div v-else-if="growthPending" class="growth-state"
                   ><BLoading delayed inline loading
                 /></div>
                 <div v-else-if="growthError && !growth" class="growth-state growth-state--error">
@@ -219,7 +228,8 @@
                 :read-only="isAdminContext" :low-pressure="lowPressureMode"
                 @next-step="handleOverviewNextStep" @manor="handleQuestAction('manor')" @tasks="openDailyTasks" />
               <section class="growth-panel growth-panel--achievements">
-                <div v-if="!dashboard && (dashboardLoading || !dashboardError)" class="growth-state"
+                <GrowthOverviewSkeleton v-if="!bookmark.isMobile && dashboardPending" kind="medals" />
+                <div v-else-if="dashboardPending" class="growth-state"
                   ><BLoading delayed inline loading
                 /></div>
                 <div v-else-if="dashboardError && !dashboard" class="growth-state growth-state--error">
@@ -239,7 +249,7 @@
             </div>
 
             <section class="growth-panel growth-panel--footprint">
-              <GrowthFootprintPanel ref="heatmapRef" :timeline="timeline" :stacked="bookmark.isMobile" />
+              <GrowthFootprintPanel ref="heatmapRef" :timeline="timeline" :week-exp="stats.weekExp" :daily-exp="growth?.dailyExp" :stacked="bookmark.isMobile" />
             </section>
 
             <BButton
@@ -257,10 +267,10 @@
           <template v-if="activeSection === 'tasks'">
             <header v-if="growthV2Enabled && !bookmark.isMobile" class="growth-section-heading">
               <div>
-                <h2>{{ t('growth.taskCenterTitle') }}</h2>
-                <p>{{ t('growth.taskCenterSubtitle') }}</p>
+                <h2><span class="task-heading-icon"><SvgIcon :src="icon.growth.action" size="22" /></span> {{ t('growth.taskCenterTitle') }}</h2>
               </div>
               <GrowthClaimReceipt v-if="receipt" :receipt="receipt" @dismiss="clearReceipt" />
+              <span v-if="!receipt && claimableCount && claimSources" class="task-sources">{{ claimSources }}</span>
               <BTooltip v-if="claimableCount > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
                 <BButton
                   class="growth-claim-all"
@@ -288,16 +298,23 @@
 
               <div class="growth-task-workspace">
                 <div class="growth-task-workspace__main">
-                  <template v-if="taskView === 'daily'">
-                    <div v-if="!dashboard && (dashboardLoading || !dashboardError)" class="growth-state">
+                  <section v-if="taskView === 'daily'" class="task-daily">
+                    <GrowthOverviewSkeleton v-if="!bookmark.isMobile && dashboardPending" kind="tasks" />
+                    <div v-else-if="dashboardPending" class="growth-state">
                       <BLoading delayed inline loading />
                     </div>
                     <div v-else-if="dashboardError && !dashboard" class="growth-state growth-state--error">
                       <span>{{ t('growth.dashboardLoadFailed') }}</span>
                       <BButton size="small" @click="loadDashboard">{{ t('common.retry') }}</BButton>
                     </div>
+                    <template v-else>
+                      <InlineReceipt v-if="!bookmark.isMobile" v-model="checkinResult">
+                        <template #suffix>
+                          <GrowthRewardChips v-if="checkinResult?.rewards.length" :rewards="checkinResult.rewards"/>
+                      </template>
+                    </InlineReceipt>
                     <DailyQuests
-                      v-else
+                      :checking="checking"
                       :quests="quests"
                       :mobile="bookmark.isMobile"
                       :bonus="questBonus"
@@ -309,7 +326,8 @@
                       @claim="onClaim('tasks')"
                       @go="handleQuestAction"
                     />
-                  </template>
+                    </template>
+                  </section>
 
                   <section v-else-if="taskView === 'weekly'" id="growth-weekly">
                     <WeeklyChallenge :read-only="isAdminContext" @loaded="handleWeeklyLoaded" />
@@ -317,7 +335,7 @@
 
                   <section v-else id="growth-tasks">
                     <div v-if="!growthTasks && (growthTasksLoading || !growthTasksError)" class="growth-state"
-                      ><BLoading delayed inline loading
+                      ><BLoading :delayed="bookmark.isMobile" inline loading
                     /></div>
                     <div v-else-if="growthTasksError && !growthTasks" class="growth-state growth-state--error">
                       <span>{{ t('growth.tasksLoadFailed') }}</span>
@@ -325,64 +343,85 @@
                     </div>
                     <GrowthTasks
                       v-else
+                      ref="starterPanel"
                       :data="growthTasks"
                       :show-completed="true"
                       :read-only="isAdminContext"
                       :low-pressure="lowPressureMode"
                     />
                   </section>
+                  <section v-if="!bookmark.isMobile && taskView === 'daily' && weekPreview.length" class="task-week-preview">
+                    <header>
+                      <h3>{{ t('growth.taskRoute.week') }}</h3>
+                      <small>{{ t('growth.weeklyResetTime') }}</small>
+                      <BButton size="small" type="text" trailing-chevron @click="showWeeklyTasks">{{ t('growth.taskRoute.all') }}</BButton>
+                    </header>
+                    <div v-for="item in weekPreview" :key="item.key" class="week-item">
+                      <GrowthTaskIcon :task-key="item.key" :completed="item.done" />
+                      <div>
+                        <strong>{{ weeklyName(item.key) }}</strong>
+                        <small>{{ t('growth.taskRoute.progress', { cur: item.cur, target: item.target }) }}</small>
+                      </div>
+                      <span>{{ item.claimed ? t('growth.weeklyClaimed') : t('growth.weeklyReward', { n: item.reward }) }}</span>
+                    </div>
+                  </section>
                 </div>
 
                 <MobileGrowthClaim v-if="bookmark.isMobile && growthV2Enabled"
                   :count="claimableCount" :sources="claimSources" :read-only="isAdminContext"
                   :claiming="claimingRewards" :receipt="receipt" @claim="onClaimAll" @dismiss="clearReceipt" />
-                <aside class="growth-task-summary" :aria-label="t('growth.taskTodayExperience')">
-                  <header v-if="bookmark.isMobile" class="mobile-exp">
-                    <h3>{{ t('growth.taskTodayExperience') }}</h3>
-                    <span>{{ growth?.dailyExp ?? '—' }} / {{ growth?.dailyCap || '—' }}</span>
-                    <BButton type="text" size="small" :aria-expanded="rulesExpanded" @click="rulesExpanded = !rulesExpanded">
-                      {{ t('growth.mobileGrowth.rules') }}<SvgIcon :src="icon.arrow_right" size="14" />
-                    </BButton>
-                  </header>
-                  <header v-else>
-                    <span class="growth-task-summary__icon" aria-hidden="true">
-                      <SvgIcon :src="icon.growth.level" size="19" />
-                    </span>
-                    <div>
+                <div class="task-aside">
+                  <aside class="growth-task-summary" :aria-label="t('growth.taskTodayExperience')">
+                    <header v-if="bookmark.isMobile" class="mobile-exp">
                       <h3>{{ t('growth.taskTodayExperience') }}</h3>
-                      <p>{{ t('growth.taskTodayExperienceSubtitle') }}</p>
+                      <span>{{ growth?.dailyExp ?? '—' }} / {{ growth?.dailyCap || '—' }}</span>
+                      <BButton type="text" size="small" :aria-expanded="rulesExpanded" @click="rulesExpanded = !rulesExpanded">
+                        {{ t('growth.mobileGrowth.rules') }}<SvgIcon :src="icon.arrow_right" size="14" />
+                      </BButton>
+                    </header>
+                    <header v-else>
+                      <h3>{{ t('growth.taskTodayExperience') }}</h3>
+                      <BButton v-if="growth" type="text" size="small" trailing-chevron @click="rulesVisible = true">{{ t('growth.guide.short') }}</BButton>
+                    </header>
+                    <div v-if="!bookmark.isMobile" class="growth-task-summary__progress">
+                      <strong>{{ growth?.dailyExp ?? '—' }}</strong>
+                      <span>/ {{ growth?.dailyCap || '—' }} EXP</span>
                     </div>
-                  </header>
-                  <div v-if="!bookmark.isMobile" class="growth-task-summary__progress">
-                    <strong>{{ growth?.dailyExp || 0 }}</strong>
-                    <span>/ {{ growth?.dailyCap || 0 }}</span>
-                  </div>
-                  <BProgress v-if="bookmark.isMobile" size="small" :percent="dailyExperiencePercent"
-                    :show-info="false" :aria-label="t('growth.taskTodayExperience')" />
-                  <div v-else class="growth-task-summary__track" aria-hidden="true">
-                    <span :style="{ width: `${dailyExperiencePercent}%` }"></span>
-                  </div>
-                  <p v-if="bookmark.isMobile">{{ t('growth.taskTodayExperienceSubtitle') }}</p>
-                  <dl v-if="!bookmark.isMobile || rulesExpanded" class="growth-task-summary__sources">
-                    <div
-                      ><dt>{{ t('growth.earnCheckin') }}</dt
-                      ><dd>{{ t('growth.earnCheckinValue') }}</dd></div
-                    >
-                    <div
-                      ><dt>{{ t('growth.earnCreate') }}</dt
-                      ><dd>{{ t('growth.earnCreateValue') }}</dd></div
-                    >
-                    <div
-                      ><dt>{{ t('growth.earnDailyQuest') }}</dt
-                      ><dd>{{ t('growth.earnDailyQuestValue') }}</dd></div
-                    >
-                  </dl>
-                  <div v-if="!bookmark.isMobile || rulesExpanded" class="growth-task-summary__points">
-                    <strong>{{ t('growth.taskPointsSummary') }}</strong>
-                    <span>{{ t('growth.taskDailyPoints') }}</span>
-                    <span v-if="weekly">{{ t('growth.taskWeeklyPoints', { n: weekly.totalPoints }) }}</span>
-                  </div>
-                </aside>
+                    <BProgress v-if="bookmark.isMobile" size="small" :percent="dailyExperiencePercent"
+                      :show-info="false" :aria-label="t('growth.taskTodayExperience')" />
+                    <div v-else class="growth-task-summary__track" aria-hidden="true">
+                      <span :style="{ width: `${dailyExperiencePercent}%` }"></span>
+                    </div>
+                    <p>{{ t(bookmark.isMobile ? 'growth.taskTodayExperienceSubtitle' : 'growth.taskRoute.experience') }}</p>
+                    <dl v-if="bookmark.isMobile && rulesExpanded" class="growth-task-summary__sources">
+                      <div
+                        ><dt>{{ t('growth.earnCheckin') }}</dt
+                        ><dd>{{ t('growth.earnCheckinValue') }}</dd></div
+                      >
+                      <div
+                        ><dt>{{ t('growth.earnCreate') }}</dt
+                        ><dd>{{ t('growth.earnCreateValue') }}</dd></div
+                      >
+                      <div
+                        ><dt>{{ t('growth.earnDailyQuest') }}</dt
+                        ><dd>{{ t('growth.earnDailyQuestValue') }}</dd></div
+                      >
+                    </dl>
+                    <div v-if="bookmark.isMobile && rulesExpanded" class="growth-task-summary__points">
+                      <strong>{{ t('growth.taskPointsSummary') }}</strong>
+                      <span>{{ t('growth.taskDailyPoints') }}</span>
+                      <span v-if="weekly">{{ t('growth.taskWeeklyPoints', { n: weekly.totalPoints }) }}</span>
+                    </div>
+                  </aside>
+                  <aside v-if="!bookmark.isMobile && taskGoal && growthV2Enabled" class="goal-preview">
+                    <h3>{{ taskGoal.heading }}</h3>
+                    <img src="@/assets/images/growth/today.webp" alt="" />
+                    <strong>{{ taskGoal.title }}</strong>
+                    <p>{{ taskGoal.hint }}</p>
+                    <BButton v-if="taskGoal.go && !isAdminContext" type="text" size="small" trailing-chevron
+                      :disabled="taskGoal.checkin && checking" @click="taskGoal.go()">{{ taskGoal.label }}</BButton>
+                  </aside>
+                </div>
               </div>
             </section>
           </template>
@@ -527,6 +566,10 @@
       asset="ai"
       :open-points="bookmark.isMobile ? openAiShop : undefined"
     />
+    <BModal v-model:visible="rulesVisible" :title="t('growth.guide.title')" :show-footer="false" width="760px">
+      <GrowthRules v-if="growth" :growth="growth" :bonus="questBonus" @levels="rulesVisible = false; ranksVisible = true"
+        @ledger="rulesVisible = false; inventoryTab = 'points'" />
+    </BModal>
     <WeeklyReportModal v-model:visible="wrVisible" />
 
     <BModal
@@ -546,8 +589,9 @@
       />
     </BModal>
 
-    <BModal v-model:visible="ranksVisible" :title="t('growth.rankModalTitle')" :show-footer="false" width="720px">
-      <RankLadder />
+    <BModal v-model:visible="ranksVisible" :title="t('growth.rankModalTitle')" :show-footer="false" width="820px"
+      content-class="growth-rank-content">
+      <RankLadder :preview="!bookmark.isMobile" />
     </BModal>
 
     <BModal
@@ -582,7 +626,8 @@
 
 <script setup lang="ts">
   import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
-  import type { Receipt } from '@/components/base/InlineReceipt.vue';
+  import GrowthRewardChips from '@/components/growth/GrowthRewardChips.vue';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -594,6 +639,9 @@
   import RankLadder from '@/components/growth/RankLadder.vue';
   import LevelUpOverlay from '@/components/growth/LevelUpOverlay.vue';
   import GrowthNextStep from '@/components/growth/overview/GrowthNextStep.vue';
+  import GrowthOverviewSkeleton from '@/components/growth/overview/GrowthOverviewSkeleton.vue';
+  import GrowthLevelBanner from '@/components/growth/overview/GrowthLevelBanner.vue';
+  import GrowthRules from '@/components/growth/GrowthRules.vue';
   import GrowthTodayPanel from '@/components/growth/overview/GrowthTodayPanel.vue';
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import GrowthRankPanel from '@/components/growth/overview/GrowthRankPanel.vue';
@@ -607,6 +655,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import EntitlementAcquireModal from '@/components/support/EntitlementAcquireModal.vue';
   import MyInventory from '@/components/growth/MyInventory.vue';
+  import GrowthTaskIcon from '@/components/growth/GrowthTaskIcon.vue';
   import WeeklyChallenge from '@/components/growth/WeeklyChallenge.vue';
   import PointsLeaderboard from '@/components/growth/leaderboard/PointsLeaderboard.vue';
   import GrowthPreferencesCard from '@/components/growth/GrowthPreferencesCard.vue';
@@ -669,8 +718,8 @@
     reward?: RewardSection;
   };
 
-  const { t, n } = useI18n();
-  const { visibleAttention: dailyQuestManor } = useManorAttention();
+  const { t, n, te } = useI18n();
+  const { visibleAttention: dailyQuestManor, entryVisible: manorEnabled, refresh: refreshManor } = useManorAttention();
   const route = useRoute();
   const router = useRouter();
   const user = useUserStore();
@@ -927,6 +976,7 @@
     () => growthV2Enabled.value && Boolean(preferences.value) && !lowPressureMode.value && freeLotteryRemaining.value > 0,
   );
   const selectedPool = ref<'free' | 'paid'>();
+  const starterPanel = ref<InstanceType<typeof GrowthTasks> | null>(null);
   const drawPanel = ref<InstanceType<typeof LotteryDraw> | null>(null);
   const rewardBalance = computed(() => {
     // 抽奖动画结束前沿用抽取前的余额，避免提前透露抽取结果。
@@ -937,6 +987,7 @@
   });
   const calendarVisible = ref(false);
   const ranksVisible = ref(false);
+  const rulesVisible = ref(false);
   const preferencesVisible = ref(false);
   const achievementResult = ref<(Receipt & { key: string }) | null>(null);
   watch([activeSection, mobileInventoryDetail, () => user.id, isAdminContext], () => {
@@ -946,7 +997,7 @@
   });
   const { checking, levelUp, checkin, announceUnreadLevelUp } = useGrowthCheckin({
     readOnly: isAdminContext,
-    onReceipt: (result) => { if (activeSection.value === 'overview') showCheckin(result); },
+    onReceipt: (result) => { if (activeSection.value === 'overview' || activeSection.value === 'tasks') showCheckin(result); },
     onChanged: () => {
       void heatmapRef.value?.reload();
       if (useWideDesktopLayout.value) void loadLottery();
@@ -967,7 +1018,10 @@
   const taskViewOptions = computed<GrowthNavOption<TaskView>[]>(() => [
     {
       key: 'daily',
-      label: t(bookmark.isMobile ? 'growth.mobileGrowth.daily' : 'growth.taskTabDaily', { done: dailyQuestDoneCount.value, total: quests.value.length }),
+      label: t(bookmark.isMobile ? 'growth.mobileGrowth.daily' : 'growth.taskTabDaily', {
+        done: dashboard.value ? dailyQuestDoneCount.value : '—',
+        total: dashboard.value ? quests.value.length : '—',
+      }),
       icon: icon.growth.action,
     },
     {
@@ -981,8 +1035,8 @@
     {
       key: 'onboarding',
       label: t(bookmark.isMobile ? 'growth.mobileGrowth.starter' : 'growth.taskTabOnboarding', {
-        done: onboardingDoneCount.value,
-        total: onboardingTaskCount.value,
+        done: growthTasks.value ? onboardingDoneCount.value : '—',
+        total: growthTasks.value ? onboardingTaskCount.value : '—',
       }),
       icon: icon.growth.create,
     },
@@ -1231,9 +1285,13 @@
     checkinDays: [] as string[],
   };
   const EMPTY_BONUS = { exp: 0, points: 0, claimed: false, claimable: false };
+  const growthPending = computed(() => !growth.value && (growthLoading.value || !growthError.value));
+  const dashboardPending = computed(() => !dashboard.value && (dashboardLoading.value || !dashboardError.value));
   const stats = computed(() => dashboard.value?.stats || EMPTY_STATS);
   const achievements = computed(() => dashboard.value?.achievements || []);
-  const quests = computed(() => dashboard.value?.quests || []);
+  const quests = computed(() => (dashboard.value?.quests || []).map(quest =>
+    quest.key === 'checkin' && growth.value?.checkedInToday && !quest.done ? { ...quest, done: true } : quest,
+  ));
   const timeline = computed(() => dashboard.value?.timeline || []);
   const questBonus = computed(() => dashboard.value?.questBonus || EMPTY_BONUS);
   const streakMilestones = computed(() => dashboard.value?.streakMilestones || []);
@@ -1242,6 +1300,105 @@
       pendingResourceCount: dashboard.value?.stats?.pendingResourceCount,
     }),
   );
+  const weekPreview = computed(() =>
+    [...(weekly.value?.challenges || [])].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 2),
+  );
+  const weeklyName = (key: string) =>
+    te('growth.weeklyName.' + key) ? t('growth.weeklyName.' + key) : t('growth.weeklyTitle');
+
+  function showWeeklyTasks() {
+    handleTaskViewSelect('weekly');
+    handleSectionTabSelect('tasks');
+  }
+
+  const taskGoal = computed(() => {
+    const heading = t('growth.taskRoute.goal');
+    const label = t(lowPressureMode.value ? 'growth.nextActionExplore' : 'growth.tasksGoTo');
+    if (taskView.value === 'daily') {
+      if (!dashboard.value) return null;
+      const next = quests.value.find((q) => !q.done && (q.key === 'checkin' || resolveDailyQuestRoute(q.key, false)));
+      if (next) {
+        const stage = dashboard.value.questBonus?.stages?.find(
+          (stage) => stage.required > dailyQuestDoneCount.value && !stage.claimed,
+        );
+        const key = 'growth.quest_' + next.key;
+        const reward =
+          stage &&
+          t(
+            stage.exp && !growth.value?.dailyCapReached
+              ? 'growth.questStageRewardMixed'
+              : 'growth.questStageRewardPoints',
+            { n: stage.exp, p: stage.points },
+          );
+        const checkin = next.key === 'checkin';
+        return {
+          heading,
+          title: te(key) ? t(key) : t('growth.questUnknown'),
+          hint: stage ? t('growth.taskRoute.stage', { n: stage.required, reward }) : t('growth.dailyResetTime'),
+          checkin,
+          label: checkin ? t('growth.checkin') : label,
+          go: () => handleQuestAction(next.key),
+        };
+      }
+      if (!dailyComplete.value) return null;
+      return {
+        heading,
+        title: t('growth.questAllDone'),
+        hint: t('growth.weeklyResetTime'),
+        label: t('growth.taskRoute.viewWeek'),
+        go: showWeeklyTasks,
+      };
+    }
+    if (taskView.value === 'onboarding') {
+      if (!growthTasks.value) return null;
+      if (onboardingTaskCount.value && onboardingDoneCount.value === onboardingTaskCount.value) {
+        return {
+          heading: t('growth.taskRoute.explore'),
+          title: t('growth.taskRoute.tryWeek'),
+          hint: t('growth.taskRoute.starterDone'),
+          label: t('growth.taskRoute.viewWeek'),
+          go: showWeeklyTasks,
+        };
+      }
+      const next = (growthTasks.value.allTasks ?? growthTasks.value.tasks ?? []).find(
+        (task) => !task.completed && !task.claimed,
+      );
+      if (!next) return null;
+      return {
+        heading,
+        title: t(next.titleKey),
+        hint: t(next.descriptionKey),
+        label,
+        go: () => starterPanel.value?.navigateToTask(next),
+      };
+    }
+    if (!weeklyChallengeCount.value) return null;
+    const available = weekly.value?.challenges.filter(
+      (item) =>
+        !(item.metric === 'activeDays' && weekly.value?.todayActive) &&
+        !(item.metric === 'checkin' && growth.value?.checkedInToday),
+    );
+    const candidate = pickOverviewNextStep([], available, {
+      pendingResourceCount: dashboard.value?.stats?.pendingResourceCount,
+    });
+    const weekHeading = t('growth.taskRoute.weekGoal');
+    if (candidate?.kind !== 'weekly') {
+      return weeklyChallengeDoneCount.value === weeklyChallengeCount.value
+        ? { heading: weekHeading, title: t('growth.taskRoute.weekDone'), hint: t('growth.weeklyResetTime') }
+        : null;
+    }
+    const target = resolveWeeklyChallengeRoute(candidate.metric, false);
+    return {
+      heading: weekHeading,
+      title: weeklyName(candidate.key),
+      hint:
+        t('growth.taskRoute.progress', { cur: candidate.current, target: candidate.target }) +
+        ' · ' +
+        t('growth.weeklyResetTime'),
+      label,
+      go: target ? () => router.push(target) : undefined,
+    };
+  });
   const currentStreak = computed(() => dashboard.value?.currentStreak ?? growth.value?.streak ?? 0);
 
   async function onClaim(origin: 'overview' | 'tasks') {
@@ -1305,6 +1462,10 @@
   }
 
   function handleQuestAction(key: string) {
+    if (key === 'checkin' && !bookmark.isMobile && activeSection.value === 'tasks') {
+      void checkin();
+      return;
+    }
     const target = resolveDailyQuestRoute(key, bookmark.isMobile);
     if (target) {
       void router.push(target);
@@ -1423,6 +1584,12 @@
   const shouldLoadLottery = computed(() =>
     useWideDesktopLayout.value || (!bookmark.isMobile && activeSection.value === 'rewards') || mobileAsset.value === 'lottery',
   );
+  // 移动端直接打开成长概览时没有顶栏代为加载，复用同一份限时缓存。
+  const mobileManorEntry = computed(() => bookmark.isMobile && activeSection.value === 'overview' && manorEnabled.value);
+  watch([mobileManorEntry, () => user.id], ([visible]) => {
+    if (visible) void refreshManor();
+  }, { immediate: true });
+
   function loadPageContext() {
     if (!mobileInventoryDetail.value) loadGrowthChrome();
     else if (inventoryTab.value !== 'ai') void load();
@@ -1460,6 +1627,7 @@
       const requests: Array<Promise<unknown>> = [loadDashboard(), load(true), loadClaimable(), loadWeeklyRank()];
       if (activeSection.value === 'tasks') requests.push(loadGrowthTasks(true), loadWeekly());
       if (activeSection.value === 'overview') requests.push(loadWeekly(), loadInventory());
+      if (mobileManorEntry.value) requests.push(refreshManor());
       // 已访问的资产分段切回时不会重新挂载。前台恢复时同步刷新它们，未访问的分段仍按需加载。
       if (mobileAsset.value) {
         if (visitedAssets.value.has('inventory')) requests.push(loadInventory());
@@ -1983,14 +2151,14 @@
       .workspace-panel-backdrop();
     }
   }
-  .growth-page--inventory .growth-hero {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  .growth-page:not(.growth-page--mobile, .growth-page--leaderboard) .growth-hero {
+    flex-flow: row wrap;
     align-items: center;
     gap: var(--ui-space-12, 12px);
     .growth-subtitle {
       display: none;
     }
+    .growth-title {margin-inline-end:auto;}
     .growth-back,
     .growth-report-btn,
     .growth-report-actions {
@@ -2065,6 +2233,7 @@
   .growth-task-workspace__main {
     min-width: 0;
   }
+  .task-aside { display: contents; }
   .growth-task-summary {
     min-width: 0;
     padding: var(--ui-space-15, 15px);
@@ -2463,4 +2632,147 @@
       .growth-section-tabs.tab-container :deep(.tab) { font-size: .ui-font(13px)[]; gap: .ui-space(2px)[]; }
     }
   }
+
+  .growth-page:not(.growth-page--mobile, .growth-page--leaderboard) {
+    background: linear-gradient(var(--background-color),var(--surface-panel-bg) 55%);
+    padding-bottom: var(--ui-space-20, 20px);
+    .growth-panel--today, .growth-task-center { background:transparent; border:0; box-shadow:none; padding:0; }
+    .growth-panel--today {flex:none}
+    .growth-overview-row {grid-template-columns:minmax(0, 1.75fr) minmax(var(--ui-layout-320, 320px), 1fr);}
+    .growth-panel--rank {order:1}
+    .growth-task-workspace {
+      padding: var(--ui-space-18, 18px) 0;
+      grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-280, 280px), 31%);
+    }
+    .growth-task-tabs {
+      padding: 0;
+      margin: 0;
+    }
+    .growth-task-tabs :deep(.tab) {
+      font-size: var(--ui-font-16, 16px);
+      font-weight: 600;
+    }
+    .growth-task-tabs :deep(.tab.is-active) {
+      color: var(--workspace-purple-text);
+    }
+    .growth-task-workspace__main,
+    .task-aside {
+      display: grid;
+      gap: var(--ui-space-18, 18px);
+      min-width: 0;
+    }
+    .growth-task-workspace__main > section,
+    .growth-task-summary,
+    .goal-preview {
+      background: var(--workbench-subcard-bg);
+      padding: var(--ui-space-20, 20px);
+      border: 1px solid var(--card-border-color);
+      border-radius: 16px;
+    }
+    .growth-task-summary header {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .growth-task-summary h3 {
+      font-size: var(--ui-font-16, 16px);
+    }
+    .growth-task-summary p {
+      font-size: var(--ui-font-13, 13px);
+      line-height: 1.7;
+    }
+    .growth-task-summary__progress strong {
+      color: var(--text-color);
+      font-size: var(--ui-font-26, 26px);
+    }
+    .growth-task-summary__track {
+      height: var(--ui-layout-8, 8px);
+      border-radius: 8px;
+      background: var(--surface-divider-color);
+    }
+    .goal-preview {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--ui-space-12, 12px);
+    }
+    .goal-preview h3,
+    .task-week-preview h3 {
+      margin: 0;
+      font-size: var(--ui-font-18, 18px);
+    }
+    .goal-preview img {
+      width: var(--ui-layout-180, 180px);
+      height: var(--ui-layout-120, 120px);
+      object-fit: contain;
+      margin: var(--ui-space-12, 12px) auto;
+    }
+    .goal-preview p {
+      font-size: var(--ui-font-14, 14px);
+      line-height: 1.7;
+      color: var(--desc-color);
+      margin: 0;
+    }
+    .task-week-preview header,
+    .week-item {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-12, 12px);
+    }
+    .task-week-preview header {
+      flex-wrap: wrap;
+    }
+    .task-week-preview small,
+    .task-sources {
+      display: block;
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .task-week-preview header :deep(button),
+    .week-item > span:last-child {
+      margin-left: auto;
+    }
+    .week-item {
+      padding: var(--ui-space-14, 14px) 0;
+      font-size: var(--ui-font-14, 14px);
+    }
+    .week-item + .week-item {
+      border-top: 1px solid var(--surface-divider-color);
+    }
+    .week-item small {
+      margin-top: var(--ui-space-4, 4px);
+    }
+    .week-item > span:last-child {
+      font-size: var(--ui-font-12, 12px);
+      white-space: nowrap;
+      border-radius: 6px;
+      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      color: var(--warning-color);
+      background: color-mix(in srgb, var(--warning-color) 9%, transparent);
+    }
+    .growth-section-heading > div:first-child {
+      margin-right: auto;
+    }
+    .growth-section-heading :deep(.claim-receipt) {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .growth-section-heading h2 {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-10, 10px);
+      font-size: var(--ui-font-24, 24px);
+    }
+    .task-heading-icon {
+      display: inline-flex;
+      color: var(--workspace-purple-text);
+      padding: var(--ui-space-10, 10px);
+      background: var(--workspace-purple-selected);
+      border-radius: 12px;
+    }
+  }
+  @media (max-width: 1199px) {
+    .growth-page:not(.growth-page--mobile) .growth-overview-row,.growth-page:not(.growth-page--mobile) .growth-task-workspace { grid-template-columns: minmax(0,1fr); }
+  }
+
 </style>

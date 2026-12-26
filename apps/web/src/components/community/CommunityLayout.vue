@@ -44,6 +44,11 @@
     min-height: 0;
     overflow: auto;
     box-sizing: border-box;
+    // 整行悬停用很浅的底，行内按钮再用常规悬停色叠在上面。
+    --community-row-hover: #f8f7ff;
+  }
+  html[data-theme='night'] .community-surface {
+    --community-row-hover: #2e3038;
   }
 </style>
 <style scoped lang="less">
@@ -108,6 +113,16 @@
     display: flex;
     flex-direction: column;
   }
+  /* 广场和我的发布：内容居中，两侧留白随窗口变宽，滚动条仍在最右边。 */
+  .is-community-page .community-layout-main {
+    max-width: none;
+  }
+  .is-community-page .community-layout-content {
+    --community-content-top: var(--ui-space-24, 24px);
+    --community-content-side: var(--ui-space-38, 38px);
+    padding: var(--community-content-top)
+      max(var(--community-content-side), calc((100% - var(--ui-layout-1120, 1120px)) / 2)) var(--ui-space-64, 64px);
+  }
   .community-layout.split-feed {
     height: 100%;
     min-height: 0;
@@ -116,7 +131,7 @@
   .split-feed .community-layout-main {
     grid-template-rows: minmax(0, 1fr);
   }
-  .split-feed .community-layout-content {
+  .split-feed .community-layout-content.community-layout-content {
     padding-top: 0;
   }
   .split-feed .community-layout-content::before {
@@ -189,6 +204,17 @@
       padding: var(--community-content-top) var(--ui-space-28, 28px) var(--ui-space-72, 72px);
     }
   }
+  @media (max-width: 1199px) {
+    .is-community-page .community-layout-content {
+      --community-content-top: var(--ui-space-20, 20px);
+      --community-content-side: var(--ui-space-28, 28px);
+    }
+  }
+  @media (min-width: 768px) and (max-height: 760px) {
+    .is-community-page .community-layout-content {
+      --community-content-top: var(--ui-space-16, 16px);
+    }
+  }
   @media (max-width: 767px) {
     // The mobile navigation already names the page; retain a heading for assistive technology.
     :deep(.community-page-title) {
@@ -221,6 +247,26 @@
     }
     .community-layout-content {
       padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px) var(--ui-space-88, 88px);
+    }
+    .is-community-page {
+      --community-mobile-bar: 49px;
+    }
+    // 模块切换栏留在顶部，换模块和搜索不用先滚回去。
+    .is-community-page .community-layout-nav {
+      position: sticky;
+      top: 0;
+      z-index: 101;
+      display: flex;
+      align-items: center;
+      height: var(--community-mobile-bar);
+      padding: 0 var(--ui-space-6, 6px) 0 var(--ui-space-12, 12px);
+      background: var(--workspace-open-canvas);
+    }
+    .is-community-page .community-layout-nav > :deep(*) {
+      flex: 1;
+    }
+    .is-community-page .community-layout-content {
+      padding: 0 var(--ui-space-16, 16px) var(--ui-space-40, 40px);
     }
     .community-layout.is-disabled {
       display: flex;

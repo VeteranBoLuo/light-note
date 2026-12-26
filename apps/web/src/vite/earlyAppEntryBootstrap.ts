@@ -8,6 +8,14 @@ import {
   PWA_LAUNCH_QUERY_VALUE,
   PWA_RUNTIME_SESSION_KEY,
 } from '../config/appEntryBootstrap';
+import {
+  ANDROID_DOWNLOAD_PATH,
+  ANDROID_USER_AGENT_PATTERN,
+  IOS_USER_AGENT_PATTERN,
+  LANDING_CLIENT_ATTRIBUTE,
+  LANDING_OS_ATTRIBUTE,
+  WECHAT_USER_AGENT_PATTERN,
+} from '../config/landingPlatform';
 import { VIEWPORT_BREAKPOINTS } from '../config/responsive';
 import {
   ANDROID_WEBVIEW_CLASS,
@@ -50,6 +58,12 @@ export function createEarlyAppEntryScript(): string {
     pwaLaunchQueryKey: PWA_LAUNCH_QUERY_KEY,
     pwaLaunchQueryValue: PWA_LAUNCH_QUERY_VALUE,
     pwaRuntimeSessionKey: PWA_RUNTIME_SESSION_KEY,
+    androidDownloadPath: ANDROID_DOWNLOAD_PATH,
+    landingOsAttribute: LANDING_OS_ATTRIBUTE,
+    landingClientAttribute: LANDING_CLIENT_ATTRIBUTE,
+    iosUserAgentPattern: IOS_USER_AGENT_PATTERN,
+    androidUserAgentPattern: ANDROID_USER_AGENT_PATTERN,
+    wechatUserAgentPattern: WECHAT_USER_AGENT_PATTERN,
   });
 
   return `(function () {
@@ -137,7 +151,8 @@ export function createEarlyAppEntryScript(): string {
       isAndroidWebView ? 'android-webview' : 'browser'
     );
 
-    if (window.location.pathname !== '/') return;
+    var isLanding = window.location.pathname === '/';
+    if (!isLanding && window.location.pathname.replace(/\\/+$/, '') !== config.androidDownloadPath) return;
 
     function redirectToApplication() {
       var previousVisibility = root.style.visibility;
@@ -150,12 +165,37 @@ export function createEarlyAppEntryScript(): string {
     }
 
     // APK 不受视口宽度影响，任何误入根路径的场景都直接回稳定应用入口。
-    if (isLightNoteAndroidApp) {
+    if (isLanding && isLightNoteAndroidApp) {
       redirectToApplication();
       return;
     }
 
-    if (effectiveViewportWidth >= config.mobileBreakpoint) return;
+    // 预渲染的官网和下载页是浅色 HTML，各种设备的入口也同时在页面里：首次绘制前就写好设备和已保存的主题，
+    // 避免先闪出另一版。判断口径与 config/landingPlatform.ts、应用内主题一致。
+    var isIos =
+      new RegExp(config.iosUserAgentPattern, 'i').test(userAgent) ||
+      (window.navigator.platform === 'MacIntel' &&
+        window.navigator.maxTouchPoints > 1 &&
+        !('userAgentData' in window.navigator));
+    var isAndroid = new RegExp(config.androidUserAgentPattern, 'i').test(userAgent);
+    var isWechat =
+      (isIos || isAndroid) && new RegExp(config.wechatUserAgentPattern, 'i').test(userAgent);
+    var landingClient = isLightNoteAndroidApp
+      ? 'app'
+      : isWechat ? 'wechat' : isAndroid ? 'android' : '';
+    root.setAttribute(config.landingOsAttribute, isIos ? 'ios' : 'android');
+    if (landingClient) root.setAttribute(config.landingClientAttribute, landingClient);
+    try {
+      var savedTheme = JSON.parse(window.localStorage.getItem('preferences') || '{}').theme;
+      var prefersDark =
+        savedTheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (savedTheme === 'night' || prefersDark) {
+        root.setAttribute('data-theme', 'night');
+        root.style.setProperty('color-scheme', 'dark');
+      }
+    } catch (themeError) {}
+
+    if (!isLanding || effectiveViewportWidth >= config.mobileBreakpoint) return;
 
     // 普通第三方 Android WebView 可能错误报告 standalone，不能因此冒充轻笺 PWA。
     var isStandalone =

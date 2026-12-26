@@ -1,11 +1,6 @@
 <template>
   <div class="filter-panel" :aria-busy="bookmark.tagLoading">
-    <div v-if="waitingForTags" v-show="tagHint" class="tag-skeleton-wrap" :aria-label="tagHint">
-      <div class="skeleton-input"></div>
-      <div class="skeleton-body"></div>
-    </div>
     <b-list
-      v-else
       class="header-input"
       :list-options="filterTagList"
       :node-type="{ id: 'id', title: 'name' }"
@@ -42,7 +37,13 @@
         </div>
       </template>
       <template #items>
-        <DirectoryRows v-slot="{ item, guides, expandable }" :branches="visibleTree.groups">
+        <div v-if="waitingForTags" v-show="tagHint" class="tag-placeholders" aria-hidden="true">
+          <div v-for="n in Math.min(user.tagTotal, 8)" :key="n" class="category-item tag-placeholder">
+            <i class="tag-placeholder-icon"></i>
+            <i class="tag-placeholder-name"></i>
+          </div>
+        </div>
+        <DirectoryRows v-else v-slot="{ item, guides, expandable }" :branches="visibleTree.groups">
           <BActionMenu
             class="bookmark-tag-action-menu"
             :items="tagContextMenu"
@@ -115,7 +116,7 @@
         </DirectoryRows>
       </template>
       <template #empty>
-        <div class="empty-tag-prompt">
+        <div v-if="!waitingForTags" class="empty-tag-prompt">
           <!-- 搜索无命中 ≠ 没有标签:搜索时不引导"创建第一个标签" -->
           <div v-if="tagName.trim()" class="empty-card">
             <h3>{{ $t('home.noTagMatch') }}</h3>
@@ -168,16 +169,18 @@
       @saved="refreshEditedTag"
       @deleted="handleEditedTagDeleted"
     />
-    <footer v-if="!waitingForTags && !bookmark.isMobile" class="filter-panel-footer">
+    <footer v-if="!bookmark.isMobile" class="filter-panel-footer">
       <i18n-t v-if="dropHint" :keypath="dropHint.key" tag="div" class="tag-drop-feedback" role="status">
         <template #name><span class="tag-drop-name">{{ dropHint.name }}</span></template>
       </i18n-t>
       <template v-else>
         <span>{{
-          $t('home.bookmarkDirectorySummary', {
-            tags: bookmark.tagList.length,
-            untagged: bookmarkCoverage.untaggedBookmarkCount,
-          })
+          waitingForTags
+            ? ''
+            : $t('home.bookmarkDirectorySummary', {
+                tags: bookmark.tagList.length,
+                untagged: bookmarkCoverage.untaggedBookmarkCount,
+              })
         }}</span>
         <BButton type="text" size="small" tone="muted" trailing-chevron @click="router.push('/manage/tagMg')">
           {{ $t('home.manageTags') }}
@@ -602,6 +605,7 @@
     transform: rotate(-90deg);
   }
   @import (reference) "@/assets/css/workspace-surfaces.less";
+  @import (reference) "@/assets/css/skeleton.less";
   .filter-panel {
     --bookmark-tag-step: var(--ui-space-16, 16px);
     --bookmark-tag-toggle-width: var(--ui-control-24, 24px);
@@ -844,61 +848,27 @@
     }
   }
 
-  .tag-skeleton-wrap {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-12, 12px);
+  // 用 grid 避免行间外边距折叠，行距与真实目录一致。
+  .tag-placeholders {
+    display: grid;
   }
-
-  .skeleton-input,
-  .skeleton-body {
-    position: relative;
-    overflow: hidden;
-    background: var(--background-color);
-    box-shadow: var(--ant-table-boxShadow);
+  .tag-placeholder {
+    pointer-events: none;
+    gap: var(--ui-space-8, 8px);
   }
-
-  .skeleton-input {
-    height: var(--ui-control-34, 34px);
-    border-radius: 8px;
+  .tag-placeholder-icon,
+  .tag-placeholder-name {
+    flex: none;
+    height: var(--ui-layout-16, 16px);
+    border-radius: 6px;
+    .skeleton-fill();
   }
-
-  .skeleton-body {
-    height: auto;
-    min-height: 260px;
-    flex: 1;
-    border-radius: 10px;
-    background:
-      linear-gradient(rgba(120, 120, 120, 0.18) 0 0) 14px 16px / calc(100% - 28px) 16px no-repeat,
-      linear-gradient(rgba(120, 120, 120, 0.18) 0 0) 14px 48px / calc(75% - 14px) 12px no-repeat,
-      linear-gradient(rgba(120, 120, 120, 0.18) 0 0) 14px 76px / calc(88% - 14px) 12px no-repeat,
-      linear-gradient(rgba(120, 120, 120, 0.18) 0 0) 14px 104px / calc(66% - 14px) 12px no-repeat,
-      linear-gradient(rgba(120, 120, 120, 0.18) 0 0) 14px 132px / calc(82% - 14px) 12px no-repeat,
-      var(--background-color);
+  .tag-placeholder-icon {
+    width: var(--ui-layout-16, 16px);
   }
-
-  .skeleton-input::after,
-  .skeleton-body::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -60%;
-    width: 60%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, var(--skeleton-body-bg-color), transparent);
-    animation: filter-skeleton-shine 1.2s infinite;
-  }
-
-  @keyframes filter-skeleton-shine {
-    0% {
-      left: -60%;
-    }
-    100% {
-      left: 120%;
-    }
+  .tag-placeholder-name {
+    width: 45%;
+    height: var(--ui-layout-10, 10px);
   }
 
   .tag-rename-footer {
@@ -921,10 +891,6 @@
       width: 100%;
       height: 100%;
       padding: 0;
-    }
-
-    .tag-skeleton-wrap {
-      width: 100%;
     }
 
     .filter-tools {

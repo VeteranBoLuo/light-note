@@ -215,6 +215,7 @@
   import { bindSharedNoteImages } from '@/utils/noteShareImages';
   import { parseResourceHref } from '@/utils/noteResourceRefs';
   import { scrollIntoContainer } from '@/utils/scrolling';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import { handleNoteAnchorActivation } from '@/utils/noteAnchors';
 
   const DrawingNoteEditor = defineAsyncComponent(
@@ -493,8 +494,7 @@
         message.info(t('noteShare.privateReference'));
         return;
       }
-      target.setAttribute('target', '_blank');
-      target.setAttribute('rel', 'noopener noreferrer');
+      openContentLinkInNewWindow(event);
       return;
     }
     event.preventDefault();

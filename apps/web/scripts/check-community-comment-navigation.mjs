@@ -10,7 +10,7 @@ try {
     await p.goto(
       `http://localhost:5173/e2e/community-p2.html?fixturePort=${process.env.COMMUNITY_FIXTURE_PORT || '19093'}&account=b${width < 768 ? '&renderProfile=mobile' : ''}`,
     );
-    await p.locator('.feed-excerpt').first().click();
+    await p.locator('.feed-post h2 a').first().click();
     await p.locator('.community-discussion').waitFor();
     await p.route('**/api/community/comments/context?*', (r) =>
       r.fulfill({ json: { status: 200, data: { before: 'context-cursor', root: null } } }),

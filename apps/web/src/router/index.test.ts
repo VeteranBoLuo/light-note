@@ -11,6 +11,16 @@ describe('官网与应用入口路由', () => {
     expect(resolved.meta.canonicalPath).toBe('/');
   });
 
+  it('只有官网与下载页用整页滚动，离开后恢复固定外壳', async () => {
+    const root = document.documentElement;
+    await router.push('/');
+    expect(root.classList.contains('document-scroll')).toBe(true);
+    await router.push('/browser-extension');
+    expect(root.classList.contains('document-scroll')).toBe(false);
+    expect(router.resolve('/download/android').meta.documentScroll).toBe(true);
+    expect(router.getRoutes().filter((record) => record.meta.documentScroll)).toHaveLength(2);
+  });
+
   it('保留独立 /app 稳定应用入口，并将旧 /landing 规范化到根路径', () => {
     expect(router.resolve('/app').name).toBe('appEntry');
     const legacyLanding = router.getRoutes().find((record) => record.name === 'legacyLanding');

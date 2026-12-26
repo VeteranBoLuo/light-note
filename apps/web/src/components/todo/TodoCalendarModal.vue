@@ -138,6 +138,7 @@
   /* 自定义 #footer 会替换 BModal 默认底栏容器，需按约定自带内边距，否则按钮贴弹窗边缘 */
   .todo-calendar__footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--ui-space-8, 8px);
     padding: 0 var(--ui-space-20, 20px) var(--ui-space-16, 16px);

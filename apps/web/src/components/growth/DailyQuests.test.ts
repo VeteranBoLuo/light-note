@@ -28,6 +28,8 @@ function mountBonus(
     dailyCapReached?: boolean;
     showClaimAction?: boolean;
     allDone?: boolean;
+    checkedIn?: boolean;
+    compact?: boolean;
     manor?: Record<string, unknown> | null;
     readOnly?: boolean;
     onGo?: (key: string) => void;
@@ -37,7 +39,7 @@ function mountBonus(
   document.body.append(host);
   const locale = options.locale ?? 'zh-CN';
   const quests = [
-    { key: 'checkin', done: true },
+    { key: 'checkin', done: options.checkedIn ?? true },
     { key: 'daily_bookmark', done: true, random: true, cur: 1, target: 1 },
     {
       key: options.questKey ?? 'daily_todo_create',
@@ -59,6 +61,7 @@ function mountBonus(
         showClaimAction: options.showClaimAction ?? true,
         manor: options.manor ?? null,
         readOnly: options.readOnly ?? false,
+        compact: options.compact,
         onGo: options.onGo,
       }),
   });
@@ -82,7 +85,9 @@ function mountBonus(
     experienceGuide: host.querySelector('.dq-exp-guide')?.textContent?.replace(/\s+/g, ' ').trim(),
     experienceCap: host.querySelector('.dq-exp-cap')?.textContent?.replace(/\s+/g, ' ').trim(),
     experienceCapPercent: host.querySelector('.dq-exp-cap [role="progressbar"]')?.getAttribute('aria-valuenow'),
-    claimAction: host.querySelector('.dq-bonus'),
+    checkin: [...host.querySelectorAll<HTMLButtonElement>('.dq-item .dq-go')].find((button) => button.textContent?.trim() === zhCN.growth.checkin),
+    claimAction: host.querySelector('.dq-bonus, .dq-stage button'),
+    inlineClaims: host.querySelectorAll('.dq-stage button').length,
     completedMessage: host.querySelector('.dq-completed')?.textContent,
     completedRows: host.querySelectorAll('.dq-item.done').length,
     completedTaskIcons: host.querySelectorAll('.dq-item .growth-task-icon__check').length,
@@ -101,6 +106,19 @@ describe('每日任务阶梯奖励', () => {
     expect(result.stages).toHaveLength(1);
     expect(result.claimAction).toBeNull();
   });
+  it.each([
+    { checkedIn: false, readOnly: false, compact: false, shown: true },
+    { checkedIn: true, readOnly: false, compact: false, shown: false },
+    { checkedIn: false, readOnly: true, compact: false, shown: false },
+    { checkedIn: false, readOnly: false, compact: true, shown: false },
+  ])('任务页仅在本人未签到时提供签到，不重复工作台入口 $shown', (options) => {
+    const onGo = vi.fn();
+    const { checkin } = mountBonus({ exp: 0, points: 0, claimed: false, claimable: false }, { ...options, onGo });
+    expect(Boolean(checkin)).toBe(options.shown);
+    checkin?.click();
+    if (options.shown) expect(onGo).toHaveBeenCalledWith('checkin');
+    else expect(onGo).not.toHaveBeenCalled();
+  });
   it('普通用户分别展示 2/3 与 3/3 奖励', () => {
     const result = mountBonus({
       exp: 15,
@@ -112,8 +130,8 @@ describe('每日任务阶梯奖励', () => {
         { key: 'complete', required: 3, exp: 10, points: 20, claimed: false, claimable: false },
       ],
     });
-    expect(result.labels).toEqual(['完成每日签到', '收藏一条书签', '创建一个待办']);
-    expect(result.stages).toEqual(['完成 2/3+5 经验 · +10 积分可领取', '完成 3/3+10 经验 · +20 积分2/3']);
+    expect(result.labels).toEqual(['创建一个待办', '完成每日签到', '收藏一条书签']);
+    expect(result.stages).toEqual(['完成 2/3+5 经验 · +10 积分领取', '完成 3/3+10 经验 · +20 积分2/3']);
     expect(result.randomCount).toBe(0);
     expect(result.experienceGuide).toContain('经验获取来源');
     expect(result.experienceGuide).toContain('每日签到+5~10 经验 / 天');
@@ -149,13 +167,13 @@ describe('每日任务阶梯奖励', () => {
 
   it('英语环境展示待办任务文案而不是原始多语言 key', () => {
     const result = mountBonus({ exp: 0, points: 30, claimed: false, claimable: false }, { locale: 'en-US' });
-    expect(result.labels).toEqual(['Check in for the day', 'Save one bookmark', 'Create one to-do']);
+    expect(result.labels).toEqual(['Create one to-do', 'Check in for the day', 'Save one bookmark']);
     expect(result.labels.join(' ')).not.toContain('growth.quest_');
   });
 
   it('后端出现未知任务键时展示本地化兜底文案', () => {
     const result = mountBonus({ exp: 0, points: 30, claimed: false, claimable: false }, { questKey: 'future_task' });
-    expect(result.labels.at(-1)).toBe('完成一项每日任务');
+    expect(result.labels[0]).toBe('完成一项每日任务');
     expect(result.labels.join(' ')).not.toContain('growth.quest_');
   });
 
@@ -167,8 +185,20 @@ describe('每日任务阶梯奖励', () => {
       claimable: true,
       stages: [{ key: 'basic', required: 2, exp: 0, points: 10, claimed: false, claimable: true }],
     });
-    expect(result.stages).toEqual(['完成 2/3+10 积分可领取']);
+    expect(result.stages).toEqual(['完成 2/3+10 积分领取']);
     expect(result.experienceGuide).toContain('当前账号按满级管理权益计算，不累计经验');
+  });
+
+  it('两档待领时只保留一次合并领取，避免看起来能按档领取', () => {
+    const result = mountBonus({
+      exp: 15, points: 30, claimed: false, claimable: true,
+      stages: [
+        { key: 'basic', required: 2, exp: 5, points: 10, claimed: false, claimable: true },
+        { key: 'complete', required: 3, exp: 10, points: 20, claimed: false, claimable: true },
+      ],
+    }, { allDone: true });
+    expect(result.inlineClaims).toBe(0);
+    expect(result.claimAction?.textContent).toContain(zhCN.growth.questClaim);
   });
 
   it('已领取阶段保持明确状态', () => {
@@ -217,7 +247,7 @@ describe('每日任务里的庄园水滴', () => {
     const onGo = vi.fn();
     mountBonus(bonus, { manor: { ...manor, water: 10 }, onGo });
     expect(manorRow()?.classList.contains('claimable')).toBe(true);
-    expect(manorRow()?.querySelector('.dq-go')?.textContent?.trim()).toBe('领取 10 滴');
+    expect(manorRow()?.querySelector('.dq-go')?.textContent?.trim()).toBe('去领取 10 滴');
     (manorRow()?.querySelector('.dq-go') as HTMLButtonElement).click();
     expect(onGo).toHaveBeenCalledWith('manor');
   });

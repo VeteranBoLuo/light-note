@@ -7,7 +7,7 @@ const growthPageSource = readFileSync(resolve(process.cwd(), 'src/view/growth/Gr
 
 describe('等级路线', () => {
   it('概览通过「查看全部等级与权益」打开完整路线弹框', () => {
-    expect(growthPageSource).toMatch(/<BModal v-model:visible="ranksVisible"[\s\S]*?<RankLadder \/>/);
+    expect(growthPageSource).toMatch(/<BModal v-model:visible="ranksVisible"[\s\S]*?<RankLadder :preview="!bookmark.isMobile" \/>/);
     expect(growthPageSource).toContain('@open-ranks="ranksVisible = true"');
   });
 

@@ -6,196 +6,196 @@
       ref="communityLayout"
       :split-feed="splitFeed"
       class="feed-container"
-      :class="{ 'is-post-detail': mode === 'detail', 'is-mobile-public-profile': mobileProfile }"
+      :class="{
+        'is-post-detail': mode === 'detail',
+        'is-mobile-public-profile': mobileProfile,
+        'is-community-page': ['feed', 'manage'].includes(mode),
+      }"
       :disabled="mobileProfile"
     >
-      <template #navigation><CommunityNavigation active="feed" /></template>
-      <div class="feed-main-column" :class="{ 'is-management': mode === 'manage', 'is-public-profile': mode === 'profile' }">
+      <template #navigation>
+        <div v-if="isMobile && searching" class="feed-mobile-search" role="search">
+          <BInput
+            ref="mobileSearch"
+            v-model:value="filters.q"
+            clearable
+            :placeholder="t('community.feed.searchPosts')"
+            @enter="filterChanged"
+            ><template #prefix><SvgIcon :src="icon.navigation.phone_search" size="16" aria-hidden="true" /></template
+          ></BInput>
+          <BButton type="text" @click="closeSearch">{{ t('community.feed.cancel') }}</BButton>
+        </div>
+        <CommunityNavigation v-show="!(isMobile && searching)" active="feed">
+          <template #actions>
+            <BButton
+              v-if="mode === 'feed'"
+              type="text"
+              tone="muted"
+              class="feed-search-open"
+              :aria-label="t('community.feed.searchPosts')"
+              @click="openSearch"
+              ><SvgIcon :src="icon.navigation.phone_search" size="20" aria-hidden="true"
+            /></BButton>
+            <BButton v-else-if="mode === 'manage'" type="text" tone="muted" @click="recordsOpen = true">{{
+              t('community.feed.records')
+            }}</BButton>
+          </template>
+        </CommunityNavigation>
+      </template>
+      <div class="feed-main-column" :class="{ 'is-public-profile': mode === 'profile' }">
         <p v-if="!caps.feedEnabled && !loading && !error">{{ t('community.feed.closed') }}</p>
-        <p v-if="preview || (caps.feedEnabled && !caps.writesEnabled)" class="feed-readonly" role="status">{{
+        <p
+          v-if="mode !== 'feed' && (preview || (caps.feedEnabled && !caps.writesEnabled))"
+          class="feed-readonly"
+          role="status"
+          >{{
           t(preview ? 'community.feed.previewReadonly' : 'community.feed.readonly')
         }}</p>
-        <div v-if="error && !dialog" class="feed-error" role="alert"
+        <div v-if="error && !dialog && !(mode === 'feed' && loadFailed)" class="feed-error" role="alert"
           >{{ t(loadFailed ? 'community.feed.loadError' : 'community.feed.error') }}
           <BButton @click="load">{{ t('community.feed.retry') }}</BButton></div
         >
-        <template v-if="mode === 'feed' && (caps.feedEnabled || loading)">
-          <div class="feed-heading"
-            ><div
-              ><h1 :class="{ 'community-page-title': !activeTopic }">{{
-                activeTopic ? '# ' + topicName : t('community.feed.title')
-              }}</h1
-              ><p>{{ activeTopic ? topicDescription : t('community.feed.intro') }}</p></div
-            ><div class="feed-heading-actions"
-              ><BButton v-if="user.role === 'root'" @click="topicManager = true">{{
-                t('community.feed.topicActivities')
-              }}</BButton
-              ><BButton
-                v-if="canWrite"
-                type="primary"
-                @click="
-                  editing = null;
-                  editor = true;
-                "
-                >{{ t(activeTopic ? 'community.feed.joinTopic' : 'community.feed.newPost') }}</BButton
-              ></div
-            ></div
-          >
-          <section v-if="activeTopic" class="topic-introduction">
-            <img
-              v-if="communityTopicCover(activeTopic.slug)"
-              class="topic-hero-image"
-              :src="communityTopicCover(activeTopic.slug)"
-              alt=""
-              width="2172"
-              height="724"
+        <div v-if="mode === 'feed' && (caps.feedEnabled || loading || loadFailed)" class="feed-page">
+          <div class="feed-column">
+            <CommunityFeedHero
+              :topic="activeTopic"
+              :topic-name="topicName"
+              :description="topicDescription"
+              :access="heroAccess"
+              :avatar="user.headPicture === icon.navigation.user ? '' : user.headPicture"
+              :name="user.alias"
+              @write="writePost"
+              @login="login"
+              @back="go('/community/feed')"
             />
-            <BButton class="topic-back" @click="go('/community/feed')">← {{ t('community.feed.topicBack') }}</BButton>
-            <span>{{ t('community.feed.topicPostCount', { count: activeTopic.postCount || 0 }) }}</span>
             <CommunityTaskReward
-              v-if="activeTopic.reward"
+              v-if="activeTopic?.reward || activeTopic?.postTask"
               :key="activeTopic.slug"
               :topic="activeTopic"
               @claimed="load"
-              @participate="
-                editing = null;
-                editor = true;
-              "
             />
-            <div v-else-if="activeTopic.postTask" class="topic-task-state" role="status">
-              <strong>{{ t('community.feed.postTask') }}</strong>
-              <span>{{ t('community.feed.task_' + (activeTopic.participation || 'not_started')) }}</span>
-              <BButton
-                v-if="activeTopic.participationPostId"
-                @click="go('/community/posts/' + activeTopic.participationPostId)"
-                >{{ t('community.feed.taskViewPost') }} →</BButton
-              >
-            </div>
-          </section>
-          <div ref="streamPanel" :class="{ 'keep-stream-height': keepStreamHeight }">
-            <section class="feed-filters" :aria-label="t('community.feed.filters')">
-              <div class="feed-toolbar">
+            <div ref="streamPanel" :class="{ 'keep-stream-height': keepStreamHeight }">
+              <section ref="toolbar" class="feed-filters" :aria-label="t('community.feed.filters')">
                 <BTabs
-                  class="feed-stream-tabs"
+                  class="feed-tabs"
                   variant="line"
                   v-model:active-tab="filters.stream"
                   :options="streamOptions"
                   @change="filterChanged"
                 />
-                <div class="feed-search">
-                  <BInput
-                    v-model:value="filters.q"
-                    :placeholder="t('community.feed.search')"
-                    :aria-label="t('community.feed.search')"
-                    @keydown.enter.prevent="filterChanged"
-                  />
-                  <BButton @click="filterChanged">{{ t('common.search') }}</BButton>
-                  <BButton v-if="filters.q.trim()" class="feed-clear" @click="clearSearch">{{
-                    t('community.feed.clearSearch')
-                  }}</BButton>
-                </div>
-              </div>
-              <div class="feed-mobile-topics" :aria-label="t('community.feed.topicFilter')">
-                <BButton :aria-pressed="!filters.topic" @click="chooseTopic('')">{{
-                  t('community.feed.allTopics')
-                }}</BButton>
-                <BButton
-                  v-for="topic in topicOptions"
-                  :key="topic.value"
-                  :aria-pressed="filters.topic === topic.value"
-                  @click="chooseTopic(filters.topic === topic.value ? '' : topic.value)"
-                  ># {{ topic.label }}</BButton
+                <BSelect
+                  class="feed-topic-select"
+                  :value="filters.topic || 'all'"
+                  :options="[{ value: 'all', label: t('community.feed.allTopics') }, ...topicSelectOptions]"
+                  :aria-label="t('community.feed.topicFilter')"
+                  dropdown-width="content"
+                  @change="(topic) => chooseTopic(topic === 'all' ? '' : String(topic))"
                 >
-              </div>
-            </section>
-            <CommunityOfficialCampaign
-              @participate="participateInTopic"
-              @claimed="load"
-              v-if="!hasFilters && filters.stream === 'latest'"
-              :topics="topicRows"
-            />
-            <div class="feed-loading-region feed-stream-region" :aria-busy="loading && !loadingMore">
-              <CommunityFeedLoading
-                v-if="feedHint"
-                :refreshing="posts.length > 0"
-                :label="feedHint"
-              />
-              <div v-if="newAvailable" class="feed-new-notice" role="status">
-                <BButton class="feed-new" @click="filterChanged()">{{ t('community.feed.newAvailable') }}</BButton>
-              </div>
-              <BVirtualList
-                ref="feedList"
-                :inert="(loading && !loadingMore) || undefined"
-                :key="splitFeed ? 'column' : 'page'"
-                :items="posts"
-                item-key="publicId"
-                dynamic-height
-                :item-height="280"
-                scroll-mode="ancestor"
-                :overscan="3"
-                :loading="loading"
-                :show-loading-indicator="!!moreHint"
-                :paused="loading && !loadingMore"
-                :has-more="Boolean(cursor) && !moreFailed"
-                :loading-text="moreHint"
-                @load-more="loadMore"
-              >
-                <template #default="{ item }"
-                  ><CommunityPostCard
-                    :post="item"
-                    :can-like="canWrite"
-                    :like-pending="liking.has(item.publicId)"
-                    :like-failed="likeErrors.has(item.publicId)"
-                    @like="togglePostLike"
-                /></template>
-              </BVirtualList>
-              <section v-if="!loading && !error && !posts.length" class="feed-empty" aria-live="polite">
-                <h2>{{
-                  t(
-                    hasFilters
-                      ? 'community.feed.noResults'
-                      : filters.stream === 'following'
-                        ? 'community.feed.followingEmpty'
-                        : 'community.feed.emptyTitle',
-                  )
-                }}</h2>
-                <p>{{
-                  t(
-                    hasFilters
-                      ? 'community.feed.noResultsHint'
-                      : filters.stream === 'following'
-                        ? 'community.feed.followingEmptyHint'
-                        : canWrite
-                          ? 'community.feed.emptyWriteHint'
-                          : 'community.feed.emptyReadHint',
-                  )
-                }}</p>
-                <BButton v-if="hasFilters" @click="resetFilters">{{ t('community.feed.clearFilters') }}</BButton>
-                <BButton
-                  v-else-if="filters.stream === 'following'"
-                  @click="
-                    filters.stream = 'latest';
-                    filterChanged();
-                  "
-                  >{{ t('community.feed.explore') }}</BButton
-                >
-                <BButton
-                  v-else-if="canWrite"
-                  type="primary"
-                  @click="
-                    editing = null;
-                    editor = true;
-                  "
-                  >{{ t('community.feed.firstPost') }}</BButton
-                >
-                <BButton v-else @click="go('/community/chat')">{{ t('community.feed.visitChat') }}</BButton>
+                  <template v-if="user.role === 'root'" #dropdown-footer>
+                    <BButton type="text" class="feed-topic-manage" @click="topicManager = true">{{
+                      t('community.feed.topicActivities')
+                    }}</BButton>
+                  </template>
+                </BSelect>
+                <BInput
+                  v-if="!isMobile"
+                  v-model:value="filters.q"
+                  class="feed-search"
+                  clearable
+                  :placeholder="t('community.feed.searchPosts')"
+                  @enter="filterChanged"
+                  ><template #prefix
+                    ><SvgIcon :src="icon.navigation.phone_search" size="16" aria-hidden="true" /></template
+                ></BInput>
               </section>
-              <div v-if="moreFailed" role="alert" class="feed-error">
-                {{ t('community.feed.loadError') }} <BButton @click="loadMore">{{ t('community.feed.retry') }}</BButton>
+              <CommunityOfficialCampaign
+                v-if="!filters.topic && !appliedQuery && filters.stream === 'latest'"
+                class="feed-inline-campaigns"
+                :topics="topicRows"
+              />
+              <div class="feed-loading-region feed-stream-region" :aria-busy="loading && !loadingMore">
+                <CommunityFeedLoading v-if="feedHint" :refreshing="posts.length > 0" :label="feedHint" />
+                <BButton v-if="newAvailable" class="feed-new" @click="filterChanged()">{{
+                  t('community.feed.newAvailable')
+                }}</BButton>
+                <BVirtualList
+                  ref="feedList"
+                  class="feed-list"
+                  :inert="(loading && !loadingMore) || undefined"
+                  :key="splitFeed ? 'column' : 'page'"
+                  :items="posts"
+                  item-key="publicId"
+                  dynamic-height
+                  :item-height="180"
+                  scroll-mode="ancestor"
+                  :overscan="3"
+                  :loading="loading"
+                  :show-loading-indicator="!!moreHint"
+                  :paused="loading && !loadingMore"
+                  :has-more="Boolean(cursor) && !moreFailed"
+                  :loading-text="moreHint"
+                  @load-more="loadMore"
+                >
+                  <template #default="{ item }"
+                    ><CommunityPostItem
+                      :post="item"
+                      collapse-pinned
+                      :hide-topic="Boolean(filters.topic)"
+                      :can-like="canWrite"
+                      :like-pending="liking.has(item.publicId)"
+                      :like-failed="likeErrors.has(item.publicId)"
+                      @like="togglePostLike"
+                  /></template>
+                </BVirtualList>
+                <p v-if="!loading && posts.length && !cursor" class="feed-end">{{ t('community.feed.feedEnd') }}</p>
+                <div v-if="moreFailed" role="alert" class="feed-error">
+                  {{ t('community.feed.loadError') }}
+                  <BButton @click="loadMore">{{ t('community.feed.retry') }}</BButton>
+                </div>
+                <section v-if="!loading && error && loadFailed && !dialog" class="feed-empty" role="alert">
+                  <h2>{{ t('community.feed.feedLoadFailed') }}</h2>
+                  <p>{{ t('community.feed.feedLoadFailedHint') }}</p>
+                  <BButton type="primary" @click="load">{{ t('community.feed.reload') }}</BButton>
+                </section>
+                <template v-else-if="!loading && !error && !posts.length">
+                  <section v-if="appliedQuery" class="feed-empty" aria-live="polite">
+                    <h2>{{ t('community.feed.noMatch', { query: appliedQuery }) }}</h2>
+                    <p
+                      >{{ t('community.feed.noMatchHint') }}
+                      <BButton type="text" class="feed-clear" @click="clearSearch">{{
+                        t('community.feed.clearSearch')
+                      }}</BButton></p
+                    >
+                  </section>
+                  <CommunityFollowSuggestions
+                    v-else-if="filters.stream === 'following' && authenticated && !preview"
+                    :can-write="canWrite"
+                    @refresh="load"
+                  />
+                  <section v-else-if="filters.stream === 'following'" class="feed-empty" aria-live="polite">
+                    <h2>{{ t('community.feed.noFollowing') }}</h2>
+                    <p>{{ t('community.feed.followingEmptyHint') }}</p>
+                    <BButton v-if="!preview" type="primary" @click="login">{{ t('community.feed.login') }}</BButton>
+                  </section>
+                  <section v-else class="feed-empty" aria-live="polite">
+                    <h2>{{ t('community.feed.emptyTitle') }}</h2>
+                    <p>{{ t('community.feed.emptyWriteHint') }}</p>
+                  </section>
+                </template>
               </div>
             </div>
           </div>
-        </template>
+          <CommunityContext
+            v-if="!isMobile"
+            :topics="topicOptions"
+            :selected-topic="filters.topic"
+            :manageable="user.role === 'root'"
+            @topic="chooseTopic"
+            @manage="topicManager = true"
+          >
+            <CommunityOfficialCampaign :topics="topicRows.filter((topic) => topic.slug !== filters.topic)" />
+          </CommunityContext>
+        </div>
         <template v-if="mode === 'detail'">
           <BButton class="post-back" @click="backFromPost"
             ><SvgIcon :src="icon.arrow_left" size="16" />{{ t('common.back') }}</BButton
@@ -222,41 +222,44 @@
             <p v-else-if="!loading">{{ t('community.feed.unavailable') }}</p>
           </BLoading>
         </template>
-        <template v-if="mode === 'manage' || mode === 'moderation'">
-          <div class="management-heading">
-            <div
-              ><h1 class="community-page-title">{{
-                t('community.feed.' + (mode === 'manage' ? 'manage' : 'moderation'))
-              }}</h1>
-              <p v-if="mode === 'manage'">{{ t('community.feed.manageHint') }}</p></div
-            >
-            <BButton
-              v-if="mode === 'manage' && canWrite"
-              type="primary"
-              @click="
-                editing = null;
-                editor = true;
-              "
-              >{{ t('community.feed.newPost') }}</BButton
-            >
-          </div>
-          <BButton
-            v-if="mode === 'moderation' && user.role === 'root'"
-            class="topic-management-entry"
-            @click="topicManager = true"
-            >{{ t('community.feed.manageTopics') }}</BButton
+        <CommunityManage
+          v-if="mode === 'manage'"
+          ref="manageView"
+          v-model:records-open="recordsOpen"
+          :owner="owner"
+          :can-write="canWrite"
+          :is-root="user.role === 'root'"
+          :editor-open="editor"
+          @write="writePost"
+          @edit="editPost"
+          @appeal="
+            dialog = { kind: 'appeal', item: $event };
+            dialogBody = '';
+          "
+        />
+        <template v-if="mode === 'moderation'">
+          <div class="management-heading"
+            ><h1 class="community-page-title">{{ t('community.feed.moderation') }}</h1></div
           >
+          <BButton v-if="user.role === 'root'" class="topic-management-entry" @click="topicManager = true">{{
+            t('community.feed.manageTopics')
+          }}</BButton>
           <BTabs
             class="management-tabs"
             variant="line"
             v-model:active-tab="managementTab"
             :options="managementOptions"
-            @change="managementTab==='publicResources' ? changeModerationSection(managementTab) : load()"
+            @change="managementTab === 'publicResources' ? changeModerationSection(managementTab) : load()"
           />
-          <p v-if="mode === 'moderation'">{{ t('community.feed.reviewHint') }}</p>
-          <BLoading class="feed-loading-region" :loading="!!feedHint" :title="feedHint" :content-inert="loading && !loadingMore">
+          <p>{{ t('community.feed.reviewHint') }}</p>
+          <BLoading
+            class="feed-loading-region"
+            :loading="!!feedHint"
+            :title="feedHint"
+            :content-inert="loading && !loadingMore"
+          >
             <BVirtualList
-              :key="mode + managementTab"
+              :key="managementTab"
               :items="managed"
               item-key="publicId"
               dynamic-height
@@ -271,62 +274,34 @@
               @load-more="loadMore"
               ><template #default="{ item }"
                 ><article
-                  class="feed-post managed-post"
-                  :class="{ 'is-clickable': canOpenManagedItem(item) }"
+                  class="managed-post moderation-post"
+                  :class="{ 'is-clickable': canOpenModerated(item) }"
                   @click="
-                    canOpenManagedItem(item) &&
-                    shouldOpenCommunityPost($event) &&
-                    router.push({
-                      path: '/community/posts/' + (item.postId || item.publicId),
-                      query: managedItemQuery(item),
-                    })
+                    canOpenModerated(item) && shouldOpenCommunityPost($event) && router.push(moderationTarget(item))
                   "
                 >
                   <div class="managed-post-heading"
                     ><span
                       class="feed-status"
-                      :data-status="
-                        managementTab === 'results'
-                          ? item.action
-                          : item.displayStatus || item.status || item.revisionStatus
-                      "
+                      :data-status="item.displayStatus || item.status || item.revisionStatus"
                       >{{
                         t(
-                          'community.feed.' +
-                            (managementTab === 'results'
-                              ? item.action
-                              : item.displayStatus || item.status || item.revisionStatus || 'published'),
+                          'community.feed.' + (item.displayStatus || item.status || item.revisionStatus || 'published'),
                         )
                       }}</span
                     >
                     <h2
-                      ><RouterLink
-                        v-if="canOpenManagedItem(item)"
-                        :to="{
-                          path: '/community/posts/' + (item.postId || item.publicId),
-                          query: managedItemQuery(item),
-                        }"
-                        >{{
-                          item.title || t('community.feed.' + (item.action || item.kind || item.status))
-                        }}</RouterLink
-                      ><template v-else>{{
-                        item.title || t('community.feed.' + (item.action || item.kind || item.status))
-                      }}</template></h2
+                      ><RouterLink v-if="canOpenModerated(item)" :to="moderationTarget(item)">{{
+                        moderationTitle(item)
+                      }}</RouterLink
+                      ><template v-else>{{ moderationTitle(item) }}</template></h2
                     ></div
                   ><CommunityPostExcerpt
                     v-if="['posts', 'publishedPosts'].includes(managementTab) && item.body"
                     class="managed-post-excerpt"
                     :body="item.body"
                     :lines="2" /><p v-else class="feed-body">{{ item.body || item.reason }}</p
-                  ><time v-if="managementTab === 'results' && item.createdAt" :datetime="item.createdAt">{{
-                    new Date(item.createdAt).toLocaleString(locale, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  }}</time
-                  ><CommunityPostImages :images="managedImages(item)" /><CommunityPostResources :resources="item.resources" /><p
+                  ><CommunityPostImages :images="item.images" /><CommunityPostResources :resources="item.resources" /><p
                     v-if="item.detail"
                     >{{ item.detail }}</p
                   ><p v-if="item.reason && item.body">{{ item.reason }}</p>
@@ -334,62 +309,23 @@
                     >{{ t('community.feed.appeal') }}: {{ t('community.feed.' + item.appealStatus) }}
                     {{ item.appealResult }}</p
                   >
-                  <div class="feed-actions">
-                    <template v-if="mode === 'manage' && managementTab === 'posts'"
-                      ><BButton
-                        v-if="canWrite && (!item.htmlRevision || user.role === 'root') && !['removed', 'deleted'].includes(item.status)"
-                        @click="
-                          editing = item;
-                          editor = true;
-                        "
-                        >{{ t('community.feed.edit') }}</BButton
-                      ><BButton v-if="item.status !== 'withdrawn'" :disabled="busy" @click="withdraw(item)">{{
-                        t('community.feed.withdraw')
-                      }}</BButton
-                      ><BButton class="delete-post-action" :disabled="busy" @click="deletePost(item)">{{
-                        t('community.feed.deletePost')
-                      }}</BButton></template
-                    >
-                    <BButton
-                      v-if="mode === 'manage' && managementTab === 'comments' && item.status !== 'withdrawn'"
+                  <div class="feed-actions"
+                    ><BButton
+                      v-for="action in moderationActions(item)"
+                      :key="action"
                       :disabled="busy"
-                      @click="withdraw(item)"
-                      >{{ t('community.feed.withdraw') }}</BButton
-                    >
-                    <BButton
-                      v-if="
-                        mode === 'manage' &&
-                        managementTab === 'results' &&
-                        ['reject', 'remove', 'lock'].includes(item.action) &&
-                        !item.appealId
-                      "
                       @click="
-                        dialog = { kind: 'appeal', item };
+                        dialog = { kind: 'moderate', item, action };
                         dialogBody = '';
                       "
-                      >{{ t('community.feed.appeal') }}</BButton
-                    >
-                    <template v-if="mode === 'moderation'"
-                      ><BButton
-                        v-for="action in moderationActions(item)"
-                        :key="action"
-                        :disabled="busy"
-                        @click="
-                          dialog = { kind: 'moderate', item, action };
-                          dialogBody = '';
-                        "
-                        >{{ t('community.feed.' + action) }}</BButton
-                      ></template
-                    >
-                  </div></article
+                      >{{ t('community.feed.' + action) }}</BButton
+                    ></div
+                  ></article
                 ></template
               ></BVirtualList
             ><section v-if="!loading && !error && !managed.length" class="feed-empty management-empty">
-              <h2>{{ t('community.feed.' + (mode === 'moderation' ? 'reviewEmpty' : managementTab + 'Empty')) }}</h2>
-              <p>{{ t('community.feed.' + (mode === 'moderation' ? 'reviewHint' : managementTab + 'EmptyHint')) }}</p>
-              <BButton v-if="mode === 'manage' && managementTab !== 'results'" @click="go('/community/feed')"
-                >{{ t('community.feed.back') }} →</BButton
-              >
+              <h2>{{ t('community.feed.reviewEmpty') }}</h2>
+              <p>{{ t('community.feed.reviewHint') }}</p>
             </section>
           </BLoading>
         </template>
@@ -500,16 +436,17 @@
                 <p v-if="!profile.featuredPostItems?.length" class="profile-featured-hint">{{
                   t('community.feed.featuredHint')
                 }}</p>
-                <CommunityPostCard
-                  v-for="post in profile.featuredPostItems"
-                  :key="post.publicId"
-                  :post="post"
-                  featured
-                  :can-like="canWrite"
-                  :like-pending="liking.has(post.publicId)"
-                  :like-failed="likeErrors.has(post.publicId)"
-                  @like="togglePostLike"
-              /></section>
+                <div class="feed-list">
+                  <CommunityPostItem
+                    v-for="post in profile.featuredPostItems"
+                    :key="post.publicId"
+                    :post="post"
+                    :can-like="canWrite"
+                    :like-pending="liking.has(post.publicId)"
+                    :like-failed="likeErrors.has(post.publicId)"
+                    @like="togglePostLike"
+                  /></div>
+              </section>
               <section
                 v-if="!loading && !error && !posts.length && !profile.featuredPostItems?.length"
                 class="feed-empty profile-posts-empty"
@@ -523,7 +460,7 @@
               </header>
               <BVirtualList
                 v-if="posts.length || cursor"
-                class="profile-post-list"
+                class="profile-post-list feed-list"
                 :items="profileRegularPosts"
                 item-key="publicId"
                 dynamic-height
@@ -537,7 +474,7 @@
                 :loading-text="moreHint"
                 @load-more="loadMore"
                 ><template #default="{ item }"
-                  ><CommunityPostCard
+                  ><CommunityPostItem
                     :post="item"
                     :can-like="canWrite"
                     :like-pending="liking.has(item.publicId)"
@@ -603,9 +540,8 @@
         @close="editor = false"
         @saved="handlePostSaved"
       />
-      <template v-if="['feed', 'detail'].includes(mode)" #aside>
-        <div v-if="mode === 'detail'" ref="detailActionsTarget" class="post-detail-tools-target" />
-        <CommunityContext v-else :topics="topicOptions" :selected-topic="filters.topic" @topic="chooseTopic" />
+      <template v-if="mode === 'detail'" #aside>
+        <div ref="detailActionsTarget" class="post-detail-tools-target" />
       </template>
       <BModal
         v-if="dialog"
@@ -678,13 +614,15 @@
   import PublicResourceModeration from './PublicResourceModeration.vue';
   import { useCommunityPreviewImages } from '@/composables/useCommunityPreviewImages';
   import { useCommunityPreview } from '@/composables/useCommunityPreview';
-  import { communityTopicCover } from '@/config/communityTopicCovers';
   import CommunityRelations from '@/components/community/CommunityRelations.vue';
   import CommunityTopicManager from '@/components/community/CommunityTopicManager.vue';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
   import CommunityProfileActionButton from '@/components/community/CommunityProfileActionButton.vue';
+  import CommunityFeedHero from '@/components/community/CommunityFeedHero.vue';
+  import CommunityFollowSuggestions from '@/components/community/CommunityFollowSuggestions.vue';
+  import CommunityManage from '@/components/community/CommunityManage.vue';
   import CommunityContext from '@/components/community/CommunityContext.vue';
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
   import MobileTopBar from '@/components/mobile/MobileTopBar.vue';
@@ -700,7 +638,7 @@
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
-  import { useUserStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import {
     feedGet,
     feedOperation,
@@ -725,12 +663,12 @@
   import CommunityPostEditor from '@/components/community/CommunityPostEditor.vue';
   import CommunityPostImages from '@/components/community/CommunityPostImages.vue';
   import CommunityPostExcerpt from '@/components/community/CommunityPostExcerpt.vue';
-  import { parseCommunityPostDocument } from '@lightnote/shared/community-feed';
   import BVirtualList from '@/components/base/BasicComponents/BVirtualList.vue';
-  import CommunityPostCard from '@/components/community/CommunityPostCard.vue';
+  import CommunityPostItem from '@/components/community/CommunityPostItem.vue';
   import CommunityPostDiscussion from '@/components/community/CommunityPostDiscussion.vue';
   import { shouldOpenCommunityPost, hasNewCommunityPost } from '@/utils/communityNavigation';
   import { rememberCommunityLayout } from '@/utils/communityLayoutAvailability';
+  import { communityPostHeading } from '@/utils/communityPostHeading';
   import { restoreCommunityFeed } from '@/utils/communityFeedRestore';
   import ChatUserProfileContent from '@/components/communityChat/ChatUserProfileContent.vue';
 
@@ -771,12 +709,13 @@
   const latestHeadPublishedAt = ref('');
   const filters = reactive({ stream: 'latest', topic: '', q: '' });
   let appliedFilters = { ...filters };
+  /** 当前列表对应的搜索词；输入框里还没提交的内容不算。 */
+  const appliedQuery = ref('');
   function sameFeedFilters() {
     return filters.stream === appliedFilters.stream && filters.topic === appliedFilters.topic && filters.q === appliedFilters.q;
   }
   const feedList = ref<InstanceType<typeof BVirtualList>>();
   const moreFailed = ref(false);
-  const hasFilters = computed(() => Boolean(filters.q.trim() || filters.topic));
   const streamOptions = computed(() =>
     ['latest', 'following'].map((key) => ({ key, label: t('community.feed.' + key) })),
   );
@@ -787,11 +726,44 @@
     filters.q = '';
     filterChanged();
   }
-  function resetFilters() {
-    Object.assign(filters, { topic: '', q: '' });
-    if (route.params.slug) go('/community/feed');
-    else filterChanged();
+  // 清空输入框（按钮、Esc 或逐字删除）就回到全部帖子，不必再按一次回车。
+  watch(
+    () => filters.q,
+    (value) => {
+      if (!value && appliedQuery.value && mode.value === 'feed') filterChanged();
+    },
+  );
+  const searching = ref(false),
+    mobileSearch = ref<InstanceType<typeof BInput>>();
+  function openSearch() {
+    searching.value = true;
+    void nextTick(() => mobileSearch.value?.focus());
   }
+  function closeSearch() {
+    searching.value = false;
+    filters.q = '';
+  }
+  const heroAccess = computed(() =>
+    preview.value
+      ? 'preview'
+      : !authenticated.value
+        ? 'guest'
+        : caps.value.feedEnabled && !caps.value.writesEnabled
+          ? 'readonly'
+          : 'write',
+  );
+  function login() {
+    bookmarkStore().openAuthModal('登录', 'community_feed', route.fullPath);
+  }
+  function writePost() {
+    if (canWrite.value) editPost(null);
+  }
+  function editPost(post: FeedPost | null) {
+    editing.value = post;
+    editor.value = true;
+  }
+  const recordsOpen = ref(false),
+    manageView = ref<InstanceType<typeof CommunityManage>>();
   const topicManager = ref(false);
   const loadedTopic = ref<FeedTopic | null>(null);
   const activeTopic = computed<FeedTopic | null>(() => {
@@ -826,6 +798,9 @@
   const topicOptions = computed(() =>
     topicRows.value.map((x) => ({ value: x.slug, label: locale.value.startsWith('en') ? x.nameEn : x.nameZh })),
   );
+  const topicSelectOptions = computed(() =>
+    topicOptions.value.map((topic) => ({ ...topic, label: '# ' + topic.label })),
+  );
 
   const reportOptions = computed(() =>
     ['spam', 'abuse', 'privacy', 'illegal', 'other'].map((x) => ({ value: x, label: t('community.feed.' + x) })),
@@ -852,40 +827,27 @@
   const scrollSurface = computed(() => splitFeed.value ? communityLayout.value?.content : surface.value);
   const feedHint = useLoadingHint(() => loading.value && !loadingMore.value, 'community.feed.loading');
   const moreHint = useLoadingHint(() => loadingMore.value, 'community.feed.loading');
-  const streamPanel = ref<HTMLElement>();
+  const streamPanel = ref<HTMLElement>(),
+    toolbar = ref<HTMLElement>();
   const keepStreamHeight = ref(false);
   watch(scrollSurface, (scroller, _, onCleanup) => {
     scroller?.addEventListener('scroll', rememberScroll, { passive: true });
     onCleanup(() => scroller?.removeEventListener('scroll', rememberScroll));
   }, { flush: 'post' });
-  function participateInTopic(topic: string) {
-    if (!canWrite.value) {
-      chooseTopic(topic);
-      return;
-    }
-    editorTopic.value = topic;
-    editing.value = null;
-    editor.value = true;
-  }
   watch(editor, (open) => {
     if (!open) {
       editorTopic.value = '';
       resumeHtml.value = false;
     }
   });
+  const moderationTabs = ['posts', 'publishedPosts', 'comments', 'reports', 'appeals', 'publicResources'];
   const managementOptions = computed(() =>
-    (mode.value === 'manage'
-      ? ['posts', 'comments', 'results']
-      : ['posts', 'publishedPosts', 'comments', 'reports', 'appeals', 'publicResources']
-    ).map((key) => ({
+    moderationTabs.map((key) => ({
       key,
-      label: key==='publicResources' ? t('publicResources.moderation') : t(
-        'community.feed.' +
-          ({
-            posts: mode.value === 'manage' ? 'postsLabel' : 'pendingPosts',
-            comments: mode.value === 'manage' ? 'comments' : 'reviewComments',
-          }[key] || key),
-      ),
+      label:
+        key === 'publicResources'
+          ? t('publicResources.moderation')
+          : t('community.feed.' + ({ posts: 'pendingPosts', comments: 'reviewComments' }[key] || key)),
     })),
   );
   let generation = 0,
@@ -1000,7 +962,7 @@
       // A same-route navigation does not run the route watcher. Fetch explicitly.
       if (mode.value === 'feed') await load();
       else await router.push('/community/feed');
-    } else if (mode.value === 'manage') await load();
+    } else if (mode.value === 'manage') await manageView.value?.reload();
     else await router.push('/community/manage');
   }
   const { imageSource } = useCommunityPreviewImages(() => [profile.value?.avatar]);
@@ -1014,37 +976,21 @@
     const featured = new Set((profile.value?.featuredPostItems || []).map((post: FeedPost) => post.publicId));
     return posts.value.filter((post) => !featured.has(post.publicId));
   });
-  function canOpenManagedItem(item: any) {
-    if (managementTab.value === 'posts') return Boolean(item.hasPublishedVersion) && item.status === 'published';
-    return Boolean(Number(item.canOpen));
-  }
-  // 正文插图已属于摘要所代表的正文；审核队列仍列出全部图片供核对。
-  function managedImages(item: any) {
-    if (mode.value !== 'manage' || managementTab.value !== 'posts' || !item.body) return item.images;
-    const inline = parseCommunityPostDocument(item.body).imageIds;
-    return (item.images || []).filter((image: { publicId: string }) => !inline.includes(image.publicId));
-  }
-  function managedItemQuery(item: any) {
-    return {
+  const canOpenModerated = (item: any) =>
+    managementTab.value === 'posts'
+      ? Boolean(item.hasPublishedVersion) && item.status === 'published'
+      : Boolean(Number(item.canOpen));
+  const moderationTitle = (item: any) =>
+    item.title || t('community.feed.' + (item.action || item.kind || item.status));
+  const moderationTarget = (item: any) => ({
+    path: '/community/posts/' + (item.postId || item.publicId),
+    query: {
       from: route.fullPath,
       ...(managementTab.value === 'comments' && item.status === 'published'
         ? { comments: '1', comment: item.replyTo || item.publicId }
         : {}),
-    };
-  }
-  function pagePath() {
-    return mode.value === 'manage'
-      ? managementTab.value === 'results'
-        ? 'own/results'
-        : managementTab.value === 'comments'
-          ? 'own/comments'
-          : 'own/posts'
-      : mode.value === 'moderation'
-        ? ['posts', 'publishedPosts'].includes(managementTab.value)
-          ? 'moderation/posts'
-          : 'moderation/queue'
-        : 'posts';
-  }
+    },
+  });
   async function readPage(more = false, restorePosition = true) {
     const current = generation;
     const params: any =
@@ -1056,7 +1002,12 @@
             ? { type: managementTab.value, ...(managementTab.value === 'publishedPosts' ? { scope: 'all' } : {}) }
             : {};
     if (more && cursor.value) params.before = cursor.value;
-    const path = pagePath();
+    const path =
+      mode.value !== 'moderation'
+        ? 'posts'
+        : ['posts', 'publishedPosts'].includes(managementTab.value)
+          ? 'moderation/posts'
+          : 'moderation/queue';
     const data =
       mode.value === 'feed' && !more
         ? await restoreCommunityFeed<FeedPost>(
@@ -1067,7 +1018,7 @@
         : await feedGet<FeedPage<any>>(path, params, { activity: more ? 'incremental' : 'foreground' });
     if (current !== generation || !data) return;
     if ('restoreFailed' in data && data.restoreFailed) moreFailed.value = true;
-    if (['manage', 'moderation'].includes(mode.value))
+    if (mode.value === 'moderation')
       managed.value = more ? [...managed.value, ...data.items] : data.items;
     else if (more) {
       const existingIds = new Set(posts.value.map((post) => post.publicId));
@@ -1101,6 +1052,7 @@
     // 同一身份下切换信息流只作废游标，保留不可操作的旧帖子直到新结果到达。
     if (mode.value === 'feed' && !sameFeedFilters()) cursor.value = null;
     appliedFilters = { ...filters };
+    appliedQuery.value = filters.q.trim();
     moreFailed.value = false;
     loadingMore.value = false;
     const memory = mode.value === 'feed' ? scrollMemory() : null;
@@ -1149,7 +1101,8 @@
         profile.value = result;
         posts.value = result.posts.items;
         cursor.value = result.posts.nextCursor;
-      } else if (mode.value !== 'feed' || caps.value.feedEnabled) await readPage(false, restorePosition);
+      } else if (mode.value === 'moderation' || (mode.value === 'feed' && caps.value.feedEnabled))
+        await readPage(false, restorePosition);
     } catch (failure: any) {
       if (current === generation) {
         const unavailable = mode.value === 'detail' && failure?.code === 'COMMUNITY_CONTENT_UNAVAILABLE';
@@ -1199,7 +1152,10 @@
     if (filters.stream !== appliedFilters.stream && streamPanel.value && scrollSurface.value) {
       rememberScroll();
       const scroller = scrollSurface.value;
-      const panelTop = streamPanel.value.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      // 手机上工具条吸在模块切换栏下面，以它停住的位置为准。
+      const stickyTop = (toolbar.value && parseFloat(getComputedStyle(toolbar.value).top)) || 0;
+      const panelTop =
+        streamPanel.value.getBoundingClientRect().top - scroller.getBoundingClientRect().top - stickyTop;
       keepStreamHeight.value = scroller.scrollTop > 0;
       // Keep the toolbar at its clicked height while replacing the list with a short or empty stream.
       if (panelTop < 0) scroller.scrollTop = Math.max(0, scroller.scrollTop + panelTop);
@@ -1243,34 +1199,17 @@
       if (current === generation) busy.value = false;
     }
   }
-  function withdraw(item: any) {
+  function deletePost(post: FeedPost) {
+    const { publicId: postId, revision: expectedRevision } = post;
     Alert.alert({
-      title: t('community.feed.withdraw'),
-      content: t(
-        managementTab.value === 'comments' ? 'community.feed.withdrawConfirm' : 'community.feed.withdrawPostConfirm',
-      ),
-      onOk: async () => {
-        if (
-          await perform(managementTab.value === 'comments' ? 'comments/withdraw' : 'posts/withdraw', {
-            postId: item.postId || item.publicId,
-            ...(managementTab.value === 'comments' ? { commentId: item.publicId } : {}),
-            expectedRevision: item.revision,
-          })
-        )
-          await load();
-      },
-    });
-  }
-  function deletePost(item: any) {
-    const { publicId: postId, revision: expectedRevision } = item;
-    Alert.alert({
-      title: t('community.feed.deletePost'),
+      title: t('community.feed.deletePostTitle', {
+        title: communityPostHeading(post) || t('community.feed.untitled'),
+      }),
       content: t('community.feed.deletePostConfirm'),
+      okText: t('community.feed.deletePost'),
+      okType: 'danger',
       onOk: async () => {
-        if (await perform('posts/delete', { postId, expectedRevision })) {
-          if (mode.value === 'detail') handleDetailRemoved(postId);
-          else await load();
-        }
+        if (await perform('posts/delete', { postId, expectedRevision })) handleDetailRemoved(postId);
       },
     });
   }
@@ -1333,7 +1272,8 @@
     }
     if (await perform(path, input)) {
       dialog.value = null;
-      await load();
+      if (mode.value === 'manage') await manageView.value?.reload();
+      else await load();
     }
   }
   const accountEditorOpen = ref(false);
@@ -1428,7 +1368,7 @@
   let headCheckGeneration: number | null = null;
   watch(
     [() => route.fullPath, owner],
-    () => {
+    ([, currentOwner], [, previousOwner]) => {
       generation++;
       keepStreamHeight.value = false;
       newAvailable.value = false;
@@ -1446,7 +1386,8 @@
       appearanceOpen.value = false;
       profileEditSection.value = null;
       loadedTopic.value = null;
-      topicRows.value = [];
+      // 同一账号切换话题时保留话题列表，右栏不闪，键盘焦点也留在刚点的话题上。
+      if (currentOwner !== previousOwner) topicRows.value = [];
       topicManager.value = false;
       options.value = { enabled: true, interests: [], featuredPosts: [], revision: 0 };
       detail.value = null;
@@ -1457,7 +1398,13 @@
       busy.value = false;
       operation = null;
       operationKey = '';
-      managementTab.value = mode.value==='moderation' && ['posts','publishedPosts','comments','reports','appeals','publicResources'].includes(String(route.query.tab)) ? String(route.query.tab) : route.query.tab === 'results' ? 'results' : 'posts';
+      managementTab.value =
+        mode.value === 'moderation' && moderationTabs.includes(String(route.query.tab))
+          ? String(route.query.tab)
+          : 'posts';
+      searching.value = false;
+      // 审核结果通知仍从这个地址进来。
+      recordsOpen.value = mode.value === 'manage' && route.query.tab === 'results';
       void load();
       timer = setInterval(async () => {
         if (mode.value !== 'feed' || !caps.value.feedEnabled || document.hidden || loading.value) return;
@@ -1497,55 +1444,32 @@
 </script>
 <style lang="less">
   .community-feed {
-    & {
-      height: 100%;
-      min-height: 0;
-      overflow: auto;
-      overflow-anchor: none;
-      box-sizing: border-box;
-      color: var(--text-color);
-      padding: 0;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    overflow-anchor: none;
+    box-sizing: border-box;
+    color: var(--text-color);
+    padding: 0;
+
+    &.has-split-feed {
+      overflow: hidden;
     }
-    &.has-split-feed { overflow: hidden; }
-    .keep-stream-height { min-height: var(--community-available-height); }
+    .keep-stream-height {
+      min-height: var(--community-available-height);
+    }
     .feed-main-column {
       min-width: 0;
     }
-    .feed-heading-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--ui-space-8, 8px);
-      flex-shrink: 0;
-    }
-    .feed-heading {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--ui-space-16, 16px);
-      flex-wrap: wrap;
-      margin-bottom: var(--ui-space-24, 24px);
-    }
     .feed-main-column > h1,
-    .feed-heading h1 {
-      font-size: var(--ui-font-24, 24px);
+    .management-heading h1 {
       margin: 0 0 var(--ui-space-6, 6px);
+      font-size: var(--ui-font-24, 24px);
     }
-    .feed-empty > h2,
-    .managed-post-heading > h2,
-    .profile-section-heading > h2 {
-      font-size: var(--ui-font-18, 18px);
-      margin: var(--ui-space-12, 12px) 0;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
-    .feed-main-column > p,
-    .feed-heading p,
-    .feed-empty > p {
+    .feed-main-column > p {
       line-height: 1.75;
     }
-    .feed-main-column > small,
-    .feed-meta,
-    .feed-heading p {
+    .feed-meta {
       color: var(--desc-color);
       font-size: var(--ui-font-12, 12px);
     }
@@ -1564,188 +1488,99 @@
       flex: 1;
       min-width: var(--ui-layout-160, 160px);
     }
-    .feed-filters {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: var(--workspace-open-canvas);
-      padding: 0 0 var(--ui-space-8, 8px);
-      border-bottom: 1px solid var(--surface-border-color);
-    }
-    .feed-post {
-      padding: var(--ui-space-22, 22px) 0;
-      border-bottom: 1px solid var(--surface-border-color);
-    }
-    .feed-post > h2 > a {
-      color: inherit;
-      text-decoration: none;
-    }
-    .feed-post > h2 > a:hover {
-      color: var(--primary-color);
-    }
     .feed-body {
       font-weight: 400;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-    }
-    .feed-editor {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-12, 12px);
-      margin: var(--ui-space-20, 20px) 0;
-      padding: var(--ui-space-20, 20px);
-      border: 1px solid var(--surface-border-color);
-      border-radius: 12px;
-      background: var(--card-background);
-    }
-    .feed-editor label {
-      font-size: var(--ui-font-13, 13px);
-    }
-    .feed-editor .b-checkbox {
-      align-self: flex-start;
     }
     .feed-error {
       color: var(--danger-color, #bb3030);
       border: 1px solid currentColor;
       padding: var(--ui-space-12, 12px);
     }
-    .feed-comment {
-      padding: var(--ui-space-16, 16px) 0;
-      border-bottom: 1px solid var(--surface-border-color);
-    }
-    .feed-replies {
-      margin-left: var(--ui-space-18, 18px);
-      padding-left: var(--ui-space-14, 14px);
-      border-left: 2px solid var(--surface-border-color);
-    }
-    .feed-comment.is-located {
-      outline: 2px solid var(--primary-color);
-      outline-offset: 4px;
-    }
-    .feed-status {
-      display: inline-block;
-      padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
-      border: 1px solid var(--surface-border-color);
-      border-radius: 6px;
-      font-size: var(--ui-font-12, 12px);
-    }
-    .managed-post.is-clickable {
-      cursor: pointer;
-    }
-    .feed-new-notice {
-      display: flex;
-      justify-content: center;
-      padding: var(--ui-space-16, 16px) 0 var(--ui-space-4, 4px);
-    }
-    .feed-new.b_btn {
-      padding: var(--ui-space-5, 5px) var(--ui-space-10, 10px);
-      min-height: var(--ui-layout-28, 28px);
-      border: 0;
-      background: transparent;
-      color: var(--primary-color);
-      font-size: var(--ui-font-13, 13px);
-    }
-    .feed-new-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--primary-color);
-    }
-    .feed-mentions summary {
-      cursor: pointer;
-    }
-    @media (max-width: 767px) {
-      & {
-        padding: 0;
-      }
-      .feed-main-column > h1,
-      .feed-heading h1 {
-        font-size: 21px;
-      }
-      .feed-editor {
-        padding: 14px;
-      }
-      .feed-replies {
-        margin-left: 8px;
-        padding-left: 10px;
-      }
-    }
-  }
-
-  .community-feed {
-    .feed-personal-actions {
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-    }
-    .feed-heading {
-      margin: 0 0 var(--ui-space-24, 24px);
-    }
-    .feed-heading h1 {
-      margin: 0 0 var(--ui-space-6, 6px);
-    }
-    .feed-heading p {
-      font-size: var(--ui-font-14, 14px);
-      margin: 0;
-    }
     .feed-readonly {
-      font-size: var(--ui-font-13, 13px);
+      margin: 0 0 var(--ui-space-20, 20px);
       padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
       border: 1px solid var(--surface-border-color);
       border-radius: 8px;
       color: var(--desc-color);
-      margin: 0 0 var(--ui-space-20, 20px);
-    }
-    .feed-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--ui-space-20, 20px);
-    }
-    .feed-stream-tabs.tab-container {
-      flex: 0 0 auto;
-      margin: 0;
-      gap: var(--ui-space-28, 28px);
-      border: 0;
-      padding: 0;
-    }
-    .feed-stream-tabs.tab-container :deep(.tab) {
-      min-width: 0;
-      margin: 0;
-      padding: var(--ui-space-12, 12px) var(--ui-space-2, 2px);
-      font-size: var(--ui-font-14, 14px);
-    }
-    .feed-search {
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-      max-width: var(--ui-layout-470, 470px);
-      flex: 1;
-    }
-    .feed-search .input-container {
-      flex: 1;
-      min-width: 0;
-    }
-    .feed-clear {
-      background: transparent;
-      color: var(--desc-color);
-      font-size: var(--ui-font-12, 12px);
-      padding: var(--ui-space-5, 5px) var(--ui-space-10, 10px);
-    }
-    .feed-mobile-topics {
-      display: none;
-    }
-    .management-heading {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--ui-space-16, 16px);
-      margin-bottom: var(--ui-space-24, 24px);
-    }
-    .management-heading p {
-      margin: var(--ui-space-4, 4px) 0 0;
-      color: var(--desc-color);
       font-size: var(--ui-font-13, 13px);
+    }
+    .feed-comment {
+      padding: var(--ui-space-16, 16px) 0;
+      border-bottom: 1px solid var(--surface-border-color);
+    }
+    .feed-comment .feed-meta {
+      color: var(--text-color);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 600;
+    }
+    .feed-replies {
+      margin: var(--ui-space-12, 12px) 0 0 var(--ui-space-24, 24px);
+      padding: 0 var(--ui-space-14, 14px);
+      border-left: 2px solid var(--surface-border-color);
+      border-radius: 8px;
+      background: var(--card-background);
+    }
+    // 行底色比文字外扩一点，文字仍与页签和标题对齐。
+    .feed-list {
+      margin-inline: calc(-1 * var(--ui-space-14, 14px));
+    }
+    // 页签与下方分隔线贴在一起；广场和我的发布共用。
+    .feed-tabs.tab-container {
+      flex: none;
+      align-self: stretch;
+      gap: var(--ui-space-26, 26px);
+      /* ui-density-fixed: 与 1px 分隔线重合 */
+      margin: 0 0 -1px;
+      padding: 0;
+      border: 0;
+    }
+    .feed-tabs .tab {
+      padding: 0;
+      font-size: var(--ui-font-15, 15px);
+    }
+    .feed-tabs .tab.is-active {
+      font-weight: 700;
+    }
+    .feed-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: var(--ui-space-44, 44px) 0;
+      text-align: center;
+    }
+    .feed-empty > h2 {
+      margin: 0;
+      font-size: var(--ui-font-17, 17px);
+      font-weight: 700;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .feed-empty > p {
+      max-width: var(--ui-layout-460, 460px);
+      margin: var(--ui-space-4, 4px) 0 var(--ui-space-20, 20px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-14, 14px);
+      line-height: 1.7;
+    }
+    @media (max-width: 767px) {
+      .feed-main-column > h1 {
+        font-size: 21px;
+      }
+      .feed-replies {
+        margin-left: 8px;
+      }
+      .feed-list {
+        margin-inline: 0;
+      }
+    }
+  }
+
+  // 社区管理里待审核的内容。
+  .community-feed {
+    .management-heading {
+      margin-bottom: var(--ui-space-24, 24px);
     }
     .management-tabs.tab-container {
       width: 100%;
@@ -1753,237 +1588,73 @@
       border-bottom: 1px solid var(--workspace-border);
       gap: var(--ui-space-24, 24px);
     }
-    .management-tabs :deep(.tab) {
+    .management-tabs .tab {
       min-width: 0;
-      padding: var(--ui-space-12, 12px) var(--ui-space-2, 2px);
       margin: 0;
+      padding: var(--ui-space-12, 12px) var(--ui-space-2, 2px);
       font-size: var(--ui-font-14, 14px);
+    }
+    .management-tabs .tab.is-active {
+      font-weight: 650;
+    }
+    .moderation-post {
+      padding: var(--ui-space-22, 22px) 0;
+      border-bottom: 1px solid var(--surface-border-color);
+    }
+    .moderation-post.is-clickable {
+      cursor: pointer;
     }
     .managed-post-heading {
       display: flex;
       align-items: baseline;
       gap: var(--ui-space-12, 12px);
     }
+    .managed-post-heading > h2 {
+      margin: var(--ui-space-12, 12px) 0;
+      font-size: var(--ui-font-18, 18px);
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .managed-post-heading a {
+      color: inherit;
+      text-decoration: none;
+    }
+    .managed-post-heading a:hover {
+      color: var(--primary-color);
+    }
     .managed-post-heading .feed-status {
       flex-shrink: 0;
-      font-size: var(--ui-font-11, 11px);
+      padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
+      border: 1px solid currentColor;
+      border-radius: 6px;
       color: var(--desc-color);
-      border-color: currentColor;
+      font-size: var(--ui-font-11, 11px);
     }
-    .managed-post-heading .feed-status[data-status='published'],
-    .managed-post-heading .feed-status[data-status='approved'] {
+    .managed-post-heading .feed-status:is([data-status='published'], [data-status='approved']) {
       color: var(--success-color);
     }
-    .managed-post-heading .feed-status[data-status='pending'],
-    .managed-post-heading .feed-status[data-status='pending_review'] {
+    .managed-post-heading .feed-status:is([data-status='pending'], [data-status='pending_review']) {
       color: var(--warning-color);
     }
-    .managed-post-heading .feed-status[data-status='rejected'],
-    .managed-post-heading .feed-status[data-status='removed'] {
+    .managed-post-heading .feed-status:is([data-status='rejected'], [data-status='removed']) {
       color: var(--danger-color);
-    }
-    .is-management {
-      max-width: var(--ui-layout-1080, 1080px);
-      margin: 0;
-    }
-    .is-management .managed-post {
-      padding: var(--ui-space-22, 22px) 0;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 var(--ui-space-20, 20px);
-    }
-    .is-management .managed-post > :not(.feed-actions) {
-      grid-column: 1;
-    }
-    .is-management .managed-post > .feed-actions {
-      grid-column: 2;
-      grid-row: 1 / 3;
-      align-self: start;
-      margin: 0;
-    }
-    .is-management .managed-post-heading {
-      flex-direction: row-reverse;
-      justify-content: flex-end;
-      align-items: center;
     }
     .management-empty {
       min-height: var(--ui-layout-200, 200px);
       justify-content: center;
     }
     @media (max-width: 767px) {
-      .is-management .managed-post {
-        display: block;
-      }
-      .is-management .managed-post > .feed-actions {
-        margin-top: 12px;
-      }
-    }
-
-    .is-management .managed-post-heading > h2 {
-      margin: 0;
-      font-size: var(--ui-font-16, 16px);
-    }
-    .is-management .managed-post .managed-post-excerpt {
-      margin: var(--ui-space-10, 10px) 0 var(--ui-space-12, 12px);
-    }
-    .is-management .managed-post .feed-body {
-      margin: var(--ui-space-10, 10px) 0 var(--ui-space-12, 12px);
-      font-size: var(--ui-font-14, 14px);
-      color: var(--desc-color);
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-    .is-management .managed-post .feed-actions {
-      margin: var(--ui-space-14, 14px) 0 0;
-      gap: var(--ui-space-8, 8px);
-    }
-    .is-management .managed-post .feed-actions .b_btn {
-      background: transparent;
-      padding: 0 var(--ui-space-10, 10px);
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-    }
-    .is-management .managed-post .feed-actions .b_btn:active {
-      background: var(--workspace-hover);
-      color: var(--text-color);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      .is-management .managed-post .feed-actions .b_btn:hover {
-        background: var(--workspace-hover);
-        color: var(--text-color);
-      }
-    }
-    .is-management .managed-post .feed-actions .b_btn.delete-post-action {
-      color: var(--danger-color);
-    }
-    @media (max-width: 767px) {
-      .is-management .managed-post .feed-actions .b_btn {
-        min-width: 44px;
-        height: 44px;
-      }
-    }
-    @media (max-width: 1199px) {
-      .feed-mobile-topics {
-        display: flex;
-        overflow-x: auto;
-        gap: 8px;
-        margin-top: 14px;
-        padding: 2px 1px;
-      }
-      .feed-mobile-topics .b_btn {
-        flex-shrink: 0;
-        background: transparent;
-        color: var(--desc-color);
-        font-size: 12px;
-      }
-      .feed-mobile-topics [aria-pressed='true'] {
-        color: var(--workspace-purple-text);
-        background: var(--workspace-hover);
-        outline: 1px solid var(--workspace-purple-text);
-      }
-    }
-    .feed-empty {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: var(--ui-space-64, 64px) var(--ui-space-16, 16px);
-    }
-    .feed-empty h2 {
-      font-size: var(--ui-font-18, 18px);
-      margin: 0 0 var(--ui-space-8, 8px);
-    }
-    .feed-empty p {
-      color: var(--desc-color);
-      font-size: var(--ui-font-14, 14px);
-      margin: 0 auto var(--ui-space-20, 20px);
-      max-width: var(--ui-layout-400, 400px);
-    }
-    .feed-profile-source {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--ui-space-20, 20px);
-      border-bottom: 1px solid var(--surface-border-color);
-      padding-bottom: var(--ui-space-20, 20px);
-    }
-    .feed-profile-source p {
-      color: var(--desc-color);
-      font-size: var(--ui-font-13, 13px);
-      max-width: var(--ui-layout-580, 580px);
-    }
-    .feed-comment .feed-meta {
-      font-size: var(--ui-font-13, 13px);
-      color: var(--text-color);
-      font-weight: 600;
-    }
-    .feed-replies {
-      background: var(--card-background);
-      border-radius: 8px;
-      padding: 0 var(--ui-space-14, 14px);
-      margin: var(--ui-space-12, 12px) 0 0 var(--ui-space-24, 24px);
-    }
-    @media (max-width: 767px) {
-      .feed-personal-actions {
-        gap: 4px;
-      }
-      .feed-personal-actions .b_btn {
-        font-size: 12px;
-      }
-      .feed-stream-tabs.tab-container :deep(.tab) {
-        min-height: 40px;
-      }
-      .feed-mobile-topics {
-        padding-bottom: var(--ui-space-8, 8px);
-        border-bottom: 1px solid var(--surface-border-color);
-      }
-      .feed-filters, .feed-toolbar {
-        display: contents;
-      }
-      .feed-stream-tabs.tab-container {
-        position: sticky;
-        top: 0;
-        z-index: 100;
-        min-height: var(--ui-control-40, 40px);
-        background: var(--workspace-open-canvas);
-      }
-      .feed-search {
-        max-width: none;
-        margin-top: 12px;
-      }
       .management-tabs.tab-container {
-        display: flex;
-        width: 100%;
-        overflow-x: auto;
         box-sizing: border-box;
+        overflow-x: auto;
       }
-      .management-tabs :deep(.tab) {
+      .management-tabs .tab {
         flex: 1 0 auto;
-        min-width: 0;
         padding: 0 10px;
-      }
-      .management-heading {
-        flex-wrap: wrap;
-      }
-      .management-heading p {
-        margin: 0;
       }
       .managed-post-heading {
         flex-direction: column;
         gap: 8px;
-      }
-      .feed-empty {
-        padding: 44px 8px;
-      }
-      .feed-profile-source {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 0;
-      }
-      .feed-replies {
-        margin-left: 8px;
       }
     }
   }
@@ -2022,54 +1693,148 @@
     gap: var(--ui-space-6, 6px);
     margin-bottom: var(--ui-space-16, 16px);
   }
-  .managed-post-heading a {
-    color: inherit;
-    text-decoration: none;
+  .feed-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-248, 248px);
+    align-items: start;
+    gap: var(--ui-space-44, 44px);
   }
-  .managed-post-heading a:hover {
-    color: var(--primary-color);
+  .feed-column {
+    min-width: 0;
   }
-  .topic-hero-image {
-    width: 100%;
-    height: auto;
-    max-height: 250px;
-    object-fit: cover;
-    border-radius: 12px;
+  .feed-page > .community-context {
+    position: sticky;
+    top: var(--community-content-top);
+    /* 留出话题选中底色外扩的位置，内容超过一屏时在栏内滚动。 */
+    max-height: calc(var(--community-available-height, 100vh) - var(--community-content-top));
+    margin-inline: calc(-1 * var(--ui-space-10, 10px));
+    padding-inline: var(--ui-space-10, 10px);
+    overflow-y: auto;
+    scrollbar-width: none;
   }
-  .topic-introduction {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ui-space-16, 16px);
-    margin: 0 0 var(--ui-space-24, 24px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .topic-introduction :deep(.task-reward) {
-    width: 100%;
-    margin-top: 0;
-  }
-  .topic-back.b_btn {
-    background: transparent;
-    padding-left: 0;
-    color: var(--primary-color);
-  }
-  .topic-task-state {
-    width: 100%;
+  .feed-filters {
+    position: sticky;
+    top: 0;
+    z-index: 100;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-16, 16px) 0;
-    border-top: 1px solid var(--workspace-divider);
+    gap: var(--ui-space-10, 10px);
+    height: var(--ui-layout-56, 56px);
+    margin-top: var(--ui-space-8, 8px);
     border-bottom: 1px solid var(--workspace-divider);
+    background: var(--workspace-open-canvas);
   }
-  .topic-task-state strong {
-    color: var(--text-color);
+  .feed-search {
+    width: var(--ui-layout-248, 248px);
+    margin-inline-start: auto;
   }
-  .topic-task-state .b_btn {
+  .feed-search :deep(.prefix-icon) {
+    color: var(--desc-color);
+  }
+  .feed-topic-select {
+    display: none;
+    width: auto;
+    min-width: var(--ui-layout-112, 112px);
+    max-width: 45%;
+    margin-inline-start: auto;
+  }
+  .feed-topic-manage.b_btn {
+    width: 100%;
+    color: var(--workspace-purple-text);
+  }
+  .feed-inline-campaigns {
+    display: none;
+  }
+  .feed-new.b_btn {
+    width: 100%;
+    height: var(--ui-control-36, 36px);
+    margin-top: var(--ui-space-12, 12px);
+    border: 0;
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-weight: 500;
+  }
+  .feed-end {
+    margin: var(--ui-space-8, 8px) 0 0;
+    padding-top: var(--ui-space-24, 24px);
+    border-top: 1px solid var(--workspace-divider);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    text-align: center;
+  }
+  .feed-clear.b_btn {
+    display: inline;
+    height: auto;
+    padding: 0;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
+    vertical-align: baseline;
+  }
+  .feed-mobile-search {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .feed-new.b_btn:hover {
+      background: var(--workspace-purple-selected);
+      box-shadow: inset 0 0 0 1px var(--workspace-purple-text);
+    }
+    .feed-clear.b_btn:hover {
+      background: transparent;
+      text-decoration: underline;
+    }
+  }
+  @media (max-width: 1199px) {
+    .feed-page {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .feed-page > .community-context {
+      display: none;
+    }
+    .feed-topic-select {
+      display: block;
+    }
+    .feed-search {
+      width: var(--ui-layout-220, 220px);
+      margin-inline-start: 0;
+    }
+    .feed-inline-campaigns {
+      display: grid;
+      margin-top: var(--ui-space-12, 12px);
+    }
+  }
+  @media (max-width: 767px) {
+    .feed-filters {
+      top: var(--community-mobile-bar, 49px);
+      height: var(--ui-control-48, 48px);
+      margin-top: 0;
+    }
+    /* 手机上话题是页签右侧的文字入口，不再画一层输入框。 */
+    .feed-topic-select {
+      min-width: 0;
+      max-width: 56%;
+    }
+    .feed-topic-select :deep(.select-trigger) {
+      height: 44px;
+      padding-inline-end: var(--ui-space-22, 22px);
+      border-color: transparent;
+      background: transparent;
+      color: var(--desc-color);
+      box-shadow: none;
+    }
+    .feed-topic-select :deep(.select-text) {
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .feed-topic-select :deep(.select-suffix) {
+      right: 0;
+    }
+    .feed-search-open.b_btn,
+    .feed-mobile-search .b_btn {
+      min-width: 44px;
+      height: var(--ui-control-44, 44px);
+    }
   }
   .topic-management-entry {
     margin-bottom: var(--ui-space-20, 20px);
@@ -2177,10 +1942,6 @@
   }
   .profile-statistics strong {
     color: var(--text-color);
-    font-weight: 650;
-  }
-  .feed-stream-tabs :deep(.tab.is-active),
-  .management-tabs :deep(.tab.is-active) {
     font-weight: 650;
   }
   @media (max-width: 767px) {

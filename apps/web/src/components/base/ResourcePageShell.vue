@@ -50,6 +50,10 @@
               <slot name="title-prefix" />
               {{ title }}
             </BButton>
+            <span v-else-if="slots['title-prefix']" class="resource-page-title-static">
+              <slot name="title-prefix" />
+              {{ title }}
+            </span>
             <template v-else>{{ title }}</template>
           </h1>
           <slot name="meta" />
@@ -257,6 +261,12 @@
     letter-spacing: -0.025em;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // 标题不可点时，前缀图标与文字的排布和可点标题一致。
+  .resource-page-title-static {
+    display: flex;
+    align-items: center;
   }
 
   .resource-page-title-action {

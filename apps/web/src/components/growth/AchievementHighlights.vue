@@ -1,187 +1,179 @@
 <template>
-  <section v-if="recent.length || near.length" class="achievement-highlights">
-    <BTabs v-model:active-tab="active" variant="line" :options="options" />
-    <template v-if="selected.length">
-      <BButton
-        class="achievement-highlights__hero"
-        :style="achievementVisualStyle(selected[0].key, selected[0].group)"
-        @click="emit('select', selected[0])"
-      >
-        <AchievementEmblem
-          :key="selected[0].key"
-          :achievement-key="selected[0].key"
-          :group="selected[0].group"
-          :size="dimension(180, 'layout')"
-          :locked="!selected[0].unlocked"
-          :animated="animated"
-        />
-        <strong>{{ t(`growth.achName.${selected[0].key}`) }}</strong>
-        <span>{{ t(`growth.achDesc.${selected[0].key}`) }}</span>
-        <small>{{
-          selected[0].unlocked
-            ? formatTime(selected[0].unlockedAt)
-            : `${Math.min(selected[0].cur, selected[0].target)} / ${selected[0].target}`
-        }}</small>
-      </BButton>
-      <div class="achievement-highlights__others">
+  <section v-if="item" class="showcase">
+    <div class="copy">
+      <span class="caption">{{
+        t(
+          item.claimable
+            ? 'growth.achFilterClaimable'
+            : item.unlocked
+              ? 'growth.recentUnlockedTitle'
+              : 'growth.nearestAchievementTitle',
+        )
+      }}</span>
+      <h2>{{ t('growth.achName.' + item.key) }}</h2>
+      <p>{{ achievementCondition(item, t) }}</p>
+      <p v-if="!item.unlocked">{{ Math.min(item.cur, item.target) }} / {{ item.target }}</p>
+      <p v-else-if="item.unlockedAt">{{ formatDate(item.unlockedAt) }}</p>
+      <footer>
         <BButton
-          v-for="item in selected.slice(1)"
-          :key="item.key"
-          class="achievement-highlights__item"
-          @click="emit('select', item)"
+          size="small"
+          v-if="item.claimable && item.unlocked"
+          :loading="claimingKey === item.key"
+          :disabled="readOnly || !!claimingKey"
+          @click="emit('claim', item.key)"
+          >{{ t(item.frameId ? 'growth.achClaimWithFrame' : 'growth.achClaim', { n: item.reward }) }}</BButton
         >
-          <AchievementEmblem
-            :achievement-key="item.key"
-            :group="item.group"
-            :size="dimension(36, 'layout')"
-            :locked="!item.unlocked"
-          />
-          <span
-            ><strong>{{ t(`growth.achName.${item.key}`) }}</strong
-            ><small>{{
-              item.unlocked ? formatTime(item.unlockedAt) : `${Math.min(item.cur, item.target)} / ${item.target}`
-            }}</small></span
-          >
-        </BButton>
-      </div>
-    </template>
-    <p v-else>{{ t(active === 'recent' ? 'growth.recentUnlockedEmpty' : 'growth.nearestAchievementEmpty') }}</p>
+        <BButton size="small" type="text" trailing-chevron @click="emit('select', item)">{{
+          t('growth.guide.details')
+        }}</BButton>
+      </footer>
+    </div>
+    <div class="scene">
+      <BButton
+        size="small"
+        v-if="selection.length > 1"
+        icon-only
+        :aria-label="t('growth.guide.previous')"
+        @click="move(-1)"
+        ><SvgIcon :src="icon.arrow_left" size="16"
+      /></BButton>
+      <BButton type="text" class="medal" :aria-label="t('growth.achName.' + item.key)" @click="emit('select', item)">
+        <AchievementEmblem
+          :key="item.key"
+          :achievement-key="item.key"
+          :group="item.group"
+          :size="dimension(100, 'layout')"
+          :animated="animated && item.unlocked"
+        />
+      </BButton>
+      <BButton size="small" v-if="selection.length > 1" icon-only :aria-label="t('growth.guide.next')" @click="move(1)"
+        ><SvgIcon :src="icon.arrow_right" size="16"
+      /></BButton>
+    </div>
   </section>
 </template>
-
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useUiDensity } from '@/composables/useUiDensity';
-  import AchievementEmblem from './AchievementEmblem.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
-  import { achievementVisualStyle } from '@/config/achievements';
-  import { rankAchievements } from '@/utils/growthOverview';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+  import { useUiDensity } from '@/composables/useUiDensity';
+  import { achievementCondition, rankAchievements } from '@/utils/growthOverview';
   import type { Achievement } from '@/composables/useGrowth';
-  const props = withDefaults(defineProps<{ achievements: Achievement[]; animated?: boolean }>(), { animated: true });
-  const emit = defineEmits<{ select: [achievement: Achievement] }>();
+  import AchievementEmblem from './AchievementEmblem.vue';
+  const props = defineProps<{
+    achievements: Achievement[];
+    animated?: boolean;
+    readOnly?: boolean;
+    claimingKey?: string | null;
+  }>();
+  const emit = defineEmits<{ select: [achievement: Achievement]; claim: [key: string] }>();
   const { t, locale } = useI18n();
   const { dimension } = useUiDensity();
-  const active = ref(props.achievements.some((item) => item.unlocked) ? 'recent' : 'near');
-  const options = computed(() => [
-    { key: 'recent', label: t('growth.recentUnlockedTitle') },
-    { key: 'near', label: t('growth.nearestAchievementTitle') },
-  ]);
-  const time = (value?: string | null) => {
-    const number = value ? Date.parse(value) : 0;
-    return Number.isFinite(number) ? number : 0;
-  };
-  const ranked = computed(() => rankAchievements(props.achievements));
-  const recent = computed(() => ranked.value.recent);
-  const near = computed(() => ranked.value.near);
-  const selected = computed(() => (active.value === 'recent' ? recent.value : near.value));
-  function formatTime(value?: string | null) {
-    return time(value)
-      ? new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(new Date(value!))
-      : t('growth.achievementUnlocked');
+  const selectedKey = ref('');
+  const selection = computed(() => {
+    const { recent, near } = rankAchievements(props.achievements);
+    const candidates = [...props.achievements.filter((a) => a.claimable && a.unlocked), ...recent, ...near];
+    return [...new Map(candidates.map((item) => [item.key, item])).values()];
+  });
+  const item = computed(() => selection.value.find((a) => a.key === selectedKey.value) || selection.value[0]);
+  function move(delta: number) {
+    const list = selection.value;
+    selectedKey.value = list[(list.indexOf(item.value) + delta + list.length) % list.length].key;
+  }
+  function formatDate(value: string) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toLocaleDateString(locale.value) : '';
   }
 </script>
-
 <style scoped lang="less">
-  .achievement-highlights {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-    height: 100%;
-  }
-  .achievement-highlights__hero.b_btn {
-    flex: 1;
-    width: 100%;
-    height: auto;
-    line-height: 1.5;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-4, 4px);
-    padding: var(--ui-space-10, 10px);
-    border: 0;
-    border-radius: 12px;
-    white-space: normal;
-    background: radial-gradient(
-      ellipse at 50% 35%,
-      color-mix(in srgb, var(--achievement-accent) 13%, transparent),
-      transparent 68%
-    );
-    color: var(--text-color);
-  }
-  .achievement-highlights__hero strong {
-    font-size: var(--ui-font-20, 20px);
-  }
-  .achievement-highlights__hero span,
-  .achievement-highlights__hero small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .achievement-highlights__others {
+  .showcase {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
-    border-top: 1px solid var(--card-border-color);
-    padding-top: var(--ui-space-10, 10px);
-  }
-  .achievement-highlights__item.b_btn {
-    display: flex;
-    min-width: 0;
-    width: 100%;
-    height: auto;
-    gap: var(--ui-space-6, 6px);
-    padding: var(--ui-space-4, 4px);
-    border: 0;
-    background: transparent;
-    text-align: left;
-    justify-content: flex-start;
-    line-height: 1.5;
-  }
-  .achievement-highlights__item > span {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .achievement-highlights__item strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: var(--ui-font-11, 11px);
-  }
-  .achievement-highlights__item small,
-  p {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .b_btn:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
-  }
-  @media (max-width: 767px) {
-    .achievement-highlights :deep(.tab) {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-174, 174px), 42%);
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+    padding: var(--ui-space-14, 14px) var(--ui-space-20, 20px);
+    border-radius: 16px;
+    box-sizing: border-box;
+    min-height: var(--ui-layout-168, 168px);
+    color: #fff;
+    background:
+      linear-gradient(100deg, #242047 0%, rgba(53, 42, 111, 0.88) 45%, rgba(46, 32, 92, 0.52)),
+      url('@/assets/profile-backgrounds/fountain.webp') center/cover;
+    .copy {
       min-width: 0;
-      min-height: var(--ui-control-44, 44px);
-      white-space: normal;
-      line-height: 1.4;
+      overflow-wrap: anywhere;
     }
-    .achievement-highlights__hero.b_btn {
-      display: grid;
-      grid-template-columns: var(--ui-layout-120, 120px) minmax(0, 1fr);
-      column-gap: var(--ui-space-12, 12px);
-      text-align: left;
+    .caption {
+      display: inline-block;
+      padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
+      background: #ffdb8426;
+      color: #ffe1a1;
+      border-radius: 8px;
+      font-size: var(--ui-font-13, 13px);
     }
-    .achievement-highlights__hero > .achievement-emblem {
-      grid-row: 1 / 4;
-      width: var(--ui-layout-120, 120px);
-      height: var(--ui-layout-120, 120px);
+    h2 {
+      font-size: var(--ui-font-21, 21px);
+      margin: var(--ui-space-4, 4px) 0;
     }
-    .achievement-highlights__hero > strong {
-      align-self: end;
-      font-size: var(--ui-font-18, 18px);
+    p {
+      display: inline;
+      margin: 0;
+      margin-right: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-13, 13px);
+      color: #eeeaff;
     }
-    .achievement-highlights__hero > small {
-      align-self: start;
+    footer {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-12, 12px);
+      flex-wrap: wrap;
+      margin-top: var(--ui-space-8, 8px);
+    }
+    footer .b_btn {
+      background: #ffdc99;
+      border-color: transparent;
+      color: #422c24;
+    }
+    footer .b_btn.text_btn {
+      background: transparent;
+      color: #fff;
+    }
+  }
+  .scene {
+    display: flex;
+    position: relative;
+    align-items: center;
+    justify-content: space-evenly;
+    background: radial-gradient(ellipse closest-side, #ffce7890, transparent);
+    &:before {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      width: 52%;
+      height: 18%;
+      border: 2px solid #ffdd95;
+      border-radius: 50%;
+      background: #ffc3714d;
+      box-shadow: 0 0 22px #ffce78;
+      pointer-events: none;
+    }
+    .b_btn {
+      color: white;
+      background: #ffffff22;
+      border-color: #ffffff44;
+    }
+    .b_btn:hover {
+      background: #ffffff44;
+    }
+    .medal.b_btn {
+      height: auto;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      position: relative;
+      filter: drop-shadow(0 6px 14px #26174166);
     }
   }
 </style>

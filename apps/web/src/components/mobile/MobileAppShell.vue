@@ -270,7 +270,8 @@
   function scheduleScrollRestore(routeName: unknown) {
     clearRestoreTimers();
     const path = rememberResourceFromRoute(routeName);
-    if (!path) return;
+    // 书签定位由卡片列表滚动到目标，恢复上次位置会打断这次滚动。
+    if (!path || (path === '/home' && route.query.locate)) return;
     const requestId = scrollRestoreRequestId;
 
     const retry = (retryIndex: number) => {

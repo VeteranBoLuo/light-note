@@ -20,36 +20,43 @@
           <p class="browser-capture-card__hint">{{ t('settings.browserCaptureExtensionAi') }}</p>
         </div>
         <div class="browser-capture-card__actions">
-          <BButton type="primary" @click="openBrowserExtensionStore">
-            <SvgIcon :src="icon.support.store" size="15" />
-            {{ t('settings.browserCaptureExtensionInstall') }}
-          </BButton>
-          <BButton type="text" class="browser-capture-link" @click="router.push(BROWSER_EXTENSION_LANDING_PATH)">
+          <BButton type="primary" :leading-icon="icon.noteTree.openPage" @click="showExtensionDetails">
             {{ t('settings.browserCaptureExtensionDetails') }}
           </BButton>
         </div>
       </BCard>
-      <BCard as="article" class="browser-capture-card" padding="22px">
-        <div class="browser-capture-card__head">
-          <span class="browser-capture-bookmark-icon">
-            <SvgIcon :src="icon.resource.bookmark" size="22" />
-          </span>
+      <BCard as="article" class="browser-capture-card bookmarklet-card" padding="22px">
+        <div class="bookmarklet-copy">
+          <div class="browser-capture-card__head">
+            <span class="browser-capture-bookmark-icon">
+              <SvgIcon :src="icon.resource.bookmark" size="22" />
+            </span>
+            <div>
+              <h2>{{ t('settings.browserCaptureBookmarkletTitle') }}</h2>
+              <p>{{ t('settings.browserCaptureBookmarkletSubtitle') }}</p>
+            </div>
+          </div>
           <div>
-            <h2>{{ t('settings.browserCaptureBookmarkletTitle') }}</h2>
-            <p>{{ t('settings.quickSaveTitle') }}</p>
+            <p>{{ t('settings.browserCaptureBookmarkletDesc') }}</p>
+            <p class="browser-capture-card__hint">{{ t('settings.browserCaptureBookmarkletSave') }}</p>
           </div>
         </div>
-        <p>{{ t('settings.browserCaptureBookmarkletDesc') }}</p>
-        <div class="browser-capture-card__actions">
-          <!-- 只有原生链接能把 javascript: 书签拖入浏览器书签栏。 -->
-          <a
-            ref="bmRef"
-            class="qs-bookmarklet"
-            draggable="true"
-            @click.prevent="message.info(t('settings.quickSaveDragTip'))"
-            v-text="t('settings.quickSaveBtn')"
-          ></a>
-          <span class="browser-capture-card__hint">{{ t('settings.browserCaptureDragToBar') }}</span>
+        <div class="bookmarklet-action">
+          <div class="bookmarklet-handle">
+            <SvgIcon class="bookmarklet-grip" :src="icon.todo.drag" size="16" aria-hidden="true" />
+            <!-- 原生链接用于拖入浏览器书签栏，图标置于链接外以保留纯文本书签名称。 -->
+            <a
+              ref="bmRef"
+              class="qs-bookmarklet"
+              draggable="true"
+              aria-describedby="bookmarklet-drag-hint"
+              @click.prevent="message.info(t('settings.quickSaveDragTip'))"
+              v-text="t('settings.quickSaveBtn')"
+            ></a>
+          </div>
+          <span id="bookmarklet-drag-hint" class="browser-capture-card__hint">{{
+            t('settings.browserCaptureDragToBar')
+          }}</span>
         </div>
       </BCard>
     </div>
@@ -63,8 +70,7 @@
 <script setup lang="ts">
   import { ref, watchEffect } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
-  import { BROWSER_EXTENSION_LANDING_PATH, openChromeWebStore } from '@/config/browserExtension.ts';
+  import { openBrowserExtensionLanding } from '@/config/browserExtension.ts';
   import { recordOperation } from '@/api/commonApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
@@ -74,12 +80,11 @@
   import icon from '@/config/icon';
 
   const { t } = useI18n();
-  const router = useRouter();
   const bmRef = ref<HTMLAnchorElement | null>(null);
 
-  function openBrowserExtensionStore() {
-    if (!openChromeWebStore()) return;
-    void recordOperation({ module: '浏览器收集', operation: '从设置打开 Chrome 扩展商店' });
+  function showExtensionDetails() {
+    openBrowserExtensionLanding();
+    void recordOperation({ module: '浏览器收集', operation: '从设置打开浏览器插件介绍页' });
   }
 
   watchEffect(() => {
@@ -106,9 +111,6 @@
     border: 0;
     &:first-child {
       background: var(--settings-banner);
-    }
-    &:last-child {
-      padding-inline: 0;
     }
     display: grid;
     grid-template-rows: auto 1fr auto;
@@ -156,24 +158,66 @@
     --chip-file-fg: #fff;
     --chip-file-bg: var(--reference-chip-file-bg);
     --chip-file-border: var(--chip-file-bg);
-    margin-block-start: var(--ui-space-8, 8px);
+    margin-block: var(--ui-space-8, 8px);
   }
   .browser-capture-card__actions,
   .browser-capture-card__features {
     flex-wrap: wrap;
   }
-  .browser-capture-link.b_btn {
-    color: var(--workspace-purple-text);
-  }
   .browser-capture-privacy {
     margin: 0;
+    padding-inline: var(--ui-space-22, 22px);
+  }
+  .bookmarklet-card {
+    --b-card-background: var(--workspace-canvas);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--ui-space-32, 32px);
+  }
+  .bookmarklet-copy {
+    flex: 1 1 var(--ui-layout-460, 460px);
+    display: grid;
+    gap: var(--ui-space-14, 14px);
+    min-width: 0;
+  }
+  .bookmarklet-copy .browser-capture-card__hint {
+    margin-top: var(--ui-space-6, 6px);
+  }
+  .bookmarklet-action {
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-8, 8px);
+  }
+  .bookmarklet-handle {
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: var(--workspace-purple-text);
+  }
+  .bookmarklet-grip {
+    position: absolute;
+    inset-inline-start: var(--ui-space-10, 10px);
+    pointer-events: none;
   }
   .qs-bookmarklet {
-    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
-    border: 1px solid var(--primary-color);
+    padding: var(--ui-space-10, 10px) var(--ui-space-18, 18px);
+    padding-inline-start: var(--ui-space-32, 32px);
+    border: 1px dashed var(--workspace-purple-text);
     border-radius: 8px;
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
+    color: inherit;
+    background: var(--workspace-content);
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 600;
+    cursor: grab;
     text-decoration: none;
+    &:hover,
+    &:focus-visible {
+      background: var(--workspace-purple-selected);
+      text-decoration: none;
+    }
+    &:active {
+      cursor: grabbing;
+    }
   }
 </style>

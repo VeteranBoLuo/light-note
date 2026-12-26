@@ -353,13 +353,17 @@
       ? t('appUpdate.newVersionShort', { version: appUpdate.latestVersion.value })
       : t('appUpdate.currentVersionShort', { version: appUpdate.installedVersion.value }),
   );
-  const { canPrompt, isStandalone, openGuide } = usePwaInstall();
+  const { canPrompt, detectedPlatform, isStandalone, startInstall } = usePwaInstall();
+  // 安卓与鸿蒙手机装 App，去下载页；iPhone 和电脑窄窗口装的是网页版。
+  const usesAndroidPackage = computed(() => ['android', 'harmony'].includes(detectedPlatform.value));
   const pwaEntryDescription = computed(() =>
     isStandalone.value
       ? t('pwa.installed')
-      : canPrompt.value
-        ? t('pwa.directAvailableShort')
-        : t('pwa.addToHomeScreen'),
+      : usesAndroidPackage.value
+        ? t('pwa.downloadApp')
+        : canPrompt.value
+          ? t('pwa.directAvailableShort')
+          : t('pwa.addToHomeScreen'),
   );
   useMobileTopBar(['personCenter'], {
     title: () => t('personCenter.title'),
@@ -407,7 +411,8 @@
   }
 
   function handlePwaEntry() {
-    openGuide('person-center');
+    if (usesAndroidPackage.value) void router.push('/download/android');
+    else void startInstall('person-center');
   }
 
   /**
@@ -463,8 +468,8 @@
       bookmark.isShowLogin = true;
     } else {
       Alert.alert({
-        title: '提示',
-        content: '此操作将退出登录, 是否继续?',
+        title: t('common.defaultTitle'),
+        content: t('personCenter.logoutConfirm'),
         async onOk() {
           sessionStorage.setItem('manualLogout', '1');
           await userApi.logout();

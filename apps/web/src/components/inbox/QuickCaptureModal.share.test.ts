@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, markRaw, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
+import Alert from '@/components/base/BasicComponents/BModal/Alert';
 import zhCN from '@/i18n/locales/zh-CN';
 import { apiBasePost } from '@/http/request';
 import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
@@ -15,6 +16,7 @@ import type { QuickCaptureShareDraft } from '@/utils/incomingShare';
  * 关闭弹窗视为放弃，切换账号则保留暂存等待新身份重新处理。
  */
 
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: vi.fn(), destroy: vi.fn() } }));
 const account = reactive({ id: 'share-user', adminContext: null as null | { id: string } });
 const layout = { isMobile: false, isTablet: false, isDesktop: true };
 let pendingDraft: QuickCaptureShareDraft | null = null;
@@ -430,6 +432,12 @@ describe('快速添加 · 系统分享', () => {
     expect(completeAndroidShare).not.toHaveBeenCalled();
     expect(buttonByText(host, zhCN.inbox.shareFinish)).toBeUndefined();
 
+    host.querySelector<HTMLButtonElement>('.capture-success__open')!.click();
+    const confirmation = vi.mocked(Alert.alert).mock.calls[0]?.[0];
+    expect(confirmation.title).toBe(zhCN.inbox.discardRemainingShare);
+    confirmation.onCancel();
+    await nextTick();
+    expect(completeAndroidShare).not.toHaveBeenCalled();
     buttonByText(host, zhCN.inbox.continueCapture)!.click();
     await nextTick();
     expect(host.querySelector<HTMLTextAreaElement>('.input-stub')?.value).toBe('会议白板的说明');
@@ -442,6 +450,7 @@ describe('快速添加 · 系统分享', () => {
       { silent: true },
     );
     expect(completeAndroidShare).toHaveBeenCalledTimes(1);
+    expect(uploadManagedCloudFile).toHaveBeenCalledTimes(1);
     expect(buttonByText(host, zhCN.inbox.shareFinish)).toBeDefined();
   });
 

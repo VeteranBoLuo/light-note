@@ -21,8 +21,9 @@ export interface ExcelColumn<T extends Record<string, unknown>> {
   width?: number;
 }
 
-const MAX_IMPORT_FILE_SIZE = 5 * 1024 * 1024;
-const MAX_IMPORT_ROWS = 1000;
+export const EXCEL_IMPORT_LIMIT_MB = 5;
+export class ExcelRowLimitError extends Error {}
+export const MAX_IMPORT_ROWS = 1000;
 
 export async function exportExcelFile<T extends Record<string, unknown>>(
   rows: T[],
@@ -55,8 +56,8 @@ export async function exportExcelFile<T extends Record<string, unknown>>(
 }
 
 export async function readFirstExcelSheet(file: File): Promise<Record<string, string>[]> {
-  if (file.size > MAX_IMPORT_FILE_SIZE) {
-    throw new Error('Excel 文件不能超过 5MB');
+  if (file.size > EXCEL_IMPORT_LIMIT_MB * 1024 * 1024) {
+    throw new Error(`Excel 文件不能超过 ${EXCEL_IMPORT_LIMIT_MB}MB`);
   }
 
   const { Workbook } = (await loadExcel()).default;
@@ -78,7 +79,7 @@ export async function readFirstExcelSheet(file: File): Promise<Record<string, st
   });
 
   if (worksheet.rowCount - 1 > MAX_IMPORT_ROWS) {
-    throw new Error(`单次最多导入 ${MAX_IMPORT_ROWS} 条书签`);
+    throw new ExcelRowLimitError(`单次最多导入 ${MAX_IMPORT_ROWS} 条书签`);
   }
   return rows;
 }

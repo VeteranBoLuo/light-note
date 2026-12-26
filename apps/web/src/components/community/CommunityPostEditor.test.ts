@@ -121,8 +121,6 @@ it('ignores malformed v2 drafts without dropping the existing post attachments',
   });
   app.mount(host);
   await flush();
-  button(host, 'publishNext').click();
-  await flush();
   button(host, 'submit').click();
   await flush();
   expect(mocks.operation).toHaveBeenCalledWith(
@@ -138,8 +136,6 @@ it('accepts a topic-only post and retains the draft and request identity on fail
   const app = createApp(Editor, { topics: [], profileEnabled: true, onSaved: saved });
   app.mount(host);
   await body(host, '草稿内容');
-  button(host, 'publishNext').click();
-  await flush();
   expect(button(host, 'submit').disabled).toBe(false);
   button(host, 'submit').click();
   await flush();
@@ -192,7 +188,7 @@ it('blocks publishing until images finish, then submits only image identifiers',
   host.querySelector('section')!.dispatchEvent(paste);
   await flush();
   expect(mocks.upload).toHaveBeenCalledTimes(1);
-  expect(button(host, 'publishNext').disabled).toBe(true);
+  expect(button(host, 'submit').disabled).toBe(true);
   const id = mocks.upload.mock.calls[0][1];
   finish({
     publicId: id,
@@ -202,8 +198,6 @@ it('blocks publishing until images finish, then submits only image identifiers',
     fileSize: 3,
     contentType: 'image/png',
   });
-  await flush();
-  button(host, 'publishNext').click();
   await flush();
   button(host, 'submit').click();
   await flush();
@@ -229,11 +223,11 @@ it('keeps failed images retryable and rejects unsupported files', async () => {
   expect(host.querySelector('[role="alert"]')).not.toBeNull();
   paste('image/png');
   await flush();
-  expect(button(host, 'publishNext').disabled).toBe(true);
+  expect(button(host, 'submit').disabled).toBe(true);
   expect(button(host, 'retry')).toBeTruthy();
   button(host, 'removeImage').click();
   await flush();
-  expect(button(host, 'publishNext').disabled).toBe(false);
+  expect(button(host, 'submit').disabled).toBe(false);
   expect(host.querySelectorAll('textarea')[1].value).toBe('图片失败仍保留正文');
   app.unmount();
   vi.unstubAllGlobals();
@@ -297,8 +291,6 @@ it('preserves snapshot identifiers in the draft and submits them without private
   app.mount(host);
   await flush();
   expect(host.querySelector('[data-resources]')?.textContent).toBe('1');
-  button(host, 'publishNext').click();
-  await flush();
   button(host, 'submit').click();
   await flush();
   expect(mocks.operation).toHaveBeenLastCalledWith('posts', expect.objectContaining({ resources: ['snapshot-id'] }));
@@ -331,8 +323,6 @@ it('preselects the entry topic while keeping a restored draft body', async () =>
     profileEnabled: true,
   });
   app.mount(host);
-  await flush();
-  button(host, 'publishNext').click();
   await flush();
   button(host, 'submit').click();
   await flush();
@@ -391,8 +381,6 @@ it.each(['published', 'pending_review'])('allows saved %s navigation before the 
   });
   app.mount(host);
   await body(host, '重新发布的内容');
-  button(host, 'publishNext').click();
-  await flush();
   button(host, 'submit').click();
   await flush();
   expect(await mocks.leave.mock.lastCall![0]()).toBe(false);
@@ -429,8 +417,6 @@ it('shows only top attachments in the materials panel while retaining inline ima
   ]);
   expect(host.querySelector('.writing-materials')?.textContent).toContain('community.feed.attachmentHint');
   expect(host.querySelector('.writing-materials')?.textContent).not.toContain('community.feed.insertImage');
-  button(host, 'publishNext').click();
-  await flush();
   button(host, 'submit').click();
   await flush();
   expect(mocks.operation).toHaveBeenCalledWith(
@@ -438,4 +424,70 @@ it('shows only top attachments in the materials panel while retaining inline ima
     expect.objectContaining({ images: [attached, inline], contentVersion: 2 }),
   );
   app.unmount();
+});
+
+it('explains an empty body instead of submitting, then clears the notice while writing', async () => {
+  const host = document.createElement('div');
+  const app = createApp(Editor, { topics: [], profileEnabled: true });
+  app.mount(host);
+  await flush();
+  button(host, 'submit').click();
+  await flush();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('community.feed.bodyRequired');
+  expect(mocks.operation).not.toHaveBeenCalled();
+  await body(host, '补上正文');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  const saved = JSON.parse(localStorage.getItem('community-post-draft:a|user|:new')!);
+  expect(saved.savedAt).toBeGreaterThan(Date.now() - 60_000);
+  await body(host, '');
+  expect(localStorage.getItem('community-post-draft:a|user|:new')).toBeNull();
+  app.unmount();
+});
+
+it('leaves an untouched existing post without asking and without keeping a draft', async () => {
+  const host = document.createElement('div'),
+    close = vi.fn();
+  const app = createApp(Editor, {
+    topics: [],
+    profileEnabled: true,
+    onClose: close,
+    post: { publicId: 'post', revision: 1, title: 'title', body: '现有正文', images: [], topics: [] } as any,
+  });
+  app.mount(host);
+  await flush();
+  expect(localStorage.getItem('community-post-draft:a|user|:post')).toBeNull();
+  (host.querySelector('[data-close]') as HTMLButtonElement).click();
+  expect(close).toHaveBeenCalledOnce();
+  expect(mocks.alert).not.toHaveBeenCalled();
+  app.unmount();
+});
+
+it('puts images dropped outside the body at the end of the body instead of a separate attachment list', async () => {
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:local-test', revokeObjectURL: vi.fn() });
+  mocks.upload.mockImplementation(async (_file: File, publicId: string) => ({
+    publicId,
+    url: '/image/' + publicId,
+    width: 10,
+    height: 10,
+  }));
+  const host = document.createElement('div');
+  const app = createApp(Editor, { topics: [], profileEnabled: true, imagesEnabled: true, inlineImagesEnabled: true });
+  app.mount(host);
+  await body(host, '先写一句');
+  const drop = new Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, 'dataTransfer', {
+    value: { files: [new File(['png'], 'test.png', { type: 'image/png' })] },
+  });
+  host.querySelector('section')!.dispatchEvent(drop);
+  await flush();
+  const id = mocks.upload.mock.calls[0][1];
+  button(host, 'submit').click();
+  await flush();
+  expect(mocks.operation).toHaveBeenCalledWith(
+    'posts',
+    expect.objectContaining({ body: `先写一句\n\n![](community-image:${id})`, images: [id], contentVersion: 2 }),
+  );
+  expect(host.querySelector('.writing-image')).toBeNull();
+  app.unmount();
+  vi.unstubAllGlobals();
 });

@@ -4,7 +4,7 @@
     v-bind="
       mobile
         ? { open: true, title, placement: 'bottom', height: 'min(54vh, 460px)', zIndex: 960, showHandle: true }
-        : { class: 'pdf-explanation', role: 'dialog', 'aria-labelledby': titleId }
+        : { class: 'pdf-explanation', role: 'dialog', tabindex: -1, 'aria-labelledby': titleId }
     "
     @close="emit('close')"
     @keydown.esc.stop.prevent="emit('close')"
@@ -83,7 +83,12 @@
   import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import icon from '@/config/icon';
   import { copyTextToClipboard } from '@/utils/clipboard';
-  import { pdfExcerptPageLabel, type ContentExcerpt, type ExcerptAiAction } from '@/utils/pdfExcerpt';
+  import {
+    pdfExcerptPageLabel,
+    type ContentExcerpt,
+    type ExcerptAiAction,
+    type ExcerptSourceType,
+  } from '@/utils/pdfExcerpt';
   import { readTargetLanguage, rememberTargetLanguage, targetLanguageOptions } from '@/utils/selectionTranslation';
   import { recordAiSkillApplied } from '@/api/aiTelemetry';
 
@@ -91,7 +96,7 @@
     excerpt: ContentExcerpt;
     action: ExcerptAiAction;
     mobile: boolean;
-    resourceType: 'note' | 'file';
+    resourceType: ExcerptSourceType;
     /** 取回本次预览里已有的结果；variant 区分解释和各语言的译文。 */
     recall: (variant: string) => AiSkillResponse | undefined;
   }>();
@@ -100,7 +105,8 @@
   const translating = computed(() => props.action === 'translate');
   const tooLong = computed(() => props.excerpt.text.length > AI_EXCERPT_MAX_CHARS);
   const title = computed(() => t(`cloudSpace.previewPanel.${translating.value ? 'translation' : 'explanation'}`));
-  const surface = computed(() => props.resourceType === 'note' ? 'note.preview' : 'file.preview');
+  const surfaces = { note: 'note.preview', file: 'file.preview', bookmark: 'bookmark.archive' } as const;
+  const surface = computed(() => surfaces[props.resourceType]);
   const language = ref(readTargetLanguage(props.excerpt.text, locale.value));
   const languages = computed(() => targetLanguageOptions(locale.value));
   const variant = computed(() => (translating.value ? `translate:${language.value}` : 'explain'));
@@ -165,6 +171,8 @@
     background: var(--card-background);
     color: var(--text-color);
     box-shadow: var(--modal-shadow);
+    // 点卡片空白处时由卡片接住焦点，按 Esc 只关卡片，不连带关掉外层的存档抽屉。
+    outline: none;
   }
   header,
   header h2 {

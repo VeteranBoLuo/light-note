@@ -18,6 +18,10 @@
             ><SvgIcon :src="icon.growth.coin" size="17" /> {{ formatPoints(shop?.points) }}</span
           >
         </div>
+        <RouterLink v-if="!bookmark.isMobile" class="ps-store-bridge__action" :title="t('growth.shopStoreDescription')" :to="storeDestination">
+          {{ t('growth.shopStoreAction') }}
+          <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+        </RouterLink>
       </div>
 
       <section v-if="embedded && featured.length" class="ps-popular">
@@ -43,7 +47,7 @@
           </BButton>
         </div>
       </section>
-      <div class="ps-store-bridge">
+      <div v-if="embedded || bookmark.isMobile" class="ps-store-bridge">
         <span class="ps-store-bridge__icon" aria-hidden="true"><SvgIcon :src="icon.support.store" size="19" /></span>
         <div class="ps-store-bridge__copy">
           <strong>{{ t('growth.shopStoreTitle') }}</strong>
@@ -89,20 +93,28 @@
           </BButton>
         </div>
       </section>
+      <BTabs v-if="!embedded && shelves.length > 1" v-model:active-tab="shelf" class="ps-shelves" variant="line" :options="shelves" />
       <!-- 实用道具 -->
-      <div v-if="consumables.length" class="ps-section-title">{{ t('growth.shopSectionConsumable') }}</div>
+      <template v-if="embedded || shelf === 'items'">
+      <div v-if="consumables.length && (embedded || shelves.length === 1)" class="ps-section-title">{{ t('growth.shopSectionConsumable') }}</div>
       <div class="ps-grid">
         <div
           v-for="it in consumables"
           :key="it.id"
-          class="ps-item ps-consumable-item"
+          class="ps-item ps-consumable-item" :class="{'has-tiers':it.purchaseCosts?.length}"
           :data-shop-item-id="it.id"
           tabindex="-1"
         >
-          <div class="ps-item-icon"><SvgIcon :src="itemIcon(it.id)" size="27" /></div>
+          <div class="ps-item-icon">
+            <img v-if="!embedded && itemAsset(it)==='ai'" src="@/assets/growth/power.svg" alt="" />
+            <img v-else-if="!embedded && itemAsset(it)==='storage'" src="@/assets/growth/storage.svg" alt="" />
+            <img v-else-if="!embedded && it.effect==='makeup_card'" src="@/assets/growth/checkcard.svg" alt="" />
+            <SvgIcon v-else :src="itemIcon(it.id)" size="27"/>
+          </div>
           <div class="ps-item-body">
             <div class="ps-item-name">{{ itemName(it) }}</div>
             <div class="ps-item-desc">{{ itemDesc(it) }}</div>
+            <small v-if="!embedded && it.purchaseCosts" class="tier-count">{{ t('growth.guide.owned',{n:it.purchaseCount||0,total:it.purchaseCosts.length}) }}</small>
             <ol
               v-if="it.purchaseCosts"
               class="ps-redemption-steps"
@@ -155,9 +167,11 @@
         </div>
       </div>
 
+      </template>
       <!-- 个人背景与头像框装扮 -->
-      <ProfileBackgroundShop ref="backgroundPanel" :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++" />
+      <ProfileBackgroundShop v-if="embedded || shelf === 'background'" ref="backgroundPanel" :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++" />
 
+      <template v-if="embedded || shelf === 'frame'">
       <div v-if="frames.length" class="ps-frame-toolbar">
         <div class="ps-section-title">{{ t('growth.shopSectionFrame') }}</div>
         <BTabs
@@ -264,8 +278,9 @@
         </div>
       </div>
 
+      </template>
       <div
-        v-if="!consumables.length && !frames.length && !shop?.items.some((item) => item.effect === 'background')"
+        v-if="!shelves.length"
         class="ps-empty"
         >{{ t('growth.shopEmpty') }}</div
       >
@@ -393,8 +408,13 @@
   async function scrollToRequestedAsset() {
     const requested = props.scrollTarget;
     if (!requested) return;
+    if (requested === 'background' || requested === 'frame') {
+      if (shelves.value.some(option => option.key === requested)) shelf.value = requested;
+      return;
+    }
     const item = consumables.value.find((it) => it.id === requested || itemAsset(it) === requested);
     if (!item) return;
+    shelf.value = 'items';
     await nextTick();
     if (props.scrollTarget !== requested) return;
     scrollToItem(item.id);
@@ -447,6 +467,15 @@
       shop.value?.frames || shop.value?.items.filter((i) => i.type === 'cosmetic' && i.effect === 'frame') || [],
     ),
   );
+  const shelves = computed(() => [
+    { key: 'items', label: t('growth.shopSectionConsumable'), available: consumables.value.length },
+    { key: 'background', label: t('profileBackgrounds.title'), available: shop.value?.equippedBackground || shop.value?.items.some(item => item.effect === 'background') },
+    { key: 'frame', label: t('growth.shopSectionFrame'), available: frames.value.length },
+  ].filter(option => option.available));
+  const shelf = ref('items');
+  watch(shelves, options => {
+    if (options.length && !options.some(option => option.key === shelf.value)) shelf.value = options[0].key;
+  }, { immediate: true });
   type FrameFilter = 'all' | 'basic' | 'rare' | 'epic' | 'legendary';
   const activeFrameFilter = ref<FrameFilter>('all');
   const frameFilters: FrameFilter[] = ['all', 'basic', 'rare', 'epic', 'legendary'];
@@ -467,7 +496,12 @@
     if (readOnly.value) return;
     const item = [...(shop.value?.items || []), ...frames.value].find((candidate) => candidate.id === itemId);
     if (!item) return;
-    if (frames.value.some((frame) => frame.id === itemId)) activeFrameFilter.value = 'all';
+    if (frames.value.some((frame) => frame.id === itemId)) {
+      shelf.value = 'frame';
+      activeFrameFilter.value = 'all';
+    } else {
+      shelf.value = item.effect === 'background' ? 'background' : 'items';
+    }
     await nextTick();
     scrollToItem(itemId);
   }
@@ -807,11 +841,11 @@
     outline-offset: 2px;
   }
   .ps-store-bridge__action:active {
-    text-decoration: underline;
+    background: var(--workspace-purple-selected);
   }
   @media (hover: hover) and (pointer: fine) {
     .ps-store-bridge__action:hover {
-      text-decoration: underline;
+      background: var(--workspace-purple-selected);
     }
   }
   .ps-visitor {
@@ -1415,4 +1449,26 @@
       padding: 14px;
     }
   }
+
+.ps:not(.is-mobile) {
+  .ps-consumable-item .ps-item-icon {background:none;width:var(--ui-layout-48, 48px);height:var(--ui-layout-48, 48px);img{width:100%;height:100%}}
+  .ps-title {font-size:var(--ui-font-24, 24px)}
+  .ps-head {align-items:center;gap:var(--ui-space-12, 12px)}
+  .ps-head-left {margin-right:auto}
+  .ps-balance {flex-direction:row;align-items:center;gap:var(--ui-space-8, 8px);padding:var(--ui-space-6, 6px) var(--ui-space-12, 12px)}
+  .tier-count {display:block;font-size:var(--ui-font-13, 13px);margin-top:var(--ui-space-8, 8px);color:var(--desc-color)}
+  @media(min-width:1200px) {
+    .ps-grid:not(.ps-frame-grid) {grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-16, 16px);}
+    .ps-consumable-item {grid-template-areas:'icon body' 'foot foot';align-content:space-between;padding:var(--ui-space-18, 18px);row-gap:var(--ui-space-16, 16px)}
+    .has-tiers {grid-column:span 2;grid-template-areas:'icon body' 'icon foot';}
+    .has-tiers .ps-item-body {display:grid;grid-template-columns:1fr 1.2fr;column-gap:var(--ui-space-12, 12px)}
+    .has-tiers .ps-redemption-steps {grid-column:2;grid-row:1/4;width:100%;max-width:none;align-self:center;gap:var(--ui-space-10, 10px);margin:0;
+      &::before {display:none}
+      li {border-radius:10px;padding:var(--ui-space-10, 10px);border:1px solid var(--card-border-color)}
+      li[aria-current=step]{border-color:var(--primary-color);background:var(--workspace-purple-selected)}
+    }
+  }
+}
+
+  .ps-shelves {margin-bottom:var(--ui-space-16, 16px)}
 </style>

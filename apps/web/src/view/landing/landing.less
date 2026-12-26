@@ -1,0 +1,547 @@
+@import (reference) '@/assets/css/ui-density.less';
+
+/*
+ * 官网与 Android 下载页共用样式：配色、版心、标题、按钮、页签与端型切换。各区块自己的样式留在组件内。
+ *
+ * 官网先输出预渲染 HTML 再由脚本接管，手机/电脑、Android/iPhone、浅色/深色三组差异都由 CSS 切换，
+ * 不用脚本判断后再改内容，否则首屏会先闪出另一版。
+ * 移动渲染基线会把 700 以下的字重统一成 400，需要在手机上显粗的文字必须写 700；
+ * 同一基线会替换 color-mix()，这里的半透明色一律写成明确的 rgba。
+ */
+.landing {
+  --landing-bg: var(--background-color);
+  --landing-canvas: var(--workspace-canvas);
+  --landing-card: var(--workspace-content);
+  --landing-ink: var(--text-color);
+  --landing-muted: #5b5f70;
+  --landing-line: var(--workspace-border);
+  --landing-hair: var(--workspace-divider);
+  --landing-hover: var(--workspace-hover);
+  --landing-accent: var(--workspace-purple-text);
+  --landing-soft: #efedff;
+  --landing-bookmark: #615ced;
+  --landing-note: #00a884;
+  --landing-file: #ff8a00;
+  --landing-todo: #0ea5e9;
+  --landing-nav: rgba(255, 255, 255, 0.9);
+  --landing-lift: 0 1px 2px rgba(38, 49, 95, 0.05), 0 8px 24px -12px rgba(38, 49, 95, 0.18);
+  --landing-float: 0 2px 6px rgba(44, 38, 120, 0.08), 0 40px 80px -32px rgba(44, 38, 120, 0.42);
+  /* 页签槽 */
+  --landing-track: #edebfb;
+  --landing-tab: #fff;
+  --landing-tab-hover: rgba(255, 255, 255, 0.5);
+  --landing-tab-line: #c3bdfb;
+  /* 标签卡夹 */
+  --landing-folder: #fbe6ef;
+  --landing-folder-idle: #f1f1f7;
+  --landing-folder-ink: var(--workspace-tag-text);
+  /* 有 / 没有 */
+  --landing-yes: #0b7a55;
+  --landing-yes-bg: #d3f3e5;
+  --landing-no-bg: #e6e7ee;
+  /* 天空、山、湖 */
+  --landing-sky: #efedff;
+  --landing-sun: #ffdc96;
+  --landing-sun-glow: #ffe7b8;
+  --landing-sun-strength: 0.75;
+  --landing-ridge-far: #c9c8fb;
+  --landing-ridge-mid: #aeabf6;
+  --landing-ridge-near: #8d88ee;
+  --landing-mist: #f4f3ff;
+  --landing-water: #cfcbfa;
+  --landing-deep: #4a43ae;
+  --landing-glint: #fff;
+  --landing-bezel: rgba(255, 255, 255, 0.55);
+  --landing-bezel-line: rgba(255, 255, 255, 0.7);
+  /* 路线小地图 */
+  --landing-lake: #cfe1fb;
+  --landing-land: #e6f1e3;
+  --landing-tree: #b4d5b4;
+
+  --landing-gutter: clamp(var(--ui-space-20, 20px), 5vw, var(--ui-space-80, 80px));
+
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--landing-bg);
+  color: var(--landing-ink);
+  font-size: .ui-font(16px) [];
+  line-height: 1.7;
+  text-wrap: pretty;
+
+  html[data-theme='night'] & {
+    --landing-muted: var(--desc-color);
+    --landing-soft: #34335a;
+    --landing-bookmark: #aaa6ff;
+    --landing-note: #51d4b0;
+    --landing-file: #ffb45c;
+    --landing-todo: #5cc4f5;
+    --landing-nav: rgba(28, 30, 36, 0.9);
+    --landing-lift: 0 1px 2px rgba(0, 0, 0, 0.2), 0 10px 26px -14px rgba(0, 0, 0, 0.6);
+    --landing-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 40px 80px -32px rgba(0, 0, 0, 0.8);
+    --landing-track: #15161c;
+    --landing-tab: #3b3a56;
+    --landing-tab-hover: rgba(59, 58, 86, 0.5);
+    --landing-tab-line: #7a74c4;
+    --landing-folder: #3a2733;
+    --landing-folder-idle: #272930;
+    --landing-yes: #62e0b6;
+    --landing-yes-bg: #20483d;
+    --landing-no-bg: #3a3e4a;
+    --landing-sky: #292a45;
+    --landing-sun: #cfccf5;
+    --landing-sun-glow: #6f6bb8;
+    --landing-sun-strength: 0.42;
+    --landing-ridge-far: #3d3d63;
+    --landing-ridge-mid: #363560;
+    --landing-ridge-near: #2d2b55;
+    --landing-mist: #262742;
+    --landing-water: #2f2e55;
+    --landing-deep: #17162c;
+    --landing-glint: #8f8bd6;
+    --landing-bezel: rgba(255, 255, 255, 0.1);
+    --landing-bezel-line: rgba(46, 48, 56, 0.7);
+    --landing-lake: #2b3b58;
+    --landing-land: #33453f;
+    --landing-tree: #4a6a5b;
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  dl,
+  dd,
+  figure {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  h2 {
+    font-size: clamp(var(--ui-font-27, 27px), 3.1vw, var(--ui-font-42, 42px));
+    font-weight: 700;
+  }
+
+  /* 中文按意群换行：只在标点、空格与文案里的零宽断行点处断开。 */
+  h1,
+  h2,
+  .landing-phrases {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  a {
+    color: inherit;
+    font-weight: inherit;
+    text-decoration: none;
+  }
+
+  img {
+    display: block;
+  }
+
+  :focus-visible {
+    border-radius: 8px;
+    outline: 2px solid var(--landing-accent);
+    outline-offset: 3px;
+  }
+
+  /* ---------- 版心与区块 ---------- */
+  .landing-wrap {
+    width: 100%;
+    max-width: calc(var(--ui-layout-1200, 1200px) + 2 * var(--landing-gutter));
+    margin-inline: auto;
+    padding-inline: var(--landing-gutter);
+  }
+
+  .landing-block {
+    --landing-block-top: clamp(var(--ui-space-72, 72px), 8vw, var(--ui-space-116, 116px));
+    padding-top: var(--landing-block-top);
+    /* 页内跳转停在标题上方固定距离处：抵消区块自身的上留白，再让出吸顶导航。 */
+    scroll-margin-top: calc(104px - var(--landing-block-top));
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  .landing-lead {
+    max-width: .ui-layout(680px) [];
+    margin-top: .ui-space(14px) [];
+    color: var(--landing-muted);
+    font-size: .ui-font(17px) [];
+  }
+
+  .landing-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .ui-space(4px) [];
+    color: var(--landing-accent);
+    font-weight: 700;
+
+    .landing-link__arrow {
+      transition: transform 0.16s;
+    }
+
+    &:hover .landing-link__arrow {
+      transform: translateX(3px);
+    }
+  }
+
+  /* 左标题、右链接 */
+  .landing-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .ui-space(12px) [] .ui-space(24px) [];
+  }
+
+  /* 直接摊开的问答格 */
+  .landing-faq {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .ui-space(1px) [];
+    margin-top: .ui-space(32px) [];
+    overflow: hidden;
+    border: 1px solid var(--landing-line);
+    border-radius: 24px;
+    background: var(--landing-line);
+
+    > div {
+      padding: .ui-space(28px) [] .ui-space(30px) [] .ui-space(32px) [];
+      background: var(--landing-bg);
+    }
+
+    dt {
+      font-size: .ui-font(18px) [];
+      font-weight: 700;
+      line-height: 1.5;
+    }
+
+    dd {
+      margin-top: .ui-space(10px) [];
+      color: var(--landing-muted);
+      font-size: .ui-font(15px) [];
+      line-height: 1.75;
+    }
+  }
+
+  .landing-faq__icon {
+    display: block;
+    margin-bottom: .ui-space(16px) [];
+    color: var(--landing-accent);
+  }
+
+  .landing-sheet {
+    min-width: 0;
+    padding: .ui-space(18px) [] .ui-space(20px) [] .ui-space(20px) [];
+    border-radius: 14px;
+    background: var(--landing-card);
+    box-shadow: var(--landing-lift);
+  }
+
+  .landing-sheet__kind {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(8px) [];
+    margin-bottom: .ui-space(12px) [];
+    color: var(--landing-muted);
+    font-size: .ui-font(15px) [];
+    font-weight: 700;
+  }
+
+  .landing-rows {
+    display: grid;
+    gap: .ui-space(14px) [];
+
+    li {
+      display: grid;
+      grid-template-columns: .ui-layout(34px) [] minmax(0, 1fr);
+      align-items: center;
+      gap: 0 .ui-space(12px) [];
+    }
+
+    b,
+    small {
+      display: block;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    b {
+      font-size: .ui-font(15px) [];
+    }
+
+    small {
+      color: var(--landing-muted);
+      font-size: .ui-font(14px) [];
+    }
+  }
+
+  .landing-rows__ring {
+    width: .ui-layout(20px) [];
+    height: .ui-layout(20px) [];
+    margin-left: .ui-space(4px) [];
+    border: 2px solid var(--landing-todo);
+    border-radius: 50%;
+  }
+
+  .landing-phone {
+    flex: none;
+    height: max-content;
+    padding: .ui-space(6px) [];
+    border-radius: 30px;
+    background: #11131a;
+    box-shadow: var(--landing-float);
+
+    .landing-shots {
+      border-radius: 24px;
+    }
+
+    html[data-theme='night'] & {
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.16),
+        var(--landing-float);
+    }
+  }
+
+  /* ---------- 按钮（BButton 与外观一致的链接） ---------- */
+  .landing-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .ui-space(8px) [];
+    width: auto;
+    height: auto;
+    min-height: .ui-control(50px) [];
+    padding: 0 .ui-space(24px) [];
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-size: .ui-font(16px) [];
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      color 0.16s;
+
+    &:active {
+      transform: translateY(1px);
+    }
+
+    &.is-primary {
+      background: var(--button-primary-bg);
+      color: #fff;
+
+      &:hover {
+        background: var(--button-primary-hover);
+      }
+    }
+
+    &.is-outline {
+      border-color: var(--landing-line);
+      background: var(--landing-card);
+      color: var(--landing-ink);
+
+      &:hover {
+        border-color: var(--landing-accent);
+        color: var(--landing-accent);
+      }
+    }
+
+    &.is-small {
+      min-height: .ui-control(38px) [];
+      padding: 0 .ui-space(16px) [];
+      border-radius: 10px;
+      font-size: .ui-font(14px) [];
+    }
+
+    /* 跳转期间锁住其余按钮，但不改成禁用灰：等待只有几百毫秒，整组变灰会像出错。 */
+    &:disabled {
+      cursor: wait;
+      background-image: none;
+    }
+
+    /* 预渲染页在脚本接管前被点击：先进入等待态，接管后由真实加载状态接替。 */
+    &[data-landing-early-pending] {
+      opacity: 0.78;
+      cursor: wait;
+    }
+
+    &[aria-busy='true'] .landing-btn__spinner {
+      animation: landing-spin 0.8s linear infinite;
+    }
+  }
+
+  /* ---------- 页签槽：在 BTabs 上换成官网外观 ---------- */
+  .landing-tabs.tab-container {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: .ui-space(4px) [];
+    width: 100%;
+    max-width: none;
+    padding: .ui-space(4px) [];
+    border: 1px solid var(--landing-line);
+    border-radius: 15px;
+    background: var(--landing-track);
+
+    .tab {
+      min-width: 0;
+      min-height: .ui-control(44px) [];
+      justify-content: center;
+      padding: 0 .ui-space(4px) [];
+      border: 1px solid transparent;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--landing-muted);
+      font-size: .ui-font(15px) [];
+      font-weight: 700;
+      line-height: 1.4;
+    }
+
+    .tab:hover {
+      background: var(--landing-tab-hover);
+    }
+
+    .tab:focus-visible {
+      outline: 2px solid var(--landing-accent);
+    }
+
+    .tab.is-active {
+      border-color: var(--landing-tab-line);
+      background: var(--landing-tab);
+      color: var(--landing-accent);
+      box-shadow: var(--landing-lift);
+    }
+  }
+
+  .landing-visually-hidden {
+    position: absolute;
+    /* ui-density-fixed: 读屏专用文本的视觉隐藏几何 */
+    width: 1px;
+    /* ui-density-fixed: 读屏专用文本的视觉隐藏几何 */
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 900px) {
+    .landing-faq {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 767px) {
+    .landing-block {
+      --landing-block-top: .ui-space(76px) [];
+    }
+
+    .landing-heading .landing-link {
+      min-height: .ui-control(44px) [];
+    }
+
+    .landing-faq {
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: .ui-space(22px) [];
+      border-radius: 20px;
+
+      > div {
+        padding: .ui-space(20px) [];
+      }
+
+      dt {
+        display: flex;
+        gap: .ui-space(11px) [];
+        font-size: .ui-font(17px) [];
+      }
+
+      dd {
+        margin-top: .ui-space(6px) [];
+      }
+    }
+
+    .landing-faq__icon {
+      flex: none;
+      margin: 0;
+    }
+
+    .landing-lead {
+      font-size: .ui-font(16px) [];
+    }
+
+    .landing-sheet {
+      padding: .ui-space(15px) [] .ui-space(16px) [] .ui-space(17px) [];
+    }
+
+    .landing-phone {
+      padding: .ui-space(4px) [];
+      border-radius: 26px;
+
+      .landing-shots {
+        border-radius: 22px;
+      }
+    }
+  }
+
+  /* ---------- 端型、机型与主题切换：放在最后，优先于上面的 display ---------- */
+  html[data-theme='night'] & .landing-only-day,
+  html:not([data-theme='night']) & .landing-only-night,
+  html[data-landing-os='ios'] & .landing-only-android,
+  html:not([data-landing-os='ios']) & .landing-only-ios {
+    display: none !important;
+  }
+
+  @media (max-width: 767px) {
+    .landing-only-desktop {
+      display: none !important;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .landing-only-mobile {
+      display: none !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes landing-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

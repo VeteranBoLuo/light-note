@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isoWeekOf, normalizeWeeklyReport, weeklyReportMilestone, weeklyReportTheme } from './weeklyReport';
+import {
+  isoWeekOf,
+  normalizeWeeklyReport,
+  readWeeklyReportDraft,
+  weeklyReportDraftSources,
+  weeklyReportMilestone,
+  weeklyReportTheme,
+} from './weeklyReport';
 
 const currentWeek = {
   bookmarks: 1,
@@ -56,6 +63,77 @@ describe('weekly report normalization', () => {
     expect(report.days[4]).toMatchObject({ isToday: true, future: false, total: 3 });
     expect(report.days[5]).toMatchObject({ future: true, total: 0, checkedIn: false });
     expect(report.items).toHaveLength(1);
+  });
+
+  it('keeps per-type counts of each day and none for future days', () => {
+    const report = normalizeWeeklyReport(currentWeek)!;
+    expect(report.days[1].counts).toEqual({ bookmarks: 0, notes: 1, files: 3, todos: 0, organized: 0 });
+    expect(Object.values(report.days[5].counts)).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('exposes completed to-do titles only when the live report returns them', () => {
+    expect(normalizeWeeklyReport(currentWeek)!.completedTodos).toBeNull();
+    const report = normalizeWeeklyReport({
+      ...currentWeek,
+      completedTodos: [{ id: 't1', title: '验收', day: '2026-10-14' }],
+    })!;
+    expect(report.completedTodos).toEqual([{ id: 't1', title: '验收', day: '2026-10-14', type: 'todo' }]);
+  });
+
+  it('lists everything the draft reads, including edited notes, without repeating a note', () => {
+    expect(weeklyReportDraftSources(normalizeWeeklyReport(currentWeek)!)).toMatchObject({
+      notes: [],
+      todos: [],
+      others: [{ id: '7' }],
+    });
+    const full = normalizeWeeklyReport({
+      ...currentWeek,
+      items: [
+        { type: 'note', id: 'n1', title: '新笔记', day: null },
+        { type: 'note', id: 'board', title: '画板', day: null },
+        { type: 'file', id: '7', title: '文件', day: null },
+      ],
+      completedTodos: Array.from({ length: 12 }, (_, index) => ({ id: `t${index}`, title: '验收', day: null })),
+      draftNotes: [
+        { id: 'old', title: '旧笔记', day: '2026-10-14', updated: true },
+        { id: 'n1', title: '新笔记', day: '2026-10-13', updated: false },
+      ],
+    })!;
+    const sources = weeklyReportDraftSources(full);
+    expect(sources.notes.map(({ id, type, updated }) => [id, type, updated])).toEqual([
+      ['old', 'note', true],
+      ['n1', 'note', false],
+    ]);
+    expect(sources.todos).toHaveLength(10);
+    expect(sources.others.map(({ id }) => id)).toEqual(['board', '7']);
+  });
+
+  it('turns a cited draft into plain text plus the sources it used', () => {
+    const note = { type: 'note', id: 'n1', title: '评测', day: '2026-10-14', updated: true };
+    const draft = readWeeklyReportDraft(
+      '长档案没有找到原文 arr[1]。\n\n[3] [1]\n\n合同已存。\n\n[4]',
+      [
+        { ...note, section: '基线', excerpt: '370 → 410' },
+        { type: 'todo', id: 't1', title: '未引用', day: null, section: '', excerpt: '', updated: false },
+        { ...note, section: '长档案', excerpt: '0/40' },
+        { type: 'file', id: '7', title: '合同.pdf', day: null, section: '', excerpt: '', updated: false },
+      ],
+      ['400'],
+    );
+    expect(draft.text).toBe('长档案没有找到原文 arr[1]。\n\n合同已存。');
+    expect(draft.unverified).toEqual(['400']);
+    expect(draft.sources).toEqual([
+      {
+        ...note,
+        passages: [
+          { heading: '基线', excerpt: '370 → 410' },
+          { heading: '长档案', excerpt: '0/40' },
+        ],
+      },
+      { type: 'file', id: '7', title: '合同.pdf', day: null, updated: false, passages: [] },
+    ]);
+    // 旧版响应没有编号和来源，正文照常可用。
+    expect(readWeeklyReportDraft('只有正文')).toEqual({ text: '只有正文', sources: [], unverified: [] });
   });
 
   it('recomputes legacy rolling snapshots with record-only active days', () => {

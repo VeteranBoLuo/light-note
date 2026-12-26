@@ -38,3 +38,43 @@ it.each([
   expect(moved.textContent).toBe('跳到 aliyun.com');
   expect(moved.classList.contains('broken')).toBe(false);
 });
+
+it.each([
+  { state: { hasSnapshot: true, archiveStatus: 'succeeded' }, label: '阅读正文' },
+  { state: { hasSnapshot: true, hasSummary: true }, label: '阅读正文与 AI 摘要' },
+  { state: { hasSnapshot: true, archiveStatus: 'failed' }, label: '阅读正文' },
+  { state: { archiveStatus: 'failed', archiveReason: 'LOGIN_REQUIRED' }, label: undefined },
+  { state: {}, label: undefined },
+] as const)('有可读正文才显示存档入口，没存成功不在卡片上提示 %o', ({ state, label }) => {
+  for (const isMobile of [false, true]) {
+    device.isMobile = isMobile;
+    expect(mount(state).querySelector('.bookmark-capability')?.getAttribute('aria-label')).toBe(label);
+    app.unmount();
+  }
+  mount({});
+});
+
+it('正在存网页正文时显示进度', () => {
+  expect(mount({ archiveStatus: 'running' }).querySelector('.bookmark-capability--pending')).not.toBeNull();
+});
+
+it('菜单打开期间保持显示菜单按钮，关闭后换回置顶角标', async () => {
+  let setOpen!: (open: boolean) => void;
+  const host = document.createElement('div');
+  const more = ({ onOpenChange }: { onOpenChange: typeof setOpen }) => {
+    setOpen = onOpenChange;
+    return h('button');
+  };
+  app = createApp({
+    render: () => h(TagCard, { cardInfo: { id: '1', name: '书签', url: 'https://example.com/a', isTop: 1 } }, { more }),
+  });
+  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.mount(host);
+  const actions = host.querySelector('.card-actions')!;
+  expect(actions.className).toBe('card-actions has-menu');
+  for (const open of [true, false]) {
+    setOpen(open);
+    await nextTick();
+    expect(actions.classList.contains('is-menu-open')).toBe(open);
+  }
+});

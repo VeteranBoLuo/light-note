@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { leaveEditor, openEditor, setEditorMode, submitEditor } from './lib/communityEditor.mjs';
 const browser = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -16,20 +17,13 @@ async function page(account, extra = '', width = 1440) {
   await p.waitForFunction(() => Boolean(window.communityFixture?.router));
   return p;
 }
-const close = async (p) => {
-  const closingEditor = (await p.getByRole('dialog').last().locator('.community-writing').count()) > 0;
-  await p.getByRole('dialog').last().getByRole('button', { name: '关闭', exact: true }).click();
-  if (closingEditor) {
-    await p.locator('.bAlert').getByRole('button', { name: '退出发布', exact: true }).click();
-    await p.locator('.community-writing').waitFor({ state: 'hidden' });
-  }
-};
+const close = (p) => p.getByRole('dialog').last().getByRole('button', { name: '关闭', exact: true }).click();
 try {
   const root = await page('root');
-  await root.getByRole('button', { name: '发布内容', exact: true }).click();
+  await openEditor(root);
   const title = '固定资源版本验收 ' + Date.now();
   await root.locator('#feed-title').fill(title);
-  await root.getByRole('tab', { name: 'Markdown', exact: true }).click();
+  await setEditorMode(root, 'Markdown');
   await root.locator('.writing-body .cm-content').fill('分享文字笔记与书签，后续编辑原资源不会同步。');
   await root.getByRole('button', { name: '分享我的资源', exact: true }).click();
   await root.getByRole('button', { name: /我的知识整理方法/ }).waitFor();
@@ -43,15 +37,13 @@ try {
   await root.getByRole('button', { name: /MDN 网页开发文档/ }).click();
   await root.getByRole('button', { name: '确认并添加', exact: true }).click();
   assert.equal(await root.locator('.community-writing .resource-card').count(), 2);
-  await close(root); // Save draft when leaving editor.
-  await root.getByRole('button', { name: '发布内容', exact: true }).click();
+  await leaveEditor(root); // Save draft when leaving editor.
+  await openEditor(root);
   assert.equal(await root.locator('.community-writing .resource-card').count(), 2);
-  await root.getByRole('button', { name: '发布', exact: true }).click();
-  await root.getByRole('button', { name: '确认发布', exact: true }).click();
-  await root.locator('.community-writing').waitFor({ state: 'hidden' });
+  await submitEditor(root);
   await root.evaluate(() => window.communityFixture.router.push('/community/manage'));
   await root
-    .locator('.feed-post')
+    .locator('.managed-post')
     .filter({ hasText: title })
     .getByRole('link', { name: title, exact: true })
     .click();
@@ -81,9 +73,8 @@ try {
     assert.equal(await p.getByRole('link', { name: '访问网站', exact: true }).getAttribute('href'), 'https://developer.mozilla.org/zh-CN/');
     await close(p);
     if (width === 390) {
-      await p.getByRole('button', { name: '发布内容', exact: true }).click();
-      await p.locator('.writing-mobile-dock').getByRole('button', { name: /^资源 / }).click();
-      await p.getByRole('button', { name: '分享我的资源', exact: true }).click();
+      await openEditor(p);
+      await p.locator('.writing-mobile-set').getByRole('button', { name: '附上书签或笔记', exact: true }).click();
       await p.getByRole('button', { name: /我的知识整理方法/ }).click();
       await p.locator('.snapshot-preview').waitFor();
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));

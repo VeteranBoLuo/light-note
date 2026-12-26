@@ -1,17 +1,17 @@
 <template>
-  <div class="growth-tasks" :class="{ 'growth-tasks--compact': compact, 'growth-tasks--mobile': bookmark.isMobile }">
+  <div class="growth-tasks" :class="{ 'growth-tasks--route': fullRoute, 'growth-tasks--compact': compact, 'growth-tasks--mobile': bookmark.isMobile }">
     <header class="growth-tasks__header">
       <div>
-        <h2><GrowthTaskIcon task-key="onboarding" compact />{{ t('growth.tasksTitle') }}</h2>
-        <p v-if="!compact">{{ t('growth.tasksSubtitle') }}</p>
+        <h2><GrowthTaskIcon v-if="!fullRoute" task-key="onboarding" compact />{{ t(fullRoute ? 'growth.taskRoute.starter' : 'growth.tasksTitle') }}</h2>
+        <p v-if="!compact && !fullRoute">{{ t('growth.tasksSubtitle') }}</p>
       </div>
       <span class="growth-tasks__progress">{{ t('growth.tasksProgress', progressLabel) }}</span>
     </header>
 
-    <div class="growth-tasks__bar" aria-hidden="true">
+    <div v-if="!fullRoute" class="growth-tasks__bar" aria-hidden="true">
       <span :style="{ width: `${progress}%` }"></span>
     </div>
-    <p v-if="visibleTasks.length" class="growth-tasks__remaining">
+    <p v-if="!fullRoute && visibleTasks.length" class="growth-tasks__remaining">
       {{ remainingLabel }}
     </p>
 
@@ -30,7 +30,7 @@
         <GrowthTaskIcon :task-key="task.taskKey" :completed="task.completed" :compact="compact" />
         <div class="growth-task__body">
           <strong>{{ t(task.titleKey) }}</strong>
-          <span>{{ t(task.descriptionKey) }}</span>
+          <span v-if="!fullRoute || !task.completed">{{ t(task.descriptionKey) }}</span>
         </div>
         <strong class="growth-task__reward">+{{ task.rewardExp }} EXP</strong>
         <BButton
@@ -80,7 +80,7 @@
       </BButton>
     </div>
 
-    <div v-if="completedExpanded && completedTasks.length" class="growth-tasks__list growth-tasks__list--completed">
+    <div v-if="!fullRoute && completedExpanded && completedTasks.length" class="growth-tasks__list growth-tasks__list--completed">
       <article v-for="task in completedTasks" :key="task.taskKey" class="growth-task growth-task--claimed">
         <GrowthTaskIcon :task-key="task.taskKey" completed :compact="compact" />
         <div class="growth-task__body">
@@ -144,7 +144,9 @@
   const activeTasks = computed<GrowthTask[]>(() =>
     (props.data?.tasks || allTasks.value).filter((task) => !task.claimed),
   );
+  const fullRoute = computed(() => props.showCompleted && !props.compact && !bookmark.isMobile);
   const visibleTasks = computed(() => {
+    if (fullRoute.value) return allTasks.value;
     const firstResourceKeys = ['first_bookmark', 'first_note', 'first_file'];
     const firstResourceTasks = firstResourceKeys.map((key) => allTasks.value.find((task) => task.taskKey === key));
     const prioritizeFirstSave =
@@ -220,6 +222,8 @@
     if (taskKey === 'first_organize') return t('growth.wrGoOrganize');
     return t('growth.tasksGoTo');
   }
+
+  defineExpose({ navigateToTask });
 
   function navigateToTask(task: GrowthTask) {
     if (props.readOnly || task.completed || task.claimed) return;
@@ -474,6 +478,42 @@
       grid-column: 3;
       grid-row: 2;
       justify-self: end;
+    }
+  }
+  .growth-tasks--route {
+    .growth-tasks__header h2 {
+      font-size: var(--ui-font-18, 18px);
+    }
+    .growth-tasks__list {
+      gap: 0;
+    }
+    .growth-task {
+      padding: var(--ui-space-14, 14px) 0;
+      background: none;
+      border: 0;
+      border-radius: 0;
+      & + .growth-task {
+        border-top: 1px solid var(--surface-divider-color);
+      }
+    }
+    .growth-task__body strong {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .growth-task__body span {
+      white-space: normal;
+      font-size: var(--ui-font-12, 12px);
+    }
+    .growth-task__reward {
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .growth-task__completed,
+    .growth-tasks__progress {
+      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      border-radius: 6px;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--success-color);
+      background: color-mix(in srgb, var(--success-color) 10%, transparent);
     }
   }
 </style>

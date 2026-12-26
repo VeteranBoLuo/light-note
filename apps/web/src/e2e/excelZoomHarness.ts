@@ -69,7 +69,7 @@ if (params.has('fullPreview')) {
   await router.push('/cloudSpace');
   createApp({
     render: () =>
-      h('div', [
+      h('div', { style: params.has('embedded') ? 'width:360px;height:480px' : undefined }, [
         params.has('searchRegression') ? h(GlobalSearch) : null,
         h(FilePreview, {
           visible: visible.value,
@@ -77,6 +77,7 @@ if (params.has('fullPreview')) {
           'onUpdate:visible': (value: boolean) => {
             visible.value = value;
           },
+          embedded: params.has('embedded'),
           previewAccess: { kind: 'share', token: 'fixture' },
           fileInfo: {
             id: 'fixture',
@@ -85,7 +86,7 @@ if (params.has('fullPreview')) {
             fileType:
               params.get('fileType') ??
               (params.has('csv') ? 'text/plain' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
-            fileUrl: url,
+            fileUrl: params.get('fileUrl') ?? url,
           },
         }),
       ]),

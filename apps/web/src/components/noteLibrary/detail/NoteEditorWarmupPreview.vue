@@ -12,6 +12,7 @@
     <article
       v-else
       class="note-editor-warmup__content note-editor-rich-content note-rich-content note-editor-warmup__html"
+      @click="openContentLinkInNewWindow"
       v-html="safeContent"
     ></article>
   </section>
@@ -22,6 +23,7 @@
   import { useI18n } from 'vue-i18n';
   import DOMPurify from 'dompurify';
   import type { ResolvedResourceReference } from '@/api/noteReferences';
+  import { openContentLinkInNewWindow } from '@/utils/contentLinks';
   import { presentResourceReferenceChips } from '@/utils/noteResourceRefs';
   import { normalizeRichMediaTextHtml, updateRichMediaTextImageLoading } from '@/utils/richMediaText';
 

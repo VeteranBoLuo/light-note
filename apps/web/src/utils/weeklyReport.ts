@@ -2,6 +2,7 @@
  * 成长周报的纯数据规则：接口与通知快照的归一、称号判定和对比计算。
  * 组件只负责展示；旧版通知快照（滚动 7 天、无 period.kind）也在这里兼容。
  */
+import { splitWeeklyReportDraft, WEEKLY_REPORT_DRAFT_TODOS } from '@lightnote/shared/weekly-report';
 
 export type WeeklyReportPeriodKind = 'current' | 'last';
 export type WeeklyReportTypeKey = 'bookmarks' | 'notes' | 'files' | 'todos' | 'organized';
@@ -35,6 +36,23 @@ export interface WeeklyReportItem {
   day: string | null;
 }
 
+/** 列表行：资料与已完成待办共用同一种展示。 */
+export type WeeklyReportEntry = Omit<WeeklyReportItem, 'type'> & {
+  type: WeeklyReportItemType | 'todo';
+  /** 这一周改过的旧笔记，不计入新增数量。 */
+  updated?: boolean;
+  /** 周报正文用到的小节或说明，方便回到原处核对。 */
+  passages?: Array<{ heading: string; excerpt: string }>;
+};
+
+/** AI 写好的正文，以及它用到的素材。 */
+export interface WeeklyReportGenerated {
+  text: string;
+  sources: WeeklyReportEntry[];
+  /** 正文里没能在所引素材中找到的数字。 */
+  unverified: string[];
+}
+
 export interface WeeklyReportData {
   archive?: { noteId: string; trashed: boolean } | null;
   bookmarks?: number;
@@ -62,12 +80,17 @@ export interface WeeklyReportData {
   };
   days?: WeeklyReportDay[];
   prev?: Partial<Record<WeeklyReportTypeKey | 'exp', number>>;
+  /** 标题只在本人实时请求中返回；通知快照和管理员上下文没有这几项。 */
   items?: WeeklyReportItem[];
+  completedTodos?: Array<Omit<WeeklyReportItem, 'type'>>;
+  /** 起草时会读的笔记：这一周新建的，以及改过正文的旧笔记。 */
+  draftNotes?: Array<Omit<WeeklyReportItem, 'type'> & { updated: boolean }>;
 }
 
 export interface WeeklyReportChartDay {
   day: string;
   total: number;
+  counts: Record<WeeklyReportTypeKey, number>;
   checkedIn: boolean;
   future: boolean;
   isToday: boolean;
@@ -98,6 +121,8 @@ export interface NormalizedWeeklyReport {
   level: number;
   levelName: string;
   items: WeeklyReportItem[] | null;
+  completedTodos: WeeklyReportEntry[] | null;
+  draftNotes: WeeklyReportEntry[];
   /** 没有记录、签到和经验：生成的周报卡没有可展示的内容。 */
   blank: boolean;
 }
@@ -178,6 +203,7 @@ export function normalizeWeeklyReport(raw: WeeklyReportData | null | undefined):
     return {
       day,
       total: source && !future ? dayTotal(source) : 0,
+      counts: countsOf(future ? null : source),
       checkedIn: Boolean(source && !future && safeNumber(source.checkins) > 0),
       future,
       isToday: inProgress && index === elapsedDays - 1,
@@ -216,7 +242,76 @@ export function normalizeWeeklyReport(raw: WeeklyReportData | null | undefined):
     level: Math.max(1, safeNumber(raw.level, 1)),
     levelName: String(raw.levelName || ''),
     items: Array.isArray(raw.items) ? raw.items : null,
+    completedTodos: Array.isArray(raw.completedTodos)
+      ? raw.completedTodos.map((todo) => ({ ...todo, type: 'todo' as const }))
+      : null,
+    draftNotes: (raw.draftNotes || []).map((note) => ({ ...note, type: 'note' as const })),
     blank: total === 0 && checkinDays === 0 && exp === 0,
+  };
+}
+
+/** AI 起草时会读取的素材：笔记正文、已完成待办，以及其余资料的标题和说明。 */
+export function weeklyReportDraftSources(report: NormalizedWeeklyReport) {
+  const notes = report.draftNotes;
+  const noteIds = new Set(notes.map(({ id }) => id));
+  const todos = (report.completedTodos || []).slice(0, WEEKLY_REPORT_DRAFT_TODOS);
+  const others: WeeklyReportEntry[] = (report.items || []).filter(
+    (item) => !(item.type === 'note' && noteIds.has(item.id)),
+  );
+  return { notes, todos, others };
+}
+
+export type WeeklyReportSources = ReturnType<typeof weeklyReportDraftSources>;
+
+/** 素材数量说明，如“2 篇笔记、4 个已完成待办、7 份资料”；没有的类型不出现。 */
+export function weeklyReportSourceLabel(
+  { notes, todos, others }: WeeklyReportSources,
+  t: (key: string, named: Record<string, unknown>, plural: number) => string,
+  locale: string,
+) {
+  return [
+    ['growth.wrSourceNotes', notes.length] as const,
+    ['growth.wrSourceTodos', todos.length] as const,
+    ['growth.wrSourceItems', others.length] as const,
+  ]
+    .filter(([, n]) => n)
+    .map(([key, n]) => t(key, { n }, n))
+    .join(locale === 'en-US' ? ', ' : '、');
+}
+
+/** 起草中的文字：去掉服务端附在每段末尾的材料编号。 */
+export function weeklyReportDraftText(content: string) {
+  return splitWeeklyReportDraft(content)
+    .map(({ text }) => text)
+    .join('\n\n');
+}
+
+/** 把起草结果拆成可编辑的正文和用到的素材；同一篇笔记的多个小节合并成一行。 */
+export function readWeeklyReportDraft(
+  content: string,
+  sources: readonly Record<string, unknown>[] = [],
+  unverified: unknown = [],
+): WeeklyReportGenerated {
+  const indexes = new Set(splitWeeklyReportDraft(content).flatMap((part) => part.sources));
+  const entries = new Map<string, WeeklyReportEntry>();
+  sources.forEach((source, index) => {
+    if (!indexes.has(index + 1)) return;
+    const { type, id, title, day, updated, section, excerpt } = source as Record<string, string>;
+    const entry = entries.get(`${type}:${id}`) ?? {
+      type: type as WeeklyReportEntry['type'],
+      id: String(id),
+      title: String(title || ''),
+      day: day || null,
+      updated: Boolean(updated),
+      passages: [],
+    };
+    if (section || excerpt) entry.passages!.push({ heading: section || '', excerpt: excerpt || '' });
+    entries.set(`${type}:${id}`, entry);
+  });
+  return {
+    text: weeklyReportDraftText(content),
+    sources: [...entries.values()],
+    unverified: Array.isArray(unverified) ? unverified.map(String) : [],
   };
 }
 

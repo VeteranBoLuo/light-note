@@ -12,6 +12,7 @@ import zh from '@/i18n/locales/zh-CN';
 import en from '@/i18n/locales/en-US';
 import Editor from '@/components/community/CommunityPostEditor.vue';
 import PostCard from '@/components/community/CommunityPostCard.vue';
+import PostItem from '@/components/community/CommunityPostItem.vue';
 import type { FeedImage, FeedPost } from '@/api/communityFeedApi';
 import { communityImageMarkdown } from '@lightnote/shared/community-feed';
 // All requests are answered in memory. No production or development backend is contacted.
@@ -120,7 +121,7 @@ const app = createApp({
   setup: () => () =>
     saved.value || params.has('read') || params.has('feed')
       ? h('main', { style: 'width:90%;max-width:70ch;margin:auto;padding:var(--ui-space-24,24px)' }, [
-          h(PostCard, { post: saved.value || initial, detail: !params.has('feed') }),
+          h(params.has('feed') ? PostItem : PostCard, { post: saved.value || initial }),
         ])
       : h(Editor, {
           post: initial,

@@ -6,7 +6,13 @@
     :aria-busy="loading"
     :aria-label="t('growth.overview.todayTitle')"
   >
-    <div class="today-content">
+    <template v-if="!stacked && loading && (!growth || !quests.length)">
+      <div class="today-content"><GrowthOverviewSkeleton kind="tasks" /></div>
+      <div class="today-habit"><GrowthOverviewSkeleton kind="streak" /></div>
+      <div v-if="nextStep || manor" class="today-next-placeholder" aria-hidden="true"></div>
+    </template>
+    <template v-else>
+    <div class="today-content" :class="{ 'is-wide': !growth || (error && !quests.length) }">
     <div v-if="stacked" class="today-hero">
       <div class="today-hero__date"><h2>{{ t('growth.overview.todayTitle') }}</h2>{{ todayLabel }}</div>
       <div class="today-hero__exp">
@@ -15,13 +21,13 @@
       </div>
       <BProgress size="small" :show-info="false" :percent="dailyPercent" :aria-label="t('growth.overview.dailyExp')" />
     </div>
-    <header v-else class="today-panel__head">
+    <header v-else-if="!error || quests.length" class="today-panel__head">
       <div class="today-panel__title">
-        <h2>{{ t('growth.overview.todayTitle') }}</h2>
-        <span>{{ todayLabel }}</span>
+        <h2 :title="todayLabel">{{ t('growth.mobileGrowth.today') }}</h2>
+        <span v-if="quests.length">{{ questDone }}/{{ questTotal }}</span>
       </div>
       <div class="today-panel__meta">
-        <span class="today-panel__exp" :title="t('growth.todayExpCapHint')">
+        <span v-if="growth" class="today-panel__exp" :title="t('growth.todayExpCapHint')">
           <span>{{ t('growth.overview.dailyExp') }}</span>
           <span class="today-panel__exp-value"
             ><b>{{ dailyExp }}</b
@@ -85,7 +91,7 @@
                 tile.isCheckin ? t('growth.checkedIn') : t('growth.questDone')
               }}
             </small>
-            <small v-else-if="tile.isCheckin">{{ checkinHint }}</small>
+            <small v-else-if="tile.isCheckin">{{ growth ? checkinHint : '' }}</small>
             <small v-else>{{ tile.progress }}</small>
           </span>
           <BButton
@@ -94,7 +100,7 @@
             size="small"
             class="today-quest__action"
             :loading="checking"
-            :disabled="readOnly || checking"
+            :disabled="!growth || readOnly || checking"
             :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
             v-click-log="{ module: '成长', operation: '概览签到' }"
             @click="$emit('checkin')"
@@ -138,60 +144,28 @@
           <BButton v-else type="text" size="small" trailing-chevron @click="$emit('tasks')">{{ t('growth.mobileGrowth.expand') }}</BButton>
         </div>
       </template>
-      <div v-else class="today-track">
-        <span class="today-track__rail" aria-hidden="true"></span>
-        <span class="today-track__fill" aria-hidden="true" :style="{ width: `${trackPercent}%` }"></span>
-        <template v-for="node in trackNodes" :key="node.step">
-          <BButton
-            v-if="node.stage && node.stage.claimable && !node.stage.claimed && !readOnly"
-            type="text"
-            class="today-track__node is-gift is-ready"
-            :class="{ 'is-end': node.end }"
-            :style="{ left: `${node.left}%` }"
-            :disabled="claiming"
-            :aria-label="`${t('growth.questStageReady')} ${node.label}`"
-            v-click-log="{ module: '成长', operation: '领取日常任务阶段奖励' }"
-            @click="$emit('claim-stage')"
-          >
-            <span class="today-track__dot"><SvgIcon :src="icon.growth.reward" size="13" /></span>
-            <span class="today-track__label"
-              ><b>{{ t('growth.questStageReady') }}</b
-              >{{ node.label }}</span
-            >
-          </BButton>
-          <span
-            v-else
-            class="today-track__node"
-            :class="{
-              'is-gift': node.stage,
-              'is-reached': node.reached,
-              'is-ready': node.stage?.claimable && !node.stage?.claimed,
-              'is-claimed': node.stage?.claimed,
-              'is-end': node.end,
-            }"
-            :style="{ left: `${node.left}%` }"
-          >
-            <span class="today-track__dot">
-              <SvgIcon
-                v-if="node.stage?.claimed || (!node.stage && node.reached)"
-                :src="icon.filterPanel.check"
-                size="11"
-              />
-              <SvgIcon v-else-if="node.stage" :src="icon.growth.reward" size="13" />
-              <template v-else>{{ node.step }}</template>
-            </span>
-            <span class="today-track__label">
-              <b v-if="node.stage?.claimed">{{ t('growth.questStageClaimed') }}</b>
-              <b v-else-if="node.stage?.claimable">{{ t('growth.questStageReady') }}</b>
-              {{ node.label }}
-            </span>
-          </span>
-        </template>
-      </div>
+      <template v-else>
+        <div class="today-track">
+          <template v-for="stage in stages" :key="stage.key">
+            <BButton v-if="stage.claimable && !stage.claimed && !readOnly" class="today-track__node is-ready" type="soft"
+              :disabled="claiming" @click="$emit('claim-stage')" v-click-log="{module:'成长',operation:'领取日常任务阶段奖励'}">
+              <SvgIcon :src="icon.growth.reward" size="18"/>
+              <span>{{ stageTitle(stage.required) }}<small>{{ stageReward(stage) }}</small></span>
+              <b>{{ t('growth.questStageReady') }}</b>
+            </BButton>
+            <div v-else class="today-track__node" :class="{'is-ready':stage.claimable && !stage.claimed, 'is-claimed':stage.claimed}">
+              <SvgIcon :src="stage.claimable || stage.claimed ? icon.growth.reward : icon.growth.lock" size="18"/>
+              <span>{{ stageTitle(stage.required) }}<small>{{ stageReward(stage) }}</small></span>
+              <b>{{ stage.claimed ? t('growth.questStageClaimed') : stage.claimable ? t('growth.questStageReady') : questDone + '/' + stage.required }}</b>
+            </div>
+          </template>
+        </div>
+        <BButton class="today-more" type="text" size="small" trailing-chevron @click="$emit('tasks')">{{ t('growth.mobileGrowth.tasks') }}</BButton>
+      </template>
     </template>
     </div>
     <template v-if="quests.length || (!loading && !error)">
-      <div class="today-habit">
+      <div v-if="growth || stacked" class="today-habit">
         <div class="today-streak">
           <span class="today-streak__icon" aria-hidden="true"><SvgIcon :src="icon.growth.streak" size="20" /></span>
           <span>
@@ -260,10 +234,12 @@
       <GrowthNextStep v-if="!stacked || allDone" :next-step="nextStep" :manor="manor" :read-only="readOnly"
         :stacked="stacked" :low-pressure="lowPressure" @next-step="$emit('next-step')" @manor="$emit('manor')" @tasks="$emit('tasks')" />
     </template>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
+  import GrowthOverviewSkeleton from './GrowthOverviewSkeleton.vue';
   import type { CheckinReceipt } from '@/utils/actionReceipts';
   import GrowthRewardChips from '@/components/growth/GrowthRewardChips.vue';
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
@@ -285,6 +261,7 @@
     buildWeekStrip,
     hasFinishedDailyQuests,
     pickNextStreakMilestone,
+    formatMilestoneReward,
     type OverviewNextStep,
     type WeekStripDay,
   } from '@/utils/growthOverview';
@@ -414,7 +391,6 @@
   );
   const questTotal = computed(() => Math.max(1, props.quests.length || Number(props.bonus.total || 0) || 3));
   const questDone = computed(() => props.quests.filter((quest) => quest.done || (quest.key === 'checkin' && signed.value)).length);
-  const trackPercent = computed(() => Math.min(100, (questDone.value / questTotal.value) * 100));
   function stageReward(stage: { exp: number; points: number }) {
     return stage.exp
       ? t('growth.questStageRewardMixed', { n: stage.exp, p: stage.points })
@@ -424,20 +400,6 @@
   function stageTitle(required: number) {
     return t('growth.overview.stageCount', { n: required });
   }
-  const trackNodes = computed(() =>
-    Array.from({ length: questTotal.value }, (_, index) => {
-      const step = index + 1;
-      const stage = stages.value.find((item) => item.required === step) || null;
-      return {
-        step,
-        stage,
-        left: (step / questTotal.value) * 100,
-        end: step === questTotal.value,
-        reached: questDone.value >= step,
-        label: stage ? `${stageTitle(step)} · ${stageReward(stage)}` : stageTitle(step),
-      };
-    }),
-  );
   const expanded = ref(false);
   const visibleTiles = computed(() => props.stacked ? tiles.value.filter(item => !item.done) : tiles.value);
   const completed = computed(() => tiles.value.filter(item => item.done));
@@ -470,19 +432,7 @@
   );
 
   const nextMilestone = computed(() => pickNextStreakMilestone(props.milestones, streak.value));
-  function formatStorage(mb: number) {
-    return mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
-  }
-  const milestoneReward = computed(() => {
-    const milestone = nextMilestone.value;
-    if (!milestone) return '';
-    const parts = [t('growth.overview.rewardPoints', { n: milestone.points.toLocaleString('en-US') })];
-    if (milestone.storageMb)
-      parts.push(t('growth.overview.rewardStorage', { size: formatStorage(milestone.storageMb) }));
-    if (milestone.cards) parts.push(t('growth.overview.rewardCards', { n: milestone.cards }));
-    return parts.join(' · ');
-  });
-
+  const milestoneReward = computed(() => formatMilestoneReward(nextMilestone.value, t));
 </script>
 
 <style scoped lang="less">
@@ -622,91 +572,15 @@
     font-weight: 600;
   }
 
-  .today-track {
-    position: relative;
-    height: .ui-layout(48px) [];
-    margin: .ui-space(14px) [] 0 0;
-  }
-  .today-track__rail,
-  .today-track__fill {
-    position: absolute;
-    top: .ui-space(11px) [];
-    left: 0;
-    height: .ui-space(5px) [];
-    border-radius: 999px;
-  }
-  .today-track__rail {
-    right: 0;
-    background: var(--hover-background);
-  }
-  .today-track__fill {
-    background: var(--primary-color);
-    transition: width 0.4s ease;
-  }
-  .today-track__node,
-  .today-track__node.b_btn {
-    position: absolute;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: .ui-space(4px) [];
-    height: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    transform: translateX(-50%);
-    line-height: normal;
-  }
-  .today-track__node.is-end {
-    align-items: flex-end;
-    transform: translateX(-100%);
-  }
-  .today-track__dot {
-    display: grid;
-    width: .ui-layout(26px) [];
-    height: .ui-layout(26px) [];
-    place-items: center;
-    border: 2px solid var(--card-border-color);
-    border-radius: 50%;
-    background: var(--surface-card-bg);
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-    font-weight: 700;
-    box-sizing: border-box;
-  }
-  .today-track__node.is-reached .today-track__dot {
-    border-color: var(--primary-color);
-    background: var(--primary-color);
-    color: #fff;
-  }
-  .today-track__node.is-gift.is-reached .today-track__dot,
-  .today-track__node.is-ready .today-track__dot {
-    border-color: var(--warning-color);
-    background: var(--surface-card-bg);
-    color: var(--warning-color);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning-color) 16%, transparent);
-  }
-  .today-track__node.is-claimed .today-track__dot {
-    border-color: var(--success-color);
-    background: var(--surface-card-bg);
-    color: var(--success-color);
-    box-shadow: none;
-  }
-  .today-track__node.b_btn.is-ready:hover .today-track__dot {
-    background: color-mix(in srgb, var(--warning-color) 12%, var(--surface-card-bg));
-  }
-  .today-track__label {
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-    white-space: nowrap;
-  }
-  .today-track__label b {
-    margin-right: .ui-space(4px) [];
-    color: var(--warning-color);
-  }
-  .today-track__node.is-claimed .today-track__label b {
-    color: var(--success-color);
+
+  .today-track {display:flex;flex-wrap:wrap;gap:var(--ui-space-12, 12px);margin:var(--ui-space-12, 12px) 0}
+  .today-track .today-track__node {
+    flex:1 1 var(--ui-layout-200, 200px);display:flex;align-items:center;justify-content:flex-start;text-align:left;white-space:normal;
+    gap:var(--ui-space-10, 10px);padding:var(--ui-space-12, 12px);height:auto;border-radius:12px;background:var(--surface-panel-bg);font-size:var(--ui-font-13, 13px);
+    small {display:block;margin-top:var(--ui-space-4, 4px);color:var(--desc-color);font-size:var(--ui-font-12, 12px)}
+    b {margin-left:auto}
+    &.is-ready {background:color-mix(in srgb,var(--primary-color) 10%,var(--surface-card-bg));color:var(--workspace-purple-text)}
+    &.is-claimed b {color:var(--success-color)}
   }
   .today-habit {
     display: grid;
@@ -980,4 +854,31 @@
     .today-next--mobile { order: -1; }
     .today-content { order: -2; }
   }
+
+  .today-panel:not(.today-panel--stacked) {
+    display:grid; grid-template-columns:minmax(0,1.75fr) minmax(var(--ui-layout-320, 320px),1fr);gap:var(--ui-space-18, 18px);align-items:stretch;
+    .today-content,.today-habit {
+      background:var(--workbench-subcard-bg);border:1px solid var(--card-border-color);border-radius:16px;padding:var(--ui-space-20, 20px);
+      min-width:0; margin:0;
+    }
+    .today-content {display:flex;flex-direction:column;}
+    .today-next-placeholder {grid-column:1/-1;height:var(--ui-layout-48, 48px)}
+    .today-content.is-wide,.today-habit > .overview-placeholder {grid-column:1/-1}
+    .today-panel__meta {flex-wrap:wrap}
+    .today-panel__quests {grid-template-columns:1fr;gap:0}
+    .today-quest {padding:var(--ui-space-8, 8px) 0;min-height:var(--ui-layout-54, 54px);border:0;border-radius:0;background:transparent;
+      & + .today-quest {border-top:1px solid var(--surface-divider-color)}}
+    .today-quest__copy {flex:1;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+    .today-more {margin:auto 0 0 auto;}
+    .today-habit {grid-template-columns:minmax(0,1fr) auto;gap:var(--ui-space-14, 14px) var(--ui-space-8, 8px);align-content:start;}
+    .today-calendar {grid-column:2;grid-row:1}
+    .today-week,.today-milestone {grid-column:1/-1}
+    .today-week {justify-content:space-between;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;}
+    .today-week__day {flex-direction:column-reverse;}
+    .today-milestone:not(:empty) {background:color-mix(in srgb,var(--warning-color) 8%,var(--surface-card-bg));border-radius:12px;padding:var(--ui-space-12, 12px);}
+    .today-milestone__reward {color:var(--warning-color)}
+    .today-next {grid-column:1/-1;margin:0;flex-wrap:wrap}
+    @media(max-width:1199px) {grid-template-columns:minmax(0,1fr)}
+  }
+
 </style>

@@ -35,7 +35,7 @@
             />
           </div>
           <div class="paper" :class="{ phone: device === 'phone' }">
-            <CommunityPostCard :post="card" preview :phone-preview="device === 'phone'" @read="openReader" />
+            <CommunityPostItem :post="card" preview collapse-pinned :phone="device === 'phone'" @read="openReader" />
           </div>
           <p class="help"
             ><SvgIcon :src="icon.noteDetail.toolbar.viewPreview" size="15" />{{ label('htmlReadHint') }}</p
@@ -175,7 +175,7 @@
       :title="label('htmlFeed')"
       @close="sample = false"
     >
-      <CommunityPostCard :post="card" preview phone-preview @read="openReader" />
+      <CommunityPostItem :post="card" preview collapse-pinned phone @read="openReader" />
       <BButton block type="primary" @click="openReader">{{ label('htmlFull') }}</BButton>
     </BDrawer>
     <BModal
@@ -226,7 +226,7 @@
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import ResourcePickerPanel from '@/components/resourcePicker/ResourcePickerPanel.vue';
-  import CommunityPostCard from './CommunityPostCard.vue';
+  import CommunityPostItem from './CommunityPostItem.vue';
 
   const CommunityHtmlReader = defineAsyncComponent(() => import('./CommunityHtmlReader.vue'));
   const props = defineProps<{

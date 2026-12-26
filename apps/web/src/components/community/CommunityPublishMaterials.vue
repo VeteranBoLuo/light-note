@@ -1,16 +1,18 @@
 <template>
   <section class="publish-materials">
-    <div class="publish-topics" role="group" :aria-label="t('community.feed.topics')">
-      <h2>{{ t('community.feed.topics') }}</h2>
+    <div role="group" :aria-label="t('community.feed.topics')">
+      <h2
+        >{{ t('community.feed.topics') }}<small>{{ t('community.feed.optional') }}</small></h2
+      >
       <BSelect
+        v-if="topics.length > 10"
         variant="default"
         search-in-dropdown
-        v-if="topics.length > 6"
         :value="draft.topics[0] || ''"
         :options="topics"
         show-search
         allow-clear
-        :disabled="busy || preview"
+        :disabled="busy"
         :aria-label="t('community.feed.topics')"
         :placeholder="t('community.feed.topicSearch')"
         @update:value="$emit('topic', $event ? [String($event)] : [])"
@@ -19,63 +21,53 @@
         ><BButton
           v-for="topic in topics"
           :key="topic.value"
-          :disabled="busy || preview"
+          :disabled="busy"
           :aria-pressed="draft.topics.includes(topic.value)"
           @click="$emit('topic', draft.topics.includes(topic.value) ? [] : [topic.value])"
-          ><span class="publish-topic-symbol" aria-hidden="true">{{
-            draft.topics.includes(topic.value) ? '✓' : '#'
-          }}</span
-          ><span>{{ topic.label }}</span></BButton
+          ># {{ topic.label }}</BButton
         ></div
       >
     </div>
-    <div v-if="imagesEnabled && !preview" class="writing-image-tools">
-      <BUpload
-        block
-        raw-file
-        multiple
-        accept="image/jpeg,image/png,image/webp"
-        :max-total-size="45 * 1024 * 1024"
-        :disabled="busy || uploading || imageCount >= 9"
-        @change="$emit('add-images', $event)"
+    <div v-if="resourcesEnabled">
+      <h2
+        >{{ t('community.feed.resourceSection') }}<small>{{ draft.resources.length }}/3</small></h2
       >
-        <BButton
-          class="material-add"
-          :aria-label="t('community.feed.addImages')"
-          :disabled="busy || uploading || imageCount >= 9"
-          ><span class="material-add-symbol" aria-hidden="true">+</span>{{ t('community.feed.imageSection')
-          }}<span class="material-count">{{ draft.images.length }}/9</span></BButton
-        >
-      </BUpload>
-      <span>{{ t(inlineEnabled ? 'community.feed.attachmentHint' : 'community.feed.attachmentTopHint') }}</span>
-      <span>{{ t('community.feed.imageLimits') }}</span>
+      <CommunityPostResources
+        line
+        draft
+        :resources="draft.resources"
+        editable
+        :disabled="busy"
+        @remove="$emit('remove-resource', $event)"
+      />
+      <BButton
+        v-if="draft.resources.length < 3"
+        class="material-add"
+        :aria-label="t('community.feed.addResources')"
+        :disabled="busy || pickingResource"
+        @click="$emit('pick-resource')"
+        ><span aria-hidden="true">+</span>{{ t('community.feed.pickResource') }}</BButton
+      >
     </div>
-    <p v-if="imageError" role="alert">{{ t('community.feed.imageFailure') }}</p>
-    <div v-if="!preview && draft.images.length" class="writing-images">
-      <div v-for="(item, index) in draft.images" :key="item.publicId" class="writing-image">
-        <BButton
-          v-if="item.url"
-          class="writing-image-preview"
-          :aria-label="t('community.feed.imagePreview', { index: index + 1 })"
-          @click="$emit('preview-image', item.publicId)"
-        >
-          <img :src="item.url" :alt="t('community.feed.imagePreview', { index: index + 1 })" />
-        </BButton>
-        <span v-if="item.status !== 'ready'" role="status">{{
-          t(
-            item.status === 'uploading'
-              ? 'community.feed.imageUploading'
-              : item.errorCode === 'COMMUNITY_IMAGE_PENDING_LIMIT'
-                ? 'community.feed.imagePendingLimit'
-                : 'community.feed.imageUploadFailedShort',
-          )
-        }}</span>
-        <span v-if="item.status === 'error' && !retryableIds.includes(item.publicId)" role="status">{{
-          t('community.feed.imageReselect')
-        }}</span>
-        <div class="writing-image-actions">
+    <!-- 新图片都放进正文；这里只管以前单独添加的附图，或还不支持正文图片的环境。 -->
+    <div v-if="draft.images.length || (imagesEnabled && !inlineEnabled)">
+      <h2
+        >{{ t('community.feed.imageSection') }}<small>{{ draft.images.length }}/9</small></h2
+      >
+      <div v-if="draft.images.length" class="writing-images">
+        <div v-for="(item, index) in draft.images" :key="item.publicId" class="writing-image">
+          <BButton
+            v-if="item.url"
+            class="writing-image-preview"
+            :aria-label="t('community.feed.imagePreview', { index: index + 1 })"
+            @click="$emit('preview-image', item.publicId)"
+          >
+            <img :src="item.url" :alt="t('community.feed.imagePreview', { index: index + 1 })" />
+          </BButton>
+          <span v-if="item.status !== 'ready'" role="status">{{ t('community.feed.' + statusOf(item)) }}</span>
           <BButton
             v-if="item.status === 'error' && retryableIds.includes(item.publicId)"
+            class="writing-image-retry"
             :disabled="busy || uploading"
             @click="$emit('retry-image', item)"
             >{{ t('community.feed.retry') }}</BButton
@@ -85,53 +77,57 @@
             :aria-label="t('community.feed.removeImage')"
             class="image-remove"
             @click="$emit('remove-image', item)"
-            >×</BButton
-          >
+            ><SvgIcon :src="icon.common.close" size="12" aria-hidden="true"
+          /></BButton>
         </div>
       </div>
-    </div>
-    <div v-if="resourcesEnabled && !preview" class="writing-image-tools">
-      <BButton
-        class="material-add"
-        :aria-label="t('community.feed.addResources')"
-        :disabled="busy || pickingResource || draft.resources.length >= 3"
-        @click="$emit('pick-resource')"
-        ><span class="material-add-symbol" aria-hidden="true">+</span>{{ t('community.feed.resourceSection')
-        }}<span class="material-count">{{ draft.resources.length }}/3</span></BButton
+      <BUpload
+        v-if="imagesEnabled && !inlineEnabled && imageCount < 9"
+        block
+        raw-file
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        :max-total-size="45 * 1024 * 1024"
+        :disabled="busy || uploading"
+        @change="$emit('add-images', $event)"
       >
-      <span>{{ t('community.feed.resourceShortHint') }}</span>
+        <BButton class="material-add" :disabled="busy || uploading"
+          ><span aria-hidden="true">+</span>{{ t('community.feed.addImages') }}</BButton
+        >
+      </BUpload>
+      <p class="material-hint">{{
+        t(inlineEnabled ? 'community.feed.attachmentHint' : 'community.feed.attachmentTopHint')
+      }}</p>
     </div>
-    <CommunityPostResources
-      compact
-      draft
-      :resources="draft.resources"
-      :editable="!preview"
-      :disabled="busy"
-      @remove="$emit('remove-resource', $event)" />
-    <slot
-  /></section>
+    <p class="publish-info"
+      >{{ t('community.feed.' + publishHint)
+      }}<template v-if="draft.resources.length">{{ t('community.feed.snapshotNote') }}</template></p
+    >
+  </section>
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import icon from '@/config/icon';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import CommunityPostResources from './CommunityPostResources.vue';
   import type { FeedImage, FeedResource } from '@/api/communityFeedApi';
   type DraftImage = FeedImage & { status: 'uploading' | 'ready' | 'error'; errorCode?: string };
-  defineProps<{
+  const props = defineProps<{
     draft: { topics: string[]; images: DraftImage[]; resources: FeedResource[] };
     topics: { value: string; label: string }[];
     busy: boolean;
-    preview: boolean;
     uploading: boolean;
     pickingResource: boolean;
     imagesEnabled?: boolean;
     resourcesEnabled?: boolean;
-    imageError: boolean;
     retryableIds: string[];
     inlineEnabled?: boolean;
     imageCount: number;
+    /** 提交后会发生什么：先审核、直接公开，或修改已公开的帖子。 */
+    publishHint: string;
   }>();
   defineEmits<{
     topic: [values: string[]];
@@ -143,98 +139,89 @@
     'remove-resource': [item: FeedResource];
   }>();
   const { t } = useI18n();
+  function statusOf(item: DraftImage) {
+    if (item.status === 'uploading') return 'imageUploading';
+    if (item.errorCode === 'COMMUNITY_IMAGE_PENDING_LIMIT') return 'imagePendingLimit';
+    return props.retryableIds.includes(item.publicId) ? 'imageUploadFailedShort' : 'imageReselect';
+  }
 </script>
-<style scoped>
-  .writing-image-actions {
-    flex-wrap: wrap;
-  }
-  .writing-image-actions .b_btn:not(.image-remove) {
-    font-size: var(--ui-font-11, 11px);
-    padding: var(--ui-space-4, 4px);
-    height: auto;
-    white-space: normal;
-  }
+<style scoped lang="less">
   .publish-materials {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-20, 20px);
+    gap: var(--ui-space-28, 28px);
     min-width: 0;
   }
   h2 {
-    font-size: var(--ui-font-14, 14px);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
     margin: 0 0 var(--ui-space-12, 12px);
+    color: var(--text-color);
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  h2 small {
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 400;
   }
   .publish-topic-options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--ui-space-8, 8px);
   }
   .publish-topic-options .b_btn {
-    width: 100%;
-    padding: var(--ui-space-12, 12px) var(--ui-space-8, 8px);
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    background: var(--workspace-hover);
-    border: 0;
-    border-radius: 8px;
+    max-width: 100%;
+    height: var(--ui-control-34, 34px);
+    padding: 0 var(--ui-space-12, 12px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 17px;
+    background: var(--workspace-content);
+    color: var(--text-color);
     font-size: var(--ui-font-13, 13px);
   }
-  .publish-topic-symbol {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 var(--ui-layout-18, 18px);
-    width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
-    line-height: 1;
-  }
-  .publish-topic-options [aria-pressed='true'] {
-    color: var(--primary-color);
-    border-color: var(--primary-color);
-    background: var(--workspace-hover);
-  }
-  .writing-image-tools {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-6, 6px);
-  }
-  .writing-image-tools > span {
-    font-size: var(--ui-font-11, 11px);
-    color: var(--desc-color);
-    line-height: 1.6;
+  .publish-topic-options .b_btn[aria-pressed='true'] {
+    border-color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-weight: 700;
   }
   .material-add.b_btn {
-    width: 100%;
     display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-8, 8px) 0;
+    justify-content: center;
+    gap: var(--ui-space-6, 6px);
+    width: 100%;
+    height: var(--ui-control-44, 44px);
+    border: 1px dashed var(--bl-input-border-color);
+    border-radius: 10px;
     background: transparent;
+    color: var(--workspace-purple-text);
     font-size: var(--ui-font-14, 14px);
-    text-align: left;
   }
-  .material-add-symbol {
-    order: 3;
-    margin-left: auto;
-    border: 0;
-    border-radius: 7px;
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    line-height: var(--ui-layout-26, 26px);
-    text-align: center;
-    color: var(--primary-color);
-    font-size: var(--ui-font-22, 22px);
-  }
-  .material-count {
+  .material-hint,
+  .publish-info {
+    margin: 0;
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
+    line-height: 1.7;
+  }
+  .material-hint {
+    margin-top: var(--ui-space-8, 8px);
+  }
+  .publish-info {
+    padding-top: var(--ui-space-16, 16px);
+    border-top: 1px solid var(--workspace-divider);
+  }
+  .publish-materials :deep(.community-resources) {
+    gap: var(--ui-space-8, 8px);
+    margin: 0 0 var(--ui-space-8, 8px);
   }
   .writing-images {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--ui-space-8, 8px);
-    margin-top: calc(-1 * var(--ui-space-12, 12px));
   }
   .writing-image {
     position: relative;
@@ -242,11 +229,11 @@
   }
   .writing-image-preview.b_btn {
     display: block;
-    padding: 0;
     width: 100%;
     height: auto;
-    aspect-ratio: 1;
+    padding: 0;
     overflow: hidden;
+    aspect-ratio: 1;
     border: 0;
     border-radius: 8px;
     cursor: zoom-in;
@@ -259,44 +246,40 @@
     object-fit: cover;
   }
   .writing-image [role='status'] {
-    font-size: var(--ui-font-11, 11px);
     color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
   }
-  .writing-image-actions {
-    display: flex;
-    gap: var(--ui-space-4, 4px);
+  .writing-image-retry.b_btn {
+    height: auto;
+    padding: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-12, 12px);
   }
   .image-remove.b_btn {
     position: absolute;
-    right: var(--ui-space-4, 4px);
     top: var(--ui-space-4, 4px);
-    background: #252530d9;
-    color: white;
-    border: 1px solid #ffffff80;
-    border-radius: 50%;
+    right: var(--ui-space-4, 4px);
+    width: var(--ui-control-24, 24px);
+    height: var(--ui-control-24, 24px);
     padding: 0;
-    width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-22, 22px);
-    font-size: var(--ui-font-17, 17px);
-    line-height: var(--ui-layout-20, 20px);
-  }
-  .publish-materials :deep(.community-resources) {
-    margin: calc(-1 * var(--ui-space-12, 12px)) 0 0;
-  }
-  .publish-materials :deep(.resource-row.is-compact .resource-card) {
-    padding: var(--ui-space-10, 10px);
     border: 0;
-    background: var(--workspace-hover);
+    border-radius: 50%;
+    background: rgba(23, 24, 34, 0.72);
+    color: #fff;
   }
-  .publish-materials :deep(.resource-row.is-compact .resource-read) {
-    padding-top: var(--ui-space-4, 4px);
+  @media (hover: hover) and (pointer: fine) {
+    .publish-topic-options .b_btn:not(:disabled):hover,
+    .material-add.b_btn:not(:disabled):hover {
+      border-color: var(--workspace-purple-text);
+    }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .b_btn {
-      transition:
-        background-color 0.15s,
-        border-color 0.15s,
-        color 0.15s;
+  @media (max-width: 767px) {
+    .publish-topic-options .b_btn {
+      height: var(--ui-control-40, 40px);
+      border-radius: 20px;
+    }
+    .image-remove.b_btn {
+      width: var(--ui-control-32, 32px);
+      height: var(--ui-control-32, 32px);
     }
   }
 </style>

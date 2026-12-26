@@ -86,6 +86,7 @@ export type AiProductEventDimensions = Partial<{
     | 'file.preview'
     | 'weekly_report'
     | 'note.preview'
+    | 'bookmark.archive'
     | 'note.detail'
     | 'note.editor.selection';
   device: 'desktop' | 'tablet' | 'mobile' | 'unknown';

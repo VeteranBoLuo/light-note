@@ -39,6 +39,7 @@ interface UserInfo {
   email: string;
   tagTotal: number;
   bookmarkTotal: number;
+  bookmarkPinnedTotal: number;
   noteTotal: number;
   opinionTotal: number;
   pendingOpinionTotal: number;
@@ -106,6 +107,7 @@ const createDefaultUserState = (): UserState => ({
   email: '',
   tagTotal: 0,
   bookmarkTotal: 0,
+  bookmarkPinnedTotal: 0,
   noteTotal: 0,
   opinionTotal: 0,
   pendingOpinionTotal: 0,

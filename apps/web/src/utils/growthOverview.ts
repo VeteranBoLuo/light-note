@@ -37,6 +37,17 @@ export function pickNextStreakMilestone(
   );
 }
 
+function formatStorage(mb: number) {
+  return mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+}
+export function formatMilestoneReward(milestone: StreakMilestone | null, t: Composer['t']) {
+  if (!milestone) return '';
+  const parts = [t('growth.overview.rewardPoints', { n: milestone.points.toLocaleString('en-US') })];
+  if (milestone.storageMb) parts.push(t('growth.overview.rewardStorage', { size: formatStorage(milestone.storageMb) }));
+  if (milestone.cards) parts.push(t('growth.overview.rewardCards', { n: milestone.cards }));
+  return parts.join(' · ');
+}
+
 export type WeekStripState = 'checked' | 'makeup' | 'missed' | 'pending' | 'future';
 
 export interface WeekStripDay {
