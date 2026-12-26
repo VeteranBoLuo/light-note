@@ -70,7 +70,7 @@ it('批量恢复跳过正常文件占用的序号，保留各自原件及账号�
     file(5, '图.png', 1, 'private', 'other'),
   ];
   expect(await restoreTrashResources({ userId: 'u', filters: { type: 'file', all: true } })).toEqual([
-    { type: 'file', count: 2 },
+    { type: 'file', count: 2, renamed: ['图 (2).png', '图 (3).png'] },
   ]);
   expect(state.files.map((f) => [f.file_name, f.obs_key, f.del_flag])).toEqual([
     ['图.png', 'new', 0],

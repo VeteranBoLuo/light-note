@@ -60,7 +60,7 @@ describe('executeAiSkillStreamRequest', () => {
     vi.clearAllMocks();
   });
 
-  it.each(['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.translate_excerpt', 'note.translate_excerpt'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
+  it.each(['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.translate_excerpt', 'note.translate_excerpt', 'bookmark.translate_excerpt'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
     const request = createRequest(skillId);
     const response = createResponse();
     const completed = {
@@ -96,7 +96,7 @@ describe('executeAiSkillStreamRequest', () => {
     expect(response.end).toHaveBeenCalledOnce();
   });
 
-  it.each(['file.explain_excerpt', 'note.explain_excerpt'])('%s 只流式发送解释正文并保留最终上下文标记', async (skillId) => {
+  it.each(['file.explain_excerpt', 'note.explain_excerpt', 'bookmark.explain_excerpt'])('%s 只流式发送解释正文并保留最终上下文标记', async (skillId) => {
     const response = createResponse();
     const final = { result: { kind: 'text', content: '最终', needsContext: false } };
     callStructuredSkillModel.mockImplementation(async ({ onToolCallDelta, onReset }) => {

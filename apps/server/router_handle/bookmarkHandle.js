@@ -28,7 +28,9 @@ import {
   resetHealth,
 } from '../util/linkHealth.js';
 import { attachPendingStatus } from '../util/resourceInbox.js';
-import { createBookmark, findSavedBookmarkUrls, normalizeBookmarkUrl } from '../util/services/bookmarkService.js';
+import {
+  createBookmark, findSavedBookmarkUrls, normalizeBookmarkUrl, readWebPageTitle,
+} from '../util/services/bookmarkService.js';
 import { editOwnedBookmark, readOwnedBookmark } from '../util/services/bookmarkEditService.js';
 import { runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
 import { bookmarkImportPreview, parseBrowserBookmarkTree } from '../util/services/browserBookmarkTree.js';
@@ -143,6 +145,12 @@ export const lookupSavedBookmarkUrls = async (req, res) => {
     if (error?.code === 'BOOKMARK_BATCH_INVALID') return res.send(resultData(null, 400, error.message));
     res.send(resultData(null, 500, '暂时无法核对已收藏的链接，请重试'));
   }
+};
+
+export const readBookmarkPageTitle = async (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  if (typeof req.body?.url !== 'string') return res.send(resultData(null, 400, '请提供网址'));
+  res.send(resultData({ title: await readWebPageTitle(req.body.url) }));
 };
 
 export const resolveBookmarkUrl = async (req, res) => {

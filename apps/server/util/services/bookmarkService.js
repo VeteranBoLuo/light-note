@@ -4,7 +4,7 @@ import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
 import { createIconBatch } from '../bookmarkIconBatchService.js';
-import { EXPLICIT_WEB_READ_MAX_BYTES, fetchWebMeta } from '../fetchWebMeta.js';
+import { EXPLICIT_WEB_READ_MAX_BYTES, fetchWebMeta, isMissingPageTitle } from '../fetchWebMeta.js';
 import { attachPendingStatus, enqueueResources } from '../resourceInbox.js';
 import { RESOURCE_TYPE, insertResourceTagRelations, validateUserTags } from '../resourceTags.js';
 import { archiveBookmarkBackground } from '../snapshot.js';
@@ -83,6 +83,13 @@ async function readCaptureMetadata(url, signal) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** 笔记里把网址换成网页标题：与快速添加共用同一次轻量读取。读不到，或网页只是“页面不存在”提示时返回空字符串。 */
+export async function readWebPageTitle(url) {
+  const meta = await readCaptureMetadata(url);
+  const title = meta.ok ? String(meta.title || '').trim() : '';
+  return isMissingPageTitle(title) ? '' : title.slice(0, 255);
 }
 
 /**

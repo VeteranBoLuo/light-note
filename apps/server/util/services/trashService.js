@@ -97,8 +97,10 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
           params,
         );
         let count = 0;
+        const renamed = [];
         for (const file of files) {
           const name = await uniqueCloudFileName(connection, userId, file.file_name, { includeDeleted: false });
+          if (name !== file.file_name) renamed.push(name);
           // 恢复只分配展示名，保留对象地址、稳定 ID 和所有图片引用。
           const [result] = await connection.query(
             "UPDATE files SET ?, obs_key = COALESCE(NULLIF(obs_key, ''), ?), del_flag = 0, deleted_at = NULL WHERE id = ? AND create_by = ? AND del_flag = 1",
@@ -106,7 +108,7 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
           );
           count += result.affectedRows;
         }
-        if (count) results.push({ type, count });
+        if (count) results.push({ type, count, renamed });
         continue;
       }
       const [result] = await connection.query(

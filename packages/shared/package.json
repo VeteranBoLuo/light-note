@@ -9,6 +9,10 @@
     "test": "vitest run"
   },
   "exports": {
+    "./weekly-report": {
+      "types": "./weeklyReport.d.ts",
+      "default": "./weeklyReport.js"
+    },
     "./search-pinyin": {
       "types": "./searchPinyin.d.ts",
       "default": "./searchPinyin.js"

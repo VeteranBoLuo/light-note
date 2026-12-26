@@ -210,6 +210,18 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     taskTypes: ['skill_note_transform_text'],
   }),
   tokenAction({
+    id: 'bookmark.explain_excerpt',
+    module: 'bookmark',
+    labelKey: 'bookmarkExplainExcerpt',
+    taskTypes: ['skill_bookmark_explain_excerpt'],
+  }),
+  tokenAction({
+    id: 'bookmark.translate_excerpt',
+    module: 'bookmark',
+    labelKey: 'bookmarkTranslateExcerpt',
+    taskTypes: ['skill_bookmark_translate_excerpt'],
+  }),
+  tokenAction({
     id: 'bookmark.summarize_page',
     module: 'bookmark',
     labelKey: 'bookmarkSummarizePage',

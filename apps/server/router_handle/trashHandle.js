@@ -6,6 +6,12 @@ import { buildObjectKey } from '../util/obsClient.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { restoreTrashResources } from '../util/services/trashService.js';
 import { readTrashPage, TrashListInputError } from '../util/services/trashListService.js';
+import {
+  describeTrashItems,
+  readTrashPreview,
+  readTrashShareCounts,
+  revokeTrashShares,
+} from '../util/services/trashViewService.js';
 import { purgeDocumentSourcesForCloudFiles } from '../util/aiDocument/service.js';
 import { cleanupOrphanNoteImages } from '../util/noteImages.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
@@ -277,6 +283,17 @@ async function purgeExpiredItems(userId) {
   }
 }
 
+/** 本人内容的实际保留天数，与到期清理使用同一规则；一直保留时返回 null。 */
+async function readRetainDays(userId) {
+  const [[row]] = await pool.query(
+    `SELECT u.role, ${RETAIN_DAYS_CASE} AS retain_days
+       FROM \`user\` u LEFT JOIN user_growth g ON g.user_id = ? WHERE u.id = ?`,
+    [userId, userId],
+  );
+  const days = Number(row?.retain_days || 30);
+  return row?.role === 'root' || days >= 3650 ? null : days;
+}
+
 // ---- API ----
 
 export const getTrashList = async (req, res) => {
@@ -287,12 +304,46 @@ export const getTrashList = async (req, res) => {
     if (!req.body?.cursor && Number(req.body?.currentPage || 1) === 1) {
       purgeExpiredItems(userId).catch((e) => console.warn('[trash] 过期清理失败 code=%s', stableAgentErrorCode(e)));
     }
-    const page = await readTrashPage(pool, userId, req.body || {}, { includeTodos: true });
-    res.send(resultData(page));
+    const first = !req.body?.cursor;
+    const [page, shares, retainDays] = await Promise.all([
+      readTrashPage(pool, userId, req.body || {}, { includeTodos: true }),
+      readTrashShareCounts(pool, userId),
+      first ? readRetainDays(userId) : undefined,
+    ]);
+    const items = await describeTrashItems(pool, userId, page.items, { shares });
+    res.send(resultData({ ...page, items, ...(first ? { retainDays, shareTotal: shares.total } : {}) }));
   } catch (e) {
     if (e instanceof TrashListInputError) return res.send(resultData(null, 400, '无效的回收站分页参数'));
     console.error('[trash] list failed code=%s', stableAgentErrorCode(e));
     res.send(resultData(null, 500, '获取回收站列表失败，请稍后重试'));
+  }
+};
+
+/** 选中一条时读取的完整内容 */
+export const getTrashPreview = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.send(resultData(null, 401, '请先登录'));
+    const preview = await readTrashPreview(pool, userId, req.body || {});
+    if (!preview) return res.send(resultData(null, 404, '这条内容已不在回收站'));
+    return res.send(resultData(preview));
+  } catch (e) {
+    if (e instanceof TrashListInputError) return res.send(resultData(null, 400, '无效的回收站内容'));
+    console.error('[trash] preview failed code=%s', stableAgentErrorCode(e));
+    return res.send(resultData(null, 500, '读取内容失败，请稍后重试'));
+  }
+};
+
+export const revokeTrashItemShares = async (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.send(resultData(null, 401, '请先登录'));
+    return res.send(resultData({ revoked: await revokeTrashShares(pool, userId, req.body || {}) }));
+  } catch (e) {
+    if (e instanceof TrashListInputError) return res.send(resultData(null, 400, '无效的回收站内容'));
+    console.error('[trash] revoke shares failed code=%s', stableAgentErrorCode(e));
+    return res.send(resultData(null, 500, '撤销分享失败，请稍后重试'));
   }
 };
 
@@ -320,6 +371,17 @@ export const getTrashFileSize = async (req, res) => {
   }
 };
 
+/** 恢复去向：多少篇笔记只能放到顶层，多少个文件因同名改了名字。 */
+function restoreOutcome(results) {
+  const renamed = results.flatMap((item) => item.renamed || []);
+  return {
+    restored: results.reduce((sum, item) => sum + Number(item.count || 0), 0),
+    topLevel: results.reduce((sum, item) => sum + Number(item.rerootedCount || 0), 0),
+    renamedCount: renamed.length,
+    renamedTo: renamed.length === 1 ? renamed[0] : null,
+  };
+}
+
 export const restoreTrash = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   try {
@@ -335,8 +397,7 @@ export const restoreTrash = async (req, res) => {
     }
 
     const results = await restoreTrashResources({ userId, filters: { resourceType, ids } });
-    const restored = results.reduce((sum, item) => sum + Number(item.count || 0), 0);
-    res.send(resultData({ restored }, 200, '恢复成功'));
+    res.send(resultData(restoreOutcome(results), 200, '恢复成功'));
   } catch (e) {
     if (e instanceof NoteTreeError) {
       return res.send(resultData({ code: e.code, details: e.details || null }, e.status || 400, '恢复范围已变化'));
@@ -447,8 +508,8 @@ export const restoreAllTrash = async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.send(resultData(null, 401, '请先登录'));
     const results = await restoreTrashResources({ userId, filters: { all: true } });
-    const total = results.reduce((sum, item) => sum + Number(item.count || 0), 0);
-    res.send(resultData({ restored: total }, 200, `已恢复 ${total} 项`));
+    const outcome = restoreOutcome(results);
+    res.send(resultData(outcome, 200, `已恢复 ${outcome.restored} 项`));
   } catch (e) {
     console.error('[trash] restore all failed code=%s', stableAgentErrorCode(e));
     res.send(resultData(null, 500, '一键恢复失败，请稍后重试'));

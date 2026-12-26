@@ -24,6 +24,7 @@ vi.mock('../util/common.js', () => ({
 vi.mock('../util/obsClient.js', () => ({
   deleteObjectFromObs: vi.fn(),
   buildObjectKey: vi.fn(),
+  createDownloadSignedUrl: vi.fn(() => ({ url: '' })),
 }));
 vi.mock('../util/auth.js', () => ({ ensureNotVisitor: vi.fn(() => true) }));
 vi.mock('../util/aiDocument/service.js', () => ({ purgeDocumentSourcesForCloudFiles }));
@@ -56,6 +57,9 @@ describe('回收站与待整理关系', () => {
     poolQuery.mockImplementation(async (sql) => {
       if (String(sql).includes('SELECT role FROM `user`')) return [[{ role: 'root' }]];
       if (String(sql).includes('SUM(entry_count)')) return [[{ total: 1 }]];
+      if (String(sql).includes('retain_days')) return [[{ role: 'root', retain_days: 30 }]];
+      if (String(sql).includes('FROM note_shares')) return [[{ share_key: 'parent', share_count: 2 }]];
+      if (!String(sql).startsWith('SELECT *')) return [[]];
       return [
         [
           {
@@ -85,7 +89,11 @@ describe('回收站与待整理关系', () => {
     expect(sql).toContain('keyword_member.title LIKE ?');
     expect(params).toEqual(['u1', '%子页面%', '%子页面%', 21]);
     expect(res.send).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 200, data: expect.objectContaining({ total: 1 }) }),
+      expect.objectContaining({
+        status: 200,
+        // 根账号的内容不会到期清理，保留天数返回空。
+        data: expect.objectContaining({ total: 1, retainDays: null, shareTotal: 2 }),
+      }),
     );
   });
 

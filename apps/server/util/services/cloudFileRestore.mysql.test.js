@@ -166,7 +166,12 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
         }),
       ),
     );
-    expect(results).toEqual([[{ type: 'file', count: 1 }], [{ type: 'file', count: 1 }]]);
+    expect(results.flat().map(({ type, count }) => ({ type, count }))).toEqual([
+      { type: 'file', count: 1 },
+      { type: 'file', count: 1 },
+    ]);
+    // 并发先后不固定，只核对两次恢复各自拿到不同的新名字。
+    expect(results.flatMap(([item]) => item.renamed).sort()).toEqual(['plan (1).png', 'plan (2).png']);
     const [rows] = await state.db.query('SELECT * FROM files ORDER BY id');
     expect(rows[0]).toMatchObject({ file_name: 'Plan.PNG', obs_key: 'new', del_flag: 0 });
     expect(

@@ -5,7 +5,7 @@ const router = express.Router();
 import * as bookmarkHandle from '../router_handle/bookmarkHandle.js';
 import * as tagGraphHandle from '../router_handle/tagGraphHandle.js';
 import * as tagSpaceHandle from '../router_handle/tagSpaceHandle.js';
-import { aiActionRateLimiter, expensiveFreeActionRateLimiter } from '../util/requestRateLimit.js';
+import { aiActionRateLimiter, expensiveFreeActionRateLimiter, localProcessingRateLimiter } from '../util/requestRateLimit.js';
 import { saveBookmarkScopePreference, saveTagScopePreference } from '../router_handle/cloudSpacePreferenceHandle.js';
 import { createBookmarkHtmlUpload } from '../util/bookmarkHtmlUpload.js';
 
@@ -45,6 +45,7 @@ router.post('/addBookmark', bookmarkHandle.addBookmark);
 
 router.post('/resolveUrl', bookmarkHandle.resolveBookmarkUrl);
 router.post('/lookupSavedUrls', bookmarkHandle.lookupSavedBookmarkUrls);
+router.post('/readPageTitle', localProcessingRateLimiter, bookmarkHandle.readBookmarkPageTitle);
 
 router.post('/getBookmarkDetail', bookmarkHandle.getBookmarkDetail);
 

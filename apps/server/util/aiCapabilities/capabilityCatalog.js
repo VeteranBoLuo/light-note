@@ -22,6 +22,8 @@ const skillTitles = {
   'note.batch_compare': '批量对比笔记',
   'note.create_from_sources': '从资料生成笔记',
   'note.transform_text': '改写笔记文字',
+  'bookmark.explain_excerpt': '网页存档划词解释',
+  'bookmark.translate_excerpt': '网页存档划词翻译',
   'bookmark.summarize_page': '网页摘要',
   'bookmark.compare_pages': '网页对比',
   'bookmark.create_note_preview': '从书签生成笔记预览',

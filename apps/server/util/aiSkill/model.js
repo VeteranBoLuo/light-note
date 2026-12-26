@@ -74,7 +74,7 @@ export async function callGroundedSkillModel({
   onCitations,
 }) {
   if (sources.length) {
-    const structuredTool = createGroundedAnswerTool(sources.length);
+    const structuredTool = createGroundedAnswerTool(sources.length, outputPolicy.maxBlocks);
     let publish = createGroundedStream({ sources, coverage, onDelta, verifySources });
     return callStructuredSkillModel({
       messages: withGroundedProtocol(messages),

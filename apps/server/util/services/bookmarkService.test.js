@@ -27,13 +27,10 @@ vi.mock('../resourceTags.js', () => ({
 vi.mock('../resourceInbox.js', async (importOriginal) => ({ ...await importOriginal(), enqueueResources }));
 vi.mock('../snapshot.js', () => ({ archiveBookmarkBackground }));
 vi.mock('../bookmarkIconBatchService.js', () => ({ createIconBatch }));
-vi.mock('../fetchWebMeta.js', () => ({
-  EXPLICIT_WEB_READ_MAX_BYTES: 4 * 1024 * 1024,
-  fetchWebMeta,
-}));
+vi.mock('../fetchWebMeta.js', async (importOriginal) => ({ ...await importOriginal(), fetchWebMeta }));
 vi.mock('./resourceCreateEffects.js', () => ({ triggerResourceCreateEffects }));
 
-const { createBookmark, shouldResetBookmarkIcon } = await import('./bookmarkService.js');
+const { createBookmark, readWebPageTitle, shouldResetBookmarkIcon } = await import('./bookmarkService.js');
 
 describe('bookmarkService.shouldResetBookmarkIcon', () => {
   it('网址未变化时保留已有图标', () => {
@@ -44,6 +41,30 @@ describe('bookmarkService.shouldResetBookmarkIcon', () => {
 
   it('网址真正变化时清理旧图标', () => {
     expect(shouldResetBookmarkIcon('https://example.com', 'https://another.example.com')).toBe(true);
+  });
+});
+
+describe('bookmarkService.readWebPageTitle', () => {
+  it('轻量读取并整理网页标题', async () => {
+    fetchWebMeta.mockResolvedValueOnce({ ok: true, title: '  一篇具体的文章 ' });
+    await expect(readWebPageTitle('https://example.com/a')).resolves.toBe('一篇具体的文章');
+    expect(fetchWebMeta).toHaveBeenCalledWith('https://example.com/a', {
+      signal: expect.any(AbortSignal), timeout: 5000, renderFallback: false,
+    });
+  });
+
+  it.each([
+    [{ ok: false, reason: 'AUTH_REQUIRED', title: '登录' }],
+    [{ ok: true, title: '404 Not Found' }],
+    [{ ok: true, title: '' }],
+  ])('读不到真实标题时返回空字符串 %j', async (meta) => {
+    fetchWebMeta.mockResolvedValueOnce(meta);
+    await expect(readWebPageTitle('https://example.com/a')).resolves.toBe('');
+  });
+
+  it('网站超时或抓取异常不抛错', async () => {
+    fetchWebMeta.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    await expect(readWebPageTitle('https://example.com/a')).resolves.toBe('');
   });
 });
 

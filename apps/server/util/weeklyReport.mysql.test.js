@@ -185,6 +185,16 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
       actor,
       `${period.compareStart} 04:00:00`,
     ]);
+    // 已删除的待办仍计入完成数，但不返回标题；其他账号的待办完全不可见。
+    for (const [id, owner, title, removed] of [
+      ['weekly-todo-kept', actor, '交付周报初稿', 0],
+      ['weekly-todo-removed', actor, '已删除的待办', 1],
+      ['weekly-todo-foreign', other, '其他账号待办', 0],
+    ])
+      await state.db.query(
+        "INSERT INTO todo_items (id,user_id,title,status,completed_at,del_flag) VALUES (?,?,?,'completed',?,?)",
+        [id, owner, title, created, removed],
+      );
     const reportModule = await import('./weeklyReport.js');
     const snapshot = await reportModule.buildWeeklyReport(actor, 'user', { period: 'last' });
     await state.db.query(
@@ -269,6 +279,11 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
       'weekly-note-1',
       'weekly-note-2',
     ]);
+    expect(result.data.todos).toBe(2);
+    expect(result.data.completedTodos).toEqual([
+      { id: 'weekly-todo-kept', title: '交付周报初稿', day: result.data.days.find((day) => day.todos)?.day },
+    ]);
+    expect(result.data).not.toHaveProperty('evidence');
     expect(result.data.days).toHaveLength(7);
     expect((await request('/api/growth/weeklyReport?period=last')).data.period).toMatchObject({
       kind: 'last',
@@ -276,28 +291,108 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     });
     expect((await request('/api/growth/weeklyReport?period=invalid')).status).toBe(400);
   });
-  it('AI 按账号和自然周取材，仅使用当周本人笔记的标题和有限摘录', async () => {
+  const prepareDraft = async (kind) => {
     const { resolveAiSkill } = await import('./aiSkill/registry.js');
-    const { period } = (await request('/api/growth/weeklyReport')).data;
-    await state.db.query("UPDATE note SET content='<p>本周完成了排版验证</p>' WHERE id='weekly-note-0'");
+    const { period, draftNotes } = (await request(`/api/growth/weeklyReport?period=${kind}`)).data;
     const { messages } = await resolveAiSkill('routine.weekly_report', 1).prepare({
-      input: { period: 'current', start: period.start, dataEnd: period.dataEnd },
+      input: { period: kind, start: period.start, dataEnd: period.dataEnd },
       context: { identity: { actorUserId: actor, subjectUserId: actor, subjectRole: 'user', adminContextMode: 'normal' } },
       request: { client: { locale: 'zh-CN' } },
     });
-    const facts = JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n') + 1));
-    expect(facts.totals.notes).toBe(3);
-    expect(facts.noteExcerpts).toHaveLength(3);
-    expect(facts.noteExcerpts).toContainEqual({ title: '周报联调笔记 1', text: '本周完成了排版验证' });
-    expect(messages[1].content).not.toMatch(/其他账号私密内容|上周联调笔记|教学示例/);
+    return { draftNotes, text: messages[1].content, facts: JSON.parse(messages[1].content.split('\n')[1]) };
+  };
+  it('AI 按账号和自然周取材，仅使用当周本人的笔记、待办和资料说明', async () => {
+    const { period } = (await request('/api/growth/weeklyReport')).data;
+    const created = `${period.start} 04:00:00`;
+    await state.db.query("UPDATE note SET content='<p>本周完成了排版验证</p>' WHERE id='weekly-note-0'");
+    await state.db.query(
+      "INSERT INTO bookmark (id,name,user_id,description,create_time) VALUES ('weekly-bookmark','部分索引',?,'减小索引体积',?)",
+      [actor, created],
+    );
+    await state.db.query("INSERT INTO tag (id,name,user_id) VALUES ('weekly-tag','数据库',?),('weekly-tag-other','别人的标签',?)", [
+      actor,
+      other,
+    ]);
+    await state.db.query(
+      "INSERT INTO resource_tag_relations (tag_id,resource_type,resource_id,user_id) VALUES ('weekly-tag','bookmark','weekly-bookmark',?),('weekly-tag-other','bookmark','weekly-bookmark',?)",
+      [actor, other],
+    );
+    await state.db.query("INSERT INTO folders (id,create_by,name) VALUES (9001,?,'租房')", [actor]);
+    await state.db.query(
+      "INSERT INTO files (id,create_by,create_time,file_name,file_type,file_size,directory,folder_id) VALUES (9001,?,?,'租房合同.pdf','application/pdf',1,'',9001)",
+      [actor, created],
+    );
+    try {
+      const { facts, text } = await prepareDraft('current');
+      const of = (kind) => facts.materials.filter((item) => item.kind.includes(kind));
+      expect(of('待办').map(({ title }) => title)).toEqual(['交付周报初稿']);
+      expect(facts.totals.notes).toBe(3);
+      expect(of('笔记')).toHaveLength(3);
+      expect(of('笔记')).toContainEqual(
+        expect.objectContaining({ title: '周报联调笔记 1', text: '本周完成了排版验证' }),
+      );
+      expect(of('书签')).toEqual([expect.objectContaining({ title: '部分索引', text: '减小索引体积', tags: ['数据库'] })]);
+      expect(of('文件')).toEqual([expect.objectContaining({ title: '租房合同.pdf', folder: '租房' })]);
+      expect(text).not.toMatch(/其他账号|别人的标签|已删除的待办|上周联调笔记|教学示例/);
+    } finally {
+      await state.db.query("DELETE FROM bookmark WHERE id='weekly-bookmark'");
+      await state.db.query('DELETE FROM files WHERE id=9001');
+      await state.db.query('DELETE FROM folders WHERE id=9001');
+      await state.db.query("DELETE FROM resource_tag_relations WHERE resource_id='weekly-bookmark'");
+      await state.db.query("DELETE FROM tag WHERE id IN ('weekly-tag','weekly-tag-other')");
+    }
+  });
+  it('旧笔记只取本周新增内容；看上周时排除本周才写的部分', async () => {
+    const { period } = (await request('/api/growth/weeklyReport')).data;
+    const save = (owner, content, time) =>
+      state.db.query("INSERT INTO note_versions (note_id,title,content,type,create_by,create_time) VALUES (?,'',?,'markdown',?,?)", [
+        'weekly-last-note',
+        content,
+        owner,
+        `${period.start} ${time}`,
+      ]);
+    await state.db.query("UPDATE note SET type='markdown', content=? WHERE id='weekly-last-note'", [
+      '## 旧小节\n上周的旧结论。\n\n## 新小节\n本周新增的结论。\n本周后来又补的一句。',
+    ]);
+    // 每个版本保存的是那次改动之前的内容。
+    await save(actor, '## 旧小节\n上周的旧结论。', '04:00:00');
+    await save(actor, '## 旧小节\n上周的旧结论。\n\n## 新小节\n本周新增的结论。', '05:00:00');
+    await save(other, '其他账号的版本', '03:00:00');
+    try {
+      const current = await prepareDraft('current');
+      expect(current.draftNotes[0]).toEqual({
+        id: 'weekly-last-note',
+        title: '上周联调笔记',
+        day: period.start,
+        updated: true,
+      });
+      expect(current.facts.totals.notes).toBe(3);
+      expect(current.facts.materials[0]).toMatchObject({
+        kind: '本周更新的旧笔记（只含新增内容）',
+        section: '新小节',
+        text: '本周新增的结论。 本周后来又补的一句。',
+      });
+      expect(current.text).not.toMatch(/上周的旧结论|其他账号/);
+
+      const last = await prepareDraft('last');
+      expect(last.draftNotes).toEqual([expect.objectContaining({ id: 'weekly-last-note', updated: false })]);
+      expect(last.facts.materials[0]).toMatchObject({ section: '旧小节', text: '上周的旧结论。' });
+      expect(last.text).not.toContain('本周新增的结论');
+    } finally {
+      await state.db.query("DELETE FROM note_versions WHERE note_id='weekly-last-note'");
+      await state.db.query("UPDATE note SET content='', type='html' WHERE id='weekly-last-note'");
+    }
   });
   it('通知快照不含私密条目，管理员上下文实时接口也不返回标题', async () => {
     const adminReport = await request('/api/growth/weeklyReport', null, { 'x-fixture-admin': '1' });
     expect(adminReport.status).toBe(200);
     expect(adminReport.data).not.toHaveProperty('items');
+    expect(adminReport.data).not.toHaveProperty('completedTodos');
+    expect(adminReport.data).not.toHaveProperty('draftNotes');
     const [[row]] = await state.db.query("SELECT meta FROM notification WHERE id='weekly-notification'");
     const meta = typeof row.meta === 'string' ? JSON.parse(row.meta) : row.meta;
     expect(meta.weeklyReport).not.toHaveProperty('items');
+    expect(meta.weeklyReport).not.toHaveProperty('completedTodos');
   });
   it('root 与普通账号均按周报开关发放，默认开启且同周不重复发放', async () => {
     const { generateWeeklyReports, getWeeklyReportPeriod } = await import('./weeklyReport.js');
@@ -353,6 +448,7 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
               typeof notifications[0].meta === 'string' ? JSON.parse(notifications[0].meta) : notifications[0].meta;
             expect(meta.weeklyReport).toMatchObject({ exp: fixture.exp, period: { kind: 'last' } });
             expect(meta.weeklyReport).not.toHaveProperty('items');
+            expect(meta.weeklyReport).not.toHaveProperty('completedTodos');
           }
         }
       }

@@ -89,6 +89,7 @@ const ENUM_DIMENSIONS = Object.freeze({
     'browser_extension.bookmark',
     'file.preview',
     'note.preview',
+    'bookmark.archive',
     'pdf_text_summary',
     'weekly_report',
     'note.detail',

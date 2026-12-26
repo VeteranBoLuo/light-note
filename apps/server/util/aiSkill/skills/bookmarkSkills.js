@@ -1,6 +1,10 @@
+import { createExplainExcerptSkill } from './explainExcerptSkill.js';
+import { createTranslateExcerptSkill } from './translateExcerptSkill.js';
 import { createGroundedResourceSkill, mapGroundedMarkdownToNotePreview } from './resourceSkillFactory.js';
 
 export const bookmarkSkills = Object.freeze([
+  createExplainExcerptSkill('bookmark'),
+  createTranslateExcerptSkill('bookmark'),
   createGroundedResourceSkill({
     id: 'bookmark.summarize_page',
     domain: 'bookmark',

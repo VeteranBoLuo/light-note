@@ -16,7 +16,12 @@ function integer(value, fallback, max) {
   return number;
 }
 
-function branches(userId, types, keyword, { countOnly = false, includeTodoRecovery = false } = {}) {
+function branches(
+  userId,
+  types,
+  keyword,
+  { countOnly = false, includeTodoRecovery = false, oldestFirst = false } = {},
+) {
   const params = [];
   const parts = types.map((type) => {
     const config = TYPES[type];
@@ -53,7 +58,7 @@ function branches(userId, types, keyword, { countOnly = false, includeTodoRecove
          _utf8mb4'${type}' COLLATE utf8mb4_bin AS resourceType,
          t.deleted_at,
          ${includeTodoRecovery ? recoveryColumns + ',' : ''}
-         DATE_FORMAT(COALESCE(t.deleted_at, '1000-01-01 00:00:00'), '%Y-%m-%d %H:%i:%s.%f') AS cursor_time,
+         DATE_FORMAT(COALESCE(t.deleted_at, '${oldestFirst ? '9999-12-31' : '1000-01-01'} 00:00:00'), '%Y-%m-%d %H:%i:%s.%f') AS cursor_time,
          ${type === 'file' ? 't.file_size' : 'NULL'} AS file_size,
          ${type === 'file' ? 't.file_type' : 'NULL'} AS file_type,
          ${type === 'todo' ? "DATE_FORMAT(t.occurrence_date, '%Y-%m-%d')" : 'NULL'} AS occurrence_date,
@@ -103,16 +108,27 @@ export async function readTrashPage(database, userId, options = {}, { includeTot
   const keyword = String(options.keyword || '').trim();
   const types = Object.keys(TYPES).filter((type) => includeTodos || type !== 'todo');
   if ((resourceType && !types.includes(resourceType)) || keyword.length > 500) throw new TrashListInputError();
+  if (options.sort && !['recent', 'expiring'].includes(options.sort)) throw new TrashListInputError();
+  // 同一账号的保留天数相同，最早到期就是最早删除；没有删除时间的旧数据不会被清理，始终排在最后。
+  const oldestFirst = options.sort === 'expiring';
   const selectedTypes = resourceType ? [resourceType] : types;
   const pageSize = integer(options.pageSize, 20, 200);
   const currentPage = integer(options.currentPage, 1, 100000);
   const scope = createHash('sha256')
-    .update(JSON.stringify(includeTodos ? [String(userId), resourceType, keyword, 'todo'] : [String(userId), resourceType, keyword]))
+    .update(
+      JSON.stringify([
+        String(userId),
+        resourceType,
+        keyword,
+        ...(includeTodos ? ['todo'] : []),
+        ...(oldestFirst ? ['expiring'] : []),
+      ]),
+    )
     .digest('hex');
   const cursor = options.cursor == null ? null : decodeCursor(options.cursor, scope);
-  const query = branches(userId, selectedTypes, keyword, { includeTodoRecovery });
+  const query = branches(userId, selectedTypes, keyword, { includeTodoRecovery, oldestFirst });
   const boundary = cursor
-    ? `WHERE cursor_time < ? OR (cursor_time = ? AND
+    ? `WHERE cursor_time ${oldestFirst ? '>' : '<'} ? OR (cursor_time = ? AND
         (resourceType > ? OR (resourceType = ? AND id < ?)))`
     : '';
   if (cursor) query.params.push(cursor.time, cursor.time, cursor.type, cursor.type, cursor.id);
@@ -122,7 +138,7 @@ export async function readTrashPage(database, userId, options = {}, { includeTot
   if (offset) query.params.push((currentPage - 1) * pageSize);
   const listPromise = database.query(
     `SELECT * FROM (${query.sql}) trash ${boundary}
-     ORDER BY cursor_time DESC, resourceType ASC, id DESC LIMIT ?${offset}`,
+     ORDER BY cursor_time ${oldestFirst ? 'ASC' : 'DESC'}, resourceType ASC, id DESC LIMIT ?${offset}`,
     query.params,
   );
   // Counts and capacity are not recomputed while scrolling through the same result set.

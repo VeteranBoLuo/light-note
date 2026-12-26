@@ -8,7 +8,7 @@ const CITATION_NEUTRALIZER = '\u2060';
 export const GROUNDED_OUTPUT_PROTOCOL_INSTRUCTION =
   '必须且只能调用 submit_grounded_answer 一次。按语义段提交 blocks，每段填写 markdown 和支持该段的 sourceIndexes；markdown 内不要手写 [数字] 引用，引用由服务端生成。没有来源支持的事实不得写入。';
 
-export function createGroundedAnswerTool(sourceCount) {
+export function createGroundedAnswerTool(sourceCount, maxBlocks = MAX_BLOCKS) {
   const maximum = Math.max(1, Math.floor(Number(sourceCount) || 1));
   return Object.freeze({
     name: 'submit_grounded_answer',
@@ -20,7 +20,7 @@ export function createGroundedAnswerTool(sourceCount) {
         blocks: {
           type: 'array',
           minItems: 1,
-          maxItems: MAX_BLOCKS,
+          maxItems: Math.min(MAX_BLOCKS, maxBlocks),
           items: {
             type: 'object',
             additionalProperties: false,

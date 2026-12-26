@@ -173,6 +173,7 @@ const queryUserInfoById = async (id) => {
       SELECT 
         u.*,
         ${PROFILE_RESOURCE_COUNTS_SQL},
+        (SELECT COUNT(*) FROM bookmark WHERE user_id = ? AND del_flag = 0 AND is_top = 1) AS bookmarkPinnedTotal,
         COALESCE(o.opinion_count, 0) AS opinionTotal,
         COALESCE(op.pending_opinion_count, 0) AS pendingOpinionTotal,
         COALESCE(ou.unread_reply_count, 0) AS unreadOpinionReplyTotal,
@@ -203,7 +204,7 @@ const queryUserInfoById = async (id) => {
       ) f ON u.id = f.create_by
       WHERE u.id = ?
     `,
-    [id, id, id, id],
+    [id, id, id, id, id],
   );
   return result[0] || null;
 };

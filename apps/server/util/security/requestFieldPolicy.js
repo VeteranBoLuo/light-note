@@ -1,7 +1,7 @@
 import { TOOLBOX_TRANSLATION_MAX_CHARS } from '@lightnote/shared/toolbox-protocol';
 import { AI_DOCUMENT_SUMMARY_MAX_CHARS } from '@lightnote/shared/ai-skill-protocol';
 import { validatePushSubscription } from '../browserPushPolicy.js';
-import { MAX_BOOKMARK_INPUT_LENGTH } from '@lightnote/shared';
+import { BOOKMARK_BATCH_MAX_URLS, MAX_BOOKMARK_INPUT_LENGTH } from '@lightnote/shared';
 import { DRAWING_SCENE_MAX_BYTES } from '@lightnote/shared/drawing-note';
 import { NOTE_IMPORT_LIMITS } from '@lightnote/shared/note-transfer';
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
@@ -27,8 +27,10 @@ const AI_SELECTED_TEXT_SKILLS = new Set([
   'note.transform_text',
   'note.explain_excerpt',
   'file.explain_excerpt',
+  'bookmark.explain_excerpt',
   'note.translate_excerpt',
   'file.translate_excerpt',
+  'bookmark.translate_excerpt',
 ]);
 
 const utf8Length = (value) => Buffer.byteLength(String(value ?? ''), 'utf8');
@@ -300,8 +302,8 @@ const REQUEST_FIELD_POLICIES = new Map([
       ],
     ]),
   ],
-  [
-    'POST /bookmark/resolveUrl',
+  ...['resolveUrl', 'readPageTitle'].map((action) => [
+    `POST /bookmark/${action}`,
     new Map([
       [
         'body.url',
@@ -313,6 +315,16 @@ const REQUEST_FIELD_POLICIES = new Map([
         }),
       ],
     ]),
+  ]),
+  [
+    // 只与本人书签比对，不访问这些地址；笔记里点一下链接就会查询，不能把链接参数当成攻击。
+    'POST /bookmark/lookupSavedUrls',
+    new Map(
+      Array.from({ length: BOOKMARK_BATCH_MAX_URLS }, (_, index) => [
+        `body.urls.${index}`,
+        policy({ semantic: 'saved-bookmark-url-lookup', maxSize: 255, skipSignatureRules: '*' }),
+      ]),
+    ),
   ],
   ...['/ai/skills/execute', '/ai/skills/stream'].map((path) => [
     `POST ${path}`,
@@ -421,7 +433,9 @@ for (const [route, maxSize] of [
     ]),
   );
 
-export const resolveRequestFieldPolicy = (context = {}, field = '') => {
+export const resolveRequestFieldPolicy = (context = {}, rawField = '') => {
+  // 签名检测把数组元素写成 urls[0]，这里的登记和取值统一用 urls.0。
+  const field = String(rawField).replace(/\[(\d+)\]/gu, '.$1');
   const method = String(context.method || 'GET').toUpperCase();
   let normalizedPath = normalizeSecurityRoutePath(context.path);
   const id='[0-9a-f-]{36}';
@@ -430,7 +444,7 @@ export const resolveRequestFieldPolicy = (context = {}, field = '') => {
     ? '/daily-review/items/:id/action'
     : normalizedPath;
   const routeKey = `${method} ${policyPath}`;
-  const batchReason = method === 'POST' && policyPath === '/public-resources/moderation/batch' && /^body\.items(?:\.(?:[0-9]|[1-9][0-9])|\[(?:[0-9]|[1-9][0-9])\])\.reason$/u.test(field);
+  const batchReason = method === 'POST' && policyPath === '/public-resources/moderation/batch' && /^body\.items\.(?:[0-9]|[1-9][0-9])\.reason$/u.test(field);
   const batchItems = method === 'POST' && ['/public-resources/batch/preview', '/public-resources/batch', '/public-resources/moderation/batch'].includes(policyPath) && field === 'body.items';
   const boardTextLimit = field === 'body.command.title' ? 255 : field === 'body.command.content' ? 5000
     : /^body\.command\.details\.evidence\.(?:[0-9]|1[0-9])\.explanation$/u.test(field) ? 1000 : 0;
@@ -445,9 +459,9 @@ export const resolveRequestFieldPolicy = (context = {}, field = '') => {
     : method === 'POST' && policyPath === '/ai/skills/execute' &&
     field === 'body.input.text' && context.body?.skillId === 'toolbox.summarize_text'
     ? policy({ semantic: 'ai-document-summary-text', maxSize: AI_DOCUMENT_SUMMARY_MAX_CHARS, skipSignatureRules: '*' })
-    : REQUEST_FIELD_POLICIES.get(routeKey)?.get(String(field));
+    : REQUEST_FIELD_POLICIES.get(routeKey)?.get(field);
   if (!definition) return null;
-  const value = requestFieldValue(context, batchReason ? String(field).replace(/\[(\d+)\]/gu, '.$1') : field);
+  const value = requestFieldValue(context, field);
   const size = definition.sizeUnit === 'utf8-bytes' ? utf8Length(value) : definition.measure(value);
   const measurable = definition.sizeUnit === 'items' ? Array.isArray(value) : typeof value === 'string';
   const withinBudget = measurable && size <= definition.maxSize;

@@ -147,6 +147,7 @@ declare(ADMIN_POLICIES.READ, 'bookmark', [
   ['POST', '/bookmark/getBookmarkList'],
   ['POST', '/bookmark/getBookmarkDetail'],
   ['POST', '/bookmark/lookupSavedUrls'],
+  ['POST', '/bookmark/readPageTitle'],
   ['POST', '/bookmark/resolveUrl'],
   ['POST', '/bookmark/snapshot'],
   ['POST', '/bookmark/getArchiveStates'],
@@ -424,11 +425,13 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'search', [
 
 declare(ADMIN_POLICIES.READ, 'trash', [
   ['POST', '/trash/list'],
+  ['POST', '/trash/preview'],
   ['POST', '/trash/fileSize'],
 ]);
 declare(ADMIN_POLICIES.CONTENT_WRITE, 'trash', [
   ['POST', '/trash/restore'],
   ['POST', '/trash/restoreAll'],
+  ['POST', '/trash/revokeShares'],
 ]);
 declare(ADMIN_POLICIES.CONTENT_DESTRUCTIVE, 'trash', [
   ['POST', '/trash/permanentDelete'],

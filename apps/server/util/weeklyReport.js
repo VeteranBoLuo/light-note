@@ -1,6 +1,7 @@
 import { createNotification } from './notification.js';
 import { notificationSchedulerEnabled } from './notificationSchedulerPolicy.js';
 import { formatWeeklyReportExperience } from '@lightnote/shared/notification-presentation';
+import { WEEKLY_REPORT_DRAFT_NOTES, WEEKLY_REPORT_DRAFT_TODOS } from '@lightnote/shared/weekly-report';
 /**
  * 成长周报(每周一生成上周报告,推送一条「系统」分类通知,meta 带完整数据供前端点击看大图)。
  *
@@ -17,7 +18,8 @@ import { getGrowth } from './growth.js';
 import { DEFAULT_GROWTH_PREFERENCES, dayKeyAtOffset, getGrowthCalendarContext } from './growthPreferences.js';
 import { stableAgentErrorCode } from './agent/logSafety.js';
 import crypto from 'crypto';
-import { extractBlocks } from './knowledgeText.js';
+import { NOTE_VERSION_OLDEST_FIRST } from './insertNoteVersion.js';
+import { addedNoteSections, pickNoteMaterial, splitNoteSections } from './weeklyReportMaterial.js';
 import { SEED_FILTER } from './onboardingSeedFilter.js';
 
 export const WEEKLY_REPORT_PERIODS = Object.freeze(['current', 'last']);
@@ -151,24 +153,28 @@ export function summarizeWeeklyReportDays(days = []) {
   );
 }
 
-/** 合并三类资源的最近条目；按创建时间倒序，只保留展示需要的低敏字段。 */
+function reportDayToIso(value) {
+  const day = String(value || '');
+  return /^\d{8}$/.test(day) ? `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}` : null;
+}
+
+/** 合并三类资源的最近条目：笔记在前，其余按创建时间倒序，避免批量上传的文件把笔记挤出列表。 */
 export function mergeWeeklyReportItems(groups, limit = WEEKLY_REPORT_ITEM_LIMIT) {
   const rows = [];
   for (const [type, list] of Object.entries(groups || {})) {
     for (const row of list || []) {
       const time = new Date(row.createTime).getTime();
-      const day = String(row.reportDay || '');
       rows.push({
         type,
         id: String(row.id),
         title: String(row.title || '').trim(),
-        day: /^\d{8}$/.test(day) ? `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}` : null,
+        day: reportDayToIso(row.reportDay),
         time: Number.isFinite(time) ? time : 0,
       });
     }
   }
   return rows
-    .sort((left, right) => right.time - left.time)
+    .sort((left, right) => (right.type === 'note') - (left.type === 'note') || right.time - left.time)
     .slice(0, limit)
     .map(({ time: _time, ...item }) => item);
 }
@@ -213,29 +219,150 @@ async function queryWeeklyReportItems(userId, period) {
   return mergeWeeklyReportItems({ bookmark: bookmarks, note: notes, file: files });
 }
 
-async function weeklyEvidence(userId, period) {
+/** 完成数包含后来删除的待办，标题只取仍存在的，因此条数可能少于统计。 */
+async function queryCompletedTodos(userId, period) {
+  const [rows] = await pool.query(
+    `SELECT CAST(td.id AS CHAR) AS id, LEFT(td.title, 140) AS title,
+            DATE_FORMAT(DATE_ADD(td.completed_at, INTERVAL ? MINUTE), '%Y%m%d') AS reportDay
+       FROM todo_items td
+      WHERE td.user_id = ? AND td.completed_at >= ? AND td.completed_at < ? AND td.del_flag = 0
+      ORDER BY td.completed_at DESC, td.id
+      LIMIT ?`,
+    [period.shiftMinutes, userId, period.startSql, period.nextSql, WEEKLY_REPORT_ITEM_LIMIT],
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    title: String(row.title || '').trim(),
+    day: reportDayToIso(row.reportDay),
+  }));
+}
+
+/**
+ * 起草周报时会读的笔记：这一周新建的，以及这一周改过正文的旧笔记，最近动过的在前。
+ * 每次改动前都会留一份历史版本，因此周内有版本即表示改过；移动、置顶和改标签不算。
+ */
+async function queryDraftNotes(userId, period) {
   const bounds = [userId, period.startSql, period.nextSql];
-  const [[notes], [todos]] = await Promise.all([
-    pool.query(`SELECT n.title, n.type, LEFT(n.content, 800) AS excerpt FROM note n
-      WHERE n.create_by = ? AND n.create_time >= ? AND n.create_time < ? AND n.del_flag = 0
-        AND n.type IN ('html','markdown') AND ${SEED_FILTER.note} AND ${OWN_NOTE}
-      ORDER BY n.create_time DESC, n.id LIMIT 6`, bounds),
-    pool.query(`SELECT LEFT(title, 140) AS title FROM todo_items
-      WHERE user_id = ? AND completed_at >= ? AND completed_at < ? AND del_flag = 0
-      ORDER BY completed_at DESC, id LIMIT 10`, bounds),
+  const [versions] = await pool.query(
+    `SELECT note_id AS id, MAX(create_time) AS editTime,
+            DATE_FORMAT(DATE_ADD(MAX(create_time), INTERVAL ? MINUTE), '%Y%m%d') AS reportDay
+       FROM note_versions
+      WHERE create_by = ? AND create_time >= ? AND create_time < ? GROUP BY note_id`,
+    [period.shiftMinutes, ...bounds],
+  );
+  const edits = new Map(versions.map((row) => [String(row.id), row]));
+  const columns = `n.id, n.title, n.create_time AS editTime,
+      DATE_FORMAT(DATE_ADD(n.create_time, INTERVAL ? MINUTE), '%Y%m%d') AS reportDay FROM note n
+    WHERE n.create_by = ? AND n.del_flag = 0 AND n.type IN ('html','markdown')
+      AND ${SEED_FILTER.note} AND ${OWN_NOTE}`;
+  const [[created], [updated]] = await Promise.all([
+    pool.query(
+      `SELECT ${columns} AND n.create_time >= ? AND n.create_time < ? ORDER BY n.create_time DESC LIMIT ?`,
+      [period.shiftMinutes, ...bounds, WEEKLY_REPORT_ITEM_LIMIT],
+    ),
+    edits.size
+      ? pool.query(`SELECT ${columns} AND n.create_time < ? AND n.id IN (?)`, [
+          period.shiftMinutes,
+          userId,
+          period.startSql,
+          [...edits.keys()],
+        ])
+      : [[]],
   ]);
-  return {
-    noteExcerpts: notes.map((row) => ({
-      title: row.title.slice(0, 140),
-      text: extractBlocks(row.excerpt, row.type).map((block) => block.text).join(' ').slice(0, 280),
-    })),
-    completedTodos: todos.map((row) => row.title),
-  };
+  return [...created.map((row) => ({ ...row, updated: false })), ...updated.map((row) => ({ ...row, updated: true }))]
+    .map((row) => ({ ...row, ...edits.get(String(row.id)) }))
+    .sort((left, right) => new Date(right.editTime) - new Date(left.editTime))
+    .slice(0, WEEKLY_REPORT_DRAFT_NOTES)
+    .map(({ id, title, updated, reportDay }) => ({
+      id: String(id),
+      title: String(title || '').trim(),
+      day: reportDayToIso(reportDay),
+      updated,
+    }));
+}
+
+async function queryNoteVersionAt(noteId, userId, startSql, nextSql = null) {
+  const [[row]] = await pool.query(
+    `SELECT content, type FROM note_versions
+      WHERE note_id = ? AND create_by = ? AND create_time >= ?${nextSql ? ' AND create_time < ?' : ''}
+      ORDER BY ${NOTE_VERSION_OLDEST_FIRST} LIMIT 1`,
+    [noteId, userId, startSql, ...(nextSql ? [nextSql] : [])],
+  );
+  return row;
+}
+
+/** 旧笔记只取这一周新增或改写的内容；看上周时，本周又改过的部分也要排除。 */
+async function queryNoteMaterial(userId, period, draftNotes) {
+  const notes = await Promise.all(
+    draftNotes.map(async (note) => {
+      // 版本保存的是改动前的内容：周内最早一份即周初的样子，周后最早一份即周末的样子。
+      const [[[current]], before, after] = await Promise.all([
+        pool.query('SELECT content, type FROM note WHERE id = ? AND create_by = ? AND del_flag = 0', [note.id, userId]),
+        note.updated ? queryNoteVersionAt(note.id, userId, period.startSql, period.nextSql) : null,
+        period.inProgress ? null : queryNoteVersionAt(note.id, userId, period.nextSql),
+      ]);
+      const ending = after || current;
+      if (!ending || (note.updated && !before)) return null;
+      const sections = splitNoteSections(ending.content, ending.type);
+      return { ...note, sections: before ? addedNoteSections(sections, before.content, before.type) : sections };
+    }),
+  );
+  return pickNoteMaterial(
+    notes.filter((note) => note && (!note.updated || note.sections.length)),
+    { start: period.start, end: period.dataEnd },
+  );
+}
+
+/** 书签和文件读不到正文，用说明、标签和文件夹帮助判断它们与什么主题有关。 */
+async function queryResourceContext(userId, items, draftNotes) {
+  const idsOf = (type) => items.filter((item) => item.type === type).map(({ id }) => id);
+  const bookmarkIds = idsOf('bookmark');
+  const fileIds = idsOf('file');
+  const [[bookmarks], [files], [tags]] = await Promise.all([
+    bookmarkIds.length
+      ? pool.query('SELECT id, LEFT(description, 160) AS description FROM bookmark WHERE user_id = ? AND id IN (?)', [
+          userId,
+          bookmarkIds,
+        ])
+      : [[]],
+    fileIds.length
+      ? pool.query(
+          `SELECT CAST(f.id AS CHAR) AS id, d.name AS folder FROM files f
+             JOIN folders d ON d.id = f.folder_id AND d.del_flag = 0
+            WHERE f.create_by = ? AND f.id IN (?)`,
+          [userId, fileIds.map(Number)],
+        )
+      : [[]],
+    bookmarkIds.length || fileIds.length
+      ? pool.query(
+          `SELECT r.resource_type AS type, r.resource_id AS id, t.name FROM resource_tag_relations r
+             JOIN tag t ON t.id = r.tag_id AND t.user_id = r.user_id AND t.del_flag = 0
+            WHERE r.user_id = ? AND r.resource_type IN ('bookmark','file') AND r.resource_id IN (?)
+            ORDER BY t.sort, t.id`,
+          [userId, [...bookmarkIds, ...fileIds]],
+        )
+      : [[]],
+  ]);
+  const descriptions = new Map(bookmarks.map((row) => [String(row.id), String(row.description || '').trim()]));
+  const folders = new Map(files.map((row) => [String(row.id), String(row.folder || '').trim()]));
+  return items
+    // 画板等读不出正文的笔记只保留标题。
+    .filter(({ type, id }) => type !== 'note' || !draftNotes.some((note) => note.id === id))
+    .map((item) => ({
+      ...item,
+      description: (item.type === 'bookmark' && descriptions.get(item.id)) || '',
+      folder: (item.type === 'file' && folders.get(item.id)) || '',
+      tags: tags
+        .filter((row) => row.type === item.type && String(row.id) === item.id)
+        .map(({ name }) => name)
+        .slice(0, 5),
+    }));
 }
 
 /**
  * 汇总单个用户一个自然周的成长数据(供定时任务发通知 + 前端实时周报复用)。
- * includeItems 只用于用户本人实时查看；通知快照与管理员上下文不携带资源标题。
+ * includeItems 只用于用户本人实时查看；通知快照与管理员上下文不携带资源和待办标题。
+ * includeEvidence 须与 includeItems 同用，额外返回起草周报要读的正文片段。
  */
 export async function buildWeeklyReport(userId, userRole = null, options = {}) {
   const now = options.now || new Date();
@@ -329,13 +456,19 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
     period.endKey,
   ];
   const previousParams = Array.from({ length: 6 }, () => [userId, ...previousBounds]).flat();
-  const [dailyResult, previousResult, g, items, evidence] = await Promise.all([
+  const [dailyResult, previousResult, g, items, completedTodos, draftNotes] = await Promise.all([
     pool.query(dailySql, dailyParams),
     pool.query(previousSql, previousParams),
     getGrowth(userId, { userRole }),
-    options.includeItems ? queryWeeklyReportItems(userId, period) : Promise.resolve(null),
-    options.includeEvidence ? weeklyEvidence(userId, period) : null,
+    options.includeItems ? queryWeeklyReportItems(userId, period) : null,
+    options.includeItems ? queryCompletedTodos(userId, period) : null,
+    options.includeItems ? queryDraftNotes(userId, period) : null,
   ]);
+  // 正文只在本人起草时读取；平时打开周报只需要标题清单。
+  const [noteMaterial, resources] =
+    options.includeItems && options.includeEvidence
+      ? await Promise.all([queryNoteMaterial(userId, period, draftNotes), queryResourceContext(userId, items, draftNotes)])
+      : [];
   const [dailyRows] = dailyResult;
   const [[row]] = previousResult;
   const days = fillWeeklyReportDays(period, dailyRows);
@@ -373,8 +506,12 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
       organized: Number(row.prevOrganized || 0),
       exp: Number(row.prevExp || 0),
     },
-    ...(items ? { items } : {}),
-    ...(evidence ? { evidence } : {}),
+    ...(items ? { items, completedTodos, draftNotes } : {}),
+    ...(noteMaterial
+      ? {
+          evidence: { notes: noteMaterial, todos: completedTodos.slice(0, WEEKLY_REPORT_DRAFT_TODOS), resources },
+        }
+      : {}),
   };
 }
 

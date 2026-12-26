@@ -98,6 +98,21 @@ describe('weekly report calendar aggregation', () => {
     });
   });
 
+  it('keeps notes ahead of a burst of newer files, then orders the rest by creation time', () => {
+    const items = mergeWeeklyReportItems(
+      {
+        bookmark: [{ id: 'b1', title: '书签', createTime: '2026-10-14 09:00:00', reportDay: '20261014' }],
+        note: [{ id: 'n1', title: '笔记', createTime: '2026-10-12 08:00:00', reportDay: '20261012' }],
+        file: [
+          { id: 8, title: '较新.png', createTime: '2026-10-16 10:00:00', reportDay: '20261016' },
+          { id: 7, title: '较早.png', createTime: '2026-10-13 10:00:00', reportDay: '20261013' },
+        ],
+      },
+      3,
+    );
+    expect(items.map((item) => item.id)).toEqual(['n1', '8', 'b1']);
+  });
+
   it('merges recent items across resource types by creation time', () => {
     const items = mergeWeeklyReportItems(
       {

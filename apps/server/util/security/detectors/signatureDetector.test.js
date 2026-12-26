@@ -319,6 +319,14 @@ describe('业务载荷语义检测', () => {
     );
   });
 
+  it('笔记里点一下链接只比对已有书签，链接参数不会被当成攻击；读取标题仍保留 SSRF 证据', () => {
+    const urls = ['https://wa.me/?text=a%0d%0aLocation:b', 'https://example.com/?q=<script>1</script>'];
+    expect(detectRequestSignatures('/bookmark/lookupSavedUrls', { urls })).toEqual([]);
+    expect(detectRequestSignatures('/bookmark/readPageTitle', { url: 'http://127.0.0.1/admin' })).toContainEqual(
+      expect.objectContaining({ ruleCode: 'SSRF_PRIVATE_HOST', matchedField: 'body.url' }),
+    );
+  });
+
   it('业务字段策略只作用于精确路由，未知入口的超长同名字段仍会告警', () => {
     expect(detectRequestSignatures('/other', { scene: 'x'.repeat(6000) })).toContainEqual(
       expect.objectContaining({ ruleCode: 'PARAMETER_OVERFLOW', matchedField: 'body.scene' }),
@@ -330,8 +338,10 @@ describe('业务载荷语义检测', () => {
     ['/api/ai/skills/stream/', 'note.transform_text'],
     ['/ai/skills/stream', 'note.explain_excerpt'],
     ['/ai/skills/stream', 'file.explain_excerpt'],
+    ['/ai/skills/stream', 'bookmark.explain_excerpt'],
     ['/ai/skills/stream', 'note.translate_excerpt'],
     ['/ai/skills/stream', 'file.translate_excerpt'],
+    ['/ai/skills/stream', 'bookmark.translate_excerpt'],
   ])('AI 选段原文中的 shell 命令不作为命令注入：%s %s', (path, skillId) => {
     const body = {
       skillId,

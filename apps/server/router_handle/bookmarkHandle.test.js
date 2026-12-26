@@ -22,6 +22,24 @@ await import('../util/common.js');
 const { normalizeBookmarkUrl } = await import('./bookmarkHandle.js');
 const source = readFileSync(new URL('./bookmarkHandle.js', import.meta.url), 'utf8');
 
+it('读取网页标题不对游客开放，没有网址或网址无效时不发起请求', async () => {
+  const { readBookmarkPageTitle } = await import('./bookmarkHandle.js');
+  const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  const call = async (role, body) => {
+    const res = { send: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await readBookmarkPageTitle({ user: { id: 'u', role }, body, headers: {} }, res);
+    return (res.send.mock.calls[0] || res.json.mock.calls[0])[0];
+  };
+  try {
+    expect((await call('visitor', { url: 'https://example.com' })).status).not.toBe(200);
+    expect(await call('user', {})).toMatchObject({ status: 400, msg: '请提供网址' });
+    expect(await call('user', { url: 'http://127.0.0.1/admin' })).toMatchObject({ status: 200, data: { title: '' } });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
 it('标签内搜索分页和总数使用同一用户、标签、关键词与存档筛选', async () => {
   const { getBookmarkList } = await import('./bookmarkHandle.js');
   const { default: pool } = await import('../db/index.js');

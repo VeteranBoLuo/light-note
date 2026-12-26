@@ -20,6 +20,8 @@ const EXPECTED_SKILLS = Object.freeze([
   ['note.batch_compare', 'note', 'read'],
   ['note.create_from_sources', 'note', 'preview'],
   ['note.transform_text', 'note', 'preview'],
+  ['bookmark.explain_excerpt', 'bookmark', 'read'],
+  ['bookmark.translate_excerpt', 'bookmark', 'read'],
   ['bookmark.summarize_page', 'bookmark', 'read'],
   ['bookmark.compare_pages', 'bookmark', 'read'],
   ['bookmark.create_note_preview', 'bookmark', 'preview'],
@@ -50,7 +52,7 @@ const RESOURCE_TYPES = new Set(AI_SKILL_RESOURCE_TYPES);
 const RESULT_KINDS = new Set(AI_SKILL_RESULT_KINDS);
 
 describe('AI Skill registry contract', () => {
-  it.each(['file.explain_excerpt', 'note.explain_excerpt'])('%s 只接受本轮选段，区分解释与上下文不足', async (id) => {
+  it.each(['file.explain_excerpt', 'note.explain_excerpt', 'bookmark.explain_excerpt'])('%s 只接受本轮选段，区分解释与上下文不足', async (id) => {
     const skill = resolveAiSkill(id, 1);
     expect(skill.contextPolicy).toMatchObject({ maxResources: 0, historyTurns: 0 });
     expect(() => skill.validateInput({ text: ' ' })).toThrow();
@@ -65,7 +67,7 @@ describe('AI Skill registry contract', () => {
     );
     expect(() => prepared.validateArguments({ content: '未知状态' })).toThrow();
   });
-  it.each(['file.translate_excerpt', 'note.translate_excerpt'])('%s 只接受本轮选段与支持的语言，译文上限随长短变化', async (id) => {
+  it.each(['file.translate_excerpt', 'note.translate_excerpt', 'bookmark.translate_excerpt'])('%s 只接受本轮选段与支持的语言，译文上限随长短变化', async (id) => {
     const skill = resolveAiSkill(id, 1);
     expect(skill.contextPolicy).toMatchObject({ maxResources: 0, historyTurns: 0 });
     expect(() => skill.validateInput({ text: ' ', targetLanguage: 'en' })).toThrow();
