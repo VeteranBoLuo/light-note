@@ -127,6 +127,17 @@ function requestFaviconApi(
   });
 }
 
+// 旧版 favimg 只返回 error 文本。仅识别已知的明确结果，不能把代理或服务自身的错误记入书签冷却期。
+function legacyFaviconErrorCode(status, message) {
+  if (status === 403 && message === '拒绝访问内网/保留地址') return 'PRIVATE_ADDRESS';
+  if (
+    status === 502 &&
+    ['Upstream returned 404', 'Upstream returned 410', 'Fetched content is not a valid image'].includes(message)
+  ) {
+    return 'ICON_NOT_FOUND';
+  }
+}
+
 /**
  * 调用 favicon-api 获取指定 URL 的 favicon
  *
@@ -161,13 +172,14 @@ export async function fetchFaviconFromApi(domainOrUrl, { baseUrl = FAVICON_API_B
 
   try {
     const body = JSON.parse(response.buffer.toString('utf8'));
-    const supported = isRetryableError(body.code) || isPermanentError(body.code);
+    const code = body.code ?? legacyFaviconErrorCode(response.statusCode, body.error);
+    const supported = isRetryableError(code) || isPermanentError(code);
     if (!supported || response.statusCode < 400) throw new Error('Invalid favicon service response');
     return {
       ok: false,
       statusCode: response.statusCode,
-      errorCode: body.code,
-      retryable: isRetryableError(body.code),
+      errorCode: code,
+      retryable: isRetryableError(code),
       durationMs: response.durationMs,
     };
   } catch {

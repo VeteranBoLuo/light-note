@@ -39,6 +39,14 @@ describe('bookmarkIconClient service boundary', () => {
     [504, { code: 'UPSTREAM_TIMEOUT', retryable: true }, 'UPSTREAM_TIMEOUT'],
     [500, { code: 'INTERNAL_ERROR', retryable: true }, 'INTERNAL_ERROR'],
     [404, { code: 'ICON_NOT_FOUND', retryable: false }, 'ICON_NOT_FOUND'],
+    [403, { error: '拒绝访问内网/保留地址' }, 'PRIVATE_ADDRESS'],
+    [502, { error: 'Upstream returned 404' }, 'ICON_NOT_FOUND'],
+    [502, { error: 'Upstream returned 410' }, 'ICON_NOT_FOUND'],
+    [502, { error: 'Fetched content is not a valid image' }, 'ICON_NOT_FOUND'],
+    [502, { code: 'UPSTREAM_ERROR', error: 'Upstream returned 404' }, 'UPSTREAM_ERROR'],
+    [403, { error: 'Forbidden' }, 'SERVICE_PROTOCOL_ERROR'],
+    [404, { error: 'Not Found' }, 'SERVICE_PROTOCOL_ERROR'],
+    [502, { error: 'Upstream returned 503' }, 'SERVICE_PROTOCOL_ERROR'],
     [502, { code: 'UNKNOWN_ERROR' }, 'SERVICE_PROTOCOL_ERROR'],
     [200, { code: 'DNS_ERROR' }, 'SERVICE_PROTOCOL_ERROR'],
   ])('preserves service semantics for HTTP %s / %j', async (status, body, expectedCode) => {
@@ -51,6 +59,7 @@ describe('bookmarkIconClient service boundary', () => {
         expect(await fetchFaviconFromApi('https://example.com', { baseUrl })).toMatchObject({
           ok: false,
           errorCode: expectedCode,
+          retryable: !['PRIVATE_ADDRESS', 'ICON_NOT_FOUND'].includes(expectedCode),
         });
       },
     );
