@@ -101,11 +101,12 @@
 
       <section class="manual-fields" aria-labelledby="manual-config-title">
         <h3 id="manual-config-title">{{ t('agentIntegration.manual.values') }}</h3>
+        <!-- Chromium 仍允许拖选禁用框里的文字，阻止按下时开始选区，避免复制掩码。 -->
         <template v-if="!workBuddy">
           <div class="manual-field">
             <label for="manual-mcp-name">{{ t('agentIntegration.manual.suggestedName') }}</label>
             <div class="manual-input-row">
-              <BInput id="manual-mcp-name" :value="serverName" readonly />
+              <BInput id="manual-mcp-name" :value="serverName" disabled @pointerdown.prevent />
               <SettingsAgentManualCopyButton
                 :label="t('agentIntegration.manual.copyServerName')"
                 :copied="copiedField === 'name'"
@@ -117,7 +118,15 @@
           <div class="manual-field">
             <label for="manual-mcp-url">URL</label>
             <div class="manual-input-row">
-              <BInput id="manual-mcp-url" :value="mcpUrl" readonly />
+              <BInput
+                id="manual-mcp-url"
+                :type="isMobileLayout ? 'textarea' : 'text'"
+                :rows="2"
+                :value="mcpUrl"
+                placeholder="…"
+                disabled
+                @pointerdown.prevent
+              />
               <SettingsAgentManualCopyButton
                 :label="t('agentIntegration.manual.copyUrl')"
                 :copied="copiedField === 'url'"
@@ -140,7 +149,7 @@
           <div v-if="!workBuddy" class="manual-field">
             <label for="manual-mcp-header">{{ t('agentIntegration.manual.headerName') }}</label>
             <div class="manual-input-row">
-              <BInput id="manual-mcp-header" :value="headerName" readonly />
+              <BInput id="manual-mcp-header" :value="headerName" disabled @pointerdown.prevent />
               <SettingsAgentManualCopyButton
                 :label="t('agentIntegration.manual.copyName')"
                 :copied="copiedField === 'headerName'"
@@ -157,10 +166,11 @@
               <BInput
                 id="manual-mcp-secret"
                 :key="client"
-                :type="workBuddy ? 'textarea' : 'text'"
-                :rows="isMobileLayout ? 7 : 11"
+                :type="workBuddy || showValue ? 'textarea' : 'text'"
+                :rows="workBuddy ? (isMobileLayout ? 7 : 11) : 4"
                 :value="visibleValue"
-                readonly
+                disabled
+                @pointerdown.prevent
               />
               <SettingsAgentManualCopyButton
                 :label="t('agentIntegration.manual.' + copyAction)"
@@ -535,6 +545,10 @@
     color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
     font-weight: 500;
+  }
+
+  .manual-field :deep(textarea:disabled) {
+    resize: none;
   }
 
   .manual-header-fields {
