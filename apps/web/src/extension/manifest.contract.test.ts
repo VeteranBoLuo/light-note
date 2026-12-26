@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { renderStorePanel } from '../../scripts/extension-store-panel.mjs';
 
 const readSource = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const manifest = JSON.parse(readSource('extension/manifest.json'));
@@ -61,11 +62,26 @@ describe('浏览器插件 Manifest 与隐私边界', () => {
     expect(storePromoSource).toContain('Capture now · Organize later');
     expect(storeMarqueeSource).toContain('轻笺 · 随手收');
     expect(storeMarqueeSource).toContain('LIGHT NOTE · QUICK CAPTURE');
-    expect(storeScreenshotBrandSource).toContain('轻笺 · 随手收');
-    expect(storeScreenshotBrandEnglishSource).toContain('Light Note ·');
-    expect(storeScreenshotBrandEnglishSource).toContain('Quick Capture');
+    const zhHome = renderStorePanel(storeScreenshotBrandSource, 'zh', 'home');
+    const enHome = renderStorePanel(storeScreenshotBrandEnglishSource, 'en', 'home');
+    expect(zhHome).toContain(`>${zhManifestMessages.extensionName.message}</text>`);
+    // 英文截图把品牌和功能名拆成两行。
+    for (const line of enManifestMessages.extensionName.message.split(' · ')) {
+      expect(enHome).toContain(`>${line}</text>`);
+    }
     expect(viteConfigSource).toContain("'_locales/zh_CN/messages.json'");
     expect(viteConfigSource).toContain("'_locales/en/messages.json'");
+  });
+
+  it.each(['home', 'batch', 'todo', 'note', 'file'])('商店截图 %s 的中英文文案均已填入', (view) => {
+    for (const [template, locale] of [
+      [storeScreenshotBrandSource, 'zh'],
+      [storeScreenshotBrandEnglishSource, 'en'],
+    ]) {
+      const panel = renderStorePanel(template, locale, view);
+      expect(panel).not.toContain('{{');
+      expect(panel).not.toContain('undefined');
+    }
   });
 
   it('使用 MV3 原生 Side Panel，并把网页正文访问声明为按站点可选权限', () => {
