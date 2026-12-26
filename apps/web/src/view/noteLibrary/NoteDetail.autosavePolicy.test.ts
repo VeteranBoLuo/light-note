@@ -29,6 +29,20 @@ describe('NoteDetail autosave policy', () => {
     expect(source).toContain('const saved = await flushPendingSave()');
   });
 
+  it('没写标题时在保存前自动取标题，只看不改和光标在标题框时不动', () => {
+    const start = source.indexOf('function fillUntitledTitle');
+    const fill = source.slice(start, source.indexOf('function syncDesktopTitleToNote', start));
+    expect(fill).toContain('if (!requestedSaveVersion || readonly.value || isDrawingNote.value) return false');
+    expect(fill).toContain('titleInputRef.value?.inputEl === document.activeElement');
+    // 用户写过标题后，既不等于默认标题，也不等于上次自动取的标题，就不再改。
+    expect(fill).toContain('if (note.title !== autoTitle && !isUntitledNoteTitle(note.title)) return false');
+    // 必须先取标题再生成本次保存的快照，否则标题会晚一次保存。
+    expect(source).toMatch(/async function saveNote\(isMsg\?: boolean\) \{\n\s+fillUntitledTitle\(\);/);
+    // 切换笔记后不能沿用上一篇的自动标题。
+    const reset = source.slice(source.indexOf('function resetPerNoteRuntime'), source.indexOf('contentAutosaveReady.value = false', source.indexOf('function resetPerNoteRuntime')));
+    expect(reset).toContain("autoTitle = ''");
+  });
+
   it('Command/Ctrl+S 只立即普通保存，不创建手动历史版本', () => {
     const shortcutStart = source.indexOf('const handleKeyDown = (event) =>');
     const shortcutEnd = source.indexOf('function captureTitleBeforeLeave', shortcutStart);

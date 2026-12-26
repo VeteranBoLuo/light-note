@@ -109,31 +109,34 @@ export function detectInboxCaptureType(input: string, files: File[] | ArrayLike<
   return hasCaptureBookmarkCandidate(input) ? 'bookmark' : 'note';
 }
 
+/** 去掉一行 Markdown 的格式符号，只留可以当标题的文字；代码围栏、分隔线、表格线和纯网址返回空。 */
+export function cleanMarkdownTitleLine(line: string): string {
+  const value = line.trim();
+  if (
+    !value ||
+    /^(?:(?:`{3,}|~{3,})[^`]*|[-*_]{3,})$/.test(value) ||
+    /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(value) ||
+    /^https?:\/\/\S+$/i.test(value)
+  ) {
+    return '';
+  }
+  return value
+    .replace(/^(?:>\s*)+/, '')
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^(?:[-+*]|\d+[.)])\s+/, '')
+    .replace(/^\[[ xX]\]\s+/, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function buildMarkdownNotePayload(input: string, untitled: string) {
   const content = String(input || '');
   const lines = content.split(/\r?\n/);
-  const cleanTitleLine = (line: string) => {
-    const value = line.trim();
-    if (
-      !value ||
-      /^(?:`{3,}|~{3,}|[-*_]{3,})\s*$/.test(value) ||
-      /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(value) ||
-      /^https?:\/\/\S+$/i.test(value)
-    ) {
-      return '';
-    }
-    return value
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/^\s*(?:>\s*)?(?:[-+*]|\d+[.)])\s+/, '')
-      .replace(/^\[[ xX]\]\s+/, '')
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/[*_`~]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 60);
-  };
+  const cleanTitleLine = (line: string) => cleanMarkdownTitleLine(line).slice(0, 60);
   const headingLine = lines.find((line) => /^\s*#{1,6}\s+\S/.test(line));
   const title = cleanTitleLine(headingLine || '') || lines.map(cleanTitleLine).find(Boolean) || untitled;
   return { title, content, type: 'markdown' as const };

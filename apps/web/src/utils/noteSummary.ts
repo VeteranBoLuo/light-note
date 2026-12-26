@@ -146,7 +146,8 @@ function htmlToSummaryLinesAroundImage(html: string, previewImageUrl = ''): Summ
     };
   }
 
-  const root = document.createElement('div');
+  // 在独立的空文档里解析：只取文字，不加载正文图片，也不会执行其中的内容。
+  const root = document.implementation.createHTMLDocument('').body;
   root.innerHTML = html;
 
   const beforeImage: string[] = [];

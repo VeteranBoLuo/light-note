@@ -6,6 +6,7 @@ import { resolveSearchReturnPath } from './searchReturnNavigation';
 
 interface SearchNavigationOptions {
   noteReturnPath?: string;
+  fromMobileSearch?: boolean;
   publicReturnPath?: string;
 }
 
@@ -53,10 +54,15 @@ export function navigateToSearchResult(
     return;
   }
   const source = resolveSearchReturnPath(options.noteReturnPath);
-  if (item.type === 'note' && item.route && source) {
+  if (item.type === 'note' && item.route && (source || options.fromMobileSearch)) {
     const target = router.resolve(item.route);
     if (/^\/noteLibrary\/[^/]+$/u.test(target.path)) {
-      void router.push({ path: target.path, query: { ...target.query, from: source }, hash: target.hash });
+      void router.push({
+        path: target.path,
+        query: source ? { ...target.query, from: source } : target.query,
+        hash: target.hash,
+        ...(options.fromMobileSearch ? { state: { fromMobileSearch: true } } : {}),
+      });
       return;
     }
   }

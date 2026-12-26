@@ -19,7 +19,7 @@
         @publish="openPublications"
       />
       <p v-if="publicFailed" class="gs-layer__public-error" role="status">{{ t('publicResources.publicFailed') }}</p>
-      <div v-auto-scrollbar class="gs-layer__body" :aria-busy="loading">
+      <div ref="body" v-auto-scrollbar class="gs-layer__body" :aria-busy="loading">
         <template v-if="!trimmedKeyword">
           <section v-if="featuredEntries.length" class="gs-layer__section">
             <div class="gs-layer__section-head">
@@ -136,7 +136,7 @@
   import QuickSearchHeader from '@/components/search/QuickSearchHeader.vue';
   import { clearGlobalSearchCache } from '@/api/searchCache';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
-  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -148,7 +148,7 @@
   import { GLOBAL_SEARCH_TYPES, type GlobalSearchType } from '@/utils/globalSearchTypes';
   import { locateSearchResult, navigateToSearchResult, searchNavigationKey } from '@/utils/globalSearchNavigation';
   import { useGlobalSearchSuggestions } from '@/composables/useGlobalSearchSuggestions';
-  import { useMobileGlobalSearch } from '@/composables/useMobileGlobalSearch';
+  import { rememberMobileSearch, takeMobileSearch, useMobileGlobalSearch } from '@/composables/useMobileGlobalSearch';
   import { getMobileTopBarBinding } from '@/composables/useMobileTopBar';
   import { recordOperation } from '@/api/commonApi';
   import GlobalSearchFeatureItem from '@/components/globalSearch/GlobalSearchFeatureItem.vue';
@@ -162,7 +162,7 @@
   const publicScope = usePublicResourceScope();
   const route = useRoute();
   const router = useRouter();
-  const { open, keyword, recentKeywords, closeSearch, dismiss, rememberKeyword, clearRecentKeywords } =
+  const { open, keyword, recentKeywords, openSearch, closeSearch, dismiss, rememberKeyword, clearRecentKeywords } =
     useMobileGlobalSearch();
   // 搜索层是全局单例，来源页按打开时所在路由的顶栏绑定决定
   const { items, loading, fetching, lastKeyword, failed, publicFailed, schedule, run, reset } = useGlobalSearchSuggestions(
@@ -172,6 +172,19 @@
   );
 
   const inputRef = ref<InstanceType<typeof QuickSearchHeader> | null>(null);
+  const body = ref<HTMLElement>();
+  let restoreTop: number | undefined;
+  onMounted(() => {
+    const saved = takeMobileSearch(route.fullPath, router.options.history.state.forward);
+    if (!saved) return;
+    restoreTop = saved.top;
+    openSearch(saved.keyword);
+  });
+  watch(loading, (busy) => {
+    if (busy || restoreTop === undefined) return;
+    if (body.value) body.value.scrollTop = restoreTop;
+    restoreTop = undefined;
+  }, { flush: 'post' });
   const layerHeight = ref('');
   const layerTop = ref('0px');
 
@@ -236,9 +249,16 @@
     recordOperation({ module: '全局搜索', operation: `打开移动端搜索结果【${item.type}】` });
     // 先让 sentinel 出栈，再跳目标路由，否则返回键会把新页面一起弹掉
     const from = route.fullPath;
-    closeSearch(() =>
-      navigateToSearchResult(router, snapshot, snapshot.origin === 'public' ? { publicReturnPath: from } : {}),
-    );
+    const value = trimmedKeyword.value;
+    const top = body.value?.scrollTop ?? 0;
+    const identity = publicScope.identity;
+    closeSearch(() => {
+      if (identity !== publicScope.identity || route.fullPath !== from) return;
+      if (snapshot.type === 'note' && snapshot.origin !== 'public' && snapshot.route) {
+        rememberMobileSearch(from, router.resolve(snapshot.route).fullPath, value, top);
+      }
+      navigateToSearchResult(router, snapshot, { publicReturnPath: from, fromMobileSearch: true });
+    });
   }
 
   function locateItem(item: SearchResultItem) {
@@ -307,9 +327,10 @@
       syncViewport();
       window.visualViewport?.addEventListener('resize', syncViewport);
       window.visualViewport?.addEventListener('scroll', syncViewport);
-      void nextTick(() => inputRef.value?.focus());
+      if (restoreTop === undefined) void nextTick(() => inputRef.value?.focus());
       return;
     }
+    restoreTop = undefined;
     window.visualViewport?.removeEventListener('resize', syncViewport);
     window.visualViewport?.removeEventListener('scroll', syncViewport);
     reset();

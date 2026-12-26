@@ -482,6 +482,7 @@
   import { buildNoteBreadcrumbDisplay } from '@/utils/noteBreadcrumb';
   import { resolveDeletedNoteFallbackId, resolveNoteDetailReturnPath, updateNotePreviewReturnPath } from '@/utils/noteDetailNavigation';
   import { hasMeaningfulNoteContent } from '@/utils/noteTree';
+  import { deriveNoteTitle, isUntitledNoteTitle } from '@/utils/noteAutoTitle';
   import {
     NOTE_REFERENCE_MAIN_MIN_WIDTH,
     NOTE_REFERENCE_PANEL_DEFAULT_RATIO,
@@ -598,7 +599,8 @@
   const sourceReturnPath = () => resolveNoteDetailReturnPath(router.currentRoute.value.query.from);
   const noteBackLabel = computed(() => {
     const source = sourceReturnPath();
-    if (source.split(/[?#]/)[0] === '/search') return t('noteDetail.backToSearch');
+    if (router.options.history.state.fromMobileSearch === true || source.split(/[?#]/)[0] === '/search')
+      return t('noteDetail.backToSearch');
     if (source.split(/[?#]/)[0] === '/toolbox/translation') return t('translation.backToTranslation');
     if (source.startsWith('/toolbox/')) return t('noteDetail.backToToolboxResult');
     if (source.startsWith('/workbenches')) return t('noteDetail.backToWorkbench');
@@ -615,7 +617,9 @@
     const state = router.options.history.state;
     if (
       state.back &&
-      (state.fromQuickCreate === true || readQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user)))
+      (state.fromMobileSearch === true ||
+        state.fromQuickCreate === true ||
+        readQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user)))
     ) {
       router.back();
       return;
@@ -1380,8 +1384,23 @@
     if (!note.title?.trim()) {
       note.title = note.lastTitle;
       void syncHeaderTitle();
-      return;
     }
+    // 光标在标题框时不自动改标题，离开后补上。
+    if (fillUntitledTitle()) void saveImmediately();
+  }
+
+  // 本次编辑中自动取的标题。它会跟着第一行变化；用户写过标题后就不再改动。
+  let autoTitle = '';
+  /** 没写标题时用正文第一行当标题。只看不改的旧笔记不处理，返回标题是否有变化。 */
+  function fillUntitledTitle(leaving = false) {
+    if (!requestedSaveVersion || readonly.value || isDrawingNote.value) return false;
+    if (!leaving && titleInputRef.value?.inputEl === document.activeElement) return false;
+    if (note.title !== autoTitle && !isUntitledNoteTitle(note.title)) return false;
+    const title = deriveNoteTitle(note.content, note.type);
+    if (!title || title === note.title) return false;
+    note.title = title;
+    autoTitle = title;
+    return true;
   }
 
   function syncDesktopTitleToNote() {
@@ -2103,6 +2122,7 @@
   // 供编辑器在“新建笔记还没 id 就粘贴图片”时调用：先确保笔记已创建，返回其 id，让图片带真实 noteId 上传
   async function ensureNoteId(): Promise<string> {
     if (note.id) return note.id;
+    fillUntitledTitle();
     return await createNote();
   }
   // 兜底：编辑器若从后端拿回 noteId（历史自动建笔记逻辑），本地还没 id 时采纳它，避免各建各的
@@ -2134,6 +2154,7 @@
   }
 
   async function saveNote(isMsg?: boolean) {
+    fillUntitledTitle();
     if (!note.title || !note.title.trim()) {
       message.warning(t('noteDetail.titleRequired'));
       return false;
@@ -2559,6 +2580,7 @@
       note.title = note.lastTitle;
       void syncHeaderTitle();
     }
+    fillUntitledTitle(true);
   }
 
   function captureDetailTreeScroll() {
@@ -2666,6 +2688,7 @@
     requestedSaveVersion = 0;
     persistedSaveVersion = 0;
     latestRequestedTitle = note.title;
+    autoTitle = '';
     saveQueue = Promise.resolve(true);
     saveStatus.value = 'saved';
     isStartEdit.value = false;

@@ -83,6 +83,8 @@ describe('inboxCapture', () => {
       '真正标题',
     );
     expect(buildMarkdownNotePayload('```\nconst demo = true\n```', '未命名笔记').title).toBe('const demo = true');
+    expect(buildMarkdownNotePayload('```js\nconst demo = true\n```', '未命名笔记').title).toBe('const demo = true');
+    expect(buildMarkdownNotePayload('> 引用的一句话', '未命名笔记').title).toBe('引用的一句话');
   });
 
   it('文件元数据只包含确认上传所需字段', () => {

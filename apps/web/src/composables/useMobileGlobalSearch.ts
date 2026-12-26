@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue';
+import { searchIdentityVersion } from '@/api/searchCache';
 import { useUserStore } from '@/store';
 import {
   registerMobileOverlayHistory,
@@ -22,6 +23,19 @@ const recentKeywords = ref<string[]>([]);
 
 let historyHandle: MobileOverlayHistoryHandle | null = null;
 let pendingAfterClose: (() => void) | null = null;
+// 笔记详情不挂载移动外壳。只在内存中保留一次返回所需的位置，不缓存结果或把关键词写进地址。
+let noteReturn: { from: string; note: string; keyword: string; top: number; identity: number } | null = null;
+
+export function rememberMobileSearch(from: string, note: string, value: string, top: number) {
+  noteReturn = { from, note, keyword: value, top, identity: searchIdentityVersion() };
+}
+
+export function takeMobileSearch(from: string, forward: unknown) {
+  const saved = noteReturn;
+  noteReturn = null;
+  if (saved && saved.from === from && saved.note === forward && saved.identity === searchIdentityVersion()) return saved;
+}
+
 let boundUserKey = '';
 
 function recentStorageKey(userId: string) {

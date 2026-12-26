@@ -112,3 +112,10 @@ describe('搜索结果打开与定位', () => {
     expect(push).toHaveBeenCalledExactlyOnceWith(result.route);
   });
 });
+
+it('移动快捷搜索进入个人笔记时仅附加历史标记，不改变原始地址', () => {
+  navigateToSearchResult(router, { ...file, type: 'note', route: '/noteLibrary/n1?a=1#part' }, { fromMobileSearch: true });
+  expect(push).toHaveBeenCalledExactlyOnceWith({
+    path: '/noteLibrary/n1', query: { a: '1' }, hash: '#part', state: { fromMobileSearch: true },
+  });
+});
