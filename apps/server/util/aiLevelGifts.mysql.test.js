@@ -18,6 +18,8 @@ vi.mock('./publicResources/growthMetrics.js', () => ({
   publicResourceGrowthMetrics: vi.fn(),
   persistPublicResourceAchievements: vi.fn(),
 }));
+// 夹具账号按当前时间注册，固定用首版赠礼表；新版切换由单独用例指定时间。
+vi.stubEnv('AI_LEVEL_GIFTS_V2_EFFECTIVE_AT', '');
 const { grantExp } = await import('./growth.js');
 const { ensureAiLevelGiftSchema } = await import('./aiLevelGiftSchema.js');
 const { installAiAccountingSchema } = await import('../test-utils/aiAccountingSchema.js');

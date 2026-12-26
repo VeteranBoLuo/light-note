@@ -179,7 +179,7 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
       vi.stubEnv('POINTS_EARNING_C8_EFFECTIVE_DAY', calendar.dayKey);
       vi.stubEnv('POINTS_EARNING_C8_EFFECTIVE_WEEK', calendar.weekKey);
     }
-    if (c9) vi.stubEnv('POINTS_EARNING_C9_EFFECTIVE_DAY', calendar.dayKey);
+    vi.stubEnv('POINTS_EARNING_C9_EFFECTIVE_DAY', c9 ? calendar.dayKey : '');
     await prepare();
     const result = await checkin(owner, { userRole: 'user' });
     expect(result).toMatchObject({

@@ -128,9 +128,9 @@ C14 与 C15 共用此池，单次积分期望为 3.4835。补签卡入背包，�
 
 ## Schema、迁移与激活顺序
 
-C14 复用 C12 的结构与激活门禁。部署前后端后，在获授权的切换中开启 `POINTS_ECONOMY_C14_ENABLED`，并按[帮助知识维护](./release-acceptance.md#帮助知识维护)同步奖池说明。关闭 C14 回退到已开启的旧目录，保留原收据和已发权益。
+C13–C15 复用 C12 的结构与激活门禁，未单独配置时随 C12 生效：已开启 C12 的环境部署新代码即使用 C15，无需新增配置。部署后按[帮助知识维护](./release-acceptance.md#帮助知识维护)同步商品与奖池说明。
 
-C15 复用同一门禁，通过 `POINTS_ECONOMY_C15_ENABLED` 切换付费池。回退至 C14 时保留付费保底进度和已完成收据。
+回退时把对应开关设为 `false`：只关 C15 使用 C14，再关 C14 使用 C13，三项都关使用 C12。付费保底进度、已完成收据和已发权益均保留。
 
 C12 先执行[兑换次数迁移](../apps/server/migrations/20261125_points_economy_c12_shop_purchase_count.sql)并通过 `check:schema`。已有领取记录的默认次数为 1，保留首笔来源和操作引用。部署前后端后，获授权时开启 `POINTS_ECONOMY_C12_ENABLED`，同步[公开帮助](./release-acceptance.md#帮助知识维护)。回退到 C11 时保留次数、收据和已增加的容量，再次启用时接续使用原次数。
 
@@ -156,9 +156,9 @@ C5–C12 激活都要求既有 C4 和 C5 迁移标记，C12 还要求兑换次�
 - `POINTS_ECONOMY_C10_ENABLED`
 - `POINTS_ECONOMY_C11_ENABLED`
 - `POINTS_ECONOMY_C12_ENABLED`
-- `POINTS_ECONOMY_C13_ENABLED`（沿用 C12 兑换次数与保底，仅改变新报价和奖品数量）
-- `POINTS_ECONOMY_C14_ENABLED`（切换每日惊喜奖池）
-- `POINTS_ECONOMY_C15_ENABLED`（切换付费奖池的稀有奖励权重）
+- `POINTS_ECONOMY_C13_ENABLED`（默认随 C12；沿用 C12 兑换次数与保底，仅改变新报价和奖品数量）
+- `POINTS_ECONOMY_C14_ENABLED`（默认随 C12；切换每日惊喜奖池）
+- `POINTS_ECONOMY_C15_ENABLED`（默认随 C12；切换付费奖池的稀有奖励权重）
 - `POINTS_ECONOMY_REQUIRE_WRITE_VERSION`
 - `POINTS_SHOP_PURCHASE_ENABLED`
 - `POINTS_LOTTERY_FREE_ENABLED`

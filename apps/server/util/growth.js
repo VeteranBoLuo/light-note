@@ -89,11 +89,11 @@ const LEVEL_GIFT_TABLES = Object.freeze({
 });
 const levelGiftVersion = (version, effectiveFrom) =>
   Object.freeze({ version, effectiveFrom, tokens: LEVEL_GIFT_TABLES[version] });
+// 第二版随 2.0 默认启用，未配置时对此刻起注册的账号生效；配置为空则沿用首版。
+const giftsV2EffectiveAt = process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT ?? '2027-01-01T00:00:00+08:00';
 export const AI_LEVEL_GIFT_VERSIONS = Object.freeze([
   levelGiftVersion('ai-level-gifts-v1', null),
-  ...(process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT
-    ? [levelGiftVersion('ai-level-gifts-v2', process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT)]
-    : []),
+  ...(giftsV2EffectiveAt ? [levelGiftVersion('ai-level-gifts-v2', giftsV2EffectiveAt)] : []),
 ]);
 
 /** 已发收据按它自己的版本核对，调整或清空生效时间不影响已领取的赠礼。 */

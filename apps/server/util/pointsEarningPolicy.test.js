@@ -141,6 +141,18 @@ describe('pointsEarningPolicy', () => {
     expect(earningWritesEnabled(POINTS_EARNING_C9_POLICY_VERSION, { ...runtime, c8Enabled: false })).toBe(false);
   });
 
+  it('C9 未配置时从 2027-01-01 起生效，填空值停留在 C8，未启用 C8 的环境不受影响', () => {
+    const c8 = { POINTS_EARNING_C8_EFFECTIVE_DAY: '20261024' };
+    const c9Day = (env) => getPointsEarningRuntime(env).c9EffectiveDay;
+    expect(c9Day(c8)).toBe('20270101');
+    expect(earningPolicyVersionForDay('20261231', getPointsEarningRuntime(c8))).toBe(POINTS_EARNING_C8_POLICY_VERSION);
+    expect(earningPolicyVersionForDay('20270101', getPointsEarningRuntime(c8))).toBe(POINTS_EARNING_C9_POLICY_VERSION);
+    expect(c9Day({ ...c8, POINTS_EARNING_C9_EFFECTIVE_DAY: '20261228' })).toBe('20261228');
+    expect(c9Day({ ...c8, POINTS_EARNING_C9_EFFECTIVE_DAY: '' })).toBeNull();
+    expect(c9Day({ POINTS_EARNING_C8_EFFECTIVE_DAY: '20270301' })).toBe('20270301');
+    expect(c9Day({})).toBeNull();
+  });
+
   it('C9 不改已锁定的当天规则，生效日早于 C8 时拒绝启动', async () => {
     const runtime = { ...c8Runtime(), c9EffectiveDay: '20261225' };
     const db = { query: vi.fn().mockResolvedValue([[{ policyVersion: POINTS_EARNING_C8_POLICY_VERSION }]]) };

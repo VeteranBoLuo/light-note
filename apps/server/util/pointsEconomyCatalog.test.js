@@ -164,8 +164,20 @@ describe('积分经济 C9 单一目录', () => {
     }));
     expect(current.paidPolicy).toEqual(previous.paidPolicy);
     expect(current.freePolicy).toEqual(previous.freePolicy);
-    expect(getActiveEconomyVersion({ POINTS_ECONOMY_C12_ENABLED: 'true', POINTS_ECONOMY_C11_ENABLED: 'true' })).toBe(current.version);
     expect(getActiveEconomyVersion({ POINTS_ECONOMY_C12_ENABLED: 'false', POINTS_ECONOMY_C11_ENABLED: 'true' })).toBe(previous.version);
+  });
+
+  it('已开启 C12 的环境部署后默认使用 C15，逐级关闭可退回 C12', () => {
+    const env = { POINTS_ECONOMY_C12_ENABLED: 'true', POINTS_ECONOMY_C11_ENABLED: 'true' };
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c15');
+    expect(getEconomyRuntime(env).catalog.utilityItems.filter((item) => item.effect === 'ai_pack').map((item) => [item.id, item.cost, item.bonusTokens]))
+      .toEqual([['ai_pack_starter', 60, 50_000], ['ai_pack_small', 240, 150_000], ['ai_pack', 420, 300_000]]);
+    env.POINTS_ECONOMY_C15_ENABLED = 'false';
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c14');
+    env.POINTS_ECONOMY_C14_ENABLED = 'false';
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c13');
+    env.POINTS_ECONOMY_C13_ENABLED = 'false';
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c12');
   });
 
   it('C4/C5 免费次数都按 0/1/2/3 封顶，且写协议不能被环境变量降级', () => {

@@ -4,6 +4,8 @@ export const POINTS_EARNING_C6_POLICY_VERSION = 'points-earning-c6';
 export const POINTS_EARNING_C7_POLICY_VERSION = 'points-earning-c7';
 export const POINTS_EARNING_C8_POLICY_VERSION = 'points-earning-c8';
 export const POINTS_EARNING_C9_POLICY_VERSION = 'points-earning-c9';
+// C9 随 2.0 默认启用。未配置时用此起算日；配置为空则停留在 C8。
+const C9_DEFAULT_EFFECTIVE_DAY = '20270101';
 const usesC8Rewards = version => [POINTS_EARNING_C8_POLICY_VERSION, POINTS_EARNING_C9_POLICY_VERSION].includes(version);
 export const POINTS_EARNING_C8_SNAPSHOT_MARKER = 'points-earning-c8-achievement-snapshots-v1';
 // 兼容既有治理、活动和周策略调用；C6 只升级每日任务条件，其他 C5 数值保持不变。
@@ -146,14 +148,18 @@ function earningPolicyShortVersion(version) {
 }
 
 export function getPointsEarningRuntime(env = process.env) {
+  const c8EffectiveDay = normalizeDay(env.POINTS_EARNING_C8_EFFECTIVE_DAY);
+  // C9 依赖 C8：没有 C8 的环境不套用默认值，C8 起算更晚时与它同日开始。
+  const defaultC9EffectiveDay =
+    c8EffectiveDay && (c8EffectiveDay > C9_DEFAULT_EFFECTIVE_DAY ? c8EffectiveDay : C9_DEFAULT_EFFECTIVE_DAY);
   return Object.freeze({
     enabled: strictBoolean(env.POINTS_EARNING_C5_ENABLED, false),
     c6Enabled: strictBoolean(env.POINTS_EARNING_C6_ENABLED, false),
     c7Enabled: strictBoolean(env.POINTS_EARNING_C7_ENABLED, false),
     c7EffectiveWeek: normalizeWeek(env.POINTS_EARNING_C7_EFFECTIVE_WEEK),
-    c9EffectiveDay: normalizeDay(env.POINTS_EARNING_C9_EFFECTIVE_DAY),
+    c9EffectiveDay: normalizeDay(env.POINTS_EARNING_C9_EFFECTIVE_DAY ?? defaultC9EffectiveDay),
     c8Enabled: strictBoolean(env.POINTS_EARNING_C8_ENABLED, false),
-    c8EffectiveDay: normalizeDay(env.POINTS_EARNING_C8_EFFECTIVE_DAY),
+    c8EffectiveDay,
     c8EffectiveWeek: normalizeWeek(env.POINTS_EARNING_C8_EFFECTIVE_WEEK),
     pointsCenterEnabled: strictBoolean(env.POINTS_POINTS_CENTER_ENABLED, false),
     adminGovernanceEnabled: strictBoolean(env.POINTS_ADMIN_GOVERNANCE_V2_ENABLED, false),

@@ -415,10 +415,12 @@ export function parseRuntimeFlag(value, defaultValue) {
 }
 
 export function getActiveEconomyVersion(env = process.env) {
-  if (parseRuntimeFlag(env.POINTS_ECONOMY_C15_ENABLED, false)) return C15_POINTS_ECONOMY_VERSION;
-  if (parseRuntimeFlag(env.POINTS_ECONOMY_C14_ENABLED, false)) return C14_POINTS_ECONOMY_VERSION;
-  if (parseRuntimeFlag(env.POINTS_ECONOMY_C13_ENABLED, false)) return C13_POINTS_ECONOMY_VERSION;
-  if (parseRuntimeFlag(env.POINTS_ECONOMY_C12_ENABLED, false)) return C12_POINTS_ECONOMY_VERSION;
+  // C13–C15 与 C12 结构相同，未单独配置时随 C12 生效，部署新代码即启用；逐级设为 false 可退回。
+  const c12Enabled = parseRuntimeFlag(env.POINTS_ECONOMY_C12_ENABLED, false);
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C15_ENABLED, c12Enabled)) return C15_POINTS_ECONOMY_VERSION;
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C14_ENABLED, c12Enabled)) return C14_POINTS_ECONOMY_VERSION;
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C13_ENABLED, c12Enabled)) return C13_POINTS_ECONOMY_VERSION;
+  if (c12Enabled) return C12_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C11_ENABLED, false)) return C11_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C10_ENABLED, false)) return C10_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C9_ENABLED, false)) return C9_POINTS_ECONOMY_VERSION;

@@ -42,7 +42,11 @@ describe.skipIf(!socketPath)('C12 积分兑换事务', () => {
     await fixture.db.query(migration);
     await fixture.db.query(migration);
   });
-  beforeEach(() => vi.stubEnv('POINTS_ECONOMY_C12_ENABLED', 'true'));
+  beforeEach(() => {
+    vi.stubEnv('POINTS_ECONOMY_C12_ENABLED', 'true');
+    // 本文件核对 C12 目录与它的回退，后续目录单独关闭。
+    for (const version of ['C13', 'C14', 'C15']) vi.stubEnv(`POINTS_ECONOMY_${version}_ENABLED`, 'false');
+  });
   afterEach(() => vi.unstubAllEnvs());
   afterAll(async () => {
     await fixture.db?.end();
