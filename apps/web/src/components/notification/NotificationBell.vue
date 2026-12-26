@@ -33,6 +33,7 @@
       </div>
     </component>
     <NotificationCenterPanel
+      ref="pagePanel"
       v-bind="panelProps"
       v-on="panelEvents"
       :mobile="isMobileLayout"
@@ -110,7 +111,8 @@
     width="var(--ui-layout-440, 440px)"
   >
     <div class="nt-detail">
-      <div v-if="detailItem" class="nt-detail-time">{{ fmtTime(detailItem.createTime) }}</div>
+      <div v-if="detailItem" class="nt-detail-time">{{ detailTime(detailItem.createTime) }}</div>
+      <div v-if="detailHint" class="nt-detail-empty">{{ t(detailHint) }}</div>
       <div v-if="detailItem && renderContent(detailItem)" class="nt-detail-content">{{
         renderContent(detailItem)
       }}</div>
@@ -126,7 +128,7 @@
   import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
   import { notificationPresentation } from '@lightnote/shared/notification-presentation';
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
+  import { onBeforeRouteLeave, useRouter } from 'vue-router';
   import { bookmarkStore, inboxStore, useUserStore } from '@/store';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
@@ -187,6 +189,8 @@
   const wrData = ref<any>(null);
   const detailVisible = ref(false);
   const detailItem = ref<NotificationItem | null>(null);
+  const detailHint = ref('');
+  const pagePanel = ref<InstanceType<typeof NotificationCenterPanel>>();
   const items = ref<NotificationItem[]>([]);
   const total = ref(0);
   const loading = ref(false);
@@ -305,6 +309,12 @@
     return notificationPresentation(n, locale.value).content;
   }
 
+  function detailTime(ts: string) {
+    if (!ts) return '';
+    const date = new Date(ts.replace(' ', 'T'));
+    return Number.isNaN(date.getTime()) ? ts : date.toLocaleString(locale.value);
+  }
+
   function fmtTime(ts: string): string {
     if (!ts) return '';
     const d = new Date(ts.replace(' ', 'T'));
@@ -334,7 +344,8 @@
     notificationActionsOpen.value = false;
   }
 
-  async function load(reset = true) {
+  type ListPosition = { top: number; pages: number };
+  async function load(reset = true, restore?: ListPosition) {
     const generation = ++listGeneration;
     if (reset) clearList();
     loading.value = true;
@@ -360,6 +371,19 @@
       }
       items.value = retained.concat(incoming);
       total.value = incoming.length < pageSize ? items.value.length : Math.max(0, page.total - skippedItems);
+      if (restore && restore.top > 0) {
+        await nextTick();
+        const list = pagePanel.value?.list;
+        if (!list || generation !== listGeneration || list.scrollTop) return;
+        // 最多补到离开时已看过的页，避免密度或数据变化后向后翻遍整个列表。
+        if (
+          pageNumber < restore.pages &&
+          list.scrollHeight - list.clientHeight < restore.top &&
+          items.value.length < total.value
+        ) {
+          await load(false, restore);
+        } else list.scrollTop = restore.top;
+      }
     } catch {
       if (generation === listGeneration) loadFailed.value = true;
     } finally {
@@ -451,6 +475,23 @@
     if (id) void nextTick().then(() => locateNotification(id));
     else if (!opening) clearFilters();
   }
+  // 只保存当前历史条目的筛选和位置，不缓存通知正文，也不影响铃铛浮层。
+  if (props.page) {
+    onBeforeRouteLeave((_to, from) => {
+      const { history } = router.options;
+      if (history.location !== from.fullPath || from.query.notificationId || !user.id) return;
+      history.replace(from.fullPath, {
+        notificationList: {
+          owner: user.id,
+          tab: activeTab.value,
+          unread: unreadOnly.value,
+          top: pagePanel.value?.list?.scrollTop || 0,
+          pages: currentPage.value,
+        },
+      });
+    });
+  }
+
   function locateFromRoute() {
     if (!props.page) return;
     const query = router.currentRoute.value.query;
@@ -465,7 +506,16 @@
       void load(true);
       locateState.value = 'unavailable';
     } else if (id) void locateNotification(id);
-    else void load(true);
+    else {
+      const saved = router.options.history.state.notificationList as
+        | (ListPosition & { owner: string; tab: string; unread: boolean })
+        | undefined;
+      if (saved && saved.owner === user.id && tabs.value.some((tab) => tab.key === saved.tab)) {
+        activeTab.value = saved.tab;
+        unreadOnly.value = saved.unread;
+        void load(true, saved);
+      } else void load(true);
+    }
   }
 
   function leaveNotificationPage() {
@@ -546,6 +596,13 @@
       markPending.value = false;
     }
   }
+  function showDetail(item: NotificationItem, hint = '') {
+    detailItem.value = item;
+    detailHint.value = hint;
+    return closePanelThen(() => {
+      detailVisible.value = true;
+    });
+  }
   async function onItemClick(n: NotificationItem) {
     if (notificationWrites.value) return;
     const owner = user.id;
@@ -561,8 +618,7 @@
     )
       return;
     if (n.type === 'todo_reminder' && todoActionState(n) === 'unavailable') {
-      message.warning(t('notification.todoUnavailableHint'));
-      return;
+      return showDetail(n, 'notification.todoUnavailableHint');
     }
     const m = parseMeta(n.meta);
     if (n.type === 'community_feed' && m.kind === 'follow') return;
@@ -577,8 +633,7 @@
     if (n.link) {
       const target = resolveNotificationLink(n.link, window.location.origin);
       if (!target) {
-        message.warning(t(n.type === 'todo_reminder' ? 'notification.invalidTodoLink' : 'notification.invalidLink'));
-        return;
+        return showDetail(n, n.type === 'todo_reminder' ? 'notification.invalidTodoLink' : 'notification.invalidLink');
       }
       if (target.kind === 'internal') {
         const url =
@@ -591,10 +646,7 @@
       }
     } else {
       // 系统/其他等无跳转链接的通知:弹框展示完整标题+正文(列表里被截成两行,弹框看全)
-      detailItem.value = n;
-      await closePanelThen(() => {
-        detailVisible.value = true;
-      });
+      await showDetail(n);
     }
   }
   async function completeReminderTodo(n: NotificationItem) {
@@ -1042,6 +1094,7 @@
     line-height: 1.35;
     padding: 0 var(--ui-space-4, 4px);
     white-space: normal;
+    text-wrap: balance;
     max-width: var(--ui-space-96, 96px);
   }
   .nt-detail {

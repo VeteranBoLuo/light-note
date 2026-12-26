@@ -142,7 +142,7 @@ try {
   );
   assert(await failed.locator(itemSelector).evaluate((el) => el.classList.contains('unread')));
   assert.equal(await failed.locator('.nt-badge').innerText(), '1');
-  assert.equal(await failed.getByText('通知状态切换失败，请稍后重试', { exact: true }).count(), 1);
+  await failed.getByText('没能标为已读，请重试。', { exact: true }).waitFor({ state: 'visible', timeout: 3000 });
   await failed.close();
   console.log(JSON.stringify({ results, failurePreservesState: true }, null, 2));
 } catch (error) {

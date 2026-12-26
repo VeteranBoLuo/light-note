@@ -996,7 +996,7 @@
     // 首屏还没成功过、或 init 正在跑时不插队：前者没有旧数据可保，后者会重复打同一批请求。
     canRefresh: () => Boolean(initializedOwner.value) && !initRunning.value,
   });
-  defineExpose({ initRunning, refreshWorkbench });
+  defineExpose({ initRunning, refreshWorkbench, activeContinueTab, summaryLoading });
 </script>
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';

@@ -6,6 +6,10 @@ import NotificationBell from './NotificationBell.vue';
 import type { NotificationItem, NotificationPage } from '@/composables/useNotification';
 
 const mock = vi.hoisted(() => ({
+  leave: vi.fn(),
+  replace: vi.fn(),
+  query: {} as Record<string, string>,
+  state: { back: '/' } as Record<string, unknown>,
   push: vi.fn(),
   back: vi.fn(),
   fetchList: vi.fn(),
@@ -20,11 +24,12 @@ const unreadTotal = ref(2);
 const unreadByType = ref({ todo_reminder: 1, opinion_reply: 1 });
 const user = { id: 'reader', role: 'user' };
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: mock.leave,
   useRouter: () => ({
     push: mock.push,
     back: mock.back,
-    currentRoute: { value: { query: {} } },
-    options: { history: { state: { back: '/' } } },
+    currentRoute: { value: { query: mock.query } },
+    options: { history: { state: mock.state, location: '/notifications', replace: mock.replace } },
   }),
 }));
 vi.mock('@/store', () => ({
@@ -43,7 +48,8 @@ vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
 vi.mock('./BrowserPushPrompt.vue', () => ({ default: () => null }));
 vi.mock('./NativeNotificationStatus.vue', () => ({ default: () => null }));
 vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: ({ visible }: { visible: boolean }) => (visible ? h('div', { role: 'dialog' }) : null),
+  default: ({ visible }: { visible: boolean }, { slots }: any) =>
+    visible ? h('div', { role: 'dialog' }, slots.default?.()) : null,
 }));
 vi.mock('@/components/mobile/MobilePageActionsDrawer.vue', () => ({ default: () => null }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: () => null }));
@@ -88,6 +94,8 @@ async function mount(page = true) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.state = { back: '/' };
+  mock.query = {};
   mobile.value = true;
   mock.fetchList.mockResolvedValue(response([{ ...reminder }]));
   mock.markAllRead.mockResolvedValue(true);
@@ -97,6 +105,70 @@ beforeEach(() => {
 afterEach(() => cleanup?.());
 
 describe('通知中心入口与筛选', () => {
+  it.each([true, false])('返回当前历史条目时恢复筛选和位置，手机 %s', async (isMobile) => {
+    mobile.value = isMobile;
+    const host = await mount();
+    host.querySelectorAll<HTMLElement>('[role=tab]')[1].click();
+    await flush();
+    host.querySelector<HTMLElement>('[role=switch]')!.click();
+    await flush();
+    host.querySelector<HTMLElement>('.nt-list')!.scrollTop = 180;
+    mock.leave.mock.calls[0][0]({}, { fullPath: '/notifications', query: {} });
+    mock.state = mock.replace.mock.calls[0][1];
+    cleanup();
+    const returned = await mount();
+    expect(mock.fetchList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'todo_reminder', unreadOnly: true }),
+      expect.anything(),
+    );
+    expect(returned.querySelector('.nt-list')!.scrollTop).toBe(180);
+  });
+
+  it('恢复深处的阅读位置最多补到原先浏览过的页', async () => {
+    mock.state.notificationList = { owner: user.id, tab: 'growth', unread: false, top: 1200, pages: 2 };
+    mock.fetchList.mockImplementation(async ({ currentPage }) => ({
+      ...response(Array.from({ length: 20 }, (_, i) => ({ ...reminder, id: `${currentPage}-${i}` }))),
+      currentPage,
+      total: 100,
+    }));
+    const host = await mount();
+    expect(mock.fetchList.mock.calls.map(([params]) => params.currentPage)).toEqual([1, 2]);
+    expect(host.querySelectorAll('.nt-item')).toHaveLength(40);
+    expect(host.querySelector('.nt-list')!.scrollTop).toBe(1200);
+  });
+
+  it('不同账号不复用筛选，同账号推送深链优先定位', async () => {
+    const saved = { owner: 'other', tab: 'growth', unread: true, top: 300 };
+    mock.state.notificationList = saved;
+    await mount();
+    expect(mock.fetchList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'all', unreadOnly: false }),
+      expect.anything(),
+    );
+    cleanup();
+    saved.owner = user.id;
+    mock.query.notificationId = 'missing';
+    await mount();
+    expect(mock.fetchList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'all', notificationId: 'missing' }),
+      expect.anything(),
+    );
+  });
+
+  it('无效链接不跳转，在详情中保留原文、时间和处理提示', async () => {
+    mock.fetchList.mockResolvedValue(response([
+      { ...reminder, createTime: '2026-03-02 12:34:00', link: 'invalid', content: '读书计划' },
+    ]));
+    const host = await mount();
+    host.querySelector<HTMLElement>('.nt-open')!.click();
+    await flush();
+    expect(mock.push).not.toHaveBeenCalled();
+    const detail = host.querySelector('[role=dialog]')?.textContent;
+    expect(detail).toContain('读书计划');
+    expect(detail).toContain('12:34');
+    expect(detail).toContain('链接打不开');
+  });
+
   it.each([true, false])('关注只标记已读，其他无链接通知仍打开详情，手机 %s', async (isMobile) => {
     mobile.value = isMobile;
     const meta = { kind: 'follow', actorName: '小菠萝' };

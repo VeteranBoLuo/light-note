@@ -268,6 +268,7 @@
 
   const compact = computed(() => !props.mobile && !props.desktopPage);
   const list = ref<HTMLElement | null>(null);
+  defineExpose({ list });
   useDensityScrollAnchor(list);
   watch([() => props.activeTab, () => props.unreadOnly], () => {
     if (list.value) list.value.scrollTop = 0;
