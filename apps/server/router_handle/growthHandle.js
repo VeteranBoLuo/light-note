@@ -77,7 +77,8 @@ import {
 import { PointsGrantError } from '../util/pointsGrantOperations.js';
 import { canEnterManor, knowledgeManorEnabled } from '../util/services/knowledgeManorAccess.js';
 import { canViewLeaderboard, getLeaderboardConfig, leaderboardOpen } from '../util/leaderboardPolicy.js';
-import { equipMemberChatBubble } from '../util/lifetimeMembership.js';
+import { SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { equipChatBubble } from '../util/lifetimeMembership.js';
 
 // GET /growth/me —— 读当前用户真实成长快照（游客返回 Lv.1 默认展示）。
 export const getMyGrowth = async (req, res) => {
@@ -477,6 +478,7 @@ export const getShop = async (req, res) => {
         equippedFrame,
         equippedBackground,
         equippedChatBubble,
+        summitOwned: owned.includes(SUMMIT_CHAT_BUBBLE_ID),
         memberActive,
         protectCards,
         isVisitor,
@@ -1135,7 +1137,10 @@ export const equipBackgroundHandle = async (req, res) => {
 export async function equipChatBubbleHandle(req, res) {
   if (!ensureNotVisitor(req, res)) return;
   try {
-    const result = await equipMemberChatBubble(req.user.id, req.body?.bubbleId);
+    const result = await equipChatBubble(req.user.id, req.body?.bubbleId);
+    if (result.reason === 'achievement_required') {
+      return res.send(resultData({ code: 'ACHIEVEMENT_REQUIRED' }, 403, L(req, '请先领取连冠成就奖励', 'Claim the streak achievement first')));
+    }
     if (result.reason === 'membership_required') {
       return res.send(resultData({ code: 'MEMBERSHIP_REQUIRED' }, 403, L(req, '开通永久会员即可使用', 'Lifetime membership is required')));
     }

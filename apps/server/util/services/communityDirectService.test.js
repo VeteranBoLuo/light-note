@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { MEMBER_CHAT_BUBBLE_ID, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { COMMUNITY_CHAT_INLINE_EMOJIS } from '@lightnote/shared/community-chat-inline-emojis';
 import { COMMUNITY_CHAT_OFFICIAL_STICKERS } from '@lightnote/shared/community-chat-stickers';
 import {
@@ -371,6 +371,24 @@ describe('私聊回执与未读同步', () => {
 });
 
 describe('私聊会员身份与气泡', () => {
+  it('非会员使用连冠气泡不会带出会员标识，未开通会员也不会显示会员气泡', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce([[{
+        ...peer, viewerMemberActive: 0, peerMemberActive: 0,
+        viewerBubble: MEMBER_CHAT_BUBBLE_ID, peerBubble: SUMMIT_CHAT_BUBBLE_ID,
+      }]])
+      .mockResolvedValueOnce([[thread]])
+      .mockResolvedValueOnce([[
+        { id: 42, sender: mine, content: '自己的消息' },
+        { id: 41, sender: peerId, content: '对方的消息' },
+      ]])
+      .mockResolvedValueOnce([[]]);
+    const { items } = await directMessages({ user, peerId, db: { query } });
+    expect(items[0]).toMatchObject({ isOwn: false, chatBubbleId: SUMMIT_CHAT_BUBBLE_ID });
+    expect(items[1]).not.toHaveProperty('chatBubbleId');
+    expect(items.every(item => !item.lifetimeMember)).toBe(true);
+  });
+
   it.each([
     { isOwn: true, equipped: true },
     { isOwn: false, equipped: true },

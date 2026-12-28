@@ -301,10 +301,10 @@
                           v-bind="bookmark.isMobile && hasTextBubble(chatMessage) && messageHasActions(chatMessage)
                             ? mobileChatBubbleActions(() => openMobileMessageActions(chatMessage))
                             : undefined"
-                          :class="{
-                            'is-standalone-card': isStandaloneLinkCard(chatMessage),
-                            'is-member-bubble': chatMessage.status === 'active' && messageUsesMemberBubble(chatMessage),
-                          }"
+                          :class="[
+                            { 'is-standalone-card': isStandaloneLinkCard(chatMessage) },
+                            chatMessage.status === 'active' && messageBubbleClass(chatMessage),
+                          ]"
                         >
                           <span
                             v-if="chatMessage.mentionEveryone || chatMessage.mentions?.length"
@@ -860,7 +860,7 @@
 </template>
 
 <script setup lang="ts">
-  import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+  import { chatBubbleClass } from '@/components/communityChat/chatBubbleStyle';
   import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { publicArtworkUrl } from '@/utils/publicArtwork';
   import GrowthLevelChip from '@/components/growth/GrowthLevelChip.vue';
@@ -2071,10 +2071,10 @@
     return frameVariant(frameId) ? frameId : null;
   }
 
-  function messageUsesMemberBubble(chatMessage: CommunityChatMessage) {
+  function messageBubbleClass(chatMessage: CommunityChatMessage) {
     const equipped = chatMessage.isOwn ? currentGrowth.value?.equippedChatBubble : undefined;
     const bubbleId = equipped === undefined ? chatMessage.author.chatBubbleId : equipped;
-    return bubbleId === MEMBER_CHAT_BUBBLE_ID;
+    return chatBubbleClass(bubbleId);
   }
 
   function authorRoleLabel(role: CommunityChatMessage['author']['role']) {
@@ -5692,7 +5692,7 @@
 
 <style scoped lang="less">
   @import (reference) '@/assets/css/workspace-surfaces.less';
-  @import (reference) '@/components/communityChat/memberChatBubble.less';
+  @import '@/components/communityChat/memberChatBubble.less';
 
   .community-workspace {
     .workspace-open-surface();
@@ -6468,7 +6468,7 @@
     text-decoration-color: currentColor;
   }
 
-  .community-message .community-message__content.is-member-bubble:not(.is-standalone-card) {
+  .community-message .community-message__content:is(.is-member-bubble, .is-summit-bubble):not(.is-standalone-card) {
     .member-chat-bubble();
 
     .community-message__mention,

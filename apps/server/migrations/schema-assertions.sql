@@ -4856,3 +4856,8 @@ SELECT 'community_direct_deletion_sync' AS check_name, 'missing owner deletion t
 WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
   FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_message_deletions'
     AND index_name='idx_direct_deletion_sync'),'') <> 'owner_public_id,deleted_at';
+
+SELECT 'chat_bubble_selection' AS check_name, 'missing user_chat_bubbles or invalid selection columns' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='user_chat_bubbles'
+  AND data_type='varchar' AND character_maximum_length=64 AND is_nullable='NO'
+  AND ((column_name='user_id' AND column_key='PRI') OR (column_name='bubble_id' AND collation_name='ascii_bin'))) <> 2;

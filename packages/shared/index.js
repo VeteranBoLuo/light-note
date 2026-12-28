@@ -4,6 +4,7 @@ import { ANNUAL_REPORTS } from './annualReport.js';
 export const MAKEUP_WINDOW_DAYS = 30;
 export const MEMBER_DAILY_AI_TOKENS = 5_000;
 export const MEMBER_TOOL_LIMITS = Object.freeze({ bookmark: 20, workshop: 3, resource: 5 });
+export const SUMMIT_CHAT_BUBBLE_ID = 'bubble_summit';
 export const MEMBER_CHAT_BUBBLE_ID = 'bubble_member_sail';
 
 export const OPINION_CONTENT_MIN_LENGTH = 6;

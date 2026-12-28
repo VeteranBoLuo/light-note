@@ -3,7 +3,7 @@ import {
   COMMUNITY_CHAT_ATTACHMENT_MAX_TOTAL_BYTES,
   COMMUNITY_CHAT_ATTACHMENT_RETENTION_DAYS,
 } from '@lightnote/shared/community-chat-attachments';
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { resolveChatBubble } from '../lifetimeMembership.js';
 import { communityChatInlineEmojiToPlainText } from '@lightnote/shared/community-chat-inline-emojis';
 import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
 import { capabilities as feedCapabilities } from '../communityFeed/core.js';
@@ -99,15 +99,17 @@ async function context(user, peerId, env, db, { write = false, includeAppearance
   const appearance = includeAppearance
     ? `, EXISTS(SELECT 1 FROM lifetime_memberships WHERE user_id=?) AS viewerMemberActive,
          EXISTS(SELECT 1 FROM lifetime_memberships WHERE user_id=BINARY account.id) AS peerMemberActive,
-         (SELECT equipped_chat_bubble FROM lifetime_memberships WHERE user_id=?) AS viewerBubble,
-         (SELECT equipped_chat_bubble FROM lifetime_memberships WHERE user_id=BINARY account.id) AS peerBubble`
+         COALESCE((SELECT bubble_id FROM user_chat_bubbles WHERE user_id=?),
+                  (SELECT equipped_chat_bubble FROM lifetime_memberships WHERE user_id=?)) AS viewerBubble,
+         COALESCE((SELECT bubble_id FROM user_chat_bubbles WHERE user_id=BINARY account.id),
+                  (SELECT equipped_chat_bubble FROM lifetime_memberships WHERE user_id=BINARY account.id)) AS peerBubble`
     : '';
   const peer = await first(
     db,
     `SELECT ${peerFields}, peer.user_id AS internalUserId${appearance}
     FROM community_chat_user_identities peer ${peerJoins}
     WHERE peer.public_id=? AND peer.user_id<>? AND ${visible.sql} ${write ? 'FOR UPDATE' : ''}`,
-    [...(includeAppearance ? [user.id, user.id] : []), target, user.id, ...visible.params],
+    [...(includeAppearance ? [user.id, user.id, user.id] : []), target, user.id, ...visible.params],
   );
   if (!peer) throw unavailable();
   const me = own?.userPublicId || '';
@@ -375,7 +377,7 @@ function message(row, p, attachmentMap = new Map()) {
     ...(row.batchId && { batchId: row.batchId }),
     isOwn,
     ...(Number(memberActive) ? { lifetimeMember: true } : {}),
-    ...(row.content && !row.stickerSource && bubble === MEMBER_CHAT_BUBBLE_ID ? { chatBubbleId: MEMBER_CHAT_BUBBLE_ID } : {}),
+    ...(row.content && !row.stickerSource && resolveChatBubble(bubble, Number(memberActive)) ? { chatBubbleId: bubble } : {}),
     content: row.content,
     createdAt: row.createdAt,
     messageKind: row.stickerSource ? 'sticker' : 'text',

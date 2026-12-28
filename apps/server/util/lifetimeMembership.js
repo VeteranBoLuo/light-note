@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { MEMBER_CHAT_BUBBLE_ID, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { localSqlStatements } from './localSqlStatements.js';
 import pool from '../db/index.js';
 import { getGrowthCalendarContext } from './growthPreferences.js';
@@ -17,6 +17,7 @@ export async function ensureMembershipSchema(db = pool) {
   const migrations = await Promise.all(
     [
       '20261210_membership_chat_bubble.sql',
+      '20261228_chat_bubble_selection.sql',
       '20261215_todo_member_recovery.sql',
       '20261224_membership_auto_check.sql',
     ].map((name) => readFile(new URL('../migrations/' + name, import.meta.url), 'utf8')),
@@ -37,13 +38,24 @@ export async function isLifetimeMember(db, userId) {
   return Boolean(row?.user_id);
 }
 
-export async function equipMemberChatBubble(userId, bubbleId, { db = pool } = {}) {
-  if (bubbleId !== null && bubbleId !== MEMBER_CHAT_BUBBLE_ID) return { ok: false, reason: 'invalid_bubble' };
-  const [result] = await db.query('UPDATE lifetime_memberships SET equipped_chat_bubble=? WHERE user_id=?', [
-    bubbleId,
-    userId,
-  ]);
-  if (!result.affectedRows && !(await isLifetimeMember(db, userId))) return { ok: false, reason: 'membership_required' };
+export function resolveChatBubble(id, member) {
+  if (id === SUMMIT_CHAT_BUBBLE_ID) return id;
+  return member && id === MEMBER_CHAT_BUBBLE_ID ? id : null;
+}
+
+export async function equipChatBubble(userId, bubbleId, { db = pool } = {}) {
+  if (bubbleId === MEMBER_CHAT_BUBBLE_ID) {
+    if (!(await isLifetimeMember(db, userId))) return { ok: false, reason: 'membership_required' };
+  } else if (bubbleId === SUMMIT_CHAT_BUBBLE_ID) {
+    const [[owned]] = await db.query(
+      'SELECT 1 FROM user_cosmetics WHERE user_id=? AND cosmetic_id=?', [userId, bubbleId],
+    );
+    if (!owned) return { ok: false, reason: 'achievement_required' };
+  } else if (bubbleId !== null) return { ok: false, reason: 'invalid_bubble' };
+  await db.query(
+    'INSERT INTO user_chat_bubbles (user_id,bubble_id) VALUES (?,?) ON DUPLICATE KEY UPDATE bubble_id=VALUES(bubble_id)',
+    [userId, bubbleId ?? ''],
+  );
   return { ok: true, equipped: bubbleId };
 }
 

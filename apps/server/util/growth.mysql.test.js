@@ -1,5 +1,5 @@
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
-import { ensureMembershipSchema, equipMemberChatBubble } from './lifetimeMembership.js';
+import { MEMBER_CHAT_BUBBLE_ID, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { ensureMembershipSchema, equipChatBubble } from './lifetimeMembership.js';
 import { AI_BONUS_WALLET_TABLE_SQL } from './aiBonusWalletSchema.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -71,6 +71,7 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
       ADD ai_bonus_tokens BIGINT NOT NULL DEFAULT 0,
       ADD storage_bonus_mb INT NOT NULL DEFAULT 0`);
     await ensureMembershipSchema(state.db);
+    await state.db.query('CREATE TABLE user_cosmetics (user_id VARCHAR(64), cosmetic_id VARCHAR(64), PRIMARY KEY(user_id, cosmetic_id))');
     for (const sql of AI_BONUS_WALLET_TABLE_SQL) await state.db.query(sql);
     await state.db.query(`CREATE TABLE user_growth_preferences (
       user_id VARCHAR(64) PRIMARY KEY, weekly_active_target INT, streak_reminder_enabled INT,
@@ -129,7 +130,7 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
     state.onQuery = null;
     for (const table of [
       'growth_events',
-      'lifetime_memberships',
+      'lifetime_memberships', 'user_chat_bubbles', 'user_cosmetics',
       'ai_bonus_ledger',
       'ai_bonus_lots',
       'user_growth',
@@ -207,9 +208,26 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
     expect(await claimDailyMemberAi(userId, { db, now })).toMatchObject({ awarded: 0 });
   });
 
+  it('连冠装扮独立于会员，兼容旧选择，不能越权或恢复已卸下的气泡', async () => {
+    const db = state.db;
+    const equip = id => equipChatBubble(userId, id, { db });
+    expect(await equip(SUMMIT_CHAT_BUBBLE_ID)).toMatchObject({ reason: 'achievement_required' });
+    await db.query('INSERT INTO user_cosmetics VALUES (?,?)', [userId, SUMMIT_CHAT_BUBBLE_ID]);
+    expect(await equip(SUMMIT_CHAT_BUBBLE_ID)).toMatchObject({ ok: true });
+    expect(await getGrowth(userId)).toMatchObject({ memberActive: false, equippedChatBubble: SUMMIT_CHAT_BUBBLE_ID });
+    await db.query('DELETE FROM user_chat_bubbles');
+    await db.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month,equipped_chat_bubble) VALUES (?,?,?,?)',
+      [userId, 'legacy', '202701', MEMBER_CHAT_BUBBLE_ID]);
+    expect(await getGrowth(userId)).toMatchObject({ equippedChatBubble: MEMBER_CHAT_BUBBLE_ID });
+    await equip(SUMMIT_CHAT_BUBBLE_ID);
+    expect(await getGrowth(userId)).toMatchObject({ memberActive: true, equippedChatBubble: SUMMIT_CHAT_BUBBLE_ID });
+    await equip(null);
+    expect(await getGrowth(userId)).toMatchObject({ equippedChatBubble: null });
+  });
+
   it('只允许永久会员装备已知的气泡，重复保存和恢复默认可重试', async () => {
     const db = state.db;
-    const equip = (id) => equipMemberChatBubble(userId, id, { db });
+    const equip = (id) => equipChatBubble(userId, id, { db });
     expect(await equip(MEMBER_CHAT_BUBBLE_ID)).toEqual({ ok: false, reason: 'membership_required' });
     await db.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month) VALUES (?,?,?)', [userId, 'bubble-order', '202701']);
     expect(await getGrowth(userId)).toMatchObject({ memberActive: true, equippedChatBubble: null });

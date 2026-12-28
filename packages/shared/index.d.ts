@@ -2,8 +2,9 @@
 export declare const MAKEUP_WINDOW_DAYS: 30;
 export declare const MEMBER_DAILY_AI_TOKENS: number;
 export declare const MEMBER_TOOL_LIMITS: Readonly<Record<'bookmark' | 'workshop' | 'resource', number>>;
+export declare const SUMMIT_CHAT_BUBBLE_ID: 'bubble_summit';
 export declare const MEMBER_CHAT_BUBBLE_ID: 'bubble_member_sail';
-export type ChatBubbleId = typeof MEMBER_CHAT_BUBBLE_ID | null;
+export type ChatBubbleId = typeof MEMBER_CHAT_BUBBLE_ID | typeof SUMMIT_CHAT_BUBBLE_ID | null;
 
 export declare const OPINION_CONTENT_MIN_LENGTH: 6;
 export declare const OPINION_CONTENT_MAX_LENGTH: 500;

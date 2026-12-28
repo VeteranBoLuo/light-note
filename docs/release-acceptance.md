@@ -136,7 +136,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 后端部署在 `check:schema` 前通过 `scripts/ensureMembershipSchema.js` 幂等安装 [会员与每日权益用量表](../apps/server/migrations/20261208_lifetime_membership.sql)及成长偏好的奖励时区字段，本机启动复用同一安装逻辑。先更新 API，再更新 Web。会员购买没有单独名单，开放范围跟随支付渠道。先用支付宝验收账号真实购买一次，核对支付回调、订单状态和会员发放记录，再设 `SUPPORT_ALIPAY_PRODUCTION_ENABLED=true` 并重启 API，让所有账号可在电脑上购买，资源商店套餐与赞助的支付宝同时全量开放。爱发电购买需在 `SUPPORT_PACKAGES_AFDIAN_PRODUCTS` 绑定同价的会员商品 `support-packages-v5/lifetime-member`，结算和发放开启时对全部登录账号生效。回滚时保留会员表与已入账记录。
 
-同一安装入口补齐 [聊天气泡字段](../apps/server/migrations/20261210_membership_chat_bubble.sql)。前后端就绪后核对普通账号只能预览、会员启用或恢复默认后公共聊天室和私聊中的其他用户可见，以及原有会员默认气泡的兼容性。回滚时保留当前装扮选择。
+同一安装入口补齐[气泡穿戴表](../apps/server/migrations/20261228_chat_bubble_selection.sql)和[聊天气泡字段](../apps/server/migrations/20261210_membership_chat_bubble.sql)。前后端就绪后核对未持有的装扮只能预览、成就气泡独立穿戴、会员启用或恢复默认后公共聊天室和私聊中的其他用户可见，以及原有会员默认气泡的兼容性。回滚时保留当前装扮选择。
 
 同一入口幂等安装[待办提取会员结算索引](../apps/server/migrations/20261215_todo_member_recovery.sql)，无需改写历史记录。启动回收 Worker 前确认 `check:schema` 通过，回滚时可保留索引。
 

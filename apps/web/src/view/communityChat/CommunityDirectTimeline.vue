@@ -139,7 +139,7 @@
                   v-bind="isMobile && access.authenticated && hasTextBubble(item)
                     ? mobileChatBubbleActions(() => openMobileActions(item))
                     : undefined"
-                  :class="{ 'is-member-bubble': usesMemberBubble(item) }"
+                  :class="messageBubbleClass(item)"
                 >
                   <span v-if="item.messageKind === 'sticker'">{{ t('communityChat.sticker.messageFallback') }}</span>
                   <ChatInlineEmojiText v-if="item.content" :content="item.content" links />
@@ -270,7 +270,7 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+  import { chatBubbleClass } from '@/components/communityChat/chatBubbleStyle';
   import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
   import { useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
@@ -379,10 +379,10 @@
     return Boolean(trailing) || part?.type !== 'link' || !chatMessageMatchesPage(part.value, PERSON_CENTER_ENTRIES.feedback.path);
   }
 
-  function usesMemberBubble(item: DirectMessage) {
+  function messageBubbleClass(item: DirectMessage) {
     if (!hasTextBubble(item)) return false;
     const selection = item.isOwn ? growth.value?.equippedChatBubble : undefined;
-    return (selection === undefined ? item.chatBubbleId : selection) === MEMBER_CHAT_BUBBLE_ID;
+    return chatBubbleClass(selection === undefined ? item.chatBubbleId : selection);
   }
   let alive = true;
   const failedStickerImages = ref(new Set<string>());
@@ -620,7 +620,7 @@
   });
 </script>
 <style scoped lang="less">
-  @import (reference) '@/components/communityChat/memberChatBubble.less';
+  @import '@/components/communityChat/memberChatBubble.less';
   .direct-stream {
     display: flex;
     flex-direction: column;
@@ -844,7 +844,7 @@
     border-color: var(--primary-color);
     border-radius: 14px 4px 14px 14px;
   }
-  .direct-message .direct-message__bubble.is-member-bubble {
+  .direct-message .direct-message__bubble:is(.is-member-bubble, .is-summit-bubble) {
     .member-chat-bubble();
 
     :deep(.chat-message-link:not(.chat-message-link--entry)) {

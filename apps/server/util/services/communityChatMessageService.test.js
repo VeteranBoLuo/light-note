@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { MEMBER_CHAT_BUBBLE_ID, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { COMMUNITY_CHAT_INLINE_EMOJIS } from '@lightnote/shared/community-chat-inline-emojis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -119,6 +119,8 @@ describe('communityChatMessageService', () => {
       __test__.toPublicMessage({ ...messageRow(), authorMemberActive, authorChatBubbleId }, 'user-2', new Set()).author;
     expect(view(1, MEMBER_CHAT_BUBBLE_ID)).toMatchObject({ lifetimeMember: true, chatBubbleId: MEMBER_CHAT_BUBBLE_ID });
     expect(view(1, 'unknown_bubble')).toMatchObject({ lifetimeMember: true, chatBubbleId: null });
+    expect(view(0, SUMMIT_CHAT_BUBBLE_ID)).toMatchObject({ chatBubbleId: SUMMIT_CHAT_BUBBLE_ID });
+    expect(view(0, SUMMIT_CHAT_BUBBLE_ID)).not.toHaveProperty('lifetimeMember');
     expect(view(0, MEMBER_CHAT_BUBBLE_ID)).not.toHaveProperty('chatBubbleId');
   });
 

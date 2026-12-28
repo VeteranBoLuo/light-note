@@ -9,7 +9,8 @@
  *
  * EXP 只用于升级、不是货币。所有发放都走本文件,不在业务处各写一套。
  */
-import { MAKEUP_WINDOW_DAYS, MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { resolveChatBubble } from './lifetimeMembership.js';
+import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
 import { createHash } from 'node:crypto';
 import pool from '../db/index.js';
 import { PUBLIC_RESOURCE_ACHIEVEMENTS } from './publicResources/achievements.js';
@@ -544,9 +545,11 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     const [rows] = await db.query(
       `SELECT exp, streak, last_checkin_date, last_notified_level, streak_protect_cards, points,
               equipped_title, equipped_frame, equipped_background, storage_bonus_mb,
-              vip.user_id IS NOT NULL AS member_active, vip.equipped_chat_bubble
+              vip.user_id IS NOT NULL AS member_active,
+              COALESCE(b.bubble_id, vip.equipped_chat_bubble) AS equipped_chat_bubble
          FROM user_growth
          LEFT JOIN lifetime_memberships vip ON vip.user_id = BINARY user_growth.user_id
+         LEFT JOIN user_chat_bubbles b ON b.user_id = BINARY user_growth.user_id
         WHERE user_growth.user_id = ?`,
       [userId],
     );
@@ -561,7 +564,7 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
       equippedTitle = rows[0].equipped_title || null;
       equippedFrame = rows[0].equipped_frame || null;
       equippedBackground = rows[0].equipped_background || null;
-      equippedChatBubble = rows[0].equipped_chat_bubble === MEMBER_CHAT_BUBBLE_ID ? MEMBER_CHAT_BUBBLE_ID : null;
+      equippedChatBubble = resolveChatBubble(rows[0].equipped_chat_bubble, memberActive);
       storageBonus = Number(rows[0].storage_bonus_mb || 0);
     }
     // 补签判定:有卡时查今天之前的补签窗口；今天是否签到不影响补历史漏签。

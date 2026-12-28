@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { resolveChatBubble } from '../lifetimeMembership.js';
 import { communityChatInlineEmojiToPlainText } from '@lightnote/shared/community-chat-inline-emojis';
 import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
 import {
@@ -260,7 +260,7 @@ const MESSAGE_SELECT = `
          COALESCE(growth.exp, 0) AS authorExp,
          growth.equipped_title AS authorTitleId,
          growth.equipped_frame AS authorFrameId, vip.user_id IS NOT NULL AS authorMemberActive,
-         vip.equipped_chat_bubble AS authorChatBubbleId,
+         COALESCE(bubble.bubble_id, vip.equipped_chat_bubble) AS authorChatBubbleId,
          reply.public_id AS replyPublicId,
          reply.id AS replyInternalId,
          reply.user_id AS replyUserId,
@@ -343,6 +343,7 @@ const MESSAGE_SELECT = `
     LEFT JOIN community_chat_members membership ON membership.user_id = message.user_id
     LEFT JOIN user_growth growth ON growth.user_id = message.user_id
     LEFT JOIN lifetime_memberships vip ON vip.user_id = BINARY account.id
+    LEFT JOIN user_chat_bubbles bubble ON bubble.user_id = BINARY account.id
     LEFT JOIN community_chat_messages reply ON reply.id = message.reply_to_id
     LEFT JOIN user reply_account ON reply_account.id = reply.user_id`;
 
@@ -585,6 +586,7 @@ function toPublicMessage(
   const isOwn = row.userId === viewerUserId;
   const isRecalled = row.status === 'recalled';
   const canViewRecalledContent = isRecalled && canModerateMessages(memberRole);
+  const chatBubbleId = resolveChatBubble(row.authorChatBubbleId, Number(row.authorMemberActive));
   const contentVisible = !isRecalled || canViewRecalledContent;
   const createdAtMs = new Date(row.createdAt).getTime();
   const recallDeadlineAt =
@@ -665,7 +667,8 @@ function toPublicMessage(
       communityId: row.authorCommunityId || '',
       role: row.authorRole || 'member',
       avatar: authorAvatar,
-      ...(Number(row.authorMemberActive) ? { lifetimeMember: true, chatBubbleId: row.authorChatBubbleId === MEMBER_CHAT_BUBBLE_ID ? MEMBER_CHAT_BUBBLE_ID : null } : {}),
+      ...(Number(row.authorMemberActive) ? { lifetimeMember: true } : {}),
+      ...(Number(row.authorMemberActive) || chatBubbleId ? { chatBubbleId } : {}),
       frameId: row.authorFrameId || null,
       ...growth,
     },

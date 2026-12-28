@@ -1047,7 +1047,7 @@
 </style>
 
 <style scoped lang="less">
-  @import (reference) '@/components/communityChat/memberChatBubble.less';
+  @import '@/components/communityChat/memberChatBubble.less';
   .appearance-studio__mobile-header {
     width: 100%;
   }
@@ -1200,6 +1200,15 @@
   .bubble-preview__message--own.is-member-bubble,
   .bubble-option__swatch.is-member-bubble {
     .member-chat-bubble();
+  }
+  // 小样例放不下图案，只显示底色和描边。
+  .bubble-option__swatch.is-member-bubble {
+    padding-inline-end: var(--ui-space-8, 8px);
+
+    &::before,
+    &::after {
+      content: none;
+    }
   }
 
   .appearance-studio__bio {

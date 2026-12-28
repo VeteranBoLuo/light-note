@@ -1,34 +1,64 @@
+// Keep artwork out of the text column. The base of the scene stays on the last line.
 .member-chat-bubble() {
-  --member-bubble-base: #382034;
-  --member-bubble-rim: #b58a58;
-
-  html[data-theme='night'] & {
-    --member-bubble-base: #321e31;
-    --member-bubble-rim: #b18b63;
-  }
-
   position: relative;
   isolation: isolate;
-  padding-inline-end: var(--ui-space-20, 20px);
-  border-color: var(--member-bubble-rim);
-  color: #fff5e6;
-  background: linear-gradient(130deg, #4c2c43, var(--member-bubble-base) 65%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 218 159 / 24%),
-    inset 0 -1px 0 rgb(255 218 159 / 12%);
+  box-sizing: border-box;
+  --scene-width: var(--ui-layout-80, 80px);
+  padding-inline-end: var(--ui-space-68, 68px);
+  border-color: #d9ac71;
+  color: #fff8ef;
+  background: linear-gradient(128deg, #51293f, #301427 80%);
+  box-shadow: inset 0 1px 0 rgb(255 226 168 / 20%);
 
-  // 从同主题场景取右侧山水，压暗纹样以保持长消息和链接的可读性。
-  &::after {
+  &::before, &::after {
     content: '';
     position: absolute;
     z-index: -1;
-    inset-block: 0;
     inset-inline-end: 0;
-    inline-size: min(55%, var(--ui-layout-108, 108px));
-    border-radius: inherit;
-    background:
-      linear-gradient(90deg, var(--member-bubble-base), rgb(48 25 44 / 66%) 86%, rgb(48 25 44 / 42%)),
-      url('@/assets/profile-backgrounds/member-sail-scene-v2.webp') right bottom / auto 100% no-repeat;
+    bottom: 0;
+    width: min(var(--scene-width), 100%);
+    height: min(100%, calc(var(--scene-width) / 2));
+    border-end-end-radius: inherit;
+    border-start-end-radius: inherit;
     pointer-events: none;
+    background: url('@/assets/chat-bubbles/voyage.svg') right bottom / contain no-repeat;
   }
+
+  &::after {
+    background:
+      radial-gradient(ellipse 14% 24% at 80% 27%, #fffdd6, #ffbd5766 55%, transparent),
+      radial-gradient(ellipse 25% 8% at 61% 87%, #ffe9aa, #ffbf6355 65%, transparent);
+    opacity: .2;
+  }
+
+  &.is-summit-bubble {
+    background: linear-gradient(128deg, #412d76, #231a52 84%);
+    border-color: #dbb478;
+    &::before { background-image: url('@/assets/chat-bubbles/summit.svg'); }
+    &::after {
+      background: #ffdf8d;
+      opacity: .55;
+      clip-path: polygon(40% 17%, 41.2% 26%, 46% 29%, 41.2% 32%, 40% 42%, 38.8% 32%, 34% 29%, 38.8% 26%);
+      transform-origin: 40% 29%;
+    }
+  }
+
+  html[data-theme='night'] & {
+    border-color: #b99468;
+    box-shadow: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &::after { animation: voyage-light 5.6s ease-in-out infinite; }
+    &.is-summit-bubble::after { animation: summit-star 6.8s ease-in-out infinite; }
+  }
+}
+
+@keyframes voyage-light {
+  0%, 100% { opacity: .12; }
+  50% { opacity: .68; }
+}
+@keyframes summit-star {
+  0%, 55%, 90%, 100% { opacity: .3; transform: scale(.65); }
+  73% { opacity: 1; transform: scale(1); }
 }

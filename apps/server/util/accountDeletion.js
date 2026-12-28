@@ -65,6 +65,7 @@ const DIRECT_DELETE_TABLES = Object.freeze([
   ['points_log', 'user_id'],
   ['membership_tool_uses', 'user_id'],
   ['lifetime_memberships', 'user_id'],
+  ['user_chat_bubbles', 'user_id'],
   ['user_cosmetics', 'user_id'],
   ['ai_daily_bonus', 'user_id'],
   ['user_item', 'user_id'],

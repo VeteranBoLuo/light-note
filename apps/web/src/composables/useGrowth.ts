@@ -189,6 +189,7 @@ export interface Shop {
   equippedBackground?: string | null;
   equippedChatBubble?: import('@lightnote/shared').ChatBubbleId;
   memberActive?: boolean;
+  summitOwned?: boolean;
   protectCards: number;
   isVisitor: boolean;
   rootFrameAccess?: boolean;
