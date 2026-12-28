@@ -6,7 +6,7 @@
       <p v-if="description">{{ description }}</p>
       <slot />
     </div>
-    <NoteImportScene :state="state" />
+    <NoteImportScene :state="state" :restore="restore" />
   </section>
 </template>
 
@@ -23,8 +23,10 @@
       full?: boolean;
       failed?: boolean;
       live?: boolean;
+      /** 从备份恢复：插画换成笔记、书签和文件。 */
+      restore?: boolean;
     }>(),
-    { description: '', state: 'idle', full: false, failed: false, live: false },
+    { description: '', state: 'idle', full: false, failed: false, live: false, restore: false },
   );
 </script>
 

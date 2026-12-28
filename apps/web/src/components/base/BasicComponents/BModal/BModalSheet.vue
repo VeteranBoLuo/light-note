@@ -6,6 +6,7 @@
     placement="bottom"
     :height="mobileHeight"
     panel-class="b-modal-sheet"
+    :z-index="700"
     :mask-closable="false"
     :close-disabled="closeDisabled"
     @close="visible = false"
@@ -31,7 +32,10 @@
 </template>
 
 <script setup lang="ts">
-  /** 需要完成一次选择或配置的弹窗外壳：电脑居中弹窗，手机底部抽屉，页脚始终可见。 */
+  /**
+   * 需要完成一次选择或配置的弹窗外壳：电脑居中弹窗，手机底部抽屉，页脚始终可见。
+   * 手机抽屉与弹窗同层，从全屏弹窗里打开时才不会被盖住。
+   */
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';

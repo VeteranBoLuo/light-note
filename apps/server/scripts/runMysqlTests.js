@@ -78,6 +78,7 @@ const suites = {
   'util/services/trashListService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/initialTodoPlanUpgrade.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/dataExport/service.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/dataRestore/dataRestore.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/communityFeed/feed.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/toolboxPinnedToolsService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/resourceReuseService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

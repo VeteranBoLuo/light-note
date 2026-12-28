@@ -1431,6 +1431,23 @@ export async function restoreOwnedNoteTrash(connection, { userId, ids = [], time
 }
 
 /**
+ * 只把一篇页面从回收站取回到指定位置；同一次删除的其他页面留在回收站，之后仍可单独恢复。
+ * 供从备份恢复使用：备份决定哪些页面要回来，不能因为整批取回多带出别的内容。
+ */
+export async function restoreOwnedNoteRow(connection, { userId, id, ...placementOptions } = {}) {
+  const placement = await prepareOwnedNotePlacement(connection, { userId, noteId: id, ...placementOptions });
+  const [result] = await queryDb(connection).query(
+    `UPDATE note
+        SET del_flag = 0, deleted_at = NULL, tree_delete_batch_id = NULL, parent_id = ?, sort = ?, update_time = update_time
+      WHERE id = ? AND create_by = ? AND del_flag = 1`,
+    [placement.parentId, placement.sort, id, userId],
+  );
+  if (Number(result?.affectedRows || 0) !== 1)
+    throw new NoteTreeError('NOTE_TREE_RESTORE_CONFLICT', '页面状态已变化，请刷新后重试', 409);
+  return placement;
+}
+
+/**
  * 解析笔记物理删除的权威范围并提前解除外部子节点的 parent_id。
  * 同批次节点一起删除；不同批次（例如更早单删的子页面）不会被误删，而是提升到根。
  */

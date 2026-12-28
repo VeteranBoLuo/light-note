@@ -16,6 +16,7 @@ import { saveAsNoteZh } from './saveAsNote';
 import { workshopPresentationZh } from './workshopPresentation';
 import { collectionFormsZh } from './collectionForms';
 import { dataExportZh } from './dataExport';
+import { dataRestoreZh } from './dataRestore';
 import { communityZh } from './community';
 import autumn from './autumn-zh-CN';
 import { noteExportSettingsZh } from './noteExportSettings';
@@ -145,6 +146,7 @@ export default {
   comparisonTable: comparisonTableZh,
   collectionForms: collectionFormsZh,
   dataExport: dataExportZh,
+  dataRestore: dataRestoreZh,
   community: communityZh,
   autumn,
   noteExportSettings: noteExportSettingsZh,

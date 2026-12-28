@@ -904,54 +904,15 @@
 </script>
 
 <style lang="less">
-  @import (reference) '@/assets/css/ui-density.less';
-  /* 弹窗外壳挂在 body 下，标题栏和内容区的留白在这里统一调整。 */
+  @import (reference) './transferDialog.less';
   .modal-view.note-import-modal {
-    overflow: hidden;
-    border-radius: 16px;
-    background: var(--menu-body-bg-color);
-    > .modal-header {
-      gap: .ui-space(4px) [];
-      min-height: .ui-layout(60px) [];
-      box-sizing: border-box;
-      padding: .ui-space(8px) [] .ui-space(16px) [] .ui-space(8px) [] .ui-space(24px) [];
-      border-bottom-color: var(--surface-divider-color);
-    }
-    > .modal-content.note-import-modal__content {
-      display: flex;
-      flex-direction: column;
-      padding: 0;
-      overflow: hidden;
-    }
-  }
-  .modal-view.note-import-modal.is-mobile-fullscreen {
-    border-radius: 0;
-    > .modal-header {
-      padding-inline: .ui-space(16px) [] .ui-space(8px) [];
-    }
+    .transfer-modal-shell(note-import-modal__content);
   }
 </style>
 <style scoped lang="less">
-  @import (reference) '@/assets/css/ui-density.less';
+  @import (reference) './transferDialog.less';
   .note-import {
-    --note-import-stage: linear-gradient(168deg, #f8f6ff 0%, #efebff 46%, #fdf0e6 100%);
-    --note-import-stage-sub: #5f5c78;
-    --note-import-track: #d8d2fa;
-    --s1a: #dcd6fc;
-    --s1b: #ece9fe;
-    --s2a: #c3baf8;
-    --s2b: #d9d3fb;
-    --s3a: #a79df2;
-    --s3b: #bdb4f7;
-    --sg: #ffe2c4;
-    --sgo: 0.95;
-    --sua: #ffe6c8;
-    --sub2: #fbc496;
-    --sno: #ffffff80;
-    --st1: #7a6fe2;
-    --st2: #9288ea;
-    --sln: #8d83ee;
-    --ssp: #fff;
+    .transfer-stage-palette();
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -960,24 +921,7 @@
     color: var(--text-color);
   }
   html[data-theme='night'] .note-import {
-    --note-import-stage: linear-gradient(168deg, #2c2a3c 0%, #322e4b 52%, #403747 100%);
-    --note-import-stage-sub: #bdbad0;
-    --note-import-track: #4b4670;
-    --s1a: #48436e;
-    --s1b: #3b375c;
-    --s2a: #3f3968;
-    --s2b: #383358;
-    --s3a: #352f5d;
-    --s3b: #2b274a;
-    --sg: #a98654;
-    --sgo: 0.42;
-    --sua: #f6dcae;
-    --sub2: #d6ad6d;
-    --sno: #ffffff14;
-    --st1: #27234a;
-    --st2: #2e2a53;
-    --sln: #8078c9;
-    --ssp: #c9c3ff;
+    .transfer-stage-palette-night();
   }
   .note-import-head {
     display: flex;

@@ -16,6 +16,7 @@ import { saveAsNoteEn } from './saveAsNote';
 import { workshopPresentationEn } from './workshopPresentation';
 import { collectionFormsEn } from './collectionForms';
 import { dataExportEn } from './dataExport';
+import { dataRestoreEn } from './dataRestore';
 import { communityEn } from './community';
 import autumn from './autumn-en-US';
 import { noteExportSettingsEn } from './noteExportSettings';
@@ -147,6 +148,7 @@ export default {
   comparisonTable: comparisonTableEn,
   collectionForms: collectionFormsEn,
   dataExport: dataExportEn,
+  dataRestore: dataRestoreEn,
   community: communityEn,
   autumn,
   noteExportSettings: noteExportSettingsEn,

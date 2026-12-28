@@ -2,21 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { dataExportZh } from '@/i18n/locales/dataExport';
+import { dataRestoreZh } from '@/i18n/locales/dataRestore';
+import { restoreRequest } from '@/utils/dataRestore/request';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/http/request', () => ({ apiBasePost: api }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/utils/androidBridge', () => ({ isLightNoteAndroidApp: () => false, postAndroidMessage: vi.fn() }));
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: { props: ['visible'], template: '<section v-if="visible"><slot/></section>' },
+vi.mock('@/components/base/BasicComponents/BModal/BModalSheet.vue', () => ({
+  default: { props: ['visible'], template: '<section v-if="visible"><slot/><slot name="footer"/></section>' },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<i />' } }));
-vi.mock('@/components/base/BasicComponents/BSelect.vue', () => ({
-  default: {
-    props: ['value', 'options'],
-    template:
-      '<select :value="value" @change="$emit(\'update:value\',$event.target.value)"><option v-for="o in options" :value="o.value">{{o.label}}</option></select>',
-  },
-}));
 const { default: Control } = await import('./DataExportControl.vue');
 let cleanup = () => {};
 const flush = async () => {
@@ -40,7 +35,7 @@ function mount() {
     createI18n({
       legacy: false,
       locale: 'zh',
-      messages: { zh: { dataExport: dataExportZh, common: { loading: '加载中' } } },
+      messages: { zh: { dataExport: dataExportZh, dataRestore: dataRestoreZh, common: { loading: '加载中', cancel: '取消' } } },
     }),
   );
   app.mount(host);
@@ -101,7 +96,7 @@ describe('data backup panel', () => {
     rejectSummary(new Error('offline'));
     await flush();
     expect(host.textContent).toContain(dataExportZh.summaryFailed);
-    expect([...host.querySelectorAll('.include-text b')].map((el) => el.textContent)).toEqual([
+    expect([...host.querySelectorAll('.backup-includes .include-text b')].map((el) => el.textContent)).toEqual([
       dataExportZh.notes, dataExportZh.bookmarks, dataExportZh.files,
     ]);
     expect(host.textContent).not.toContain(dataExportZh.chip.never);
@@ -110,6 +105,24 @@ describe('data backup panel', () => {
     expect(host.textContent).toContain('共 0 项资料');
     expect(host.textContent).toContain(dataExportZh.chip.never);
     expect(calls('latest')).toHaveLength(1);
+  });
+  it('hands the chosen backup to the restore window, and only for the owner', async () => {
+    routes(null);
+    const { host, owner, click } = mount();
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+    await click(dataRestoreZh.pick);
+    expect(open).toHaveBeenCalledTimes(1);
+    const file = new File(['PK'], '轻笺备份.zip', { type: 'application/zip' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    expect(restoreRequest.value).toBe(file);
+    restoreRequest.value = null;
+    owner.value = '';
+    await flush();
+    expect(host.querySelector<HTMLButtonElement>('.backup-restore button')!.disabled).toBe(true);
   });
   it('keeps downloads available when counts are unavailable', async () => {
     routes(task('completed'), {}, null);
@@ -163,23 +176,30 @@ describe('data backup panel', () => {
     await click('选择备份内容');
     const checkbox = (label: string) =>
       [...host.querySelectorAll<HTMLElement>('[role=checkbox]')].find(
-        (element) => element.textContent?.trim() === label,
+        (element) => element.textContent?.trim().startsWith(label),
       )!;
     expect(checkbox('笔记').getAttribute('aria-checked')).toBe('true');
     expect(checkbox('文件').getAttribute('aria-checked')).toBe('true');
     expect(checkbox('资料提取表')).toBeUndefined();
-    const select = host.querySelector('select')!;
-    select.value = 'markdown';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    for (const label of ['笔记', '书签', '文件']) {
-      checkbox(label).click();
-      await flush();
-    }
-    expect([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('开始备份'))?.disabled).toBe(true);
+    expect(host.textContent).toContain('已选 3 项');
+    checkbox('文件').click();
+    await flush();
+    expect(checkbox('笔记').textContent).toContain(dataExportZh.noteHintWithoutFiles);
+    await click('Markdown');
+    expect(host.textContent).toContain(dataExportZh.formatHint.markdown);
+    host.querySelector<HTMLElement>('[role=switch]')!.click();
     checkbox('书签').click();
     await flush();
+    expect(host.textContent).toContain('已选 2 项');
+    checkbox('笔记').click();
+    await flush();
+    expect(host.querySelector('[role=radiogroup]')).toBeNull();
+    expect(host.textContent).toContain(dataExportZh.chooseOne);
+    expect([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('开始备份'))?.disabled).toBe(true);
+    checkbox('笔记').click();
+    await flush();
     await click('开始备份');
-    expect(calls('create')[0][1]).toMatchObject({ types: ['bookmarks'] });
+    expect(calls('create')[0][1]).toMatchObject({ types: ['notes'], noteFormat: 'markdown', includeImages: false });
   });
   it('opens the options with an empty result instead of a download', async () => {
     routes(null, { create: { empty: true } });
@@ -244,11 +264,13 @@ describe('data backup panel', () => {
     expect(host.textContent).toContain('去云空间');
     await click('选择备份内容');
     const files = [...host.querySelectorAll<HTMLElement>('[role=checkbox]')].find(
-      (el) => el.textContent?.trim() === '文件',
+      (el) => el.textContent?.trim().startsWith('文件'),
     )!;
     expect(files.getAttribute('aria-checked')).toBe('false');
     expect(files.getAttribute('aria-disabled')).toBe('true');
-    await click('关闭');
+    expect(files.textContent).toContain('超过单次备份上限');
+    expect(host.textContent).not.toContain(dataExportZh.noteHintWithoutFiles);
+    await click('取消');
     await click('备份笔记和书签');
     expect(calls('create')[0][1]).toMatchObject({ types: ['notes', 'bookmarks'], noteFormat: 'original' });
   });

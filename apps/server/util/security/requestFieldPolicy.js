@@ -3,6 +3,7 @@ import { AI_DOCUMENT_SUMMARY_MAX_CHARS } from '@lightnote/shared/ai-skill-protoc
 import { validatePushSubscription } from '../browserPushPolicy.js';
 import { BOOKMARK_BATCH_MAX_URLS, MAX_BOOKMARK_INPUT_LENGTH } from '@lightnote/shared';
 import { DRAWING_SCENE_MAX_BYTES } from '@lightnote/shared/drawing-note';
+import { DATA_RESTORE_LIMITS } from '@lightnote/shared/data-restore';
 import { NOTE_IMPORT_LIMITS } from '@lightnote/shared/note-transfer';
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
 import {
@@ -57,6 +58,19 @@ const policy = ({
   skipSignatureRules = NO_SIGNATURE_RULE_EXEMPTIONS,
   fallbackContext = null,
 }) => Object.freeze({ semantic, maxSize, sizeUnit, accepts, measure, skipSignatureRules, fallbackContext });
+
+// 从备份恢复会原样送回用户自己的笔记、书签和文件名，里面可能正好是命令、代码或特殊网址。
+const restoreText = (limits) =>
+  Object.entries(limits).map(([field, maxSize]) => [
+    `body.${field}`,
+    policy({ semantic: 'data-restore-text', maxSize, skipSignatureRules: '*' }),
+  ]);
+const restoreItems = (list, count, limits) =>
+  Array.from({ length: count }, (_, index) =>
+    restoreText(Object.fromEntries(Object.entries(limits).map(([field, max]) => [`${list}.${index}.${field}`, max]))),
+  ).flat();
+// 通用检测只读每个数组的前 20 项。
+const INSPECTED_ITEMS = 20;
 
 // 这里只声明“通用安全检测如何理解字段”，不取代业务 handler 的权威内容校验。
 // 路由、字段、语义和容量预算必须一起命中；形态不符或超限时仍回到通用签名/异常检测。
@@ -156,6 +170,31 @@ const REQUEST_FIELD_POLICIES = new Map([
       ]),
     ),
   ]),
+  [
+    'POST /user/dataRestore/notes',
+    new Map(restoreItems('items', DATA_RESTORE_LIMITS.notes, { title: 255, content: NOTE_CONTENT_MAX_LENGTH })),
+  ],
+  [
+    'POST /user/dataRestore/bookmarks',
+    new Map(
+      restoreItems('items', DATA_RESTORE_LIMITS.bookmarks, {
+        title: 255,
+        url: MAX_BOOKMARK_INPUT_LENGTH,
+        description: 255,
+        'archive.title': 512,
+        'archive.content': 200_000,
+        'archive.summary': 5000,
+      }),
+    ),
+  ],
+  [
+    'POST /user/dataRestore/structure',
+    new Map([
+      ...restoreItems('tags', INSPECTED_ITEMS, { name: 255, description: 500, icon: TAG_ICON_MAX_SVG_BYTES * 2 }),
+      ...restoreItems('folders', INSPECTED_ITEMS, { name: 255 }),
+    ]),
+  ],
+  ['POST /user/dataRestore/file', new Map(restoreText({ 'item.name': 255 }))],
   [
     'POST /notification/browser/subscribe',
     new Map([

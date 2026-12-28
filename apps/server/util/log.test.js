@@ -131,6 +131,12 @@ describe('API 日志脱敏', () => {
     expect(summarizeApiLogPayload('/api/bookmark/getBookmarkList', payload)).toBe(payload);
   });
 
+  it('从备份恢复的请求只记条数，不留正文、书签和文件名', () => {
+    expect(
+      summarizeApiLogPayload('/api/user/dataRestore/notes', { account: 'a', items: [{ title: '私密', content: '正文' }] }),
+    ).toEqual({ payloadSummary: 'data_restore_omitted', itemCount: 1 });
+  });
+
   it('日志中间件写库时实际使用笔记摘要', async () => {
     let finish = () => {};
     const res = {

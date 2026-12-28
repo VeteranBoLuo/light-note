@@ -71,10 +71,15 @@ export default defineStore('note-import', () => {
     tasks.value = { ...tasks.value, [next.id]: next };
     // 读取阶段和写入阶段都算进行中，只有写入会改变笔记库。
     if (previous && ['queued', 'running'].includes(previous.status) && !isActiveImport(next.status)) {
-      useNoteLibraryCacheStore().markListsStale(scope.value);
-      revision.value++;
+      refreshLibrary();
     }
     remember();
+  }
+
+  /** 从备份恢复后也用它通知正在打开的笔记库。 */
+  function refreshLibrary() {
+    useNoteLibraryCacheStore().markListsStale(scope.value);
+    revision.value++;
   }
 
   function schedule() {
@@ -245,6 +250,7 @@ export default defineStore('note-import', () => {
     tasks,
     stale,
     revision,
+    refreshLibrary,
     call,
     open,
     start,

@@ -105,6 +105,7 @@ export function settingsEntries(ctx: Context) {
     add('account', 'accountSettings.devices', 'devices', '#set-devices', undefined, 'settingsRefine.deviceAlias');
     add('account', 'accountSettings.delete', 'deletion', '.danger-zone');
     add('export', 'dataExport.customize', 'backup', '.backup-actions', undefined, 'settingsRefine.backupAlias');
+    add('export', 'dataRestore.title', 'restore', '.backup-restore');
     add('export', 'dataExport.includesTitle', 'includes', '.backup-includes', undefined, 'settingsRefine.includesAlias');
     add('export', 'dataExport.promiseTitle', 'promise', '#set-export-promise');
   }

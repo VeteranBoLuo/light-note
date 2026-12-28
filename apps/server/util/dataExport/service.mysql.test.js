@@ -187,7 +187,7 @@ describe.skipIf(!socket)('export jobs on isolated MySQL', () => {
       expect.objectContaining({ id: 'b', title: '书签', url: 'https://example.com', description: '说明', sort: 9, top: true, tags: ['t1'], archive: expect.objectContaining({ title: '存档标题', content: '<p>存档正文</p>', summary: '摘要', source: 'manual' }) }),
     ]);
     expect(lines('files')).toEqual([
-      expect.objectContaining({ id: '5', name: 'r.txt', type: 'text/plain', size: bytes.length, folderId: '1', top: true, tags: ['t2'], path: '文件/资料/r.txt', sha256: createHash('sha256').update(bytes).digest('hex') }),
+      expect.objectContaining({ id: '5', name: 'r.txt', type: 'text/plain', size: bytes.length, folderId: '1', top: true, tags: ['t2'], path: '文件/资料/r.txt', sha256: createHash('sha256').update(bytes).digest('hex'), version: expect.stringMatching(/^[a-f0-9]{64}$/) }),
     ]);
     expect(lines('tags').map(({ id, name, parentId }) => ({ id, name, parentId }))).toEqual([
       { id: 't1', name: '旅行', parentId: null },

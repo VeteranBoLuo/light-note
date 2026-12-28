@@ -4,6 +4,8 @@ const router = express.Router();
 
 import dataExports from './dataExports.js';
 router.use('/dataExports', dataExports);
+import dataRestore from './dataRestore.js';
+router.use('/dataRestore', dataRestore);
 
 import * as userHandle from '../router_handle/userHandle.js';
 import * as accountEmailHandle from '../router_handle/accountEmailHandle.js';

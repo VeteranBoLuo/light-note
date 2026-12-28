@@ -64,6 +64,10 @@
         <stop offset="0" stop-color="#2cc7a4" />
         <stop offset="1" stop-color="#079274" />
       </linearGradient>
+      <linearGradient id="ni-bf" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffb35c" />
+        <stop offset="1" stop-color="#f58a1f" />
+      </linearGradient>
       <filter id="ni-sh" x="-40%" y="-40%" width="180%" height="190%">
         <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#352c8c" flood-opacity=".3" />
       </filter>
@@ -128,22 +132,32 @@
       <g class="c c1">
         <g filter="url(#ni-sh2)" transform="translate(196 134) rotate(-16)">
           <use href="#ni-card" width="70" height="88" />
-          <rect x="10" y="56" width="36" height="21" rx="5" fill="url(#ni-bw)" />
-          <path
-            d="m18 61.5 3.2 10 3.3-9 3.3 9 3.2-10"
-            fill="none"
-            stroke="#fff"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            transform="translate(3.5 0)"
-          />
+          <template v-if="restore">
+            <rect x="10" y="55" width="24" height="24" rx="6" fill="url(#ni-bh)" />
+            <path d="M18 61h8M18 66.5h8M18 72h5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" />
+          </template>
+          <template v-else>
+            <rect x="10" y="56" width="36" height="21" rx="5" fill="url(#ni-bw)" />
+            <path
+              d="m18 61.5 3.2 10 3.3-9 3.3 9 3.2-10"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              transform="translate(3.5 0)"
+            />
+          </template>
         </g>
       </g>
       <g class="c c2">
         <g filter="url(#ni-sh2)" transform="translate(286 82) rotate(-4)">
           <use href="#ni-card" width="78" height="98" />
-          <g transform="translate(11 62)">
+          <g v-if="restore" transform="translate(11 61)">
+            <rect width="27" height="27" rx="6.5" fill="url(#ni-bm)" />
+            <path d="M9 7.5h9V20l-4.5-3.6L9 20Z" fill="#fff" />
+          </g>
+          <g v-else transform="translate(11 62)">
             <rect width="42" height="24" rx="5.5" fill="url(#ni-bm)" />
             <path
               d="M8 17V8l5.5 6L19 8v9M29.5 7.5v9M25.5 13l4 4 4-4"
@@ -159,15 +173,24 @@
       <g class="c c3">
         <g filter="url(#ni-sh2)" transform="translate(396 104) rotate(12)">
           <use href="#ni-card" width="70" height="88" />
-          <rect x="10" y="56" width="38" height="21" rx="5" fill="url(#ni-bh)" />
-          <path
-            d="m21 62-4.5 4.5L21 71M37 62l4.5 4.5L37 71M31.5 61l-5 11"
-            fill="none"
-            stroke="#fff"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
+          <template v-if="restore">
+            <rect x="10" y="55" width="24" height="24" rx="6" fill="url(#ni-bf)" />
+            <path
+              d="M17.5 72H27a3.4 3.4 0 0 0 .5-6.75A5.3 5.3 0 0 0 17.3 64.5 3.8 3.8 0 0 0 17.5 72Z"
+              fill="#fff"
+            />
+          </template>
+          <template v-else>
+            <rect x="10" y="56" width="38" height="21" rx="5" fill="url(#ni-bh)" />
+            <path
+              d="m21 62-4.5 4.5L21 71M37 62l4.5 4.5L37 71M31.5 61l-5 11"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </template>
         </g>
       </g>
     </g>
@@ -187,7 +210,7 @@
     <g class="mk" transform="translate(341 300)">
       <path
         class="dn"
-        d="M0-20V14M-14 1 0 15 14 1"
+        :d="restore ? 'M-15-7A17 17 0 1 1-17 3M-17-17V-6H-6' : 'M0-20V14M-14 1 0 15 14 1'"
         fill="none"
         stroke="#fff"
         stroke-width="6.5"
@@ -213,10 +236,14 @@
 </template>
 
 <script setup lang="ts">
-  /** 导入窗口的主题插画：拖入时纸张落进文件夹，导完后变成对勾。颜色变量由外层按深浅主题提供。 */
-  withDefaults(defineProps<{ state?: 'idle' | 'over' | 'in' | 'done'; banner?: boolean }>(), {
+  /**
+   * 导入和恢复窗口的主题插画：拖入时纸张落进文件夹，完成后变成对勾；恢复时纸张换成笔记、书签和文件。
+   * 颜色变量由外层按深浅主题提供。
+   */
+  withDefaults(defineProps<{ state?: 'idle' | 'over' | 'in' | 'done'; banner?: boolean; restore?: boolean }>(), {
     state: 'idle',
     banner: false,
+    restore: false,
   });
 </script>
 

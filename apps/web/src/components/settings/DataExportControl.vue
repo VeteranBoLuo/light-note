@@ -63,6 +63,31 @@
           <BProgress :percent="task.total ? (task.completed / task.total) * 100 : 0" :aria-label="stageLabel" />
         </div>
       </div>
+      <component
+        :is="stacked ? BButton : 'div'"
+        class="backup-restore"
+        v-bind="stacked ? { disabled: !owner } : {}"
+        @click="stacked && restoreUpload?.open()"
+      >
+        <span class="include-icon"><SvgIcon :src="icon.noteDetail.history" size="18" aria-hidden="true" /></span>
+        <span class="include-text">
+          <b>{{ t('dataRestore.title') }}</b>
+          <small>{{ t('dataRestore.entryHint') }}</small>
+        </span>
+        <SvgIcon v-if="stacked" class="backup-restore__arrow" :src="icon.arrow_right" size="14" aria-hidden="true" />
+        <BButton v-else type="secondary" :disabled="!owner" @click="restoreUpload?.open()">{{
+          t('dataRestore.pick')
+        }}</BButton>
+      </component>
+      <BUpload
+        ref="restoreUpload"
+        triggerless
+        raw-file
+        :multiple="false"
+        :max-total-size="null"
+        :accept="BACKUP_ACCEPT"
+        @change="restoreRequest = $event[0] || null"
+      />
       <section class="backup-includes" :aria-label="t('dataExport.includesTitle')">
         <h3>{{ t('dataExport.includesTitle') }}</h3>
         <p class="backup-sub">{{ t('dataExport.exclusions') }}</p>
@@ -88,71 +113,76 @@
       </section>
     </template>
 
-    <BModal
+    <BModalSheet
       v-model:visible="visible"
       :title="t(mode === 'failures' ? 'dataExport.failuresTitle' : 'dataExport.title')"
-      width="var(--ui-layout-540, 540px)"
-      :show-footer="false"
+      mobile-height="auto"
     >
-      <div class="data-export">
-        <p v-if="error" role="alert" class="export-error">{{ error }}</p>
-        <template v-if="mode === 'options'">
-          <p class="export-intro">{{ t('dataExport.choose') }}</p>
-          <section v-for="kind in kinds" :key="kind" class="export-option">
-            <BCheckbox
-              :model-value="options.types.includes(kind)"
-              :disabled="busy || (kind === 'files' && filesTooLarge)"
-              @update:model-value="toggle(kind, $event)"
-              >{{ t(`dataExport.${kind}`) }}</BCheckbox
-            >
-            <p v-if="kind === 'files' && filesTooLarge">{{
-              t('dataExport.fileTooLargeHint', { size: formatSize(summary!.fileBytes) })
-            }}</p>
-            <p v-else>{{ t(`dataExport.${KIND_HINTS[kind]}`) }}</p>
-            <div v-if="kind === 'notes' && options.types.includes('notes')" class="export-note-options">
-              <BSelect
-                variant="row"
-                :row-label="t('dataExport.format')"
-                :leading-icon="icon.resource.note"
+      <p v-if="error" role="alert" class="export-error">{{ error }}</p>
+      <ul v-if="mode === 'options'" class="export-list">
+        <li v-for="item in choices" :key="item.type" :class="`is-${item.kind}`">
+          <BCheckbox
+            class="export-choice"
+            :model-value="item.selected"
+            :disabled="busy || item.disabled"
+            @update:model-value="toggle(item.type, $event)"
+          >
+            <span class="include-icon"><SvgIcon :src="item.icon" size="18" /></span>
+            <span class="include-text">
+              <b>{{ item.title }}</b>
+              <small>{{ item.hint }}</small>
+            </span>
+          </BCheckbox>
+          <div v-if="item.type === 'notes' && item.selected" class="export-settings">
+            <div class="export-setting is-format">
+              <b>{{ t('dataExport.format') }}</b>
+              <BRadio
                 v-model:value="options.noteFormat"
+                variant="segment"
                 :options="formats"
                 :disabled="busy"
+                :aria-label="t('dataExport.format')"
               />
-              <p v-if="options.noteFormat === 'original'">{{ t('dataExport.originalHint') }}</p>
-              <p v-if="options.noteFormat === 'markdown'">{{ t('dataExport.markdownHint') }}</p>
-              <BCheckbox v-model="options.includeImages" :disabled="busy">{{ t('dataExport.images') }}</BCheckbox>
-              <p v-if="options.includeImages">{{ t('dataExport.imageHint') }}</p>
+              <small>{{ t(`dataExport.formatHint.${options.noteFormat}`) }}</small>
             </div>
-          </section>
-          <p class="export-hint">{{ t('dataExport.archiveHint') }}</p>
-          <p v-if="empty" role="status">{{ t('dataExport.empty') }}</p>
-          <div class="export-actions"
-            ><BButton @click="visible = false">{{ t('dataExport.close') }}</BButton
-            ><BButton
-              type="primary"
-              :loading="busy"
-              :disabled="!options.types.length || !owner"
-              @click="submit(options, true)"
-              >{{ t('dataExport.start') }}</BButton
-            ></div
+            <div class="export-setting">
+              <span class="include-text">
+                <b>{{ t('dataExport.images') }}</b>
+                <small>{{ t('dataExport.imageHint') }}</small>
+              </span>
+              <BSwitch v-model:checked="options.includeImages" :disabled="busy" :aria-label="t('dataExport.images')" />
+            </div>
+          </div>
+        </li>
+      </ul>
+      <ul v-else class="export-list">
+        <li v-for="(failure, index) in failures" :key="index" class="export-failure include-text">
+          <b>{{ failure.title }}</b>
+          <small>{{ reason(failure.code) }}</small>
+        </li>
+      </ul>
+      <template #footer>
+        <BModalActions v-if="mode === 'options'">
+          <template #hint
+            ><span :role="empty ? 'status' : undefined">{{ selectionHint }}</span></template
           >
-        </template>
-        <template v-else>
-          <div class="export-failures">
-            <p v-for="(failure, index) in failures" :key="index"
-              ><strong>{{ failure.title }}</strong
-              ><br />{{ reason(failure.code) }}</p
-            >
-          </div>
-          <div class="export-actions">
-            <BButton v-if="hasMoreFailures" :loading="failureLoading" @click="loadFailures">{{
-              t('dataExport.more')
-            }}</BButton>
-            <BButton @click="visible = false">{{ t('dataExport.close') }}</BButton>
-          </div>
-        </template>
-      </div>
-    </BModal>
+          <BButton type="secondary" @click="visible = false">{{ t('common.cancel') }}</BButton>
+          <BButton
+            type="primary"
+            :loading="busy"
+            :disabled="!options.types.length || !owner"
+            @click="submit(options, true)"
+            >{{ t('dataExport.start') }}</BButton
+          >
+        </BModalActions>
+        <BModalActions v-else>
+          <BButton v-if="hasMoreFailures" type="secondary" :loading="failureLoading" @click="loadFailures">{{
+            t('dataExport.more')
+          }}</BButton>
+          <BButton type="secondary" @click="visible = false">{{ t('dataExport.close') }}</BButton>
+        </BModalActions>
+      </template>
+    </BModalSheet>
   </div>
 </template>
 <script setup lang="ts">
@@ -162,7 +192,6 @@
   import {
     DATA_EXPORT_ACTIVE,
     DATA_EXPORT_FULL_BACKUP,
-    DATA_EXPORT_TYPES,
     isFullDataBackup,
     normalizeDataExportOptions,
     type DataBackupSummary,
@@ -176,13 +205,17 @@
   import { isLightNoteAndroidApp, postAndroidMessage } from '@/utils/androidBridge';
   import icon from '@/config/icon';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BModalActions from '@/components/base/BasicComponents/BModal/BModalActions.vue';
+  import BModalSheet from '@/components/base/BasicComponents/BModal/BModalSheet.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
+  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import BUpload from '@/components/base/BasicComponents/BUpload.vue';
+  import { BACKUP_ACCEPT, restoreRequest } from '@/utils/dataRestore/request';
 
   type BackupState = 'unknown' | 'never' | 'running' | 'done' | 'partial' | 'expired' | 'failed';
 
@@ -190,11 +223,6 @@
   const props = defineProps<{ owner: string; stacked?: boolean }>();
   const { t, locale } = useI18n();
   const router = useRouter();
-  const KIND_HINTS: Record<DataExportType, string> = {
-    notes: 'noteHint',
-    bookmarks: 'bookmarkHint',
-    files: 'fileHint',
-  };
   // 超过 1GB 的文件原件打包和下载都更慢，提前说明，不拦截。
   const LARGE_FILE_BYTES = 1024 * 1024 * 1024;
   const fullBackup = (): DataExportOptions => ({
@@ -217,12 +245,12 @@
     failures = ref<DataExportFailure[]>([]),
     failureLoading = ref(false),
     hasMoreFailures = ref(false);
-  const kinds = DATA_EXPORT_TYPES,
-    formats = computed(() => [
-      { label: t('dataExport.original'), value: 'original' },
-      { label: 'HTML', value: 'html' },
-      { label: 'Markdown', value: 'markdown' },
-    ]);
+  const restoreUpload = ref<InstanceType<typeof BUpload> | null>(null);
+  const formats = computed(() => [
+    { label: t('dataExport.original'), value: 'original' },
+    { label: 'HTML', value: 'html' },
+    { label: 'Markdown', value: 'markdown' },
+  ]);
   const ready = computed(() => loaded.value || !props.owner);
   const active = computed(() => !!task.value && DATA_EXPORT_ACTIVE.includes(task.value.status));
 
@@ -351,6 +379,7 @@
       value ? t('dataExport.include.' + kind, { n: value[kind] }) : t('dataExport.' + kind);
     return [
       {
+        type: 'notes' as const,
         kind: 'note',
         count: value?.notes,
         icon: icon.resource.note,
@@ -358,6 +387,7 @@
         hint: t('dataExport.include.notesHint'),
       },
       {
+        type: 'bookmarks' as const,
         kind: 'bookmark',
         count: value?.bookmarks,
         icon: icon.resource.bookmark,
@@ -365,6 +395,7 @@
         hint: t('dataExport.include.bookmarksHint'),
       },
       {
+        type: 'files' as const,
         kind: 'file',
         count: value?.files,
         icon: icon.resource.file,
@@ -376,6 +407,28 @@
             : t('dataExport.include.filesHint'),
       },
     ];
+  });
+  /** 弹框里的选项沿用页面上的资料清单，只有笔记和超限文件的说明随选择变化。 */
+  const choices = computed(() => {
+    const { types } = options.value;
+    const canAddFiles = types.includes('notes') && !types.includes('files') && !filesTooLarge.value;
+    return includes.value.map((item) => {
+      const disabled = item.type === 'files' && filesTooLarge.value;
+      const hint =
+        item.type === 'notes'
+          ? t(canAddFiles ? 'dataExport.noteHintWithoutFiles' : 'dataExport.noteHint')
+          : disabled
+            ? t('dataExport.fileTooLargeHint', { size: formatSize(summary.value!.fileBytes) })
+            : item.hint;
+      return { ...item, hint, disabled, selected: types.includes(item.type) };
+    });
+  });
+  const selectionHint = computed(() => {
+    if (empty.value) return t('dataExport.empty');
+    const selected = choices.value.filter((item) => item.selected);
+    if (!selected.length) return t('dataExport.chooseOne');
+    if (!summary.value) return t('dataExport.trashExcluded');
+    return t('dataExport.selected', { n: selected.reduce((total, item) => total + (item.count || 0), 0) });
   });
 
   let generation = 0,
@@ -802,6 +855,39 @@
   .backup-progress {
     grid-column: 1/-1;
   }
+  .backup-restore,
+  .backup-restore.b_btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--ui-space-14, 14px);
+    width: 100%;
+    height: auto;
+    box-sizing: border-box;
+    margin-top: var(--ui-space-14, 14px);
+    padding: var(--ui-space-18, 18px) var(--ui-space-22, 22px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 16px;
+    background: transparent;
+    color: var(--text-color);
+    font-weight: inherit;
+    line-height: inherit;
+    text-align: start;
+    white-space: normal;
+  }
+  .backup-restore .include-icon {
+    color: var(--workspace-purple-text, var(--primary-color));
+  }
+  .backup-restore > .b_btn {
+    flex: none;
+  }
+  .is-stacked .backup-restore.b_btn {
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+  }
+  .backup-restore__arrow {
+    flex: none;
+    color: var(--desc-color);
+  }
   .backup-includes {
     margin-top: var(--ui-space-24, 24px);
   }
@@ -886,46 +972,86 @@
     text-align: center;
   }
 
-  .data-export {
-    color: var(--text-color);
+  .export-error {
+    margin: 0;
+    color: var(--danger-color);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .export-list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--surface-border-color);
+    border-radius: 12px;
+    list-style: none;
+  }
+  .export-list > li + li {
+    border-top: 1px solid var(--surface-divider-color);
+  }
+  /* 整行可点：图标和说明在左，勾选框在右，与下方开关对齐。 */
+  .export-choice {
+    display: flex;
+    flex-direction: row-reverse;
+    gap: var(--ui-space-14, 14px);
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+  }
+  .export-choice :deep(.b-checkbox__label) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
     min-width: 0;
   }
-  .export-intro {
-    margin: 0 0 var(--ui-space-16, 16px);
-    font-weight: 600;
+  /* 不能选时只淡化图标、名称和勾选框，原因仍要看得清。 */
+  .export-choice.is-disabled {
+    opacity: 1;
   }
-  .export-option {
-    padding: var(--ui-space-16, 16px) 0;
-    border-bottom: 1px solid var(--border-color);
+  .export-choice.is-disabled :is(.include-icon, b, :deep(.b-checkbox__input)) {
+    opacity: 0.45;
   }
-  .export-option p,
-  .export-hint {
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.6;
-    margin: var(--ui-space-8, 8px) 0;
-  }
-  .export-note-options {
-    margin: var(--ui-space-14, 14px) 0 0 var(--ui-space-26, 26px);
+  .export-settings {
     display: grid;
-    gap: var(--ui-space-10, 10px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-14, 14px);
+    /* 左缘与上方文字对齐：图标宽度加间距。 */
+    margin: 0 var(--ui-space-16, 16px) var(--ui-space-16, 16px)
+      calc(var(--ui-space-16, 16px) + var(--ui-layout-34, 34px) + var(--ui-space-14, 14px));
+    padding-top: var(--ui-space-14, 14px);
+    border-top: 1px solid var(--surface-divider-color);
   }
-  .export-note-options p {
-    margin: 0;
-  }
-  .export-actions {
-    margin-top: var(--ui-space-24, 24px);
+  .export-setting {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-14, 14px);
+  }
+  .export-settings b {
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 500;
+  }
+  .export-settings small {
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.55;
+  }
+  .is-format {
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
+    row-gap: var(--ui-space-6, 6px);
   }
-  .export-error {
-    color: var(--danger-color);
+  .is-format small {
+    flex: 1 0 100%;
   }
-  .export-failures {
-    max-height: var(--ui-layout-220, 220px);
-    overflow: auto;
+  .export-failure {
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 767px) {
+    .export-settings {
+      margin-left: var(--ui-space-16, 16px);
+    }
+    .export-setting.is-format :deep(.b-radio-options.is-segment) {
+      --segment-option-padding: var(--ui-space-4, 4px);
+      display: grid;
+      width: 100%;
+    }
   }
 </style>

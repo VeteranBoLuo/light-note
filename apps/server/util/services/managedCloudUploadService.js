@@ -252,6 +252,7 @@ export async function confirmManagedCloudUpload({
   request,
   addToInbox = false,
   inboxSource = 'quick_capture',
+  suppressUserRewards = false,
 } = {}) {
   const ownedKey = assertOwnedManagedObjectKey(userId, objectKey);
   const normalizedName = normalizeFileName(fileName);
@@ -354,6 +355,7 @@ export async function confirmManagedCloudUpload({
     userRole,
     resourceType: 'file',
     resourceId: createdFile.id,
+    suppressUserRewards,
   });
   return formatResult(createdFile, false, { addToInbox, inbox });
 }

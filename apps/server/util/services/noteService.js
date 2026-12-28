@@ -40,6 +40,32 @@ export function noteContentPage(row, offset, limit) {
   };
 }
 
+/**
+ * 无论请求来自当前页面、旧版缓存页面还是内部调用，正文均在持久化边界收口，
+ * 防止旧客户端把引用语法 `>` 经 DOM 序列化成 `&gt;` 后永久写入数据库。
+ */
+export function persistedNoteContent(type, content, source) {
+  if (type === 'drawing') return serializeDrawingScene(content || createEmptyDrawingScene());
+  return type === 'markdown'
+    ? normalizeMarkdownBlockquoteEntities(content)
+    : sanitizePersistedNoteContent(content, type, source);
+}
+
+/** 只登记当前用户确实拥有的本站图片，防止把他人图片锚定为自己的引用。 */
+export async function registerNoteContentImages(connection, { userId, noteId, content }) {
+  const imageUrls = extractNoteImageUrls(content);
+  if (!imageUrls.length) return;
+  // 单个 mysql2 connection 上串行执行，避免同一事务连接的并发查询互相排队时产生不确定顺序。
+  const [registeredRows] = await connection.query('SELECT url FROM note_images WHERE note_id = ?', [String(noteId)]);
+  const ownedUrls = await filterOwnedImageUrls({ urls: imageUrls, userId: String(userId), connection });
+  const registered = new Set(registeredRows.map((row) => String(row.url)));
+  for (const url of ownedUrls) {
+    if (registered.has(url)) continue;
+    await connection.query('INSERT INTO note_images SET ?', [insertData({ noteId: String(noteId), url })]);
+    registered.add(url);
+  }
+}
+
 const CREATABLE_NOTE_TYPES = new Set(['html', 'markdown', 'drawing']);
 const AI_EDITABLE_NOTE_TYPES = new Set(['html', 'markdown']);
 
@@ -138,15 +164,7 @@ export async function createNote({
   if (!CREATABLE_NOTE_TYPES.has(type)) throw new Error('INVALID_NOTE_TYPE: 笔记类型无效');
   const title = String(note.title || '').trim() || '未命名文档';
   if (title.length > 255) throw new Error('TITLE_TOO_LONG: 笔记标题不能超过 255 个字符');
-  const rawContent = String(note.content || '');
-  // 无论请求来自当前页面、旧版缓存页面还是内部调用，Markdown 源码均在持久化边界收口，
-  // 防止旧客户端把引用语法 `>` 经 DOM 序列化成 `&gt;` 后永久写入数据库。
-  const content =
-    type === 'drawing'
-      ? serializeDrawingScene(rawContent || createEmptyDrawingScene())
-      : type === 'markdown'
-        ? normalizeMarkdownBlockquoteEntities(rawContent)
-        : sanitizePersistedNoteContent(rawContent, type, 'create-note');
+  const content = persistedNoteContent(type, String(note.content || ''), 'create-note');
   if (content.length > maxContentLength) {
     throw new Error(`CONTENT_TOO_LONG: 笔记正文不能超过 ${maxContentLength} 个字符`);
   }
@@ -388,19 +406,7 @@ export async function applyOwnedNoteContentChange(
     throw noteServiceError('NOTE_UPDATE_FAILED', '笔记更新失败，请重新加载后再试', 409);
   }
 
-  const imageUrls = extractNoteImageUrls(nextContent);
-  if (imageUrls.length) {
-    // 单个 mysql2 connection 上串行执行，避免同一事务连接的并发查询互相排队时产生不确定顺序。
-    const [registeredRows] = await connection.query('SELECT url FROM note_images WHERE note_id = ?', [String(noteId)]);
-    const ownedUrls = await filterOwnedImageUrls({ urls: imageUrls, userId: String(userId), connection });
-    const registered = new Set(registeredRows.map((row) => String(row.url)));
-    for (const url of ownedUrls) {
-      if (!registered.has(url)) {
-        await connection.query('INSERT INTO note_images SET ?', [insertData({ noteId: String(noteId), url })]);
-        registered.add(url);
-      }
-    }
-  }
+  await registerNoteContentImages(connection, { userId, noteId, content: nextContent });
 
   // 笔记内联提及(N0):UPDATE 落库后、调用方 commit 前,把正文站内引用差异同步到 note_resource_refs。
   // apply 是更新语义,正文可能从"有链接"变为"无链接",故无条件 sync(差异同步会正确删除旧引用)。

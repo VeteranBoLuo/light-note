@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_RESTORE_DIRECTORY, DATA_RESTORE_VERSION } from '@lightnote/shared/data-export';
+import { buildObjectKey } from '../obsClient.js';
+import { cloudFileVersion } from '../services/cloudObjectPublication.js';
 import { hash } from './storage.js';
 
 const RESOURCE_TYPES = { notes: 'note', bookmarks: 'bookmark', files: 'file' };
@@ -12,8 +14,13 @@ const META_QUERIES = {
     FROM bookmark b LEFT JOIN bookmark_snapshot s
       ON s.bookmark_id=b.id AND s.user_id=b.user_id AND BINARY s.url=BINARY b.url
     WHERE b.user_id=? AND b.id IN (?)`,
-  files: 'SELECT id,file_type,is_top,create_time FROM files WHERE create_by=? AND id IN (?)',
+  files: 'SELECT id,create_by,file_name,file_type,file_size,obs_key,is_top,create_time FROM files WHERE create_by=? AND id IN (?)',
 };
+/** 备份属于哪个账号只留校验值，恢复时用来判断是不是同一个账号。 */
+export const backupAccount = (owner) => hash(`lightnote-backup:${owner}`);
+/** 文件原件换过内容时会变，编号和大小没变也能认出来；只写校验值，不带存储地址。 */
+export const backupFileVersion = (file) =>
+  cloudFileVersion(file, file.obs_key || buildObjectKey(file.create_by, file.file_name));
 const itemKey = (kind, id) => `${kind}:${id}`;
 
 /** 按一批备份项读取恢复时要还原、但可读文件里没有的信息。 */
@@ -81,6 +88,7 @@ export const restoreRecord = {
     createTime: meta.create_time,
     path: item.path,
     sha256,
+    version: backupFileVersion(meta),
   }),
 };
 
@@ -130,8 +138,7 @@ export async function openRestoreData(work, { owner, options }) {
         format: 'lightnote-backup',
         version: DATA_RESTORE_VERSION,
         createdAt: new Date().toISOString(),
-        // 只用来判断是不是同一个账号，不直接写账号编号。
-        account: hash(`lightnote-backup:${owner}`),
+        account: backupAccount(owner),
         types: options.types,
         includeImages: options.includeImages,
         counts,

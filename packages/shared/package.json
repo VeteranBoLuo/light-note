@@ -117,6 +117,10 @@
       "types": "./dataExport.d.ts",
       "default": "./dataExport.js"
     },
+    "./data-restore": {
+      "types": "./dataRestore.d.ts",
+      "default": "./dataRestore.js"
+    },
     "./note-export-document": {
       "types": "./noteExportDocument.d.ts",
       "default": "./noteExportDocument.js"

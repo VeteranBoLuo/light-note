@@ -275,7 +275,7 @@
     () => {
       const { section, focus } = route.query;
       if (!focus) return null;
-      if (section === 'export' && (focus === 'includes' || focus === 'backup') && !dataExportControl.value?.ready)
+      if (section === 'export' && ['includes', 'backup', 'restore'].includes(String(focus)) && !dataExportControl.value?.ready)
         return null;
       return searchEntries.value.find((entry) => entry.section === section && entry.focus === focus)?.selector ?? null;
     },

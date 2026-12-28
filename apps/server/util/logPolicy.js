@@ -145,6 +145,12 @@ export function summarizeApiLogPayload(originalUrl, payload) {
   // 场景留言只给开发者看，正文不进通用日志。
   if (/^\/featureRequest\/addSceneNote\/?$/iu.test(path))
     return { payloadSummary: 'feature_scene_note_omitted', id: optionalScalar(payload?.id) };
+  // 恢复请求带着整批笔记正文、书签和文件名，日志只留条数。
+  if (path.startsWith('/user/dataRestore/'))
+    return {
+      payloadSummary: 'data_restore_omitted',
+      itemCount: Array.isArray(payload?.items) ? payload.items.length : undefined,
+    };
   if (path.startsWith('/note/imports/'))
     return {
       payloadSummary: 'note_import_omitted',
