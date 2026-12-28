@@ -10,6 +10,7 @@ const suites = {
   'util/services/adminAgentAccess.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiLevelGifts.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/updateLogProductVersion.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/afdianReconciliation.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/cloudMultipartUpload.mysql.test.js': 'Q01_TEST_MYSQL_SOCKET',
   'util/services/githubAccountBinding.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/sessionStore.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

@@ -308,3 +308,44 @@ describe('爱发电订单归属合并', () => {
 });
 
 afterEach(() => vi.unstubAllEnvs());
+
+describe('爱发电服务端补查调度', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('活跃期全站每 30 秒查一次，核销后间隔半小时，慢请求不叠加', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('AFDIAN_CREATOR_USER_ID', 'fixture');
+    vi.stubEnv('AFDIAN_API_TOKEN', 'fixture');
+    const { startAfdianReconciliationScheduler } = await import('./afdianSupportService.js');
+    let active = false;
+    const db = { query: vi.fn(async (sql) => [active && sql.includes('SELECT 1 FROM support_checkout_intents') ? [{}] : []]) };
+    const response = { ok: true, json: async () => ({ ec: 200, data: { list: [], total_page: 1 } }) };
+    const fetch = vi.fn(async () => response);
+    vi.stubGlobal('fetch', fetch);
+    expect(startAfdianReconciliationScheduler({ db })).toBe(true);
+    expect(startAfdianReconciliationScheduler({ db })).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    active = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    finish(response);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    active = false;
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+});

@@ -27,7 +27,9 @@ import {
 const CHECKOUT_TOKEN_TTL_DAYS = 30;
 const CAMPAIGN_CHECKOUT_TTL_HOURS = 24;
 const PENDING_BATCH_SIZE = 20;
-const RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
+const RECONCILE_INTERVAL_MS = 30_000;
+const CHECKOUT_WINDOW_MINUTES = 30;
+const IDLE_SYNC_INTERVAL_MS = 30 * 60 * 1000;
 const FULL_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_SYNC_PAGES = 200;
 
@@ -545,9 +547,8 @@ async function markReconcileFailure(providerOrderNo, db = pool) {
         SET verification_state = 'pending',
             retry_count = retry_count + 1,
             next_retry_at = CASE
-              WHEN retry_count < 4 THEN DATE_ADD(NOW(), INTERVAL 5 MINUTE)
-              WHEN retry_count < 8 THEN DATE_ADD(NOW(), INTERVAL 30 MINUTE)
-              ELSE DATE_ADD(NOW(), INTERVAL 360 MINUTE)
+              WHEN retry_count < 4 THEN DATE_ADD(NOW(), INTERVAL 30 SECOND)
+              ELSE DATE_ADD(NOW(), INTERVAL 30 MINUTE)
             END
       WHERE provider_order_no = ?
         AND verification_state <> 'api_verified'`,
@@ -615,37 +616,105 @@ export async function reconcilePendingAfdianOrders({ db = pool } = {}) {
   }
 }
 
+export async function hasRecentAfdianCheckout(db) {
+  const [rows] = await db.query(
+    `SELECT 1 FROM support_checkout_intents
+      WHERE option_key = 'package' AND intent_type IN ('permanent', 'campaign')
+        AND intent_status = 'issued' AND first_used_at IS NULL AND consumed_order_id IS NULL
+        AND expires_at > NOW() AND create_time > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+      LIMIT 1`,
+    [CHECKOUT_WINDOW_MINUTES],
+  );
+  return rows.length > 0;
+}
+
+// 漏回调时本地没有第三方订单号。所有账号共用最新订单页，按原结算凭证核单，不能按金额猜账号。
+export async function syncRecentAfdianOrders({ db = pool } = {}) {
+  const cutoff = (Date.now() - IDLE_SYNC_INTERVAL_MS) / 1000;
+  for (let page = 1; page <= MAX_SYNC_PAGES; page += 1) {
+    const { list, totalPage } = await queryAfdianOrders({ page, per_page: 100 });
+    if (!list.length) break;
+    const paid = list.filter((order) => order.providerStatus === 2);
+    if (paid.length) {
+      const [settled] = await db.query(
+        `SELECT o.provider_order_no FROM support_orders o
+           LEFT JOIN support_entitlement_grants g ON g.support_order_id = o.id
+          WHERE o.provider_order_no IN (${paid.map(() => '?').join(',')})
+            AND o.verification_state = 'api_verified' AND o.provider_status = 2
+            AND (g.grant_status IS NULL OR g.grant_status <> 'pending')`,
+        paid.map((order) => order.providerOrderNo),
+      );
+      const known = new Set(settled.map((row) => row.provider_order_no));
+      for (const order of paid) {
+        if (known.has(order.providerOrderNo)) continue;
+        try {
+          await applyVerifiedAfdianOrder(order, { db });
+        } catch (error) {
+          console.warn('[afdian] 最新订单入账失败 code=%s', stableAgentErrorCode(error));
+        }
+      }
+    }
+    // 平台按创建时间倒序。完整处理跨界页，历史反转和更早的迟付由全量对账覆盖。
+    if (page >= totalPage || list.some((order) => order.providerCreatedAt && order.providerCreatedAt < cutoff)) break;
+  }
+}
+
 let schedulerStarted = false;
 
 export function startAfdianReconciliationScheduler({ db = pool } = {}) {
   if (schedulerStarted || !getAfdianApiConfig({ required: false })) return false;
   schedulerStarted = true;
-  let running = null;
-  const run = () => {
-    if (running) return running;
-    running = (async () => {
-      await reconcilePendingAfdianOrders({ db });
-      if (Date.now() - lastFullSyncAt >= FULL_SYNC_INTERVAL_MS) await syncAfdianOrderHistory({ db });
-      await db
-        .query(
-          `DELETE FROM support_checkout_intents
-            WHERE first_used_at IS NULL
-              AND expires_at < NOW()
-              AND intent_type = 'legacy'
-            LIMIT 500`,
-        )
-        .catch(() => {});
-    })().finally(() => {
-      running = null;
-    });
-    return running;
-  };
-  const initial = setTimeout(() => {
-    run().catch((error) => console.error('[afdian] 初始订单同步失败 code=%s', stableAgentErrorCode(error)));
-  }, 60_000);
-  initial.unref?.();
-  const interval = setInterval(() => {
-    run().catch((error) => console.error('[afdian] 订单同步失败 code=%s', stableAgentErrorCode(error)));
+  let nextIdleSync = 0;
+  let nextMaintenance = 0;
+  let scanning = false;
+  let retrying = false;
+
+  // 已知订单仍按 next_retry_at 逐单核验，慢请求不阻塞下一轮漏单补查。
+  function retryPending() {
+    if (retrying) return;
+    retrying = true;
+    void reconcilePendingAfdianOrders({ db })
+      .catch((error) => console.error('[afdian] 待核验订单复核失败 code=%s', stableAgentErrorCode(error)))
+      .finally(() => { retrying = false; });
+  }
+
+  async function tick() {
+    const now = Date.now();
+    if (now < nextIdleSync && !(await hasRecentAfdianCheckout(db))) return;
+    nextIdleSync = now + IDLE_SYNC_INTERVAL_MS;
+    // 持续有新单时也要定期对账，不能被活跃期不断推迟。
+    const maintenanceDue = now >= nextMaintenance;
+    if (maintenanceDue) {
+      nextMaintenance = now + IDLE_SYNC_INTERVAL_MS;
+      await db.query(
+        `DELETE FROM support_checkout_intents
+          WHERE first_used_at IS NULL AND expires_at < NOW() AND intent_type = 'legacy'
+          LIMIT 500`,
+      ).catch((error) => console.warn('[afdian] 清理旧意图失败 code=%s', stableAgentErrorCode(error)));
+    }
+
+    // 全量对账已包含最新页。同一轮只查一次，历史分页较慢时仍允许下轮发现新付款。
+    if (maintenanceDue && now - lastFullSyncAt >= FULL_SYNC_INTERVAL_MS) {
+      void syncAfdianOrderHistory({ db }).catch((error) =>
+        console.error('[afdian] 历史订单同步失败 code=%s', stableAgentErrorCode(error)),
+      );
+      retryPending();
+    } else {
+      // 新订单页已能核销绝大部分待复核订单，随后只重试剩下的。
+      await syncRecentAfdianOrders({ db }).finally(retryPending);
+    }
+  }
+
+  const interval = setInterval(async () => {
+    if (scanning) return;
+    scanning = true;
+    try {
+      await tick();
+    } catch (error) {
+      console.error('[afdian] 最新订单补查失败 code=%s', stableAgentErrorCode(error));
+    } finally {
+      scanning = false;
+    }
   }, RECONCILE_INTERVAL_MS);
   interval.unref?.();
   return true;
