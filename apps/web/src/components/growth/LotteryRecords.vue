@@ -1,6 +1,16 @@
 <template>
-  <section class="lr" :class="{ 'is-mobile': bookmark.isMobile, 'is-inventory': inventory }">
-    <header class="lr-head">
+  <section
+    class="lr"
+    :class="{ 'is-mobile': bookmark.isMobile, 'is-inventory': inventory, 'is-lottery': !inventory, 'is-empty': noDraws }"
+  >
+    <template v-if="noDraws">
+      <img src="@/assets/growth/parcel.svg" alt="" />
+      <div>
+        <strong>{{ t('growth.lotteryHistoryEmpty') }}</strong>
+        <p>{{ t('growth.lotteryHistoryEmptyHint') }}</p>
+      </div>
+    </template>
+    <header v-else class="lr-head">
       <div
         ><h3>{{ t(inventory ? 'growth.inventoryRecent' : 'growth.lotteryRecent') }}</h3>
         <p v-if="inventory && !bookmark.isMobile">{{ t('growth.inventoryRecentScope') }}</p></div
@@ -13,20 +23,20 @@
     <div v-else-if="recentError && !recent.length" class="lr-state" role="alert">
       {{ historyText('Failed') }} <BButton @click="loadRecent">{{ t('common.retry') }}</BButton>
     </div>
-    <p v-else-if="!recent.length" class="lr-state">{{ historyText('Empty') }}</p>
-    <template v-else>
+    <p v-else-if="inventory && !recent.length" class="lr-state">{{ historyText('Empty') }}</p>
+    <template v-else-if="inventory">
       <div v-if="!bookmark.isMobile" class="lr-row lr-columns" aria-hidden="true">
         <span>{{ t('growth.lotteryHistoryReward') }}</span
-        ><span>{{ t(inventory ? 'growth.inventoryHistorySource' : 'growth.lotteryHistoryMode') }}</span>
+        ><span>{{ t('growth.inventoryHistorySource') }}</span>
         <span>{{ t('growth.lotteryHistoryTime') }}</span
         ><span>{{ t('growth.lotteryHistoryStatus') }}</span>
       </div>
       <div v-for="row in recent" :key="row.id" class="lr-row">
-        <span v-if="inventory && bookmark.isMobile" class="lr-symbol">
+        <span v-if="bookmark.isMobile" class="lr-symbol">
           <SvgIcon :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="18" />
         </span>
         <div class="lr-reward" :title="recordStatus(row)">
-          <SvgIcon v-if="!inventory || !bookmark.isMobile" :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="20" />
+          <SvgIcon v-if="!bookmark.isMobile" :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="20" />
           <strong v-if="row.results.length === 1">{{ label(row.results[0]) }}</strong>
           <BButton v-else type="text" @click="openRecords(row.id)">{{
             t('growth.lotteryRewardCount', { n: row.results.length })
@@ -34,11 +44,28 @@
         </div>
         <div class="lr-meta">
           <span class="lr-mode">{{ recordTitle(row) }}</span>
-          <time :datetime="row.createdAt">{{ time(row.createdAt, inventory && bookmark.isMobile) }}</time>
+          <time :datetime="row.createdAt">{{ time(row.createdAt, bookmark.isMobile) }}</time>
         </div>
-        <span v-if="!inventory || !bookmark.isMobile" class="lr-delivered"><SvgIcon :src="icon.growth.action" :size="16" />{{ recordStatus(row) }}</span>
+        <span v-if="!bookmark.isMobile" class="lr-delivered"><SvgIcon :src="icon.growth.action" :size="16" />{{ recordStatus(row) }}</span>
       </div>
     </template>
+    <ul v-else-if="recentDraws.length" class="lr-draws">
+      <li v-for="row in recentDraws" :key="row.id" :class="`is-${row.top.kind}`">
+        <img :src="prizeArt(row.top)" alt="" />
+        <div>
+          <strong>{{ row.title }}</strong>
+          <span>{{ row.meta }}</span>
+        </div>
+        <BButton
+          v-if="row.count > 1"
+          type="text"
+          :aria-label="t('growth.lotteryExpandRewards', { n: row.count })"
+          @click="openRecords(row.id)"
+        >
+          <SvgIcon :src="icon.arrow_right" :size="15" />
+        </BButton>
+      </li>
+    </ul>
     <div v-if="recentError && recent.length" class="lr-state" role="alert">
       {{ historyText('Failed') }} <BButton @click="loadRecent">{{ t('common.retry') }}</BButton>
     </div>
@@ -121,7 +148,7 @@
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { getLotteryHistory, getInventoryAcquisitions } from '@/api/growthApi';
-  import { prizeIcon, prizeLabel, recordLabel, type LotteryRecord } from '@/utils/lotteryPresentation';
+  import { prizeArt, prizeIcon, prizeLabel, recordLabel, topPrize, type LotteryRecord } from '@/utils/lotteryPresentation';
   import type { AcquisitionKind, AcquisitionRecord } from '@/utils/inventoryAcquisitions';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -197,6 +224,32 @@
       minute: '2-digit',
       year: short ? undefined : 'numeric',
     });
+  const noDraws = computed(
+    () => !props.inventory && !recentLoading.value && !recentError.value && !recent.value.length,
+  );
+  const recentDraws = computed(() =>
+    (recent.value as LotteryRecord[])
+      .filter((row) => row.results.length)
+      .map((row) => {
+        const top = topPrize(row.results);
+        const count = row.results.length;
+        const mode =
+          row.mode === 'free' ? 'lotteryFreePoolTab' : count === 10 ? 'lotteryDrawTen' : 'lotteryDrawOne';
+        return {
+          id: row.id,
+          top,
+          count,
+          title: count > 1 ? t('growth.lotteryTopOf', { reward: label(top), n: count }) : label(top),
+          meta: [
+            t(`growth.${mode}`),
+            row.cost ? t('growth.lotteryCostLabel', { n: row.cost.toLocaleString(locale.value) }) : '',
+            time(row.createdAt, true).replace(/ /g, '\u00a0'),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        };
+      }),
+  );
   function summary(row: HistoryRecord) {
     const grouped = new Map<string, LotteryRecord['results'][number]>();
     for (const prize of row.results) {
@@ -527,26 +580,109 @@
   .is-mobile.lr {
     padding: .ui-space(14px) [];
   }
-  .is-mobile .lr-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .ui-space(8px) [];
+  .is-lottery.lr {
+    border-radius: 18px;
+    padding: .ui-space(14px) [] .ui-space(16px) [] .ui-space(16px) [];
   }
-  .is-mobile .lr-reward {
-    grid-column: 1 / -1;
+  .is-lottery .lr-head {
+    margin-bottom: .ui-space(10px) [];
   }
-  .is-mobile .lr-row time {
-    grid-column: 1;
-    grid-row: 3;
-    font-size: .ui-font(12px) [];
-    color: var(--desc-color);
+  .is-empty.lr {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(14px) [];
+    img {
+      width: .ui-layout(44px) [];
+      flex: none;
+    }
+    strong {
+      font-size: .ui-font(14px) [];
+    }
+    p {
+      margin: .ui-space(3px) [] 0 0;
+      color: var(--desc-color);
+      font-size: .ui-font(12px) [];
+    }
   }
-  .is-mobile .lr-delivered {
-    grid-column: 2;
-    grid-row: 2 / 4;
+  .lr-draws {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .ui-space(12px) [];
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    li {
+      --lr-tint: 240, 170, 50;
+      --lr-tint-alpha: 0.09;
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: .ui-space(12px) [];
+      min-width: 0;
+      padding: .ui-space(11px) [] .ui-space(14px) [] .ui-space(11px) [] .ui-space(11px) [];
+      border-radius: 14px;
+      background: rgba(var(--lr-tint), var(--lr-tint-alpha));
+      &.is-ai_pack {
+        --lr-tint: 124, 104, 245;
+      }
+      &.is-storage {
+        --lr-tint: 24, 176, 164;
+      }
+      &.is-card {
+        --lr-tint: 255, 140, 30;
+      }
+    }
+    img {
+      flex: none;
+      width: .ui-layout(44px) [];
+      height: .ui-layout(44px) [];
+    }
+    .is-points img {
+      padding: .ui-space(4px) [];
+      box-sizing: border-box;
+    }
+    div {
+      flex: 1;
+      min-width: 0;
+    }
+    strong,
+    span {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-size: .ui-font(14px) [];
+      font-weight: 600;
+    }
+    span {
+      margin-top: .ui-space(3px) [];
+      color: var(--desc-color);
+      font-size: .ui-font(12px) [];
+      font-variant-numeric: tabular-nums;
+    }
+    .b_btn {
+      position: static;
+      flex: none;
+      height: auto;
+      padding: 0;
+      color: var(--desc-color);
+      // 十连卡片整块可点，展开这一次的全部奖励。
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 14px;
+      }
+    }
   }
-  .is-mobile .lr-mode {
-    font-size: .ui-font(12px) [];
-    color: var(--desc-color);
+  html[data-theme='night'] .lr-draws li {
+    --lr-tint-alpha: 0.15;
+  }
+  @media (max-width: 1000px) {
+    .lr-draws {
+      grid-template-columns: minmax(0, 1fr);
+      gap: .ui-space(8px) [];
+    }
   }
   @import (reference) './mobile.less';
   .is-mobile.lr {
@@ -554,6 +690,7 @@
     padding-block: .ui-space(8px)[];
     .lr-head { margin-bottom: .ui-space(4px)[]; }
     .lr-head .b_btn { .mobile-link(); }
+    &.is-lottery { padding-bottom: .ui-space(16px)[]; }
   }
   .is-mobile.is-inventory {
     .lr-symbol {

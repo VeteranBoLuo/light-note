@@ -1,22 +1,8 @@
 <template>
-  <div class="lt" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice, 'lt-assets': embedded }">
-    <header class="lt-header">
-      <div class="lt-heading"
-        ><h2 id="lottery-title"><SvgIcon v-if="!embedded" :src="icon.growth.reward" size="22"/> {{ t('growth.lotteryTitle') }}</h2
-        ><p>{{ t('growth.lotterySubtitle') }}</p></div
-      >
-      <div v-if="!embedded" class="lt-wallet"
-        ><span>{{ t('growth.myPoints') }}</span
-        ><strong v-if="lottery">{{ displayedPoints.toLocaleString(locale) }}</strong
-        ><BLoading delayed v-else inline loading
-      /></div>
-      <BButton :type="embedded ? 'text' : undefined" :trailing-chevron="embedded" class="lt-history-button" @click="records?.open()"
-        ><SvgIcon :src="icon.noteDetail.history" :size="17" />{{ t('growth.lotteryHistoryTitle') }}</BButton
-      >
-      <BButton v-if="!bookmark.isMobile" type="text" @click="goBackpack"
-        >{{ t('growth.inventoryTitle') }}<SvgIcon :src="icon.arrow_right" :size="15"
-      /></BButton>
-      <div v-if="embedded && lottery" class="lt-daily">
+  <div class="lt" :class="{ 'lt-assets': embedded }">
+    <header v-if="embedded" class="lt-header">
+      <h2 id="lottery-title">{{ t('growth.lotteryTitle') }}</h2>
+      <div v-if="lottery" class="lt-daily">
         <img src="@/assets/growth/parcel.svg" alt="" />
         <div>
           <strong>{{ t('growth.lotteryFreePoolTab') }}</strong>
@@ -28,47 +14,62 @@
         </BButton>
       </div>
     </header>
-    <BTabs v-if="!embedded" v-model:active-tab="activePoolMode" class="lt-pool-tabs" variant="line" :options="poolModeOptions" />
-    <div v-if="!lottery && !lotteryError" class="lt-state"
-      ><BLoading delayed inline loading :title="t('growth.lotteryLoading')"
-    /></div>
-    <div v-else-if="!lottery" class="lt-state" role="alert"
-      >{{ t('growth.lotteryLoadFailed') }}<BButton @click="loadLottery">{{ t('common.retry') }}</BButton></div
+    <section
+      class="lt-machine"
+      :class="!embedded && ['lt-show', lottery && `is-${activePoolMode}`]"
+      :aria-busy="rolling || undefined"
+      aria-labelledby="lottery-title"
     >
-    <div v-else class="lt-layout">
-      <section class="lt-machine" :aria-busy="rolling || undefined" aria-labelledby="lottery-title">
+      <header v-if="!embedded" class="lt-bar">
+        <h2 id="lottery-title" data-scene-clear>{{ t('growth.lotteryTitle') }}</h2>
+        <template v-if="lottery">
+          <BTabs
+            v-model:active-tab="activePoolMode"
+            class="lt-pool-tabs"
+            variant="pill"
+            :options="poolModeOptions"
+            data-scene-clear
+          />
+          <div class="lt-wallet" data-scene-clear>
+            <img src="@/assets/growth/coin.svg" alt="" />
+            <strong>{{ displayedPoints.toLocaleString(locale) }}</strong>
+            <span>{{ t('growth.lotteryPrizeKinds.points') }}</span>
+          </div>
+        </template>
+      </header>
+      <div v-if="!lottery" class="lt-state" :role="lotteryError ? 'alert' : undefined">
+        <template v-if="lotteryError">
+          {{ t('growth.lotteryLoadFailed') }}<BButton @click="loadLottery">{{ t('common.retry') }}</BButton>
+        </template>
+        <BLoading v-else delayed inline loading :title="t('growth.lotteryLoading')" />
+      </div>
+      <template v-else>
         <div v-if="embedded && visiblePhase === 'idle'" class="lt-pool-art">
           <div class="lt-machine-head">
             <strong>{{ t('growth.lotteryPaidPoolTitle') }}</strong>
             <BButton type="text" trailing-chevron @click="showOdds = true">{{ t('growth.lotteryOdds') }}</BButton>
           </div>
-          <span>{{ t('growth.mobileGrowth.guarantee', { n: pityEvery }) }}</span>
         </div>
-        <div v-else class="lt-theater" :class="{ 'is-paid': activePoolMode === 'paid' }">
-          <div class="lt-machine-head"
-            ><strong>{{
+        <div v-else class="lt-theater" :class="{ 'is-paid': embedded && activePoolMode === 'paid' }">
+          <div v-if="embedded" class="lt-machine-head">
+            <strong>{{
               t(activePoolMode === 'free' ? 'growth.lotteryFreePoolTab' : 'growth.lotteryPaidPoolTab')
             }}</strong>
-            <BButton v-if="canSkip" type="text" class="lt-skip" @click="presentation.skip()">
-              <SvgIcon :src="icon.growth.skip" :size="16" />{{ t('growth.lotterySkipAnimation') }}
-            </BButton>
-            <BButton v-else-if="embedded" type="text" class="lt-skip" trailing-chevron @click="showOdds = true">{{ t('growth.lotteryOdds') }}</BButton>
-            <span v-else>{{
-              activePoolMode === 'free'
-                ? t('growth.lotteryLevelBenefit', { level: lottery.level })
-                : t('growth.lotteryPityPoolHint', { n: pityEvery })
-            }}</span></div
-          >
+            <BButton v-if="!canSkip" type="text" trailing-chevron @click="showOdds = true">{{
+              t('growth.lotteryOdds')
+            }}</BButton>
+          </div>
+          <BButton v-if="canSkip" type="text" class="lt-skip" data-scene-clear @click="presentation.skip()">
+            <SvgIcon :src="icon.growth.skip" :size="16" />{{ t('growth.lotterySkipAnimation') }}
+          </BButton>
           <LotteryRevealStage
             :phase="visiblePhase"
             :mode="activePoolMode"
             :results="visibleResults"
             :drawing-times="drawingTimes"
             :motion-reduced="motionReduced || animationSkipped"
-            :narrow="bookmark.isMobileDevice"
+            :narrow="embedded"
             :idle-title="idleTitle"
-            :idle-hint="t(activePoolMode === 'free' ? 'growth.lotteryStageIdleHint' : 'growth.lotteryPaidIdleHint')"
-            :delivery="resultDelivery"
             :retry-allowed="canRetry"
             @retry="retryDraw"
             @history="records?.open()"
@@ -78,134 +79,130 @@
         <h3 v-if="embedded && activePoolMode === 'free' && visiblePhase !== 'idle'" class="lt-paid-heading">
           {{ t('growth.lotteryPaidPoolTitle') }}
         </h3>
-        <div v-if="embedded || activePoolCountsPity" class="lt-pity-panel" :class="{ 'is-triggered': showPityTriggered }">
+        <div class="lt-console">
           <div
-            ><strong>{{ t('growth.lotteryPityLeft', { n: pityRemaining }) }}</strong
-            ><span>{{ pityCurrent }}/{{ pityEvery }}</span></div
+            v-if="embedded || activePoolCountsPity"
+            class="lt-pity-panel"
+            :class="{ 'is-next': pityRemaining === 1 }"
+            data-scene-clear
           >
-          <div
-            class="lt-progress"
-            role="progressbar"
-            :aria-label="t('growth.lotteryPaidPityTitle')"
-            :aria-valuenow="pityCurrent"
-            :aria-valuemax="pityEvery"
-            aria-valuemin="0"
-            ><span :style="{ width: `${pityPercent}%` }"></span
-          ></div>
-          <small v-if="!embedded">{{ t('growth.lotteryPaidPityOnly') }}</small>
-        </div>
-        <div class="lt-draw-options">
-          <template v-if="!embedded && activePoolMode === 'free'">
+            <p>
+              <strong v-if="pityRemaining === 1">
+                <em>{{ t('growth.lotteryPityNow') }}</em>
+              </strong>
+              <i18n-t v-else keypath="growth.lotteryPityLeft" tag="strong" scope="global">
+                <template #n>
+                  <em>{{ pityRemaining }}</em>
+                </template>
+              </i18n-t>
+              <span>{{ pityCurrent }}/{{ pityEvery }}</span>
+            </p>
+            <div
+              class="lt-progress"
+              role="progressbar"
+              :aria-label="t('growth.lotteryPaidPityTitle')"
+              :aria-valuenow="pityCurrent"
+              :aria-valuemax="pityEvery"
+              aria-valuemin="0"
+            >
+              <span v-for="i in pityEvery" :key="i" :class="{ 'is-on': i <= pityCurrent }">
+                <SvgIcon v-if="i === pityEvery" :src="icon.growth.guarantee" :size="15" />
+              </span>
+            </div>
+          </div>
+          <div v-if="freeSelected && freeDaily" class="lt-gifts" data-scene-clear>
+            <img
+              v-for="i in freeDaily"
+              :key="i"
+              src="@/assets/growth/parcel.svg"
+              alt=""
+              :class="{ 'is-used': i <= freeDaily - freeRemaining }"
+            />
+            <span v-if="freeRemaining">{{ t('growth.lotteryFreeLeft', { n: freeRemaining }) }}</span>
+          </div>
+          <div class="lt-draw-options" data-scene-clear>
             <BButton
+              v-if="freeSelected"
               class="lt-draw-button lt-draw-button--free"
               type="primary"
               :loading="rolling"
-              :disabled="readOnly || !canFree"
-              @click="onDraw(1, true)"
+              :disabled="readOnly || (!freeLocked && !canFree)"
+              @click="freeLocked ? emit('tasks') : onDraw(1, true)"
               >{{
                 t(
-                  rolling
-                    ? 'growth.lotteryFreeDrawAction'
-                    : isVisitor
-                      ? 'growth.lotteryVisitorTip'
-                      : freeDaily === 0
-                        ? 'growth.lotteryFreeLocked'
-                        : freeRemaining > 0
-                          ? 'growth.lotteryFreeDrawAction'
-                          : 'growth.lotteryFreeUsedUp',
+                  freeLocked
+                    ? 'growth.lotteryGoUpgrade'
+                    : rolling || isVisitor || freeRemaining
+                      ? 'growth.lotteryFreeDrawAction'
+                      : 'growth.lotteryComeTomorrow',
                 )
               }}</BButton
             >
-            <p
-              >{{ t('growth.lotteryTodayAvailability', { remaining: freeRemaining, total: freeDaily }) }} ·
-              {{
-                t(lottery.free.countsPaidPity ? 'growth.lotteryFreeCountsPity' : 'growth.lotteryFreeDoesNotCountPity')
-              }}</p
-            >
-          </template>
-          <template v-else>
-            <div class="lt-paid-actions">
+            <template v-else>
               <BButton
-                class="lt-draw-button lt-draw-button--paid"
-                :type="embedded ? 'soft' : 'primary'"
-                :loading="rolling && drawingTimes === 1 && lastMode === 'paid'"
-                :disabled="readOnly || !canDraw(1)"
-                @click="onDraw(1)"
-                ><span>{{ t('growth.lotteryDrawOne') }}{{ embedded ? '' : ' ·' }}</span>
-                <span class="lt-cost"><img v-if="embedded" src="@/assets/growth/coin.svg" alt="" />{{
-                  t('growth.lotteryCostLabel', { n: lottery.paid.singleCost.toLocaleString(locale) })
-                }}</span></BButton
+                v-for="option in paidOptions"
+                :key="option.times"
+                class="lt-draw-button"
+                :class="`lt-draw-button--${option.name}`"
+                :type="option.type"
+                :loading="rolling && drawingTimes === option.times && lastMode === 'paid'"
+                :disabled="readOnly || !canDraw(option.times)"
+                :aria-label="`${option.label} ${t('growth.lotteryCostLabel', { n: option.cost })}`"
+                @click="onDraw(option.times)"
               >
-              <BButton
-                class="lt-draw-button lt-draw-button--ten"
-                :type="embedded ? 'primary' : 'secondary'"
-                :loading="rolling && drawingTimes === 10"
-                :disabled="readOnly || !canDraw(10)"
-                @click="onDraw(10)"
-                ><span>{{ t(embedded ? 'growth.mobileGrowth.ten' : 'growth.lotteryDrawTen') }}{{ embedded ? '' : ' ·' }}</span>
-                <span class="lt-cost"><img v-if="embedded" src="@/assets/growth/coin.svg" alt="" />{{
-                  t('growth.lotteryCostLabel', { n: lottery.paid.tenCost.toLocaleString(locale) })
-                }}</span></BButton
-              >
-            </div>
-            <p v-if="!rolling && points < lottery.paid.singleCost">{{ t('growth.shopInsufficient') }}</p>
-          </template>
-          <p v-if="drawError" class="lt-draw-error" role="alert">{{ drawError }}</p>
-          <p v-if="readOnly">{{ t('growth.adminContextActionUnavailable') }}</p>
-          <p v-else-if="isVisitor">{{ t('growth.lotteryVisitorTip') }}</p>
-          <p v-else-if="embedded ? !lottery.paid.enabled : !activeModeEnabled">{{ t('growth.lotteryModeMaintenance') }}</p>
-        </div>
-        <footer v-if="!embedded" class="lt-machine-footer"
-          ><SvgIcon :src="icon.growth.ai" :size="17" /><span>{{ t('growth.lotteryAutoCreditHint') }}</span></footer
-        >
-      </section>
-      <component
-        :is="embedded ? BDrawer : 'div'"
-        v-bind="embedded ? { open: showOdds, title: t('growth.lotteryOdds'), mobileFullScreen: true, mobilePageHeader: true } : {}"
-        @close="showOdds = false"
-      >
-        <section v-for="pool in visiblePools" :key="pool.mode" class="lt-side" :aria-label="t('growth.lotteryPoolTitle')">
-          <header class="lt-pool-head"
-            ><h3>{{ t(pool.mode === 'free' ? 'growth.lotteryFreePoolTitle' : 'growth.lotteryPaidPoolTitle') }}</h3>
-            <BButton v-if="!embedded" type="text" :aria-expanded="showOdds" aria-controls="lottery-odds" @click="showOdds = !showOdds"
-              >{{ t('growth.lotteryOdds')
-              }}<SvgIcon :src="icon.noteTree.chevron" :size="14" :class="{ 'is-open': showOdds }" /></BButton
-          ></header>
-          <div class="lt-pool-columns"
-            ><span>{{ t('growth.lotteryOddsPrize') }}</span
-            ><span>{{ t('growth.lotteryNormalOdds') }}</span
-            ><span v-if="showOdds && pool.countsPity">{{ t('growth.lotteryPityOdds') }}</span></div
-          >
-          <div
-            v-for="prize in pool.prizes"
-            :key="prize.id"
-            class="lt-pool-item"
-            :class="{ 'show-pity': showOdds && pool.countsPity }"
-          >
-            <div
-              ><SvgIcon :src="prizeIcon(prize)" :size="21" /><span
-                >{{ label(prize)
-                }}<small v-if="prize.rare" class="lt-prize-rare">{{ t('growth.lotteryPityPoolBadge') }}</small></span
-              ></div
-            >
-            <span>{{ formatRate(prize.normalRate ?? prize.rate) }}</span
-            ><span v-if="showOdds && pool.countsPity">{{
-              prize.pityRate ? formatRate(prize.pityRate) : t('growth.lotteryPityNotApplicable')
-            }}</span>
+                <span>{{ option.label }}</span>
+                <span class="lt-cost">
+                  <img src="@/assets/growth/coin.svg" alt="" />{{
+                    embedded ? t('growth.lotteryCostLabel', { n: option.cost }) : option.cost
+                  }}
+                </span>
+                <span v-if="option.save" class="lt-save">{{ t('growth.lotteryTenSave', { n: option.save }) }}</span>
+              </BButton>
+            </template>
           </div>
-          <p v-if="pool.hint" class="lt-pool-note">{{ pool.hint }}</p>
-          <p v-if="showOdds" :id="embedded ? undefined : 'lottery-odds'" class="lt-pool-note">{{
-            t(pool.countsPity ? 'growth.lotteryPityExplanation' : 'growth.lotteryFreePoolHint', { n: pityEvery })
-          }}</p>
-          <p v-if="showOdds && pool.hasCard && lottery.paid.overflowPolicy" class="lt-pool-note">{{
-            t('growth.lotteryOverflowPolicy', {
-              max: lottery.paid.overflowPolicy.maxInventory,
-              points: lottery.paid.overflowPolicy.compensationPoints,
-            })
-          }}</p>
-        </section>
-      </component>
-    </div>
+          <p
+            v-if="notice || !embedded"
+            :key="notice?.error ? 'error' : 'hint'"
+            class="lt-foot"
+            :class="{ 'is-error': notice?.error }"
+            :role="notice?.error ? 'alert' : undefined"
+            data-scene-clear
+          >
+            {{ notice?.text }}
+            <BButton v-if="notice?.tasks" type="text" trailing-chevron @click="emit('tasks')">{{
+              t('growth.lotteryGoTasks')
+            }}</BButton>
+          </p>
+        </div>
+        <LotteryPool
+          v-if="!embedded"
+          :key="activePoolMode"
+          class="lt-pool"
+          v-bind="poolProps(activePoolMode)"
+          :title="t('growth.lotteryPoolTitle')"
+          :steps="freeSelected ? freeSteps : undefined"
+          :level="lottery.level"
+          data-scene-clear
+        />
+      </template>
+    </section>
+    <BDrawer
+      v-if="embedded && lottery"
+      :open="showOdds"
+      :title="t('growth.lotteryOdds')"
+      mobile-full-screen
+      mobile-page-header
+      @close="showOdds = false"
+    >
+      <LotteryPool
+        v-for="mode in ['paid', 'free'] as const"
+        :key="mode"
+        class="lt-odds"
+        :class="`is-${mode}`"
+        v-bind="poolProps(mode)"
+        :title="t(mode === 'free' ? 'growth.lotteryFreePoolTab' : 'growth.lotteryPaidPoolTab')"
+      />
+    </BDrawer>
     <LotteryRecords ref="records" :revision="historyRevision" />
   </div>
 </template>
@@ -214,17 +211,17 @@
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
-  import { useGrowth, type LotteryPrize } from '@/composables/useGrowth';
+  import { useGrowth } from '@/composables/useGrowth';
   import { bookmarkStore, useUserStore } from '@/store';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import LotteryPool from './LotteryPool.vue';
   import LotteryRecords from './LotteryRecords.vue';
   import LotteryRevealStage from './LotteryRevealStage.vue';
   import { useLotteryReveal } from './useLotteryReveal';
-  import { prizeIcon, prizeLabel } from '@/utils/lotteryPresentation';
   import { isAmbiguousPointsEconomyFailure } from '@/utils/pointsEconomyRequest';
   import icon from '@/config/icon';
   import { recordOperation } from '@/api/commonApi';
@@ -232,9 +229,9 @@
   const { t, locale } = useI18n();
   const router = useRouter();
   const props = withDefaults(defineProps<{ readOnly?: boolean; embedded?: boolean }>(), { readOnly: false });
-  const emit = defineEmits<{ 'focus-draw': []; backpack: [] }>();
+  const emit = defineEmits<{ 'focus-draw': []; backpack: []; tasks: [] }>();
   const readOnly = computed(() => props.readOnly);
-  const { lottery, lotteryError, loadLottery, draw } = useGrowth();
+  const { lottery, lotteryError, loadLottery, draw, ranks, loadRanks } = useGrowth();
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const records = ref<InstanceType<typeof LotteryRecords> | null>(null);
@@ -250,7 +247,6 @@
   const drawingTimes = ref(1);
   const drawError = ref('');
   const retryAllowed = ref(false);
-  const pityTriggered = ref(false);
   const showOdds = ref(false);
   // 桌面按选中的奖池显示，手机共用揭晓舞台，跟随本次实际抽取方式。
   const chosenPool = defineModel<'free' | 'paid'>('pool');
@@ -262,7 +258,6 @@
   });
   const visibleResults = computed(() => (lastMode.value === activePoolMode.value ? revealed.value : []));
   const visiblePhase = computed(() => (lastMode.value === activePoolMode.value ? revealPhase.value : 'idle'));
-  const showPityTriggered = computed(() => pityTriggered.value && visiblePhase.value === 'result');
   const unresolved = computed(() => revealPhase.value === 'uncertain' && retryAllowed.value);
   const canSkip = computed(() => rolling.value && !animationSkipped.value && !motionReduced.value);
   const isVisitor = computed(() => !user.id || user.id === 'visitor' || user.role === 'visitor');
@@ -276,7 +271,6 @@
   const pityEvery = computed(() => lottery.value?.paid.pityEvery || 10);
   const pityRemaining = computed(() => lottery.value?.paid.toPity || pityEvery.value);
   const pityCurrent = computed(() => Math.max(0, pityEvery.value - pityRemaining.value));
-  const pityPercent = computed(() => Math.min(100, (pityCurrent.value / pityEvery.value) * 100));
   const canFree = computed(
     () =>
       !rolling.value &&
@@ -285,80 +279,107 @@
       Boolean(lottery.value?.free.enabled) &&
       freeRemaining.value > 0,
   );
-  const poolModeOptions = computed(() => [
-    { key: 'free', label: t('growth.lotteryFreePoolTab'), disabled: rolling.value || unresolved.value },
-    { key: 'paid', label: t(props.embedded ? 'growth.lotteryPaidPoolTitle' : 'growth.lotteryPaidPoolTab'), disabled: rolling.value || unresolved.value },
-  ]);
+  const poolModeOptions = computed(() => {
+    const disabled = rolling.value || unresolved.value;
+    return [
+      { key: 'free', label: t('growth.lotteryFreePoolTab'), badge: freeRemaining.value || undefined, disabled },
+      { key: 'paid', label: t('growth.lotteryPaidPoolTab'), disabled },
+    ];
+  });
+  // 每日次数的升级档位来自段位表，次数调整后无需改界面。
+  const freeSteps = computed(() =>
+    ranks.value
+      .map((rank) => ({ level: rank.level, draws: rank.freeDraws || 0 }))
+      .filter((step, i, all) => step.draws > (all[i - 1]?.draws || 0)),
+  );
+  const unlockHint = computed(() => {
+    const first = freeSteps.value[0];
+    return first
+      ? t('growth.lotteryFreeUnlock', { level: first.level, n: first.draws })
+      : t('growth.lotteryFreeLocked');
+  });
   const dailyHint = computed(() => {
     if (isVisitor.value) return t('growth.lotteryVisitorTip');
-    if (!freeDaily.value) return t('growth.lotteryFreeLocked');
+    if (!freeDaily.value) return unlockHint.value;
     if (!lottery.value?.free.enabled) return t('growth.lotteryModeMaintenance');
     return freeRemaining.value
-      ? t('growth.mobileGrowth.remaining', { n: freeRemaining.value })
+      ? t('growth.lotteryFreeLeft', { n: freeRemaining.value })
       : t('growth.lotteryFreeUsedUp');
   });
+  // 手机把每日惊喜单独放在页头，按钮区只管积分抽奖。
+  const freeSelected = computed(() => !props.embedded && activePoolMode.value === 'free');
+  const freeLocked = computed(
+    () => !rolling.value && !isVisitor.value && Boolean(lottery.value?.free.enabled) && !freeDaily.value,
+  );
   const activePoolCountsPity = computed(
     () => activePoolMode.value === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
   );
-  const visiblePools = computed(() => {
-    const modes: Array<'paid' | 'free'> = props.embedded ? ['paid', 'free'] : [activePoolMode.value];
-    return modes.map((mode) => {
-      const prizes = lottery.value?.[mode].pool || [];
-      const hasAi = prizes.some(prize => prize.kind === 'ai_pack');
-      const hasStorage = prizes.some(prize => prize.kind === 'storage');
-      return {
-        mode,
-        prizes,
-        countsPity: mode === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
-        hasCard: prizes.some(prize => prize.kind === 'card'),
-        hint: hasAi
-          ? t(hasStorage ? 'growth.lotteryPermanentHint' : 'growth.lotteryFreePermanentHint')
-          : hasStorage ? t('growth.lotteryStoragePermanentHint') : '',
-      };
-    });
+  const poolProps = (mode: 'free' | 'paid') => ({
+    mode,
+    prizes: lottery.value?.[mode].pool || [],
+    countsPity: mode === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
+    pityEvery: pityEvery.value,
   });
-  const activeModeEnabled = computed(() =>
-    activePoolMode.value === 'free' ? Boolean(lottery.value?.free.enabled) : Boolean(lottery.value?.paid.enabled),
-  );
-  const resultDelivery = computed(() =>
-    t(
-      visibleResults.value.every((prize) => prize.kind === 'ai_pack')
-        ? 'growth.lotteryAiCredited'
-        : 'growth.lotteryRewardsDelivered',
-    ),
-  );
-  const label = (prize: LotteryPrize) => prizeLabel(prize, t, locale.value);
-  const idleTitle = computed(() =>
-    t(
-      activePoolMode.value === 'free'
-        ? freeRemaining.value > 0
-          ? 'growth.lotteryStageIdleTitle'
-          : freeDaily.value > 0
-            ? 'growth.lotteryFreeUsedUp'
-            : 'growth.lotteryFreeLocked'
-        : 'growth.lotteryPaidIdle',
-    ),
-  );
-  const formatRate = (rate?: number) =>
-    `${Number(rate || 0)
-      .toFixed(2)
-      .replace(/\.00$/, '')}%`;
+  const idleTitle = computed(() => {
+    if (activePoolMode.value === 'paid') return t('growth.lotteryPaidIdle');
+    if (!freeDaily.value) return unlockHint.value;
+    return t(freeRemaining.value ? 'growth.lotteryStageIdleTitle' : 'growth.lotteryFreeOpened');
+  });
   function goBackpack() {
     if (props.embedded) emit('backpack');
     else void router.push({ path: '/growth', query: { section: 'rewards', reward: 'inventory' } });
   }
+  const costOf = (times: number) => lottery.value?.paid[times === 10 ? 'tenCost' : 'singleCost'] || 0;
   function canDraw(times: number) {
     if (rolling.value || unresolved.value || isVisitor.value || !lottery.value) return false;
-    return (
-      lottery.value.paid.enabled &&
-      points.value >= (times === 10 ? lottery.value.paid.tenCost : lottery.value.paid.singleCost)
-    );
+    return lottery.value.paid.enabled && points.value >= costOf(times);
   }
+  const paidOptions = computed(() => {
+    const saved = costOf(1) * 10 - costOf(10);
+    return [
+      {
+        times: 1,
+        name: 'paid',
+        type: props.embedded ? ('soft' as const) : ('secondary' as const),
+        label: t('growth.lotteryDrawOne'),
+        cost: costOf(1).toLocaleString(locale.value),
+        save: 0,
+      },
+      {
+        times: 10,
+        name: 'ten',
+        type: 'primary' as const,
+        label: t(props.embedded ? 'growth.mobileGrowth.ten' : 'growth.lotteryDrawTen'),
+        cost: costOf(10).toLocaleString(locale.value),
+        save: !props.embedded && !readOnly.value && !unresolved.value && points.value >= costOf(10) ? Math.max(0, saved) : 0,
+      },
+    ];
+  });
+  // 按钮下方只说一件事：先是出错和不能抽的原因，其次是还差多少，都没有时说明奖励去向。
+  const notice = computed<{ text: string; error?: boolean; tasks?: boolean } | null>(() => {
+    if (drawError.value) return { text: drawError.value, error: true };
+    if (readOnly.value) return { text: t('growth.adminContextActionUnavailable') };
+    if (isVisitor.value) return { text: t('growth.lotteryVisitorTip') };
+    if (!lottery.value?.[freeSelected.value ? 'free' : 'paid'].enabled)
+      return { text: t('growth.lotteryModeMaintenance') };
+    if (rolling.value) return null;
+    if (freeSelected.value) {
+      if (!freeDaily.value) return { text: t('growth.lotteryLevelHint', { level: lottery.value?.level || 1 }) };
+      if (!freeRemaining.value) return { text: t('growth.lotteryFreeRestore', { n: freeDaily.value }) };
+    } else {
+      const times = [1, 10].find((count) => points.value < costOf(count));
+      if (times) {
+        const n = (costOf(times) - points.value).toLocaleString(locale.value);
+        return { text: t(times === 1 ? 'growth.lotteryShortOne' : 'growth.lotteryShortTen', { n }), tasks: true };
+      }
+    }
+    return props.embedded || visiblePhase.value !== 'idle' ? null : { text: t('growth.lotteryAutoCreditHint') };
+  });
   let generation = 0;
   watch(revealPhase, (phase) => {
     if (phase === 'result') {
       historyRevision.value++;
-      // Ten-draw results can grow taller than the scene; keep desktop actions reachable.
+      // 十连结果可能把舞台撑高，电脑端重新对准抽取按钮。
       if (!bookmark.isMobileDevice && !document.hidden) emit('focus-draw');
     }
   });
@@ -369,7 +390,6 @@
       presentation.reset();
       drawError.value = '';
       retryAllowed.value = false;
-      pityTriggered.value = false;
       pointsBeforeDraw.value = null;
     },
   );
@@ -395,7 +415,6 @@
     drawingTimes.value = times;
     drawError.value = '';
     retryAllowed.value = false;
-    pityTriggered.value = false;
     lastMode.value = free ? 'free' : 'paid';
     emit('focus-draw');
     try {
@@ -404,7 +423,6 @@
       if (res?.status === 200 && res.data?.ok) {
         const results = Array.isArray(res.data.results) ? res.data.results : [];
         presentation.accept(results);
-        pityTriggered.value = Boolean(res.data.pityTriggered || results.some((prize) => prize.guaranteed));
         recordOperation({
           module: '成长',
           operation: `积分抽奖 ${free ? '免费抽' : times === 10 ? '十连' : '单抽'}（-${res.data.cost} 积分）`,
@@ -430,417 +448,480 @@
       }
     }
   }
-  onMounted(loadLottery);
+  onMounted(() => {
+    void loadLottery();
+    void loadRanks();
+  });
 </script>
 
 <style scoped lang="less">
-  @import (reference) '@/assets/css/ui-density.less';
+  @import (reference) './lotteryTone.less';
+  @import (reference) './mobile.less';
+
   .lt {
     display: flex;
     flex-direction: column;
-    gap: .ui-space(20px) [];
-    color: var(--text-color);
-  }
-  .lt-header {
-    display: flex;
-    align-items: center;
-    gap: .ui-space(16px) [];
-  }
-  .lt-heading {
-    flex: 1;
-    min-width: 0;
-  }
-  .lt-heading h2 {
-    margin: 0;
-    font-size: .ui-font(24px) [];
-    font-weight: 700;
-  }
-  .lt-heading p {
-    margin: .ui-space(6px) [] 0 0;
-    font-size: .ui-font(13px) [];
-    color: var(--desc-color);
-  }
-  .lt-header .b_btn {
-    gap: .ui-space(6px) [];
-    flex-shrink: 0;
-  }
-  .lt-wallet {
-    display: flex;
-    align-items: baseline;
-    gap: .ui-space(8px) [];
-    font-size: .ui-font(13px) [];
-    white-space: nowrap;
-  }
-  .lt-wallet span {
-    color: var(--desc-color);
-  }
-  .lt-wallet strong {
-    font-size: .ui-font(19px) [];
-    font-variant-numeric: tabular-nums;
-  }
-  .lt-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) .ui-layout(280px) [];
     gap: .ui-space(18px) [];
-  }
-  .lt-machine,
-  .lt-side {
-    border: 1px solid var(--workspace-border);
-    border-radius: 18px;
     min-width: 0;
-  }
-  .lt-machine {
-    background: var(--workspace-content);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .lt-theater {
-    background: var(--workspace-content);
-    background: radial-gradient(
-      ellipse at 50% 45%,
-      color-mix(in srgb, var(--primary-color) 9%, transparent),
-      transparent 72%
-    );
-    padding-top: .ui-space(18px) [];
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-  }
-  // The localized draw scene is a media stage; the surrounding page keeps its normal theme.
-  .lt-theater.is-paid {
-    --lottery-theater-text: #f2efff;
-    --lottery-theater-muted: #b5accf;
-    --lottery-theater-accent: #d3bfff;
-    color: var(--lottery-theater-text);
-    background: radial-gradient(ellipse at 50% 70%, #30204e, #100d23 65%);
-  }
-  .lt-machine-head {
-    min-height: .ui-control(32px) [];
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .ui-space(12px) [];
-    font-size: .ui-font(15px) [];
-    padding: 0 .ui-space(20px) [];
-  }
-  .lt-machine-head > span {
-    color: var(--lottery-theater-muted, var(--chip-pin-fg));
-    font-size: .ui-font(12px) [];
-    text-align: right;
-  }
-  .lt-prize-rare {
-    display: inline-flex;
-    align-items: center;
-    border: 1px solid var(--primary-color);
-    color: var(--chip-pin-fg);
-    border-radius: 4px;
-    padding: .ui-space(2px) [] .ui-space(4px) [];
-    font-size: .ui-font(10px) [];
-    font-weight: 500;
-    line-height: 1.2;
-  }
-  .lt-pity-panel {
-    margin: .ui-space(16px) [] .ui-space(18px) [] .ui-space(14px) [];
-  }
-  .lt-pity-panel > div:first-child {
-    display: flex;
-    justify-content: space-between;
-    gap: .ui-space(8px) [];
-    font-size: .ui-font(13px) [];
-  }
-  .lt-pity-panel small {
-    color: var(--desc-color);
-    font-size: .ui-font(11px) [];
-  }
-  .lt-pity-panel.is-triggered {
-    color: var(--chip-pin-fg);
-  }
-  .lt-progress {
-    height: .ui-layout(6px) [];
-    background: var(--workspace-divider);
-    border-radius: 4px;
-    margin: .ui-space(8px) [] 0;
-    overflow: hidden;
-  }
-  .lt-progress > span {
-    height: 100%;
-    display: block;
-    background: var(--primary-color);
-    border-radius: inherit;
-  }
-  .lt-machine-head .lt-skip {
-    gap: .ui-space(6px) [];
-    font-size: .ui-font(12px) [];
-    color: var(--lottery-theater-accent, var(--primary-color));
-  }
-  .lt-draw-options .lt-draw-error {
-    color: var(--danger-color);
-  }
-  .lt-draw-options {
-    text-align: center;
-    padding: .ui-space(16px) [] .ui-space(18px) [] 0;
-  }
-  .lt-pity-panel + .lt-draw-options {
-    padding-top: 0;
-  }
-  .lt-draw-button {
-    min-height: .ui-control(44px) [];
-    height: auto;
-    white-space: normal;
-    flex-wrap: wrap;
-    column-gap: .ui-space(4px) [];
-    row-gap: 0;
-  }
-  .lt-draw-button > span {
-    white-space: nowrap;
-  }
-  .lt-draw-button--free {
-    width: 100%;
-  }
-  .lt-paid-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .ui-space(10px) [];
-  }
-  .lt-paid-actions .lt-draw-button {
-    width: 100%;
-  }
-  .lt:not(.is-narrow) .lt-draw-button--free {
-    width: min(100%, .ui-layout(320px) []);
-    margin-inline: auto;
-  }
-  .lt:not(.is-narrow) .lt-paid-actions {
-    max-width: .ui-layout(560px) [];
-    margin-inline: auto;
-  }
-  .lt:not(.lt-assets) .lt-draw-button--ten {
-    color: var(--chip-pin-fg);
-    border: 1px solid var(--primary-color);
-    background: var(--workspace-content);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--workspace-content));
-  }
-  .lt-draw-options p {
-    margin: .ui-space(8px) [] 0 0;
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-    line-height: 1.6;
-  }
-  .lt-machine-footer {
-    display: flex;
-    gap: .ui-space(6px) [];
-    align-items: center;
-    justify-content: center;
-    border-top: 1px solid var(--workspace-divider);
-    padding: .ui-space(14px) [] 0 .ui-space(18px) [];
-    margin: .ui-space(16px) [] .ui-space(18px) [] 0;
-    font-size: .ui-font(12px) [];
-    color: var(--desc-color);
-  }
-  .lt-machine-footer > :first-child {
-    flex-shrink: 0;
-    color: var(--primary-color);
-  }
-  .lt-side {
-    background: var(--workspace-content);
-    padding: .ui-space(18px) [];
-  }
-  .lt-pool-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: .ui-space(8px) [];
-    margin-bottom: .ui-space(12px) [];
-  }
-  .lt-pool-head h3 {
-    margin: 0;
-    font-size: .ui-font(16px) [];
-  }
-  .lt-pool-head .b_btn {
-    gap: .ui-space(4px) [];
-    font-size: .ui-font(12px) [];
-  }
-  .lt-pool-head .is-open {
-    transform: rotate(180deg);
-  }
-  .lt-pool-columns {
-    display: flex;
-    gap: .ui-space(10px) [];
-    color: var(--desc-color);
-    font-size: .ui-font(11px) [];
-    padding-bottom: .ui-space(6px) [];
-  }
-  .lt-pool-columns > :first-child {
-    flex: 1;
-  }
-  .lt-pool-item {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .ui-space(12px) [];
-    align-items: center;
-    padding: .ui-space(15px) [] 0;
-    border-top: 1px solid var(--workspace-divider);
-    font-size: .ui-font(14px) [];
-  }
-  .lt-pool-item.show-pity {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-  .lt-pool-item > div {
-    display: flex;
-    gap: .ui-space(10px) [];
-    align-items: center;
-    min-width: 0;
-  }
-  .lt-pool-item > div > :first-child {
-    color: var(--primary-color);
-    flex-shrink: 0;
-  }
-  .lt-pool-item > div > span {
-    display: flex;
-    align-items: center;
-    gap: .ui-space(6px) [];
-    flex-wrap: wrap;
-  }
-  .lt-pool-note {
-    font-size: .ui-font(12px) [];
-    line-height: 1.6;
-    color: var(--desc-color);
-    border-top: 1px solid var(--workspace-divider);
-    padding-top: .ui-space(12px) [];
-    margin: 0;
-  }
-  .lt-pool-note + .lt-pool-note {
-    margin-top: .ui-space(10px) [];
+    color: var(--text-color);
   }
   .lt-state {
     display: flex;
-    gap: .ui-space(12px) [];
-    justify-content: center;
     align-items: center;
+    justify-content: center;
+    gap: .ui-space(12px) [];
     padding: .ui-space(48px) [] 0;
     color: var(--desc-color);
   }
-  .is-narrow .lt-layout {
-    grid-template-columns: 1fr;
-  }
-  .is-mobile.lt {
-    gap: .ui-space(14px) [];
-  }
-  .is-mobile .lt-header {
+
+  // 电脑和平板：标题、切换、奖池与按钮共用一整块舞台。
+  .lt-show {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .ui-space(8px) [];
+    grid-template-columns: minmax(0, 1fr) .ui-layout(344px) [];
+    grid-template-rows: .ui-layout(64px) [] 1fr auto;
+    min-height: .ui-layout(570px) [];
+    padding: 0 .ui-space(16px) [] .ui-space(16px) [] 0;
+    border-radius: 20px;
+    background: var(--workspace-content);
+    &.is-paid {
+      .lottery-tone-paid();
+    }
+    &.is-free {
+      .lottery-tone-free();
+    }
+    .lt-state {
+      grid-column: 1 / -1;
+    }
   }
-  .is-mobile .lt-heading h2 {
-    font-size: .ui-font(21px) [];
+  html[data-theme='night'] .lt-show.is-free {
+    .lottery-tone-dusk();
   }
-  .is-mobile .lt-heading p {
-    display: none;
-  }
-  .is-mobile .lt-wallet {
-    grid-row: 2;
+  .lt-bar {
     grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: .ui-space(20px) [];
+    min-width: 0;
+    padding-left: .ui-space(24px) [];
+    h2 {
+      margin: 0;
+      font-size: .ui-font(22px) [];
+      font-weight: 700;
+      white-space: nowrap;
+    }
   }
-  .is-mobile .lt-history-button {
-    grid-row: 1;
-    grid-column: 2;
+  .lt-pool-tabs.tab-container {
+    .lottery-segment();
+    :deep(.tab) {
+      min-height: .ui-control(32px) [];
+      padding: 0 .ui-space(16px) [];
+      &.is-active {
+        color: #3b2f9c;
+        font-weight: 600;
+        --card-background: #fff;
+        background: var(--card-background);
+        box-shadow: 0 1px 4px rgba(20, 8, 60, 0.18);
+      }
+    }
+    :deep(.tab .tab-badge) {
+      background: #ffb938;
+      color: #4a2600;
+      font-weight: 700;
+    }
+  }
+  .lt-wallet {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(7px) [];
+    height: .ui-control(38px) [];
+    margin-left: auto;
+    padding: 0 .ui-space(14px) [] 0 .ui-space(10px) [];
+    border-radius: 999px;
+    background: var(--lt-glass);
+    box-shadow: inset 0 0 0 1px var(--lt-line);
+    white-space: nowrap;
+    img {
+      width: .ui-layout(22px) [];
+    }
+    strong {
+      font-size: .ui-font(18px) [];
+      font-variant-numeric: tabular-nums;
+    }
+    span {
+      color: var(--desc-color);
+      font-size: .ui-font(12px) [];
+    }
+  }
+  .lt-theater {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .lt-show .lt-theater {
+    position: static;
+    grid-column: 1;
+  }
+  .lt-skip.b_btn {
+    position: absolute;
+    top: .ui-space(8px) [];
+    right: .ui-space(12px) [];
+    z-index: 3;
+    gap: .ui-space(6px) [];
     font-size: .ui-font(12px) [];
   }
-  .is-mobile .lt-side {
-    padding: .ui-space(14px) [];
+  .lt-show .lt-skip.b_btn {
+    position: relative;
+    inset: auto;
+    align-self: flex-end;
+    margin: 0 .ui-space(12px) [] calc(-1 * var(--ui-control-32, 32px)) 0;
+    border-radius: 999px;
+    background: var(--lt-glass);
+    box-shadow: inset 0 0 0 1px var(--lt-line);
   }
-  .is-mobile .lt-machine-head {
-    padding-inline: .ui-space(14px) [];
+  .lt-show .lt-console {
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .ui-space(14px) [];
+    padding: 0 .ui-space(24px) [] .ui-space(4px) [];
+    > * {
+      max-width: 100%;
+    }
   }
-  .is-mobile .lt-machine-head > span {
-    font-size: .ui-font(11px) [];
+  .lt-pity-panel {
+    width: .ui-layout(460px) [];
+    p {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: .ui-space(8px) [];
+      margin: 0 0 .ui-space(8px) [];
+      font-size: .ui-font(14px) [];
+    }
+    strong {
+      font-weight: 600;
+    }
+    em {
+      color: var(--lt-gold);
+      font-style: normal;
+    }
+    p > span {
+      color: var(--desc-color);
+      font-size: .ui-font(12px) [];
+      font-variant-numeric: tabular-nums;
+    }
   }
-  .is-mobile .lt-draw-button--free {
+  .lt-progress {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(6px) [];
+    > span {
+      flex: 1;
+      height: .ui-layout(8px) [];
+      border-radius: 4px;
+      background: var(--lt-glass-strong);
+      box-shadow: inset 0 0 0 1px var(--lt-line);
+      &.is-on {
+        background: linear-gradient(90deg, #7e6cff, #74d6ff);
+        box-shadow: 0 0 9px rgba(120, 150, 255, 0.55);
+      }
+      &:last-child {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: .ui-layout(26px) [];
+        height: .ui-layout(26px) [];
+        border-radius: 50%;
+        color: var(--lt-gold);
+        background: var(--lt-glass-strong);
+        box-shadow: inset 0 0 0 1.5px currentColor;
+      }
+    }
+  }
+  .is-next .lt-progress > span:last-child {
+    color: #7a4300;
+    background: radial-gradient(circle, #fff3c4, #ffc650);
+    box-shadow: 0 0 18px rgba(255, 205, 100, 0.75);
+  }
+  .lt-gifts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: .ui-space(10px) [];
+    min-height: .ui-layout(42px) [];
+    font-size: .ui-font(14px) [];
+    font-weight: 600;
+    img {
+      width: .ui-layout(34px) [];
+    }
+    .is-used {
+      filter: grayscale(1);
+      opacity: 0.38;
+    }
+  }
+  .lt-draw-options {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: .ui-space(12px) [];
+  }
+  .lt-show .lt-draw-options {
+    width: .ui-layout(460px) [];
+  }
+  .lt-draw-button.b_btn {
     width: 100%;
-  }
-  .is-mobile .lt-paid-actions {
-    gap: .ui-space(8px) [];
-  }
-  .is-mobile .lt-draw-button {
-    font-size: .ui-font(12px) [];
+    height: auto;
+    min-height: .ui-control(52px) [];
+    gap: .ui-space(10px) [];
+    border-radius: 14px;
+    font-size: .ui-font(16px) [];
+    font-weight: 600;
     line-height: 1.4;
-    padding-left: .ui-space(8px) [];
-    padding-right: .ui-space(8px) [];
   }
-  .is-mobile .lt-pool-item {
-    padding: .ui-space(12px) [] 0;
+  .lt-draw-button--free.b_btn {
+    width: .ui-layout(300px) [];
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  .lt-show .lt-draw-button.b_btn:where(:not(:disabled), .loading) {
+    border: 0;
+    color: var(--text-color);
+    background: var(--lt-glass-strong);
+    box-shadow: inset 0 0 0 1px var(--lt-line);
+    &.primary_btn {
+      color: #fff;
+      background: linear-gradient(180deg, #8070fa, #5948e0);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        0 8px 22px rgba(70, 44, 200, 0.42);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .lt-show .lt-draw-button.b_btn:not(:disabled):hover {
+      filter: brightness(1.08);
+    }
+  }
+  .lt-cost {
+    display: inline-flex;
+    align-items: center;
+    gap: .ui-space(4px) [];
+    font-size: .ui-font(14px) [];
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    img {
+      width: .ui-layout(17px) [];
+    }
+  }
+  .lt-draw-button.b_btn:disabled:not(.loading) .lt-cost img {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+  .lt-save {
+    padding: 0 .ui-space(7px) [];
+    border-radius: 6px;
+    background: #ffcf6b;
+    color: #5b3200;
+    font-size: .ui-font(11px) [];
+    line-height: .ui-layout(20px) [];
+  }
+  .lt-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 .ui-space(8px) [];
+    min-height: .ui-layout(20px) [];
+    margin: 0;
+    color: var(--desc-color);
     font-size: .ui-font(13px) [];
+    line-height: 1.5;
+    text-align: center;
+    .b_btn {
+      height: auto;
+      min-height: 0;
+      padding: 0;
+      font-size: inherit;
+      font-weight: 600;
+      line-height: inherit;
+    }
+    &.is-error {
+      color: var(--lt-danger, var(--danger-color));
+    }
   }
-  @import (reference) './mobile.less';
+  .lt-show .lt-pool {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    padding: .ui-space(16px) [];
+    border-radius: 16px;
+    background: var(--lt-panel);
+    box-shadow: inset 0 0 0 1px var(--lt-line);
+  }
+
+  // 放不下右侧奖池时，奖池移到按钮下方横排。
+  @media (max-width: 1199px) {
+    .lt-show {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: .ui-layout(60px) [] minmax(.ui-layout(300px) [], auto) auto auto;
+      min-height: 0;
+      padding: 0 .ui-space(16px) [] .ui-space(16px) [];
+    }
+    .lt-bar {
+      padding-left: .ui-space(4px) [];
+    }
+    .lt-show .lt-pool {
+      grid-column: 1;
+      grid-row: auto;
+      margin-top: .ui-space(16px) [];
+      :deep(.lp-tiles) {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+      }
+    }
+  }
+
+  // 手机：每日惊喜在页头，积分奖池独立成卡。
   .lt-assets.lt {
-    gap: .ui-space(12px)[];
+    --lt-gold: #a85f00;
+    --lt-glass-strong: var(--surface-divider-color);
+    --lt-line: transparent;
+    gap: .ui-space(12px) [];
     .lt-header {
       .mobile-card();
-      padding-top: .ui-space(8px)[];
-      gap: .ui-space(8px)[];
+      display: grid;
+      gap: .ui-space(8px) [];
+      padding-top: .ui-space(8px) [];
     }
-    .lt-heading h2 { .mobile-heading(); font-size: .ui-font(16px)[]; padding: 0; }
-    .lt-history-button.b_btn { .mobile-link(); }
+    .lt-header h2 {
+      .mobile-heading();
+      font-size: .ui-font(16px) [];
+    }
     .lt-daily {
-      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .ui-space(10px) [];
+      > div {
+        flex: 1 1 .ui-layout(96px) [];
+        min-width: 0;
+      }
+      img {
+        width: .ui-layout(52px) [];
+      }
+      strong {
+        font-size: .ui-font(15px) [];
+        overflow-wrap: anywhere;
+      }
+      p {
+        margin: .ui-space(3px) [] 0 0;
+        color: var(--desc-color);
+        font-size: .ui-font(12px) [];
+        overflow-wrap: anywhere;
+      }
+      .b_btn {
+        flex: none;
+        min-height: .ui-control(36px) [];
+        margin-inline-start: auto;
+        padding-inline: .ui-space(10px) [];
+        border-radius: 10px;
+      }
+    }
+    .lt-machine {
+      overflow: hidden;
+      border-radius: 16px;
+      background: var(--surface-card-bg);
+    }
+    .lt-machine-head {
       display: flex;
       align-items: center;
-      gap: .ui-space(10px)[];
-      flex-wrap: wrap;
-      > div { flex: 1 1 .ui-layout(96px)[]; min-width: 0; }
-      img { width: .ui-layout(52px)[]; }
-      strong { font-size: .ui-font(15px)[]; }
-      p { font-size: .ui-font(12px)[]; color: var(--desc-color); margin: .ui-space(3px)[] 0 0; }
-      .b_btn { margin-inline-start: auto; flex: none; min-height: .ui-control(36px)[]; padding-inline: .ui-space(10px)[]; border-radius: 10px; }
-    }
-    .lt-layout { display: block; }
-    .lt-daily p, .lt-daily strong { overflow-wrap: anywhere; }
-    .lt-machine { border: 0; background: var(--surface-card-bg); border-radius: 16px; }
-    .lt-pool-art {
-      min-height: .ui-layout(200px)[];
-      display: flex;
-      flex-direction: column;
       justify-content: space-between;
-      padding-block: .ui-space(8px)[];
+      gap: .ui-space(12px) [];
+      min-height: .ui-control(32px) [];
+      padding-inline: .ui-space(16px) [];
+      font-size: .ui-font(16px) [];
+      .b_btn {
+        .mobile-link();
+      }
+    }
+    .lt-pool-art {
+      min-height: .ui-layout(216px) [];
+      padding-block: .ui-space(8px) [];
       background: linear-gradient(0deg, #171445cc, transparent 22%), url('@/assets/growth/pool.svg') center / auto 100% no-repeat, #191740;
       color: #fff;
-      .lt-machine-head { font-size: .ui-font(16px)[]; padding-inline: .ui-space(16px)[]; }
-      .b_btn { .mobile-link(); color: inherit; }
-      > span { font-size: .ui-font(13px)[]; text-align: center; text-shadow: 0 1px 4px #201454; }
+      .b_btn {
+        color: inherit;
+      }
+    }
+    .lt-theater {
+      padding-top: .ui-space(8px) [];
+      background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--primary-color) 9%, transparent), transparent 72%);
+      &.is-paid {
+        .lottery-tone-paid();
+        background: radial-gradient(ellipse at 50% 70%, #30204e, #100d23 65%);
+      }
     }
     .lt-paid-heading {
       .mobile-heading();
       border-top: 1px solid var(--surface-divider-color);
-      padding: .ui-space(14px)[] .ui-space(16px)[] 0;
+      padding: .ui-space(14px) [] .ui-space(16px) [] 0;
     }
-    .lt-paid-heading + .lt-pity-panel { margin-top: .ui-space(8px)[]; }
-    .lt-pity-panel { margin: .ui-space(18px)[] .ui-space(16px)[] .ui-space(10px)[]; }
-    .lt-pity-panel > div:first-child { font-size: .ui-font(14px)[]; line-height: 1.6; }
-    .lt-pity-panel span { color: var(--desc-color); }
-    .lt-progress { margin-top: .ui-space(10px)[]; }
-    .lt-draw-options { padding: 0 .ui-space(16px)[] .ui-space(18px)[]; }
-    .lt-paid-actions { gap: .ui-space(10px)[]; }
-    .lt-draw-button {
+    .lt-paid-heading + .lt-console {
+      padding-top: .ui-space(8px) [];
+    }
+    .lt-console {
+      display: grid;
+      gap: .ui-space(12px) [];
+      padding: .ui-space(18px) [] .ui-space(16px) [];
+    }
+    .lt-pity-panel {
+      width: 100%;
+    }
+    .lt-draw-options {
+      gap: .ui-space(10px) [];
+    }
+    .lt-draw-button.b_btn {
       flex-direction: column;
-      flex-wrap: nowrap;
-      gap: .ui-space(4px)[];
-      min-height: .ui-control(68px)[];
+      gap: .ui-space(4px) [];
+      min-height: .ui-control(68px) [];
       border-radius: 12px;
-      font-size: .ui-font(16px)[];
-      font-weight: 600;
+      position: relative;
+      // 两行文字的按钮把转圈放在左侧，避免抽取时被顶高。
+      :deep(.btn-spinner) {
+        position: absolute;
+        left: .ui-space(12px) [];
+        margin: 0;
+      }
     }
     .lt-cost {
-      display: inline-flex;
-      align-items: center;
-      gap: .ui-space(4px)[];
-      font-size: .ui-font(13px)[];
-      font-weight: 500;
-      img { width: .ui-layout(16px)[]; }
+      font-size: .ui-font(13px) [];
+    }
+    .lt-foot .b_btn {
+      min-height: .ui-control(32px) [];
     }
   }
-  .lt-side + .lt-side { margin-top: .ui-space(12px)[]; }
-
-.lt:not(.is-mobile) .lt-heading h2 {display:flex;align-items:center;gap:var(--ui-space-10, 10px);font-size:var(--ui-font-24, 24px); :deep(svg){color:var(--workspace-purple-text)}}
-
+  html[data-theme='night'] .lt-assets.lt {
+    --lt-gold: #ffcf7a;
+  }
+  .lt-odds {
+    padding: .ui-space(16px) [];
+    border-radius: 16px;
+    & + & {
+      margin-top: .ui-space(16px) [];
+    }
+    &.is-paid {
+      .lottery-tone-paid();
+    }
+    &.is-free {
+      .lottery-tone-free();
+    }
+  }
+  html[data-theme='night'] .lt-odds.is-free {
+    .lottery-tone-dusk();
+  }
 </style>

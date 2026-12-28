@@ -1,0 +1,89 @@
+@import (reference) '../../assets/css/ui-density.less';
+
+// 抽奖舞台、奖池与揭晓共用的配色，取自水晶和礼盒本身。
+// 在舞台范围内改写主题变量，标签、按钮和正文无需各自适配深浅底色。
+.lottery-tone-paid() {
+  --text-color: #f5f2ff;
+  --desc-color: #bdb6dd;
+  --lt-glass: rgba(255, 255, 255, 0.075);
+  --lt-glass-strong: rgba(255, 255, 255, 0.12);
+  --lt-line: rgba(214, 204, 255, 0.2);
+  --lt-gold: #ffd88a;
+  --lt-panel: rgba(74, 60, 138, 0.38);
+  --lt-step: #2b2450;
+  --lt-danger: #ffb3b3;
+  --lt-tint-strong: 0.42;
+  background-color: #120e2c;
+  .lottery-tone-controls();
+}
+.lottery-tone-free() {
+  --text-color: #2d2350;
+  --desc-color: #665a82;
+  --lt-glass: rgba(255, 255, 255, 0.62);
+  --lt-glass-strong: rgba(255, 255, 255, 0.82);
+  --lt-line: rgba(117, 92, 190, 0.2);
+  --lt-gold: #a85f00;
+  --lt-panel: rgba(255, 255, 255, 0.66);
+  --lt-step: #fbf3f4;
+  --lt-danger: #b3261e;
+  --lt-tint-strong: 0.3;
+  background-color: #ffe9da;
+  .lottery-tone-controls();
+}
+.lottery-tone-dusk() {
+  --text-color: #fdf3e6;
+  --desc-color: #d2c2cc;
+  --lt-glass: rgba(255, 255, 255, 0.09);
+  --lt-glass-strong: rgba(255, 255, 255, 0.15);
+  --lt-line: rgba(255, 226, 196, 0.2);
+  --lt-gold: #ffd08a;
+  --lt-panel: rgba(44, 33, 58, 0.5);
+  --lt-step: #51445a;
+  --lt-danger: #ffb3b3;
+  --lt-tint-strong: 0.36;
+  background-color: #3a2f48;
+}
+.lottery-tone-controls() {
+  color: var(--text-color);
+  --workspace-purple-text: var(--lt-gold);
+  --button-disabled-fg: var(--desc-color);
+  --button-disabled-bg: var(--lt-glass);
+  --button-disabled-stripe: var(--lt-line);
+  --workspace-content: var(--lt-glass-strong);
+  --button-outline: var(--lt-line);
+  --surface-border-color: var(--lt-line);
+}
+
+// 奖励种类的底色：积分沿用玻璃底，其余各取插画主色。
+.lottery-prize-tint() {
+  --lt-tint: 143, 123, 255;
+  &.is-card {
+    --lt-tint: 255, 164, 66;
+  }
+  &.is-storage {
+    --lt-tint: 38, 196, 182;
+  }
+}
+
+// 移动端渲染基线会把选中底色固定为 --card-background，使用处改这个变量，两端才一致。
+.lottery-segment() {
+  --bl-input-noBorder-hover-bg-color: transparent;
+  gap: .ui-space(2px) [];
+  padding: .ui-space(3px) [];
+  border-radius: 12px;
+  background: var(--lt-glass);
+  box-shadow: inset 0 0 0 1px var(--lt-line);
+  :deep(.tab) {
+    border: 0;
+    border-radius: 9px;
+    color: var(--desc-color);
+    &:hover {
+      color: var(--text-color);
+      background: transparent;
+    }
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: -2px;
+    }
+  }
+}

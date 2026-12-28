@@ -504,9 +504,8 @@
             <section
               class="growth-panel"
               :class="{
-                'growth-inventory-panel': activeRewardSection === 'inventory',
+                'growth-inventory-panel': ['lottery', 'inventory'].includes(activeRewardSection),
                 'growth-shop-panel': activeRewardSection === 'shop',
-                'growth-reward-workspace': ['lottery', 'inventory'].includes(activeRewardSection),
               }"
             >
               <MyInventory
@@ -536,6 +535,7 @@
                 :read-only="isAdminContext"
                 :embedded="bookmark.isMobile"
                 @backpack="selectRewardSection('inventory')"
+                @tasks="activeSection = 'tasks'"
                 @focus-draw="scrollLotteryToPreferredPosition(true)"
               />
             </section>
@@ -1169,7 +1169,8 @@
     const lotteryTitle = document.getElementById('lottery-title');
     if (!lotteryTitle) return;
     if (useWideDesktopLayout.value) {
-      scrollIntoContainer(container, lotteryTitle, 0, behavior);
+      // 标题在舞台里面，对齐舞台上沿才不会切掉画面顶部。
+      scrollIntoContainer(container, lotteryTitle.closest<HTMLElement>('.lt') || lotteryTitle, 0, behavior);
     } else {
       scrollIntoContainer(container, lotteryTitle, 112, behavior);
     }
@@ -2137,11 +2138,6 @@
     gap: var(--ui-space-18, 18px);
     align-items: stretch;
   }
-  .growth-panel.growth-reward-workspace {
-    background: var(--workspace-open-canvas);
-    border-color: var(--workspace-border);
-    box-shadow: none;
-  }
   .growth-page--inventory .growth-desktop-sidebar {
     background: var(--workspace-content);
   }
@@ -2569,7 +2565,7 @@
     .growth-overview-row { grid-template-columns: minmax(0, 1fr); gap: .ui-space(12px)[]; }
     .growth-panel--rank, .growth-panel--footprint, .growth-panel--achievements, .growth-task-summary,
     #growth-tasks, #growth-weekly { .mobile-card(); }
-    .growth-task-center, .growth-panel--today, .growth-inventory-panel {
+    .growth-task-center, .growth-panel--today {
       padding: 0;
       border: 0;
       border-radius: 0;
@@ -2589,7 +2585,7 @@
       header .b_btn { .mobile-link(); flex: none; align-self: flex-start; }
       &__balance { display: block; font-size: .ui-font(33px)[]; line-height: 1.2; overflow-wrap: anywhere; }
     }
-    .growth-reward-workspace, .growth-shop-panel {
+    .growth-inventory-panel, .growth-shop-panel {
       min-width: 0;
       padding: 0;
       border: 0;

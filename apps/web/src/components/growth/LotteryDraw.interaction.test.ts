@@ -25,6 +25,8 @@ vi.mock('@/composables/useGrowth', async () => {
       lotteryError: ref(false),
       loadLottery: mocks.loadLottery,
       draw: mocks.draw,
+      ranks: ref([0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 5].map((freeDraws, i) => ({ level: i + 1, freeDraws }))),
+      loadRanks: vi.fn(),
     }),
   };
 });
@@ -53,7 +55,8 @@ async function mount(readOnly = false, embedded = false) {
   });
   await router.push('/growth');
   const onFocusDraw = vi.fn();
-  const app = createApp({ render: () => h(LotteryDraw, { readOnly, embedded, onFocusDraw }) });
+  const onTasks = vi.fn();
+  const app = createApp({ render: () => h(LotteryDraw, { readOnly, embedded, onFocusDraw, onTasks }) });
   app.use(router).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.mount(host);
   cleanup = () => {
@@ -61,7 +64,7 @@ async function mount(readOnly = false, embedded = false) {
     host.remove();
   };
   await nextTick();
-  return { host, onFocusDraw };
+  return { host, onFocusDraw, onTasks };
 }
 const flush = async () => {
   await vi.advanceTimersByTimeAsync(0);
@@ -114,7 +117,8 @@ describe('移动资产页共用抽奖舞台', () => {
     const paid = host.querySelector<HTMLButtonElement>('.lt-draw-button--paid')!;
     const ten = host.querySelector<HTMLButtonElement>('.lt-draw-button--ten')!;
     expect(host.querySelector('[role="tab"]')).toBeNull();
-    expect(host.textContent).toContain('今日剩余 2 次');
+    expect(host.textContent).toContain('今天还有 2 次');
+    expect(host.textContent).toContain('再抽 2 次，必得稀有奖励');
     expect(ten.textContent).toContain('1,600');
     free.click();
     await nextTick();
@@ -139,8 +143,10 @@ describe('移动资产页共用抽奖舞台', () => {
 describe('方案 A 抽取模式与到账反馈', () => {
   it('默认每日惊喜展示两档 AI 数量，隐藏积分操作与保底', async () => {
     const { host } = await mount();
-    expect(host.textContent).toContain('AI 额度 +2 万 tokens');
-    expect(host.textContent).toContain('AI 额度 +5 万 tokens');
+    expect([...host.querySelectorAll('.lp-tile')].map((tile) => tile.textContent)).toEqual([
+      '8%+2 万AI 额度',
+      '2%+5 万AI 额度',
+    ]);
     expect(host.querySelector('.lt-draw-button--paid')).toBeNull();
     expect(host.querySelector('.lt-pity-panel')).toBeNull();
   });
@@ -148,7 +154,7 @@ describe('方案 A 抽取模式与到账反馈', () => {
     const { host, onFocusDraw } = await mount();
     host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
     await nextTick();
-    expect(host.textContent).toContain('AI 额度 +60 万 tokens');
+    expect(host.querySelector('.lp-tile')?.textContent).toBe('8%+60 万AI 额度');
     expect(host.querySelector('.lt-draw-button--free')).toBeNull();
     expect(host.querySelector('.lt-pity-panel')).not.toBeNull();
     expect(host.querySelector('.lt-draw-button--ten')?.textContent).toContain('1,600');
@@ -159,7 +165,68 @@ describe('方案 A 抽取模式与到账反馈', () => {
     expect(onFocusDraw).toHaveBeenCalledOnce();
     expect(host.querySelector<HTMLButtonElement>('.lt-draw-button--ten')!.disabled).toBe(true);
   });
-  it('AI 中奖后明确永久余额去向，并保留查看背包入口', async () => {
+  it('第 10 抽概率与普通概率分开看，抽不到的积分写明不会抽到', async () => {
+    mocks.status.paid.pool.push({ id: 'p20', kind: 'points', amount: 20, rate: 92 });
+    const { host } = await mount();
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
+    await nextTick();
+    expect(host.querySelector('.lt-pool')?.textContent).toContain('合计 8%');
+    host.querySelectorAll<HTMLButtonElement>('.lt-pool [role="tab"]')[1].click();
+    await nextTick();
+    expect(host.querySelector('.lp-tile')?.textContent).toContain('47.06%');
+    expect(host.querySelector('.lp-coins')?.textContent).toContain('不会抽到');
+  });
+  it('每日惊喜按段位表列出每日次数，标出当前等级所在档位', async () => {
+    mocks.status.level = 11;
+    const { host } = await mount();
+    const steps = [...host.querySelectorAll('.lp-steps li')];
+    expect(steps.map((step) => step.textContent)).toEqual(['1Lv.3', '2Lv.6', '3Lv.10', '5Lv.15']);
+    expect(steps.findIndex((step) => step.getAttribute('aria-current') === 'true')).toBe(2);
+    expect(host.querySelectorAll('.lt-gifts img')).toHaveLength(3);
+    expect(host.querySelectorAll('.lt-gifts .is-used')).toHaveLength(1);
+  });
+  it('积分不够时写明差额并能去做任务，够单抽后改为提示十连差额', async () => {
+    mocks.status.points = 102;
+    const { host, onTasks } = await mount();
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
+    await nextTick();
+    expect(host.querySelector('.lt-foot')?.textContent).toContain('单抽还差 68 积分');
+    host.querySelector<HTMLButtonElement>('.lt-foot button')!.click();
+    expect(onTasks).toHaveBeenCalledOnce();
+    mocks.state.value.points = 600;
+    await nextTick();
+    expect(host.querySelector('.lt-foot')?.textContent).toContain('十连还差 1,000 积分');
+    mocks.state.value.points = 1600;
+    await nextTick();
+    expect(host.querySelector('.lt-foot')?.textContent?.trim()).toBe('奖励自动到账');
+    expect(host.querySelector('.lt-draw-button--ten')?.textContent).toContain('省 100');
+  });
+  it('未解锁每日惊喜时按钮改为去升级，不发起抽取', async () => {
+    Object.assign(mocks.status, { level: 1 });
+    Object.assign(mocks.status.free, { daily: 0, remaining: 0 });
+    const { host, onTasks } = await mount();
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('积分抽奖');
+    host.querySelector<HTMLButtonElement>('[role="tab"]')!.click();
+    await nextTick();
+    expect(host.querySelector('.lt-stage h3')?.textContent).toBe('升到 Lv.3，每天免费抽 1 次');
+    const upgrade = host.querySelector<HTMLButtonElement>('.lt-draw-button--free')!;
+    expect(upgrade.textContent).toContain('去做任务升级');
+    upgrade.click();
+    expect(onTasks).toHaveBeenCalledOnce();
+    expect(mocks.draw).not.toHaveBeenCalled();
+  });
+  it('只差一抽时提示下一抽必得稀有，进度点亮九格', async () => {
+    mocks.status.paid.toPity = 1;
+    const { host } = await mount();
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
+    await nextTick();
+    const pity = host.querySelector('.lt-pity-panel')!;
+    expect(pity.textContent).toContain('下一抽必得稀有奖励');
+    expect(pity.querySelectorAll('.lt-progress > span')).toHaveLength(10);
+    expect(pity.querySelectorAll('.is-on')).toHaveLength(9);
+    expect(pity.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('9');
+  });
+  it('AI 中奖后说明已经到账，并保留查看背包入口', async () => {
     mocks.draw.mockResolvedValue({
       status: 200,
       data: { ok: true, cost: 0, results: [{ id: 'ai20', kind: 'ai_pack', amount: 20000 }] },
@@ -174,8 +241,7 @@ describe('方案 A 抽取模式与到账反馈', () => {
     expect(host.querySelector('[role="listitem"]')).toBeNull();
     await vi.advanceTimersByTimeAsync(LOTTERY_TIMINGS.free.opening + LOTTERY_CARD_MS + 80);
     expect(host.querySelector('[role="listitem"]')?.getAttribute('aria-label')).toBe('AI 额度 +2 万 tokens');
-    expect(host.querySelector('.lt-stage')!.textContent).toContain('已计入永久余额，无需领取');
-    expect(host.querySelector('.lt-stage')!.textContent).toContain('查看背包');
+    expect(host.querySelector('.lt-stage')!.textContent).toContain('已全部到账，去背包看看');
   });
   it('跳过等待仍只发一次请求，收据确认前不能显示已到账', async () => {
     let resolve!: (value: unknown) => void;
@@ -341,7 +407,8 @@ describe('方案 A 抽取模式与到账反馈', () => {
     mocks.status.free.remaining = 0;
     const { host } = await mount(true);
     host.querySelector<HTMLButtonElement>('.lt-draw-button--free')!.click();
-    expect(host.textContent).toContain('今日免费次数已用完');
+    expect(host.textContent).toContain('今天的惊喜已经拆完');
+    expect(host.querySelector('.lt-draw-button--free')?.textContent).toContain('明天再来');
     expect(mocks.draw).not.toHaveBeenCalled();
     host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
     await nextTick();

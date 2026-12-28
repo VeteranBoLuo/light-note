@@ -112,6 +112,23 @@ describe('抽奖记录读取与展开', () => {
     expect(host.textContent).toContain('获得记录加载失败');
     expect(host.textContent).not.toContain('暂无可追溯');
   });
+  it('最近抽奖每次一张卡，十连以最难得的奖励代表并可直接展开', async () => {
+    const ten = record('ten', 10);
+    ten.results[3] = { id: 's128', kind: 'storage', amount: 128, guaranteed: false };
+    mocks.getHistory.mockResolvedValue(response([{ ...ten, mode: 'paid', cost: 1600 }, record('one')]));
+    const { host } = await mount();
+    const cards = [...host.querySelectorAll('.lr-draws li')];
+    expect(cards.map((card) => card.querySelector('strong')?.textContent)).toEqual([
+      '云空间 +128MB 等 10 项',
+      'AI 额度 +10 万 tokens',
+    ]);
+    expect(cards[0].querySelector('span')?.textContent).toMatch(/^十连 · 1,600 积分 · /);
+    expect(cards[1].querySelector('span')?.textContent).toMatch(/^每日惊喜 · /);
+    expect(cards[1].querySelector('button')).toBeNull();
+    cards[0].querySelector<HTMLButtonElement>('button')!.click();
+    await flush();
+    expect(host.querySelectorAll('.lr-details li')).toHaveLength(10);
+  });
   it('按次展示十连摘要，展开后显示十项与真实保底', async () => {
     mocks.getHistory.mockResolvedValue(response([record('1', 10)]));
     const { host, component } = await mount();
@@ -305,6 +322,6 @@ describe('抽奖记录读取与展开', () => {
     resolveOld(response([record('old-account')]));
     await flush();
     expect(host.textContent).toContain('还没有抽奖记录');
-    expect(host.querySelector('.lr-row:not(.lr-columns)')).toBeNull();
+    expect(host.querySelector('.lr-draws')).toBeNull();
   });
 });

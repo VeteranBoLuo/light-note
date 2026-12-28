@@ -44,7 +44,7 @@ const paidPool = [
 const assets =
   scenario === 'empty'
     ? { points: 0, storageBonusMb: 0, aiBonusTokens: 0 }
-    : { points: 3280, storageBonusMb: 4096, aiBonusTokens: 1200000 };
+    : { points: scenario === 'poor' ? 102 : 3280, storageBonusMb: 4096, aiBonusTokens: 1200000 };
 const requests: string[] = [];
 const pointsRows = Array.from({ length: 72 }, (_, i) => ({
   id: 300 - i,
@@ -57,8 +57,14 @@ const pointsRows = Array.from({ length: 72 }, (_, i) => ({
 const lottery = {
   economyVersion: 'points-economy-c10',
   points: assets.points,
-  level: 15,
-  free: { enabled: true, daily: 3, remaining: scenario === 'exhausted' ? 0 : 2, countsPaidPity: false, pool: freePool },
+  level: scenario === 'locked' ? 1 : 11,
+  free: {
+    enabled: true,
+    daily: scenario === 'locked' ? 0 : 3,
+    remaining: ['exhausted', 'locked'].includes(scenario) ? 0 : 2,
+    countsPaidPity: false,
+    pool: freePool,
+  },
   paid: {
     enabled: true,
     singleCost: 170,
@@ -276,6 +282,8 @@ request.defaults.adapter = async (config) => {
       makeupDays: ['20261022'],
       features: { growthCenterV2: true, pointsCenter: scenario !== 'summary_disabled' },
     };
+  else if (url.pathname.endsWith('/ranks'))
+    data = [0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 5].map((freeDraws, i) => ({ level: i + 1, freeDraws }));
   else if (url.pathname.endsWith('/preferences')) data = { lowPressureMode: true };
   else if (url.pathname.endsWith('/dashboard'))
     data = { stats: { joinDays: 30 }, achievements: [], quests: [], timeline: [] };

@@ -1,12 +1,30 @@
 // Normalized illustration coordinates. Receipts and prize values stay in the DOM.
 type Paint = string | CanvasGradient;
-export function drawLotteryScene(a: CanvasRenderingContext2D, paid: boolean, charge: number, pop: number) {
+/** 画布铺满整个舞台，主体的位置和大小由调用方按版面测量后传入，单位为画布像素。 */
+export interface LotterySceneView {
+  scale: number;
+  x: number;
+  y: number;
+  /** 深色主题下，每日惊喜的日光换成暮色。 */
+  dusk: boolean;
+  /** 只画背景，把中间让给揭晓结果。 */
+  bare: boolean;
+  /** 文字和按钮所在区域 [左, 上, 宽, 高]，星点不落在里面。 */
+  clear: readonly number[][];
+}
+export function drawLotteryScene(
+  a: CanvasRenderingContext2D,
+  paid: boolean,
+  charge: number,
+  pop: number,
+  view: LotterySceneView,
+) {
   const { width, height } = a.canvas;
-  const scale = Math.min(width / 520, height / 470);
+  const { scale, dusk } = view;
   const floatTime = charge * 1.5 + pop * 0.55;
   const burst = Math.sin(Math.PI * Math.min(1, pop * 3.6));
   a.save();
-  a.setTransform(scale, 0, 0, scale, width / 2, 0);
+  a.setTransform(scale, 0, 0, scale, view.x, view.y);
   const tau = Math.PI * 2,
     sin = Math.sin,
     cos = Math.cos,
@@ -82,46 +100,53 @@ export function drawLotteryScene(a: CanvasRenderingContext2D, paid: boolean, cha
     a.restore();
   }
   a.fillStyle = paid
-    ? gradient(0, 0, 0, 440, '#0c0c26', '#1c1250', '#100d2a')
-    : gradient(0, 0, 0, 440, '#d7d8ff', '#ffe3db', '#fff3dd');
-  a.fillRect(-width / scale, 0, (width * 2) / scale, height / scale);
+    ? gradient(0, -40, 0, 600, '#0c0c26', '#1c1250', '#130f33')
+    : dusk
+      ? gradient(0, -40, 0, 620, '#2b2852', '#46365f', '#483552')
+      : gradient(0, -40, 0, 620, '#d7d8ff', '#ffe3db', '#fff3dd');
+  a.fillRect(-width / scale, -view.y / scale, (width * 2) / scale, height / scale);
   a.save();
   a.globalCompositeOperation = paid ? 'lighter' : 'source-over';
   if (paid) {
     halo(-228, 106, 240, '#293cb25e');
     halo(237, 296, 260, '#a6239b55');
+    halo(620, 70, 330, '#3b3bc84d');
+    halo(660, 520, 340, '#7a2bb14d');
     halo(0, 192, 210, '#684fff65');
     for (let j = 0; j < 4; j++) {
       let off = j * 37;
       a.beginPath();
-      a.moveTo(-405, 235 + off);
-      a.bezierCurveTo(-180, 16 + off, 230, 480 - off, 405, 105 - off);
+      a.moveTo(-640, 330 + off);
+      a.bezierCurveTo(-180, 16 + off, 380, 520 - off, 1050, -120 - off);
       a.strokeStyle = ['#7758ff22', '#568dff30', '#7b6dfb1c', '#d573ff19'][j];
       a.lineWidth = 0.8;
       a.stroke();
     }
   } else {
-    halo(0, 176, 295, '#fffbf580');
+    halo(0, 176, 295, dusk ? '#ffd9a030' : '#fffbf580');
     for (let k = 0; k < 24; k++) {
       let u = (k / 24) * tau + floatTime * 0.07;
       poly(
         [
           [0, 185],
-          [630 * cos(u), 185 + 630 * sin(u)],
-          [630 * cos(u + 0.12), 185 + 630 * sin(u + 0.12)],
+          [1300 * cos(u), 185 + 1300 * sin(u)],
+          [1300 * cos(u + 0.12), 185 + 1300 * sin(u + 0.12)],
         ],
-        gradient(0, 185, 0, 435, '#fff9de99', '#fff8ee15'),
+        dusk ? gradient(0, 185, 0, 435, '#ffe2b81e', '#ffe2b806') : gradient(0, 185, 0, 435, '#fff9de99', '#fff8ee15'),
       );
     }
   }
-  for (let i = 0; i < (paid ? 240 : 60); i++) {
+  for (let i = 0; i < (paid ? 420 : 100); i++) {
     let u = seed(i * 3) * tau,
-      r = 45 + seed(i * 5) * 420,
+      r = 45 + seed(i * 5) * 860,
       j = sin(floatTime * 2 + i) * 0.35 + 0.6;
     let trail = paid && pop === 0 ? charge ** 2 : 0;
     r *= 1 - 0.7 * trail;
     let x = cos(u) * r,
       y = 191 + sin(u) * r * 0.75;
+    const px = x * scale + view.x,
+      py = y * scale + view.y;
+    if (view.clear.some(([l, t, w, h]) => px > l && px < l + w && py > t && py < t + h)) continue;
     a.globalAlpha = j;
     if (trail > 0) line(x, y, x * (1 + trail * 0.5), y + (y - 191) * trail * 0.5, '#9eacff9c', 1.5);
     if (i % 8 === 0) star(x, y, 2 + seed(i) * 4, paid ? '#e3edff' : i % 3 ? '#f4b548' : '#9680e5', 0.18);
@@ -129,6 +154,10 @@ export function drawLotteryScene(a: CanvasRenderingContext2D, paid: boolean, cha
   }
   a.globalAlpha = 1;
   a.restore();
+  if (view.bare) {
+    a.restore();
+    return;
+  }
   if (paid) {
     let spin = floatTime * 0.24 + charge ** 3 * 7;
     a.save();

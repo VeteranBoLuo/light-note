@@ -10,6 +10,7 @@
       'is-opening': phase === 'opening',
       'is-revealing': phase === 'revealing',
       'is-result': phase === 'result',
+      'is-uncertain': phase === 'uncertain',
       'is-golden': golden,
       'is-narrow': narrow,
       'is-reduced': motionReduced,
@@ -17,18 +18,17 @@
     :style="timingStyle"
   >
     <canvas ref="particles" class="lr-particles" aria-hidden="true"></canvas>
-    <span class="lr-atmosphere" aria-hidden="true"></span>
-    <span class="lr-light-column" aria-hidden="true"></span>
-    <span class="lr-shockwave" aria-hidden="true"></span>
-    <div v-if="showResults" class="lr-result" aria-live="polite">
-      <div class="lr-result-heading">
-        <SvgIcon v-if="phase === 'result'" class="lr-delivered-icon" :src="icon.growth.action" :size="18" />
-        <span>{{
-          t(phase === 'result' ? 'growth.lotteryResultsReceived' : 'growth.lotteryResultsRevealing', {
-            n: results.length,
-          })
-        }}</span>
-      </div>
+    <div class="lr-effects" aria-hidden="true">
+      <span class="lr-atmosphere"></span>
+      <span class="lr-light-column"></span>
+      <span class="lr-shockwave"></span>
+    </div>
+    <div v-if="showResults" class="lr-result" aria-live="polite" data-scene-clear>
+      <p class="lr-result-heading">{{
+        t(phase === 'result' ? 'growth.lotteryResultsReceived' : 'growth.lotteryResultsRevealing', {
+          n: results.length,
+        })
+      }}</p>
       <div
         class="lr-prizes"
         :class="{ 'is-single': results.length === 1, 'is-ten': results.length === 10 }"
@@ -38,30 +38,26 @@
           v-for="(prize, index) in displayedPrizes"
           :key="index"
           class="lr-prize"
-          :class="{ 'is-rare': prize.rare, 'is-guaranteed': prize.guaranteed }"
+          :class="[`is-${prize.kind}`, { 'is-guaranteed': prize.guaranteed }]"
           :style="{ '--lr-delay': `${index * LOTTERY_STAGGER_MS}ms` }"
           role="listitem"
           :aria-label="prizeLabel(prize, t, locale)"
         >
-          <span class="lr-rarity">{{
-            prize.guaranteed ? t('growth.lotteryPityHitBadge') : prize.rare ? t('growth.lotteryRare') : ''
-          }}</span>
-          <span class="lr-prize-icon">
-            <SvgIcon :src="prizeIcon(prize)" :size="results.length === 1 ? 44 : 24" aria-hidden="true" />
-          </span>
-          <strong>{{ prizeValue(prize, locale) }}</strong>
-          <span class="lr-kind">{{
-            results.length > 1 && prize.kind === 'ai_pack' ? t('growth.lotteryAiTokenUnit') : prizeKindLabel(prize, t)
-          }}</span>
+          <em v-if="prize.guaranteed">{{ t('growth.lotteryPityHitBadge') }}</em>
+          <img :src="prizeArt(prize)" alt="" />
+          <strong>{{ prizeValue(prize, t, locale) }}</strong>
+          <span>{{ prizeKindLabel(prize, t) }}</span>
           <small v-if="prize.compensated">{{ t('growth.lotteryOverflowCompensated', { n: prize.amount }) }}</small>
         </div>
       </div>
-      <p class="lr-delivery" :class="{ 'is-concealed': phase !== 'result' }">{{ delivery }}</p>
-      <div class="lr-followup">
-        <BButton v-if="phase === 'result'" type="text" @click="emit('backpack')">
-          {{ t('growth.lotteryViewBackpack') }}<SvgIcon :src="icon.arrow_right" :size="15" />
-        </BButton>
-      </div>
+      <BButton
+        class="lr-followup"
+        :class="{ 'is-concealed': phase !== 'result' }"
+        type="text"
+        trailing-chevron
+        @click="emit('backpack')"
+        >{{ t('growth.lotteryViewBackpack') }}</BButton
+      >
     </div>
     <div v-else class="lr-idle">
       <div v-if="!illustrated && phase !== 'uncertain'" class="lr-art" aria-hidden="true">
@@ -83,11 +79,11 @@
         <span class="lr-ground"></span>
       </div>
       <SvgIcon v-else-if="phase === 'uncertain'" class="lr-uncertain-icon" :src="icon.message.info" :size="40" aria-hidden="true" />
-      <h3>{{ title }}</h3>
-      <p>{{ hint }}</p>
+      <h3 data-scene-clear>{{ title }}</h3>
+      <p v-if="hint" data-scene-clear>{{ hint }}</p>
       <BLoading v-if="phase === 'waiting'" inline loading />
-      <div v-if="phase === 'uncertain'" class="lr-uncertain-actions">
-        <BButton v-if="retryAllowed" @click="emit('retry')">{{ t('growth.lotteryRetryResult') }}</BButton>
+      <div v-if="phase === 'uncertain'" class="lr-uncertain-actions" data-scene-clear>
+        <BButton v-if="retryAllowed" type="secondary" @click="emit('retry')">{{ t('growth.lotteryRetryResult') }}</BButton>
         <BButton type="text" @click="emit('history')">{{ t('growth.lotteryHistoryTitle') }}</BButton>
       </div>
     </div>
@@ -95,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-  import { drawLotteryScene } from './lotteryScene';
+  import { drawLotteryScene, type LotterySceneView } from './lotteryScene';
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { LotteryPrize } from '@/composables/useGrowth';
@@ -103,7 +99,8 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { prizeIcon, prizeKindLabel, prizeLabel, prizeValue } from '@/utils/lotteryPresentation';
+  import { useUiDensity } from '@/composables/useUiDensity';
+  import { prizeArt, prizeKindLabel, prizeLabel, prizeValue } from '@/utils/lotteryPresentation';
   import {
     LOTTERY_CARD_MS,
     LOTTERY_STAGGER_MS,
@@ -118,19 +115,20 @@
     results: readonly LotteryPrize[];
     drawingTimes: number;
     motionReduced: boolean;
+    /** 手机用独立的小舞台；其余宽度的画布铺满外层整块舞台。 */
     narrow: boolean;
     idleTitle: string;
-    idleHint: string;
-    delivery: string;
     retryAllowed: boolean;
   }>();
   const emit = defineEmits<{ retry: []; history: []; backpack: [] }>();
   const { t, locale } = useI18n();
+  const { dimension } = useUiDensity();
   const stage = ref<HTMLElement>();
   const particles = ref<HTMLCanvasElement>();
   const showResults = computed(() => props.results.length > 0 && ['revealing', 'result'].includes(props.phase));
   const canvasReady = ref(false);
-  const illustrated = computed(() => canvasReady.value && !props.narrow && !showResults.value && props.phase !== 'uncertain');
+  const illustrated = computed(() => canvasReady.value && !props.narrow);
+  const bare = computed(() => showResults.value || props.phase === 'uncertain');
   // Only the reveal order changes; the receipt remains in its original draw order.
   const displayedPrizes = computed(() =>
     props.results.length === 10
@@ -164,11 +162,13 @@
     return props.idleTitle;
   });
   const hint = computed(() => {
-    if (props.phase === 'charging' || props.phase === 'opening') return t('growth.lotteryOpeningHint');
+    // 大舞台只留一行标题，抽取中不多出一行把它顶高。
+    if (props.phase === 'charging' || props.phase === 'opening')
+      return props.narrow ? t('growth.lotteryOpeningHint') : '';
     if (props.phase === 'waiting') return t('growth.lotteryConfirmingHint');
     if (props.phase === 'uncertain')
       return t(props.retryAllowed ? 'growth.lotteryResultUncertainHint' : 'growth.lotteryResultMissingHint');
-    return props.idleHint;
+    return '';
   });
 
   // Decorative coordinates follow the measured stage, independently of interface density.
@@ -185,11 +185,13 @@
   let width = 0;
   let height = 0;
   let context: CanvasRenderingContext2D | null = null;
+  let themeObserver: MutationObserver | undefined;
+  let view: LotterySceneView | undefined;
   function paint(progress = 0, active = false) {
     if (!context || !width || !height) return;
-    if (illustrated.value) {
-      const charge = props.phase === 'charging' ? progress : props.phase === 'idle' ? 0 : 1;
-      drawLotteryScene(context, props.mode === 'paid', charge, props.phase === 'opening' ? progress : 0);
+    if (illustrated.value && view) {
+      const charge = props.phase === 'charging' ? progress : props.phase === 'idle' || bare.value ? 0 : 1;
+      drawLotteryScene(context, props.mode === 'paid', charge, props.phase === 'opening' ? progress : 0, view);
       return;
     }
     const ctx = context;
@@ -259,14 +261,36 @@
       stopParticles();
     }
   }
+  // 主体随舞台中间这一格缩放和居中，背景铺满画布。坐标全部取自实际版面，不依赖界面密度。
+  function measureScene(canvas: HTMLCanvasElement, ratio: number): LotterySceneView {
+    const area = canvas.getBoundingClientRect();
+    const own = stage.value!.getBoundingClientRect();
+    const scale = Math.min(own.height / 367, own.width / 560, dimension(90, 'layout') / 100);
+    return {
+      scale: scale * ratio,
+      x: (own.left - area.left + own.width / 2) * ratio,
+      y: (own.top - area.top - 38 * scale) * ratio,
+      dusk: document.documentElement.dataset.theme === 'night',
+      bare: bare.value,
+      clear: [...(canvas.offsetParent?.querySelectorAll('[data-scene-clear]') || [])].map((element) => {
+        const box = element.getBoundingClientRect();
+        return [box.left - area.left - 6, box.top - area.top - 6, box.width + 12, box.height + 12].map(
+          (value) => value * ratio,
+        );
+      }),
+    };
+  }
   function resizeParticles() {
-    if (!particles.value || !stage.value || !context) return;
-    width = stage.value.clientWidth;
-    height = stage.value.clientHeight;
+    const canvas = particles.value;
+    if (!canvas || !stage.value || !context) return;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    particles.value.width = Math.round(width * ratio);
-    particles.value.height = Math.round(height * ratio);
+    const pixels = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (canvas.width !== pixels[0]) canvas.width = pixels[0];
+    if (canvas.height !== pixels[1]) canvas.height = pixels[1];
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    view = illustrated.value ? measureScene(canvas, ratio) : undefined;
     paint();
   }
   watch(
@@ -274,7 +298,7 @@
     () => {
       stopParticles();
       phaseStarted = performance.now();
-      paint();
+      resizeParticles();
       if (context && !props.motionReduced && ['charging', 'opening'].includes(props.phase))
         frame = requestAnimationFrame(animate);
     },
@@ -291,21 +315,21 @@
     canvasReady.value = true;
     observer = new ResizeObserver(resizeParticles);
     observer.observe(stage.value);
-    resizeParticles();
+    observer.observe(particles.value!);
+    themeObserver = new MutationObserver(resizeParticles);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   });
   onBeforeUnmount(() => {
     stopParticles();
     observer?.disconnect();
+    themeObserver?.disconnect();
   });
 </script>
 
 <style scoped lang="less">
-  @import (reference) '@/assets/css/ui-density.less';
+  @import (reference) './lotteryTone.less';
 
   .lr-stage {
-    --lr-text: var(--lottery-theater-text, var(--text-color));
-    --lr-muted: var(--lottery-theater-muted, var(--desc-color));
-    --lr-accent: var(--primary-color);
     --lr-beam: #b69dff;
     display: grid;
     align-items: center;
@@ -317,13 +341,50 @@
     isolation: isolate;
     overflow: hidden;
     text-align: center;
-    color: var(--lr-text);
+    color: var(--text-color);
   }
-  .lr-stage.is-paid {
-    --lr-accent: #d3bfff;
+  // 大舞台：画布以外层整块舞台为界，光效仍以中间这一格为中心。
+  .lr-stage:not(.is-narrow) {
+    position: static;
+    isolation: auto;
+    overflow: visible;
+    min-height: 0;
+    padding: 0 .ui-space(24px) [] .ui-space(14px) [];
+    > * {
+      grid-area: 1 / 1;
+    }
+    .lr-particles {
+      grid-area: auto;
+      z-index: -1;
+    }
+    .lr-effects {
+      position: relative;
+      inset: auto;
+      align-self: stretch;
+    }
+    .lr-idle {
+      align-self: end;
+    }
+    &.is-uncertain .lr-idle {
+      align-self: center;
+    }
+    .lr-idle h3 {
+      margin: 0;
+      font-size: .ui-font(21px) [];
+      font-weight: 700;
+    }
   }
   .lr-stage.is-golden {
     --lr-beam: #f5d486;
+  }
+  .lr-effects {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .has-illustration .lr-atmosphere {
+    display: none;
   }
   .lr-particles,
   .lr-atmosphere,
@@ -364,6 +425,8 @@
       rgba(202, 175, 255, 0.04),
       transparent
     );
+    -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+    mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
     transform: translateX(-50%) scaleX(0);
     opacity: 0;
   }
@@ -399,7 +462,7 @@
   }
   .lr-idle p {
     margin: 0;
-    color: var(--lr-muted);
+    color: var(--desc-color);
     font-size: .ui-font(13px) [];
     line-height: 1.6;
   }
@@ -691,145 +754,107 @@
   }
 
   .lr-result-heading {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: .ui-space(6px) [];
-    min-height: .ui-layout(28px) [];
-    margin-bottom: .ui-space(14px) [];
-    color: var(--lr-muted);
-    font-size: .ui-font(13px) [];
-  }
-  .lr-delivered-icon {
-    color: var(--success-color);
-  }
-  .is-paid .lr-delivered-icon {
-    color: #86dba8;
+    margin: 0 0 .ui-space(14px) [];
+    font-size: .ui-font(15px) [];
+    font-weight: 600;
   }
   .lr-prizes {
     display: grid;
-    max-width: .ui-layout(900px) [];
+    max-width: .ui-layout(700px) [];
     margin-inline: auto;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: .ui-space(8px) [];
+    gap: .ui-space(10px) [];
     perspective: .ui-layout(900px) [];
   }
   .lr-prize {
-    --lr-prize-stroke: var(--workspace-border);
+    .lottery-prize-tint();
+    --lr-prize-stroke: var(--lt-line, var(--workspace-border));
     display: flex;
     min-width: 0;
-    min-height: .ui-layout(120px) [];
     position: relative;
-    overflow: hidden;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: .ui-space(6px) [];
-    padding: .ui-space(12px) [] .ui-space(4px) [];
+    gap: .ui-space(2px) [];
+    padding: .ui-space(13px) [] .ui-space(6px) [] .ui-space(10px) [];
     border: 1px solid var(--lr-prize-stroke);
-    background: var(--workspace-content);
-    border-radius: 12px;
+    background: var(--lt-glass, var(--workspace-content));
+    border-radius: 13px;
     transform-style: preserve-3d;
+    img {
+      width: .ui-layout(44px) [];
+      height: .ui-layout(44px) [];
+      margin-bottom: .ui-space(4px) [];
+    }
+    strong {
+      font-size: .ui-font(17px) [];
+      line-height: 1.3;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    > span,
+    small {
+      max-width: 100%;
+      font-size: .ui-font(12px) [];
+      color: var(--desc-color);
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    em {
+      position: absolute;
+      top: calc(-1 * var(--ui-space-10, 10px));
+      padding: 0 .ui-space(8px) [];
+      border-radius: 10px;
+      background: #ffcf6b;
+      color: #5b3200;
+      font-size: .ui-font(11px) [];
+      font-style: normal;
+      font-weight: 600;
+      line-height: .ui-layout(20px) [];
+      white-space: nowrap;
+    }
   }
-  .is-paid .lr-prize {
-    --lr-prize-stroke: rgba(191, 174, 230, 0.3);
-    background: linear-gradient(150deg, #302746, #1f1936);
+  .lr-prize:not(.is-points) {
+    --lr-prize-stroke: rgba(var(--lt-tint), 0.75);
+    background:
+      radial-gradient(circle at 50% 20%, rgba(var(--lt-tint), 0.45), rgba(var(--lt-tint), 0.1) 75%),
+      var(--lt-glass, var(--workspace-content));
   }
-  .is-paid .lr-prize.is-rare {
-    --lr-prize-stroke: #a782ff;
-    background: linear-gradient(145deg, #4d306f, #271b43 74%);
+  .lr-prize.is-guaranteed {
+    --lr-prize-stroke: #ffd070;
     box-shadow:
-      inset 0 0 28px rgba(177, 115, 255, 0.12),
-      0 0 14px rgba(153, 88, 255, 0.14);
-  }
-  .is-paid .lr-prize.is-guaranteed {
-    --lr-prize-stroke: #f5d486;
-    background: linear-gradient(145deg, #624c2c, #332738 75%);
-    box-shadow:
-      inset 0 0 28px rgba(249, 207, 122, 0.15),
-      0 0 16px rgba(249, 207, 122, 0.17);
-  }
-  .lr-prize-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--lr-accent);
-    flex-shrink: 0;
-    margin: .ui-space(4px) [] 0;
-  }
-  .is-guaranteed .lr-prize-icon {
-    color: #f5d486;
-  }
-  .lr-prize strong {
-    font-size: .ui-font(17px) [];
-    line-height: 1.3;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .lr-rarity {
-    min-height: .ui-layout(16px) [];
-    font-size: .ui-font(11px) [];
-    color: var(--lr-accent);
-  }
-  .is-guaranteed .lr-rarity {
-    color: #f5d486;
-  }
-  .lr-kind,
-  .lr-prize small {
-    font-size: .ui-font(11px) [];
-    color: var(--lr-muted);
-    line-height: 1.4;
-    overflow-wrap: anywhere;
+      inset 0 0 0 1px #ffd070,
+      0 0 22px rgba(255, 200, 90, 0.35);
   }
   .lr-prizes.is-single {
     grid-template-columns: minmax(0, .ui-layout(220px) []);
     justify-content: center;
+    .lr-prize {
+      min-height: .ui-layout(200px) [];
+      padding: .ui-space(20px) [];
+    }
+    img {
+      width: .ui-layout(84px) [];
+      height: .ui-layout(84px) [];
+      margin-bottom: .ui-space(8px) [];
+    }
+    strong {
+      font-size: .ui-font(32px) [];
+    }
+    .lr-prize > span {
+      font-size: .ui-font(13px) [];
+    }
   }
-  .is-single .lr-prize {
-    min-height: .ui-layout(220px) [];
-    padding: .ui-space(20px) [];
-    gap: .ui-space(8px) [];
-  }
-  .is-single .lr-prize strong {
-    font-size: .ui-font(36px) [];
-  }
-  .is-single .lr-kind,
-  .is-single .lr-rarity {
+  .lr-result .lr-followup {
+    margin: .ui-space(10px) [] auto 0;
     font-size: .ui-font(13px) [];
-  }
-  .is-free .lr-prize {
-    --lr-prize-stroke: transparent;
-    background: transparent;
-    box-shadow: none;
-  }
-  .is-free .lr-prize-icon {
-    width: .ui-layout(82px) [];
-    height: .ui-layout(82px) [];
-    border-radius: 50%;
-    background: var(--workspace-content);
-    box-shadow: 0 10px 32px rgba(116, 79, 178, 0.16);
-  }
-  .lr-delivery {
-    margin: .ui-space(16px) [] 0 .ui-space(4px) [];
-    color: var(--lr-muted);
-    font-size: .ui-font(12px) [];
-    line-height: 1.6;
+    font-weight: 600;
   }
   .is-concealed {
     visibility: hidden;
   }
-  .lr-followup {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: .ui-control(32px) [];
-  }
-  .lr-followup .b_btn {
-    gap: .ui-space(5px) [];
-    color: var(--lr-accent);
-  }
   .lr-uncertain-icon {
-    color: var(--warning-color);
+    color: var(--lt-gold, var(--warning-color));
     margin-bottom: .ui-space(16px) [];
   }
   .lr-uncertain-actions {
@@ -840,9 +865,6 @@
     justify-content: center;
     margin-top: .ui-space(10px) [];
   }
-  .is-paid .lr-uncertain-actions .text_btn {
-    color: var(--lr-accent);
-  }
   .is-revealing .lr-prize {
     animation: lr-card var(--lr-card) cubic-bezier(0.2, 0.8, 0.2, 1) var(--lr-delay) both;
   }
@@ -852,10 +874,11 @@
   .is-revealing.is-paid .lr-prize::after {
     content: '';
     position: absolute;
-    inset: -100%;
+    inset: 0;
+    border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(120deg, transparent 40%, rgba(255, 255, 255, 0.18) 49%, transparent 58%);
-    transform: translateX(-80%);
+    background: linear-gradient(120deg, transparent 40%, rgba(255, 255, 255, 0.18) 49%, transparent 58%) 100% 0 / 300%
+      100% no-repeat;
     animation: lr-sheen 0.42s ease-out calc(var(--lr-delay) + 0.18s) both;
   }
   .is-narrow .lr-prizes {
@@ -868,14 +891,8 @@
   .is-narrow .is-ten .lr-prize:last-child {
     grid-column: 2;
   }
-  .is-narrow .is-ten .lr-prize {
-    min-height: .ui-layout(108px) [];
-  }
   .is-narrow .is-ten .lr-prize strong {
     font-size: .ui-font(14px) [];
-  }
-  .is-narrow .is-single .lr-prize strong {
-    font-size: .ui-font(32px) [];
   }
   .is-narrow.lr-stage {
     min-height: .ui-layout(320px) [];
@@ -1094,7 +1111,7 @@
   }
   @keyframes lr-sheen {
     to {
-      transform: translateX(80%);
+      background-position: 0 0;
     }
   }
   .is-reduced *,
@@ -1118,8 +1135,4 @@
   :global(.disable-animations .lr-stage *::after) {
     animation: none !important;
   }
-
-  .has-illustration.is-free { --lr-text: #352456; --lr-muted: #5d4b73; }
-  .has-illustration .lr-idle { align-self: end; }
-
 </style>
