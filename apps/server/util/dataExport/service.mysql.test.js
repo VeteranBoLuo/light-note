@@ -34,20 +34,31 @@ describe.skipIf(!socket)('export jobs on isolated MySQL', () => {
       await state.pool.query(sql);
     // del_flag 与线上 user 表一致为 varchar：正常账号是字符串 '0'，JS 里按真假判断会把所有人当成已删除。
     await state.pool.query("CREATE TABLE user (id VARCHAR(128) PRIMARY KEY,role VARCHAR(24) DEFAULT 'user',del_flag VARCHAR(255) DEFAULT '0',preferences JSON NULL)");
-    await state.pool.query('CREATE TABLE bookmark (id VARCHAR(128) PRIMARY KEY,user_id VARCHAR(128),del_flag INT DEFAULT 0)');
+    await state.pool.query(
+      'CREATE TABLE bookmark (id VARCHAR(128) PRIMARY KEY,user_id VARCHAR(128),del_flag INT DEFAULT 0,name VARCHAR(255),url VARCHAR(255),description VARCHAR(255),sort INT DEFAULT 0,is_top TINYINT DEFAULT 0,create_time DATETIME DEFAULT CURRENT_TIMESTAMP)',
+    );
+    await state.pool.query(
+      'CREATE TABLE bookmark_snapshot (bookmark_id VARCHAR(64),user_id VARCHAR(64),url VARCHAR(2048),title VARCHAR(512),content LONGTEXT,summary TEXT,source VARCHAR(20),create_time DATETIME DEFAULT CURRENT_TIMESTAMP,update_time DATETIME DEFAULT CURRENT_TIMESTAMP)',
+    );
+    await state.pool.query(
+      'CREATE TABLE tag (id VARCHAR(128) PRIMARY KEY,name VARCHAR(255),description VARCHAR(500),icon_url LONGTEXT,parent_id VARCHAR(128),sort INT DEFAULT 0,user_id VARCHAR(128),del_flag INT DEFAULT 0,create_time DATETIME DEFAULT CURRENT_TIMESTAMP)',
+    );
+    await state.pool.query(
+      'CREATE TABLE resource_tag_relations (tag_id VARCHAR(128),resource_type VARCHAR(32),resource_id VARCHAR(128),user_id VARCHAR(128))',
+    );
     await state.pool.query(
       'CREATE TABLE onboarding_seed_resources (user_id VARCHAR(128),resource_type VARCHAR(24),resource_id VARCHAR(128))',
     );
     await state.pool.query('CREATE TABLE notification (id VARCHAR(64) PRIMARY KEY,user_id VARCHAR(128))');
     await state.pool.query("INSERT INTO user (id) VALUES ('u'),('other')");
     await state.pool.query(
-      'CREATE TABLE note (id VARCHAR(128) PRIMARY KEY,title VARCHAR(255),content LONGTEXT,type VARCHAR(24),parent_id VARCHAR(128),sort INT DEFAULT 0,revision INT DEFAULT 1,create_by VARCHAR(128),del_flag INT DEFAULT 0)',
+      'CREATE TABLE note (id VARCHAR(128) PRIMARY KEY,title VARCHAR(255),content LONGTEXT,type VARCHAR(24),parent_id VARCHAR(128),sort INT DEFAULT 0,revision INT DEFAULT 1,create_by VARCHAR(128),del_flag INT DEFAULT 0,is_top TINYINT DEFAULT 0,create_time DATETIME DEFAULT CURRENT_TIMESTAMP,update_time DATETIME NULL)',
     );
     await state.pool.query(
-      'CREATE TABLE folders (id INT PRIMARY KEY,name VARCHAR(255),parent_id INT,sort INT DEFAULT 0,create_by VARCHAR(128),del_flag INT DEFAULT 0)',
+      'CREATE TABLE folders (id INT PRIMARY KEY,name VARCHAR(255),parent_id INT,sort INT DEFAULT 0,create_by VARCHAR(128),del_flag INT DEFAULT 0,create_time DATETIME DEFAULT CURRENT_TIMESTAMP)',
     );
     await state.pool.query(
-      'CREATE TABLE files (id INT PRIMARY KEY,file_name VARCHAR(255),file_size BIGINT,obs_key VARCHAR(500),directory VARCHAR(255),folder_id INT,create_by VARCHAR(128),del_flag INT DEFAULT 0)',
+      'CREATE TABLE files (id INT PRIMARY KEY,file_name VARCHAR(255),file_size BIGINT,obs_key VARCHAR(500),directory VARCHAR(255),folder_id INT,create_by VARCHAR(128),del_flag INT DEFAULT 0,file_type VARCHAR(100),is_top TINYINT DEFAULT 0,create_time DATETIME DEFAULT CURRENT_TIMESTAMP)',
     );
     service = await import('./service.js');
     worker = await import('./worker.js');
@@ -55,7 +66,7 @@ describe.skipIf(!socket)('export jobs on isolated MySQL', () => {
   });
   beforeEach(async () => {
     await state.pool.query("UPDATE user SET role='user',del_flag=0,preferences=NULL");
-    for (const table of ['bookmark', 'onboarding_seed_resources', 'notification']) await state.pool.query(`DELETE FROM ${table}`);
+    for (const table of ['bookmark', 'bookmark_snapshot', 'tag', 'resource_tag_relations', 'onboarding_seed_resources', 'notification']) await state.pool.query(`DELETE FROM ${table}`);
     state.notify.mockReset().mockImplementation(async (userId, payload) => {
       await state.pool.query('INSERT IGNORE INTO notification (id,user_id) VALUES (?,?)', [payload.id, userId]);
     });
@@ -106,7 +117,7 @@ describe.skipIf(!socket)('export jobs on isolated MySQL', () => {
   });
   it('delivers partial results and expires downloads', async () => {
     await state.pool.query(
-      "INSERT INTO note (id,title,content,type,create_by) VALUES ('bad','Bad','<iframe></iframe>','html','u')",
+      "INSERT INTO note (id,title,content,type,create_by) VALUES ('bad','Bad','{broken','drawing','u')",
     );
     const task = await service.createTask('u', opts());
     await worker.processTask();
@@ -134,13 +145,73 @@ describe.skipIf(!socket)('export jobs on isolated MySQL', () => {
     const bytes = Buffer.alloc(8 * 1024 * 1024, 37);
     await fs.writeFile(path.join(process.env.LIGHT_NOTE_IMAGE_DIR, '原件.bin'), bytes);
     await state.pool.query("INSERT INTO folders(id,name,create_by) VALUES (1,'资料','u')");
-    await state.pool.query("INSERT INTO files VALUES (1,'原件.bin',?,NULL,'/uploads/',1,'u',0)", [bytes.length]);
+    await state.pool.query("INSERT INTO files (id,file_name,file_size,directory,folder_id,create_by) VALUES (1,'原件.bin',?,'/uploads/',1,'u')", [bytes.length]);
     const task = await service.createTask('u', { ...opts(), types: ['files'] });
     await worker.processTask();
     expect((await service.latestTask('u')).status).toBe('completed');
     const entries = await readZip(path.join(storage.taskDirectory(task.id), 'export.zip'));
     const actual = entries.get('文件/资料/原件.bin');
     expect(createHash('sha256').update(actual).digest('hex')).toBe(createHash('sha256').update(bytes).digest('hex'));
+  });
+  it('keeps everything a restore needs next to the readable files', async () => {
+    const q = (...args) => state.pool.query(...args);
+    const bytes = Buffer.from('原件内容');
+    await fs.writeFile(path.join(process.env.LIGHT_NOTE_IMAGE_DIR, 'r.txt'), bytes);
+    await q("INSERT INTO tag (id,name,parent_id,sort,user_id,del_flag) VALUES ('t1','旅行',NULL,1,'u',0),('t2','大理','t1',2,'u',0),('gone','已删',NULL,3,'u',1),('x','别人的',NULL,1,'other',0)");
+    await q("INSERT INTO folders (id,name,parent_id,create_by) VALUES (1,'资料',NULL,'u'),(2,'空文件夹',1,'u'),(3,'别人的',NULL,'other')");
+    await q("UPDATE note SET is_top=1,sort=7,create_time='2026-01-02 03:04:05' WHERE id='n'");
+    await q("INSERT INTO note (id,title,content,type,parent_id,create_by) VALUES ('md','子页','==高亮== [上级](/noteLibrary/n)','markdown','n','u'),('bad','坏手绘','{broken','drawing',NULL,'u')");
+    await q("INSERT INTO bookmark (id,user_id,name,url,description,sort,is_top) VALUES ('b','u','书签','https://example.com','说明',4,1)");
+    await q("INSERT INTO bookmark_snapshot (bookmark_id,user_id,url,title,content,summary,source) VALUES ('b','u','https://example.com','存档标题','<p>存档正文</p>','摘要','manual')");
+    await q("INSERT INTO files (id,file_name,file_size,directory,folder_id,create_by,file_type,is_top) VALUES (5,'r.txt',?,'/uploads/',1,'u','text/plain',1),(6,'丢失.txt',9,'/uploads/',NULL,'u','text/plain',0)", [bytes.length]);
+    await q("INSERT INTO resource_tag_relations VALUES ('t2','note','n','u'),('t1','note','n','u'),('gone','note','n','u'),('t1','bookmark','b','u'),('t2','file','5','u')");
+
+    const task = await service.createTask('u', { ...opts(), types: ['notes', 'bookmarks', 'files'], noteFormat: 'original' });
+    // 备份排队期间改置顶和标签，不该让资料被判成“内容已变化”。
+    await q("UPDATE bookmark SET sort=9 WHERE id='b'");
+    await q("INSERT INTO resource_tag_relations VALUES ('t1','note','md','u')");
+    await worker.processTask();
+    expect((await service.latestTask('u')).status).toBe('partial');
+
+    const entries = await readZip(path.join(storage.taskDirectory(task.id), 'export.zip'));
+    const lines = (kind) =>
+      entries.get(`恢复数据/${kind}.jsonl`).toString().trimEnd().split('\n').map((line) => JSON.parse(line));
+    const notes = Object.fromEntries(lines('notes').map((note) => [note.id, note]));
+    expect(notes.n).toMatchObject({ title: '标题', type: 'html', content: '<p>正文</p>', parentId: null, sort: 7, top: true, tags: ['t1', 't2'], path: '笔记/标题.html' });
+    expect(new Date(notes.n.createTime).getTime()).not.toBeNaN();
+    // 可读文件里的链接改成了相对路径，恢复数据仍是原文。
+    expect(notes.md).toMatchObject({ content: '==高亮== [上级](/noteLibrary/n)', parentId: 'n', tags: ['t1'], path: '笔记/标题/子页.md' });
+    expect(entries.get('笔记/标题/子页.md').toString()).toContain('==高亮== [上级](../');
+    expect(notes.bad).toMatchObject({ content: '{broken', path: null });
+    expect(lines('bookmarks')).toEqual([
+      expect.objectContaining({ id: 'b', title: '书签', url: 'https://example.com', description: '说明', sort: 9, top: true, tags: ['t1'], archive: expect.objectContaining({ title: '存档标题', content: '<p>存档正文</p>', summary: '摘要', source: 'manual' }) }),
+    ]);
+    expect(lines('files')).toEqual([
+      expect.objectContaining({ id: '5', name: 'r.txt', type: 'text/plain', size: bytes.length, folderId: '1', top: true, tags: ['t2'], path: '文件/资料/r.txt', sha256: createHash('sha256').update(bytes).digest('hex') }),
+    ]);
+    expect(lines('tags').map(({ id, name, parentId }) => ({ id, name, parentId }))).toEqual([
+      { id: 't1', name: '旅行', parentId: null },
+      { id: 't2', name: '大理', parentId: 't1' },
+    ]);
+    expect(lines('folders').map(({ id, parentId }) => ({ id, parentId }))).toEqual([{ id: '1', parentId: null }, { id: '2', parentId: '1' }]);
+
+    const manifest = JSON.parse(entries.get('恢复数据/manifest.json').toString());
+    expect(manifest).toMatchObject({ format: 'lightnote-backup', version: 1, types: ['notes', 'bookmarks', 'files'], counts: { notes: 3, bookmarks: 1, files: 1, tags: 2, folders: 2 } });
+    // 原文留下的坏手绘不算缺失；真正没存上的文件要记下，恢复时才不会误移走账号里的原件。
+    expect(manifest.missing).toEqual([{ kind: 'files', id: '6', title: '丢失.txt', code: expect.any(String) }]);
+    const internal = JSON.stringify([...entries].filter(([name]) => name.startsWith('恢复数据/')).map(([, body]) => body.toString()));
+    for (const secret of ['obs_key', 'create_by', 'directory', 'search_pinyin', '"account":"u"']) expect(internal).not.toContain(secret);
+  });
+  it('rebuilds restore data from scratch when a stale job is taken over', async () => {
+    const task = await service.createTask('u', opts());
+    const stale = path.join(storage.taskDirectory(task.id), 'work-stale', '恢复数据');
+    await fs.mkdir(stale, { recursive: true });
+    await fs.writeFile(path.join(stale, 'notes.jsonl'), '{"id":"half');
+    await state.pool.query("UPDATE data_export_tasks SET status='running',lease_token='stale',lease_until=DATE_SUB(NOW(),INTERVAL 1 SECOND) WHERE id=?", [task.id]);
+    await worker.processTask();
+    const entries = await readZip(path.join(storage.taskDirectory(task.id), 'export.zip'));
+    expect(entries.get('恢复数据/notes.jsonl').toString().trimEnd().split('\n')).toHaveLength(1);
+    expect([...entries.keys()].filter((name) => name.includes('folders'))).toEqual([]);
   });
   it('does not consume jobs assigned to another host', async () => {
     const task = await service.createTask('u', opts());

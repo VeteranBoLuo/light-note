@@ -5,6 +5,7 @@ import {
   NOTE_EXPORT_ARCHIVE_COMMENT,
   NOTE_IMPORT_SELECTION_NAME,
 } from '@lightnote/shared/note-transfer';
+import { DATA_RESTORE_DIRECTORY } from '@lightnote/shared/data-export';
 import { readArchive, safeArchivePath } from './archive.js';
 import { importError } from './storage.js';
 
@@ -16,9 +17,12 @@ const naturalOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'b
 const segmentsOf = (name) => name.split('/');
 const stemOf = (name) => name.replace(/\.[^./]+$/, '');
 const cleanName = (name) => name.replace(NOTION_ID, '').trim();
-/** 系统文件和软件自己的配置，不算“没导入的内容”，也不提示。 */
+/** 系统文件、软件自己的配置和轻笺备份里的恢复数据，不算“没导入的内容”，也不提示。 */
+const isRestoreData = (name) =>
+  /\.jsonl?$/i.test(name) && path.posix.basename(path.posix.dirname(name)) === DATA_RESTORE_DIRECTORY;
 const isSystemFile = (name) =>
   segmentsOf(name).some((part) => part.startsWith('.') || part === '__MACOSX') ||
+  isRestoreData(name) ||
   /(^|\/)(thumbs\.db|desktop\.ini|icon\r)$/i.test(name);
 const isWanted = (name) => !isSystemFile(name) && (DOCUMENT.test(name) || IMAGE.test(name) || /\.zip$/i.test(name));
 

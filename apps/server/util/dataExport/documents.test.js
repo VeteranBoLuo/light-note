@@ -123,9 +123,111 @@ describe('portable documents', () => {
     expect((await renderNote({ type: 'drawing', content: '{"elements":[]}' }, {}, context())).content).toBe(
       '{"elements":[]}',
     );
-    await expect(
-      renderNote({ type: 'html', content: '<iframe src="https://example.com"></iframe>' }, {}, context()),
-    ).rejects.toMatchObject({ code: 'DATA_EXPORT_CONVERSION_FAILED' });
+    await expect(renderNote({ type: 'canvas', content: '' }, {}, context())).rejects.toMatchObject({
+      code: 'DATA_EXPORT_CONVERSION_FAILED',
+    });
+  });
+  it('turns embedded media into links instead of failing the whole note', async () => {
+    const render = (content) => renderNote({ title: '视频', type: 'html', content }, { path: '笔记/视频.html' }, context());
+    const external = await render(
+      '<p>前文</p><iframe src="//player.bilibili.com/player.html?bvid=1&amp;p=2"></iframe><video><source src="https://example.com/a.mp4"></video><p>后文</p>',
+    );
+    expect(external.content).toContain('前文');
+    expect(external.content).toContain('后文');
+    expect(external.content).toContain('href="https://player.bilibili.com/player.html?bvid=1&amp;p=2"');
+    expect(external.content).toContain('href="https://example.com/a.mp4"');
+    expect(external.content).not.toContain('<iframe');
+    expect(external.warnings).toEqual([]);
+    // 媒体存在轻笺里、或根本没有地址时，不能冒充完整备份。
+    expect((await render('<video src="/uploads/a.mp4"></video>')).warnings).toEqual(['DATA_EXPORT_EMBED_OMITTED']);
+    const unsafe = await render('<iframe src="javascript:alert(1)"></iframe>');
+    expect(unsafe.warnings).toEqual(['DATA_EXPORT_EMBED_OMITTED']);
+    expect(unsafe.content).not.toContain('javascript:');
+  });
+  describe('Markdown 笔记使用原文', () => {
+    const render = (content, overrides = {}) =>
+      renderNote(
+        { title: '周报', type: 'markdown', content },
+        { path: '笔记/周报.md' },
+        context({ options: { noteFormat: 'original', includeImages: true }, ...overrides }),
+      );
+    it('keeps syntax that HTML round trips would damage', async () => {
+      const source = [
+        '# 周报',
+        '',
+        '==高亮== 与 <u>下划线</u>',
+        '',
+        '* 星号列表',
+        '- [ ] 待办  ',
+        '  换行',
+        '',
+        '```mermaid',
+        'graph TD;A-->B',
+        '```',
+        '',
+        '行内公式 $a_1+b$ ==尾==',
+        '<iframe src="https://player.bilibili.com/x"></iframe>',
+      ].join('\r\n');
+      const result = await render(source);
+      expect(result.content).toBe(source);
+      expect(result.warnings).toEqual([]);
+    });
+    it('rewrites only real image and link destinations', async () => {
+      const source = [
+        '# 周报',
+        '![图 (1)](/uploads/a%20b.png "标题") ![](uploads/中文(1).png)',
+        '> - ![引用图][ref] [目标](</noteLibrary/target>) [云空间](/cloudSpace?fileId=3&page=2)',
+        '<img src="/uploads/c.png?a=1&amp;b=2" width="20"> [外部](https://example.com/x)',
+        '`![代码](/uploads/a%20b.png)`',
+        '```',
+        '![代码块](/uploads/a%20b.png) [x](/noteLibrary/target)',
+        '```',
+        '正文里提到 /uploads/a%20b.png 不改',
+        '',
+        '[ref]: https://example.com/r.png',
+      ].join('\n');
+      const ctx = context({ options: { noteFormat: 'original', includeImages: true } });
+      const result = await renderNote({ title: '周报', type: 'markdown', content: source }, { path: '笔记/周报.md' }, ctx);
+      const asset = result.images['/uploads/a%20b.png'];
+      const local = asset.replace('笔记/', '').split('/').map(encodeURIComponent).join('/');
+      expect(result.content).toBe(
+        [
+          '# 周报',
+          `![图 (1)](${local} "标题") ![](${local})`,
+          `> - ![引用图][ref] [目标](<${encodeURIComponent('目标')}.html>) [云空间](https://boluo66.top/cloudSpace?fileId=3&page=2)`,
+          `<img src="${local}" width="20"> [外部](https://example.com/x)`,
+          '`![代码](/uploads/a%20b.png)`',
+          '```',
+          '![代码块](/uploads/a%20b.png) [x](/noteLibrary/target)',
+          '```',
+          '正文里提到 /uploads/a%20b.png 不改',
+          '',
+          `[ref]: ${local}`,
+        ].join('\n'),
+      );
+      expect(Object.keys(result.images)).toEqual([
+        '/uploads/a%20b.png',
+        'uploads/中文(1).png',
+        'https://example.com/r.png',
+        '/uploads/c.png?a=1&b=2',
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+    it('adds the note name only when the text has no leading heading or properties', async () => {
+      expect((await render('正文')).content).toBe('# 周报\n\n正文');
+      expect((await render('')).content).toBe('# 周报\n\n');
+      expect((await render('---\ntags: a\n---\n正文')).content).toBe('---\ntags: a\n---\n正文');
+    });
+    it('reports unavailable images and site media while keeping usable links', async () => {
+      const result = await render('# 周报\n\n![图](/uploads/x.png)\n\n<video src="/uploads/a.mp4"></video>', {
+        readImage: vi.fn().mockRejectedValue(new Error()),
+      });
+      expect(result.content).toContain('![图](https://boluo66.top/uploads/x.png)');
+      expect(result.content).toContain('src="https://boluo66.top/uploads/a.mp4"');
+      expect(result.warnings.sort()).toEqual(['DATA_EXPORT_EMBED_OMITTED', 'DATA_EXPORT_IMAGE_FAILED']);
+      expect(result.imageFailures).toEqual(['图片 1（图）']);
+      expect(result.images).toEqual({});
+    });
   });
   it('exports full long text with safe text cells and links', async () => {
     const file = path.join(dir, 'bookmarks.xlsx'),

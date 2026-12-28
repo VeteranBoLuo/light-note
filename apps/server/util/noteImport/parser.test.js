@@ -225,6 +225,14 @@ describe('来源与层级', () => {
     expect(source.skipped[0]).toEqual({ extension: 'pdf', name: '合同.pdf' });
     expect(tree).toEqual([[null, '甲', 'markdown']]);
   });
+  it('轻笺备份包里的恢复数据不当作笔记，也不列为不能导入', async () => {
+    await upload(
+      '轻笺备份.zip',
+      zip({ '笔记/甲.md': '# 甲\n\nx', '恢复数据/manifest.json': '{}', '恢复数据/notes.jsonl': '{}\n', '文件/合同.pdf': '' }),
+    );
+    const { source } = await parse();
+    expect(source.skipped).toEqual([{ extension: 'pdf', name: '合同.pdf' }]);
+  });
   it('轻笺导出包：保持导出顺序，并把站内链接换成新笔记', async () => {
     await upload(
       'lightnote-notes.zip',

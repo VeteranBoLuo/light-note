@@ -11,6 +11,7 @@ import { resourcePage, resourceVersion } from './resources.js';
 import { copyFile } from './downloads.js';
 import { renderNote, createBookmarkWorkbook, defaultReadImage } from './documents.js';
 import { recordExportOutcome } from './outcome.js';
+import { loadRestoreMeta, openRestoreData, restoreRecord } from './restoreData.js';
 const safeCode = (e) => (/^DATA_EXPORT_[A-Z_]+$/.test(e?.code || '') ? e.code : 'DATA_EXPORT_ITEM_FAILED');
 export async function zipDirectory(directory, destination, signal) {
   const archive = archiver('zip', { zlib: { level: 6 }, forceZip64: true });
@@ -83,7 +84,7 @@ export async function processTask() {
   const dir = taskDirectory(task.id),
     work = path.join(dir, 'work-' + task.lease_token),
     options = JSON.parse(task.options_json);
-  let workbook;
+  let workbook, restore;
   try {
     await ensureSpace();
     await fsp.mkdir(work, { recursive: true, mode: 0o700 });
@@ -110,6 +111,7 @@ export async function processTask() {
       completed = 0,
       failed = 0,
       bookmarkCount = 0;
+    restore = await openRestoreData(work, { owner: task.owner_id, options });
     const report = await fsp.open(path.join(work, '导出说明.txt'), 'w', 0o600);
     try {
       for (;;) {
@@ -118,11 +120,17 @@ export async function processTask() {
           [task.id, after],
         );
         if (!items.length) break;
+        const restoreMeta = await loadRestoreMeta(pool, task.owner_id, items);
         for (const item of items) {
           signal.throwIfAborted();
           after = item.id;
           let code = null,
-            success = false;
+            success = false,
+            restorable = false;
+          const saveForRestore = async (row, extra) => {
+            await restore.append(item.kind, restoreRecord[item.kind](row, restoreMeta.get(item), item, extra));
+            restorable = true;
+          };
           try {
             const [current] = await resourcePage(pool, task.owner_id, item.kind, 0, item.resource_id);
             if (!current) throw exportError('DATA_EXPORT_SOURCE_MISSING');
@@ -134,15 +142,23 @@ export async function processTask() {
               if (e.code !== 'ENOENT') throw e;
               if (resourceVersion(current) !== item.version) throw exportError('DATA_EXPORT_SOURCE_CHANGED');
               row = current;
-              await ensureSpace(Buffer.byteLength(JSON.stringify(row)) * 2);
+              await ensureSpace(Buffer.byteLength(JSON.stringify(row)) * 3);
               await writeJson(snapshot, row);
             }
             const dest = path.join(work, item.path);
             if (!dest.startsWith(work + path.sep)) throw exportError('DATA_EXPORT_INVALID_TREE');
             if (item.kind === 'notes') {
-              const rendered = await renderNote(row, item, ctx);
+              let rendered;
+              try {
+                rendered = await renderNote(row, item, ctx);
+              } catch (e) {
+                // 可读文件转换失败时，原文仍要留在恢复数据里。
+                if (!signal.aborted) await saveForRestore(row, { readable: false });
+                throw e;
+              }
               await fsp.mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
               await fsp.writeFile(dest, rendered.content, { mode: 0o600 });
+              await saveForRestore(row, { images: rendered.images });
               if (rendered.warnings.length) {
                 code = rendered.warnings[0];
                 for (const label of rendered.imageFailures || [])
@@ -152,10 +168,12 @@ export async function processTask() {
               }
             } else if (item.kind === 'files') {
               if (resourceVersion(current) !== item.version) throw exportError('DATA_EXPORT_SOURCE_CHANGED');
-              await copyFile(row, dest, AbortSignal.any([signal, AbortSignal.timeout(30 * 60 * 1000)]));
+              const sha256 = await copyFile(row, dest, AbortSignal.any([signal, AbortSignal.timeout(30 * 60 * 1000)]));
+              await saveForRestore(row, { sha256 });
             } else {
               if (!workbook) workbook = createBookmarkWorkbook(path.join(work, '书签.xlsx'));
               workbook.append(row);
+              await saveForRestore(row);
               bookmarkCount++;
             }
             success = true;
@@ -164,6 +182,7 @@ export async function processTask() {
             if (signal.aborted) throw e;
             code = safeCode(e);
           }
+          if (!restorable) restore.miss(item, code);
           if (code) {
             failed++;
             await report.write(`${item.title.replace(/[\r\n]/g, ' ')} — ${failureReason(code)} (${code})\n`);
@@ -188,6 +207,8 @@ export async function processTask() {
     }
     if (!failed) await fsp.rm(path.join(work, '导出说明.txt'));
     if (!completed) throw exportError('DATA_EXPORT_NO_OUTPUT');
+    await restore.finish(pool);
+    await restore.close();
     await heartbeat();
     signal.throwIfAborted();
     await pool.query("UPDATE data_export_tasks SET stage='packing' WHERE id=? AND lease_token=?", [
@@ -227,6 +248,7 @@ export async function processTask() {
     clearInterval(timer);
     controller.abort();
     if (workbook) await workbook.commit().catch(() => {});
+    await restore?.close().catch(() => {});
     await pool.query('UPDATE data_export_tasks SET lease_token=NULL,lease_until=NULL WHERE id=? AND lease_token=?', [
       task.id,
       task.lease_token,
@@ -245,6 +267,7 @@ function failureReason(code) {
       DATA_EXPORT_SOURCE_MISSING: '原内容不存在或无法读取',
       DATA_EXPORT_IMAGE_FAILED: '部分图片未能下载，保留原链接',
       DATA_EXPORT_CONVERSION_FAILED: '此内容无法转换',
+      DATA_EXPORT_EMBED_OMITTED: '部分嵌入内容未能导出',
       DATA_EXPORT_DISK_FULL: '暂存空间不足',
     }[code] || '此项目未能完整导出'
   );

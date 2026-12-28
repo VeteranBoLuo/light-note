@@ -2,6 +2,7 @@ import { managedUploadUrl } from '../uploadOrigin.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import axios from 'axios';
@@ -54,11 +55,13 @@ export async function fileStream(row, signal) {
   if (!target.startsWith(root + path.sep)) throw exportError('DATA_EXPORT_SOURCE_MISSING');
   return fs.createReadStream(target, { signal });
 }
+/** 流式复制原件，返回内容校验值。 */
 export async function copyFile(row, destination, signal) {
   const expected = Number(row.file_size);
   if (!Number.isSafeInteger(expected) || expected < 0) throw exportError('DATA_EXPORT_SOURCE_MISSING');
   await ensureSpace(expected * 2);
   await fsp.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+  const digest = createHash('sha256');
   let count = 0;
   try {
     await pipeline(
@@ -66,6 +69,7 @@ export async function copyFile(row, destination, signal) {
       new Transform({
         transform(chunk, encoding, cb) {
           count += chunk.length;
+          digest.update(chunk);
           cb(count > expected ? exportError('DATA_EXPORT_SOURCE_CHANGED') : null, chunk);
         },
       }),
@@ -73,6 +77,7 @@ export async function copyFile(row, destination, signal) {
       { signal },
     );
     if (count !== expected) throw exportError('DATA_EXPORT_SOURCE_CHANGED');
+    return digest.digest('hex');
   } catch (e) {
     await fsp.rm(destination, { force: true });
     throw e;

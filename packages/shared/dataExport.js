@@ -1,5 +1,8 @@
 export const DATA_EXPORT_TYPES = Object.freeze(["notes", "bookmarks", "files"]);
 export const DATA_EXPORT_ACTIVE = Object.freeze(["queued", "running"]);
+/** 备份包里供恢复读取的数据目录；字段含义变化时提高版本号。 */
+export const DATA_RESTORE_DIRECTORY = "恢复数据";
+export const DATA_RESTORE_VERSION = 1;
 /** 「备份全部资料」一键预设：笔记保留原始格式并下载图片，加书签与文件原件。 */
 export const DATA_EXPORT_FULL_BACKUP = Object.freeze({
   types: Object.freeze(["notes", "bookmarks", "files"]),

@@ -57,7 +57,7 @@ export const formatProperties = (properties) =>
 
 const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$/;
 /** 代码里的方括号和等号不是笔记语法，必须原样保留。 */
-function outsideCode(source, transform) {
+export function outsideCode(source, transform) {
   const parts = [];
   let text = [];
   let fence = null;
