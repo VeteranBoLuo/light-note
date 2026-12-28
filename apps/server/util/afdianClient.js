@@ -62,8 +62,13 @@ async function requestJson(url, options) {
 
 export function verifyAfdianWebhookSignature(payload, { publicKey = AFDIAN_WEBHOOK_PUBLIC_KEY } = {}) {
   const order = payload?.data?.order;
-  const signature = String(payload?.sign || '').trim();
-  if (payload?.data?.type !== 'order' || !order || !signature || signature.length > 1024) return false;
+  // 兼容 data.sign 和原顶层 sign。两处同时提供时必须一致。
+  const nested = payload?.data?.sign;
+  const outer = payload?.sign;
+  if (nested != null && outer != null && nested !== outer) return false;
+  const signature = nested ?? outer;
+  if (payload?.data?.type !== 'order' || !order) return false;
+  if (typeof signature !== 'string' || !signature || signature.length > 1024) return false;
   const signText = buildAfdianWebhookSignText(order);
   try {
     return crypto.verify('RSA-SHA256', Buffer.from(signText), publicKey, Buffer.from(signature, 'base64'));
@@ -76,7 +81,8 @@ export function verifyAfdianWebhookSignature(payload, { publicKey = AFDIAN_WEBHO
 export function isAfdianDashboardWebhookTestPayload(payload) {
   const order = payload?.data?.order;
   return (
-    !payload?.sign &&
+    payload?.sign == null &&
+    payload?.data?.sign == null &&
     payload?.data?.type === 'order' &&
     String(order?.out_trade_no || '') === '202106232138371083454010626' &&
     String(order?.user_id || '') === 'adf397fe8374811eaacee52540025c377' &&

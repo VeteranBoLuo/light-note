@@ -37,8 +37,20 @@ describe('爱发电客户端协议', () => {
       .sign('RSA-SHA256', Buffer.from(buildAfdianWebhookSignText(order)), privateKey)
       .toString('base64');
     const payload = { data: { type: 'order', order }, sign };
+    const nested = { data: { type: 'order', order, sign } };
 
     expect(verifyAfdianWebhookSignature(payload, { publicKey })).toBe(true);
+    expect(verifyAfdianWebhookSignature(nested, { publicKey })).toBe(true);
+    expect(verifyAfdianWebhookSignature({ ...nested, sign }, { publicKey })).toBe(true);
+    expect(verifyAfdianWebhookSignature({ ...nested, sign: 'conflict' }, { publicKey })).toBe(false);
+    expect(verifyAfdianWebhookSignature({ data: { ...nested.data, sign: [sign] } }, { publicKey })).toBe(false);
+    expect(verifyAfdianWebhookSignature({ data: payload.data }, { publicKey })).toBe(false);
+    expect(
+      verifyAfdianWebhookSignature(
+        { data: { ...nested.data, order: { ...order, total_amount: '60.00' } } },
+        { publicKey },
+      ),
+    ).toBe(false);
     expect(
       verifyAfdianWebhookSignature(
         { ...payload, data: { ...payload.data, order: { ...order, custom_order_id: 'token-b' } } },
@@ -76,6 +88,7 @@ describe('爱发电客户端协议', () => {
       }),
     ).toBe(false);
     expect(isAfdianDashboardWebhookTestPayload({ ...payload, sign: 'unexpected-signature' })).toBe(false);
+    expect(isAfdianDashboardWebhookTestPayload({ data: { ...payload.data, sign: 'unexpected-signature' } })).toBe(false);
   });
 
   it('查询 API 只发送签名，不发送 API Token', async () => {

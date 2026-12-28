@@ -422,6 +422,7 @@ export async function webhook(req, res) {
     return res.json({ ec: 200, em: '' });
   }
   if (!verifyAfdianWebhookSignature(req.body)) {
+    console.warn('[afdian] Webhook 验签失败 nested=%s outer=%s', Boolean(req.body?.data?.sign), Boolean(req.body?.sign));
     return res.status(400).json({ ec: 400, em: 'invalid signature' });
   }
   try {
