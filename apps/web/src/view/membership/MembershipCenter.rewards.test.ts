@@ -78,7 +78,7 @@ async function mount(water = 0) {
     return { state, result: { ...state.memberSupply, pendingWater: memberWater - amount } };
   });
   const host = renderPage();
-  await vi.waitFor(() => expect(host.querySelector('.claim-all')).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelector('.claim:not(:disabled)')?.textContent).toContain('一键领取'));
   const click = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!.click();
   const rewards = () => [...host.querySelectorAll('.claim-receipt__reward')].map(el => el.textContent?.trim());
   return { click, host, rewards };
@@ -86,11 +86,13 @@ async function mount(water = 0) {
 
 it('一键领取只展示一份实际到账明细，关闭后保留一次完成状态', async () => {
   const { click, host, rewards } = await mount();
-  click('.claim-all');
+  expect(host.querySelectorAll('.gifts button')).toHaveLength(1);
+  click('.claim');
   await vi.waitFor(() => expect(rewards()).toEqual(['AI 额度 +5,000', '水滴 +' + memberWater, '肥料 +1', '种子 +1']));
-  expect(host.querySelectorAll('.rewards button')).toHaveLength(1);
-  expect(host.querySelector('.rewards [role="status"] button')).toBeNull();
-  expect(host.textContent?.match(/今日已领完/g)).toHaveLength(1);
+  expect(host.querySelectorAll('.gifts button')).toHaveLength(1);
+  expect(host.querySelector('.gifts [role="status"] button')).toBeNull();
+  expect(host.querySelector('.gifts')?.textContent).toContain('本次到账');
+  expect(host.textContent).not.toContain('今日已领完');
   click('.claim-receipt__close');
   await nextTick();
   expect(rewards()).toHaveLength(0);
@@ -99,27 +101,40 @@ it('一键领取只展示一份实际到账明细，关闭后保留一次完成�
 
 it('水桶满时不显示零水滴或已领完，关闭明细后仍可查看剩余水滴', async () => {
   const { click, host, rewards } = await mount(waterCap);
-  click('.claim-all');
+  click('.claim');
   await vi.waitFor(() => expect(rewards()).toEqual(['AI 额度 +5,000', '肥料 +1', '种子 +1']));
   expect(host.textContent).not.toContain('今日已领完');
   expect(host.textContent?.match(/水桶已满/g)).toHaveLength(1);
   click('.claim-receipt__close');
   await nextTick();
   expect(host.textContent).toContain('剩余 ' + memberWater + ' 滴');
+  expect(host.textContent).not.toContain('今日已领完');
+  expect(host.querySelector('.claim')).toBeNull();
 });
 
 it('补给失败时保留 AI 到账明细，重试只领取补给', async () => {
   const { click, host, rewards } = await mount();
   api.runManorCommand.mockRejectedValueOnce(new Error('unconfirmed'));
-  click('.claim-all');
+  click('.claim');
   await vi.waitFor(() => expect(rewards()).toEqual(['AI 额度 +5,000']));
-  expect(host.textContent).toContain('请查看庄园补给的领取状态');
-  expect(host.querySelector('.claim-all')).toBeNull();
-  click('.manor-reward .claim-one');
+  expect(host.textContent).toContain(zh.membership.claimFailed);
+  expect(host.querySelector('.claim')!.textContent!.trim()).toBe('领取');
+  click('.claim');
   await vi.waitFor(() => expect(rewards()).toEqual(['水滴 +' + memberWater, '肥料 +1', '种子 +1']));
-  expect(host.textContent).not.toContain('请查看庄园补给的领取状态');
+  expect(host.textContent).not.toContain(zh.membership.claimFailed);
   expect(api.claimDailyMemberAi).toHaveBeenCalledTimes(1);
   expect(api.runManorCommand).toHaveBeenCalledTimes(2);
+});
+
+it('庄园读不到时照样能领 AI 额度，重试成功后补给也能领', async () => {
+  api.getMembershipCenter.mockResolvedValue({ dayKey: '20261216', active: true, aiClaimed: false, providers: [] });
+  api.getManor.mockRejectedValueOnce(new Error()).mockResolvedValue({ state: { adopted: true, water: 0, memberSupply: null } });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelector('.manor-gift')?.textContent).toContain(zh.membership.manorUnread));
+  expect(host.querySelector('.claim:not(:disabled)')!.textContent!.trim()).toBe('领取');
+  host.querySelector<HTMLButtonElement>('.manor-gift button')!.click();
+  await vi.waitFor(() => expect(host.querySelector('.claim:not(:disabled)')?.textContent?.trim()).toBe('一键领取'));
+  expect(host.querySelector('.manor-gift button')).toBeNull();
 });
 
 const offer = { active: false, amount: 49.9, providers: ['alipay'] };
@@ -261,15 +276,24 @@ it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫�
   expect(host.querySelector('output')).toBeNull();
 });
 
-it('会员分别展示已用完与仍可用次数，并给出帮助入口', async () => {
+it('已开通页展示开通日期、没用上的装扮、剩余次数和权益数字，并给出帮助入口', async () => {
+  growthApi.growth.value = { equippedFrame: 'frame_member_sail', equippedBackground: null, equippedChatBubble: null };
   api.getMembershipCenter.mockResolvedValue({
-    ...offer, active: true, aiClaimed: true, remaining: { bookmark: 2, workshop: 1, resource: 0 },
+    ...offer, active: true, activatedAt: '2026-12-12 10:00:00', aiClaimed: true,
+    remaining: { bookmark: 2, workshop: 1, resource: 0 },
   });
   api.getManor.mockResolvedValue({ state: { adopted: false } });
   const host = renderPage();
-  await vi.waitFor(() => expect(host.querySelector('.tool.exhausted')?.textContent).toContain(zh.membership.resource));
+  await vi.waitFor(() => expect(host.querySelector('.uses .exhausted')?.textContent).toContain(zh.membership.resource));
+  expect(host.querySelector('.stage-who')!.textContent).toContain('2026年12月12日开通');
+  expect(host.querySelector('.stage-who')!.textContent).toContain('还有 2 件没用上');
+  await vi.waitFor(() => expect(host.querySelector('.manor-gift')!.textContent).toContain('去庄园领养'));
+  expect(host.querySelector('.claim')).toBeNull();
+  expect([...host.querySelectorAll('.member-perks dd')].map((el) => el.textContent!.trim())).toEqual([
+    '512 MB', '100 个版本', '180 天', '+2 次', '+1 次', '1 张',
+  ]);
   expect(host.querySelector('.auto-check')).not.toBeNull();
-  expect(host.querySelectorAll('.tool.exhausted')).toHaveLength(1);
+  expect(host.querySelectorAll('.uses .exhausted')).toHaveLength(1);
   expect(host.textContent).toContain(zh.aiGuide.heading);
   expect(host.textContent).toContain(zh.membership.morePerksComing);
   expect(host.querySelector('.buy-bar')).toBeNull();

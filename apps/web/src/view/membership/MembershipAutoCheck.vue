@@ -17,83 +17,62 @@
         @change="toggle"
       />
     </header>
-    <p v-if="failed" class="note failed" role="alert">
+    <p v-if="failed" class="failed" role="alert">
       <span>{{ t('membership.autoCheckLoadFailed') }}</span>
       <BButton type="text" @click="load">{{ t('common.retry') }}</BButton>
     </p>
     <BLoading v-else-if="!data" delayed inline loading :title="t('membership.loading')" />
     <template v-else>
-      <div class="status">
-        <span class="tile"><SvgIcon :src="icon.bookmarkManage.healthCheck" size="24" aria-hidden="true" /></span>
-        <div class="copy" role="status">
-          <strong>{{ t('membership.autoCheck' + state, { n: n(data.total) }) }}</strong>
-          <p v-if="state === 'First' || state === 'Empty'">{{ t(`membership.autoCheck${state}Hint`) }}</p>
-          <p v-else>
-            <span v-if="state === 'Weekly' && data.checkedToday">{{
-              t('membership.autoCheckToday', { n: n(data.checkedToday) })
-            }}</span>
-            <span v-else-if="data.lastCheckedAt">{{
-              t('membership.autoCheckLast', { date: day(data.lastCheckedAt) })
-            }}</span>
-            <span v-if="state === 'Off'">{{ t('membership.autoCheckKept') }}</span>
-          </p>
-        </div>
-      </div>
+      <p class="status" role="status">{{ status }}</p>
       <div v-if="state === 'First'" class="progress">
-        <BProgress size="small" :percent="(100 * firstRun) / data.total" :aria-label="t('membership.autoCheck')" />
-        <small>{{ n(firstRun) }} / {{ n(data.total) }}</small>
+        <BProgress
+          :percent="(100 * firstRun) / data.total"
+          stroke-color="var(--pass-ring)"
+          trail-color="var(--pass-gold-bg)"
+          :aria-label="t('membership.autoCheck')"
+        />
+        <small
+          ><strong>{{ n(firstRun) }}</strong> / {{ n(data.total) }}</small
+        >
       </div>
-      <template v-else-if="data.total">
-        <div class="counts">
-          <component
-            :is="data.suspect ? 'RouterLink' : 'div'"
-            :class="{ dead: data.suspect }"
-            :to="data.suspect ? { path: '/organize', query: { issue: 'bookmark_health' } } : undefined"
-          >
-            <strong>{{ n(data.suspect) }}</strong
-            ><span>{{ t('membership.autoCheckBroken') }}{{ data.suspect ? ' →' : '' }}</span>
-          </component>
-          <div
-            ><strong>{{ n(data.archived) }}</strong
-            ><span>{{ t('membership.autoCheckArchived') }}</span></div
-          >
-        </div>
-        <!-- 和上面两项一样是全部书签的累计，不跟在“今天查了”后面，以免看成当天的数量。 -->
-        <p v-if="data.moved || data.unknown" class="others">
-          <RouterLink
-            v-if="data.moved"
-            :to="{ path: '/organize', query: { issue: 'bookmark_health', health: 'moved' } }"
-            >{{ t('membership.autoCheckMoved', { n: n(data.moved) }) }} →</RouterLink
-          >
-          <RouterLink
-            v-if="data.unknown"
-            :to="{ path: '/organize', query: { issue: 'bookmark_health', health: 'unknown' } }"
-            >{{ t('membership.autoCheckUnknown', { n: n(data.unknown) }) }} →</RouterLink
-          >
-        </p>
-      </template>
-      <div v-if="state === 'Weekly' && data.recent.length" class="recent">
-        <h3>{{ t('membership.autoCheckRecent') }}</h3>
-        <ul>
-          <li v-for="item in data.recent" :key="item.id">
-            <BookmarkFavicon :bookmark-id="item.id" :src="item.iconUrl || ''" :size="14" :tile-size="20" />
-            <b :title="item.name || item.url">{{ item.name || item.url }}</b>
-            <em :class="{ dead: item.suspect }">{{
-              t(item.suspect ? 'bookmarkMg.broken' : 'membership.autoCheckBack')
-            }}</em>
-            <time>{{ day(item.changedAt) }}</time>
-            <BButton v-if="item.hasSnapshot" type="text" @click="openArchive(item.id)">{{
-              t('membership.autoCheckView')
-            }}</BButton>
-          </li>
-        </ul>
+      <!-- 都是全部书签的累计。有结果可看的带箭头，直达整理中心对应的列表。 -->
+      <div v-else-if="data.total" class="counts">
+        <component
+          :is="item.to ? 'RouterLink' : 'div'"
+          v-for="item in counts"
+          :key="item.label"
+          :to="item.to"
+          :class="{ dead: item.dead }"
+        >
+          <strong>{{ n(item.count) }}</strong>
+          <span
+            >{{ t(item.label) }}<SvgIcon v-if="item.to" :src="icon.arrow_right" size="12" aria-hidden="true"
+          /></span>
+        </component>
       </div>
-      <ul v-else-if="tips.length" class="tips">
-        <li v-for="tip in tips" :key="tip">{{ t('membership.autoCheckTip' + tip) }}</li>
+      <ul v-if="state === 'Weekly' && data.recent.length" class="recent" :aria-label="t('membership.autoCheckRecent')">
+        <li v-for="item in data.recent" :key="item.id">
+          <BookmarkFavicon :bookmark-id="item.id" :src="item.iconUrl || ''" :size="14" :tile-size="20" />
+          <b :title="item.name || item.url">{{ item.name || item.url }}</b>
+          <em :class="{ dead: item.suspect }">{{
+            t(item.suspect ? 'bookmarkMg.broken' : 'membership.autoCheckBack')
+          }}</em>
+          <time>{{ day(item.changedAt) }}</time>
+          <BButton v-if="item.hasSnapshot" type="text" @click="openArchive(item.id)">{{
+            t('membership.autoCheckView')
+          }}</BButton>
+        </li>
       </ul>
-      <p v-else-if="state === 'Off'" class="note">{{ t('membership.autoCheckResume') }}</p>
-      <p v-else class="note">
-        <RouterLink to="/home">{{ t('membership.autoCheckAdd') }} →</RouterLink>
+      <p v-else class="note" :class="{ fine: state === 'Weekly' && !data.suspect }">
+        <SvgIcon
+          :src="state === 'Weekly' && !data.suspect ? icon.organize.check : icon.bookmarkManage.healthCheck"
+          size="17"
+          aria-hidden="true"
+        />
+        <span>
+          {{ t(`membership.autoCheck${state}Hint`) }}
+          <RouterLink v-if="state === 'Empty'" to="/home">{{ t('membership.autoCheckAdd') }}</RouterLink>
+        </span>
       </p>
     </template>
     <BookmarkSnapshotModal v-if="archiveId" v-model:visible="archiveVisible" :bookmark-id="archiveId" />
@@ -136,9 +115,25 @@
     return data.value.firstRunChecked == null ? 'Weekly' : 'First';
   });
   const firstRun = computed(() => data.value?.firstRunChecked ?? 0);
-  const tips = computed(
-    () => ({ First: ['Weekly', 'Mark', 'Archive'], Weekly: ['Mark', 'Archive'], Off: [], Empty: [] })[state.value],
-  );
+  const status = computed(() => {
+    const { total, checkedToday, lastCheckedAt } = data.value!;
+    const parts = [t('membership.autoCheck' + state.value, { n: n(total) })];
+    if (state.value === 'Weekly' && checkedToday) parts.push(t('membership.autoCheckToday', { n: n(checkedToday) }));
+    else if ((state.value === 'Weekly' || state.value === 'Off') && lastCheckedAt)
+      parts.push(t('membership.autoCheckLast', { date: day(lastCheckedAt) }));
+    return parts.join(' · ');
+  });
+  // 跳到别处和没法判断的，有才列出来。
+  const counts = computed(() => {
+    const { suspect, moved, unknown, archived } = data.value!;
+    const list = (health?: string) => ({ path: '/organize', query: { issue: 'bookmark_health', health } });
+    return [
+      { label: 'membership.autoCheckBroken', count: suspect, dead: suspect > 0, to: suspect ? list() : undefined },
+      { label: 'membership.autoCheckMoved', count: moved, to: moved ? list('moved') : undefined },
+      { label: 'membership.autoCheckUnknown', count: unknown, to: unknown ? list('unknown') : undefined },
+      { label: 'membership.autoCheckArchived', count: archived },
+    ].filter((item, index) => item.count || index === 0 || index === 3);
+  });
 
   function day(value: string) {
     const days = (new Date().setHours(0, 0, 0, 0) - parseServerTime(value).setHours(0, 0, 0, 0)) / 86_400_000;
@@ -230,7 +225,7 @@
     padding: 0;
     list-style: none;
   }
-  a,
+  .note a,
   .failed .b_btn,
   .recent .b_btn {
     color: var(--workspace-purple-text);
@@ -239,114 +234,89 @@
     text-decoration: none;
     white-space: nowrap;
   }
-  a:not(.dead):hover {
+  .note a:hover {
     color: var(--primary-color);
   }
   .status {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-14, 14px);
-    margin-top: var(--ui-space-16, 16px);
-  }
-  .tile {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    border-radius: var(--ui-space-14, 14px);
-    background: var(--workspace-purple-selected);
-    color: var(--workspace-purple-text);
-  }
-  .copy {
-    flex: 1;
-    min-width: 0;
-
-    strong {
-      display: block;
-      font-size: var(--ui-font-15, 15px);
-      font-weight: 600;
-      line-height: 1.5;
-    }
-    p {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0 var(--ui-space-10, 10px);
-      margin: var(--ui-space-2, 2px) 0 0;
-    }
+    margin: var(--ui-space-4, 4px) 0 0;
+    color: var(--sub-text-color);
+    line-height: 1.6;
   }
   .progress {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-10, 10px);
-    margin-top: var(--ui-space-16, 16px);
+    gap: var(--ui-space-14, 14px);
+    margin-top: var(--ui-space-20, 20px);
 
     > :first-child {
       flex: 1;
     }
     small {
-      font-size: var(--ui-font-12, 12px);
+      color: var(--sub-text-color);
+      font-size: inherit;
       font-variant-numeric: tabular-nums;
+    }
+    strong {
+      font-size: var(--ui-font-24, 24px);
+      line-height: 1.2;
     }
   }
   .counts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-10, 10px);
-    margin-top: var(--ui-space-16, 16px);
+    display: flex;
+    margin-top: var(--ui-space-18, 18px);
 
     > * {
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-6, 6px);
+      flex: 1 1 0;
       min-width: 0;
-      padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
-      border-radius: var(--ui-space-10, 10px);
-      background: var(--surface-panel-bg);
-      white-space: normal;
+      padding-inline-start: var(--ui-space-20, 20px);
+      border-inline-start: 1px solid var(--surface-divider-color);
+      color: var(--sub-text-color);
+      text-decoration: none;
     }
-    > .dead:hover {
-      background: var(--workspace-hover, var(--surface-divider-color));
+    > :first-child {
+      padding-inline-start: 0;
+      border: 0;
+    }
+    > a:hover span {
+      text-decoration: underline;
     }
     strong {
-      font-size: var(--ui-font-22, 22px);
-      line-height: 1.3;
+      display: block;
+      font-size: var(--ui-font-26, 26px);
       font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ui-space-3, 3px);
+      margin-top: var(--ui-space-3, 3px);
+      line-height: 1.5;
     }
   }
   .dead,
+  .counts .dead,
   .dead strong {
     color: var(--warning-color);
   }
-  .others {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--ui-space-18, 18px);
-    margin: var(--ui-space-10, 10px) 0 0;
-
-    a:not(:hover) {
-      color: inherit;
-      font-weight: 400;
-    }
+  .dead span {
+    font-weight: 600;
   }
   .recent {
-    margin-top: var(--ui-space-16, 16px);
+    margin-top: var(--ui-space-18, 18px);
 
-    h3 {
-      margin: 0 0 var(--ui-space-4, 4px);
-      font-size: inherit;
-      font-weight: 500;
-    }
     li {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto auto minmax(var(--ui-layout-60, 60px), auto);
       align-items: center;
       gap: var(--ui-space-10, 10px);
-      min-height: var(--ui-control-32, 32px);
+      min-height: var(--ui-control-40, 40px);
+      border-top: 1px solid var(--surface-divider-color);
     }
     b {
       overflow: hidden;
-      font-weight: 500;
+      font-weight: 600;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -359,7 +329,7 @@
       }
     }
     time {
-      min-width: var(--ui-layout-72, 72px);
+      color: var(--sub-text-color);
       text-align: end;
     }
     .b_btn {
@@ -368,34 +338,31 @@
       padding: 0;
     }
   }
-  .tips {
-    display: grid;
-    gap: var(--ui-space-8, 8px);
-    margin-top: var(--ui-space-18, 18px);
-
-    li {
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-10, 10px);
-
-      &::before {
-        flex: none;
-        width: var(--ui-space-6, 6px);
-        height: var(--ui-space-6, 6px);
-        border-radius: 50%;
-        background: var(--primary-color);
-        content: '';
-      }
-    }
-  }
   .note {
-    margin: var(--ui-space-16, 16px) 0 0;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ui-space-9, 9px);
+    margin: var(--ui-space-18, 18px) 0 0;
+    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
+    border-radius: var(--ui-space-11, 11px);
+    background: var(--surface-panel-bg);
+    color: var(--sub-text-color);
+    text-wrap: pretty;
+
+    > :first-child {
+      flex: none;
+      margin-top: var(--ui-space-2, 2px);
+    }
+    &.fine > :first-child {
+      color: var(--success-color);
+    }
   }
   .failed {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--ui-space-4, 4px);
+    margin: var(--ui-space-16, 16px) 0 0;
   }
   @media (max-width: 1099px) {
     .recent li {
@@ -406,26 +373,31 @@
     }
   }
   .is-mobile {
-    .status {
-      gap: var(--ui-space-12, 12px);
-    }
+    // 列宽跟着内容走，上万个书签时数字也放得下。
     .counts > * {
-      min-height: var(--ui-control-44, 44px);
-      box-sizing: border-box;
-      padding-inline: var(--ui-space-12, 12px);
+      flex-basis: auto;
+      padding-inline-start: var(--ui-space-12, 12px);
+    }
+    .counts > :first-child {
+      padding-inline-start: 0;
+    }
+    .counts strong {
+      font-size: var(--ui-font-23, 23px);
+    }
+    .counts span {
+      font-size: var(--ui-font-12, 12px);
     }
     .recent li {
       display: flex;
-      min-height: var(--ui-control-40, 40px);
+      min-height: var(--ui-control-44, 44px);
     }
     .recent b {
       flex: 1;
     }
     .recent .b_btn {
-      min-height: var(--ui-control-40, 40px);
+      min-height: var(--ui-control-44, 44px);
     }
     // 只放大可点范围，不改变看到的大小。
-    .others a,
     .note a,
     .b-switch {
       position: relative;
@@ -437,10 +409,9 @@
       }
     }
   }
-  @media (max-width: 340px) {
-    .is-mobile .counts > * {
-      flex-direction: column;
-      gap: 0;
+  @media (max-width: 379px) {
+    .is-mobile .counts span > :last-child {
+      display: none;
     }
   }
 </style>

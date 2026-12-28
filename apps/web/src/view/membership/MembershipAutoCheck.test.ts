@@ -81,13 +81,13 @@ it('第一遍显示进度并持续刷新，查完后改为每周检查且不再�
     .mockResolvedValueOnce({ ...weekly, firstRunChecked: 128, recent: [] })
     .mockResolvedValue({ ...weekly, suspect: 0, recent: [] });
   const host = await mount();
-  expect(text(host, '.status strong')).toBe('正在检查全部 312 个书签');
+  expect(text(host, '.status')).toBe('正在检查全部 312 个书签');
   expect(text(host, '.progress small')).toBe('128 / 312');
   expect(host.querySelector('.counts')).toBeNull();
   await vi.advanceTimersByTimeAsync(5000);
-  expect(text(host, '.status strong')).toBe('312 个书签，每周查一遍');
+  expect(text(host, '.status')).toBe('312 个书签，每周查一遍 · 今天查了 46 个');
   expect(host.querySelector('.progress, .counts .dead')).toBeNull();
-  expect(host.querySelectorAll('.tips li')).toHaveLength(2);
+  expect(host.querySelector('.note.fine')).not.toBeNull();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(api.getBookmarkAutoCheck).toHaveBeenCalledTimes(2);
 });
@@ -95,11 +95,20 @@ it('第一遍显示进度并持续刷新，查完后改为每周检查且不再�
 it('列出打不开和恢复的书签，入口直达整理中心对应列表，并能查看存档', async () => {
   api.getBookmarkAutoCheck.mockResolvedValue(weekly);
   const host = await mount();
-  expect(text(host, '.copy p')).toBe('今天查了 46 个');
-  expect(text(host, '.others')).toBe('4 个会跳到别的网站 →43 个没法判断 →');
-  const links = [...host.querySelectorAll('.others a')].map((a) => JSON.parse(a.getAttribute('data-to')!).query.health);
-  expect(links).toEqual(['moved', 'unknown']);
-  expect(host.querySelector('.counts .dead')!.getAttribute('data-to')).not.toContain('unknown');
+  const items = [...host.querySelectorAll('.counts > *')];
+  expect(items.map((item) => [...item.children].map((el) => el.textContent!.trim()))).toEqual([
+    ['1', '打不开'],
+    ['4', '跳到别处'],
+    ['43', '没法判断'],
+    ['228', '有存档'],
+  ]);
+  const links = items.map((item) => JSON.parse(item.getAttribute('data-to') ?? 'null')?.query);
+  expect(links).toEqual([
+    { issue: 'bookmark_health' },
+    { issue: 'bookmark_health', health: 'moved' },
+    { issue: 'bookmark_health', health: 'unknown' },
+    undefined,
+  ]);
   expect([...host.querySelectorAll('.recent li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
     'Vue 笔记打不开了今天查看存档',
     'https://b.example恢复访问昨天',
@@ -118,13 +127,13 @@ it('今天还没查时说明上次检查时间，没有书签时引导添加', a
     lastCheckedAt: '2026-12-22 09:00:00',
   });
   let host = await mount();
-  expect(text(host, '.copy p')).toBe('上次检查：昨天');
-  expect(host.querySelector('.others')).toBeNull();
+  expect(text(host, '.status')).toBe('312 个书签，每周查一遍 · 上次检查：昨天');
+  expect(host.querySelectorAll('.counts > *')).toHaveLength(2);
   app.unmount();
   api.getBookmarkAutoCheck.mockResolvedValueOnce({ ...weekly, total: 0, suspect: 0, archived: 0, recent: [] });
   host = await mount();
-  expect(text(host, '.status strong')).toBe('收藏后自动开始检测');
-  expect(host.querySelector('.counts, .tips')).toBeNull();
+  expect(text(host, '.status')).toBe('收藏后自动开始检测');
+  expect(host.querySelector('.counts, .recent')).toBeNull();
   expect(text(host, '.note a')).toContain('去添加书签');
 });
 
@@ -142,7 +151,8 @@ it('关闭后保留结果；保存失败时开关不变并提示', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(api.setBookmarkAutoCheck).toHaveBeenLastCalledWith(false);
   expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(text(host, '.status')).toBe('自动检测已关闭上次检查：今天已有结果都保留');
+  expect(text(host, '.status')).toBe('自动检测已关闭 · 上次检查：今天');
+  expect(text(host, '.note')).toContain('已有结果都保留');
   expect(host.querySelector('.counts')).not.toBeNull();
   expect(host.querySelector('.recent')).toBeNull();
 });
