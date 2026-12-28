@@ -7,7 +7,11 @@
     <div v-if="error" class="member-error" role="alert">
       {{ error }} <BButton type="text" @click="reload">{{ t('common.retry') }}</BButton>
     </div>
-    <div v-if="preview || center" class="member-layout" :class="{ 'member-layout--wide': device.isDesktop }">
+    <div
+      v-if="preview || center"
+      class="member-layout"
+      :class="{ 'member-layout--wide': device.isDesktop, 'has-buy-bar': buyBar }"
+    >
       <template v-if="center?.active">
         <BCard class="member-pass" padding="0" radius="var(--ui-space-18, 18px)">
           <section class="identity" :aria-label="t('membership.title')">
@@ -132,7 +136,9 @@
         <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-uses-title">
           <header class="panel-heading">
             <h2 id="member-uses-title">{{ t('membership.usedTitle') }}</h2>
-            <small>{{ t('membership.remainingLabel') }}</small>
+            <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">
+              {{ t('aiGuide.heading') }} <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+            </RouterLink>
           </header>
           <div class="tools">
             <div v-for="row in toolRows" :key="row.key" class="tool" :class="{ exhausted: row.remaining === 0 }">
@@ -155,10 +161,6 @@
               <small class="tool-rule">{{ t(`membership.${row.key}Rule`) }}</small>
             </div>
           </div>
-          <div class="tool-footer">
-            <span>{{ t('membership.resourceFallback') }}</span>
-            <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
-          </div>
         </BCard>
         <BCard
           as="section"
@@ -179,21 +181,34 @@
               <dd v-for="detail in item.details" :key="detail">{{ detail }}</dd>
             </div>
           </dl>
+          <p class="more-perks">
+            <SvgIcon :src="icon.organize.spark" size="16" aria-hidden="true" />{{ t('membership.morePerksComing') }}
+          </p>
         </BCard>
       </template>
       <template v-else>
         <BCard class="member-pass member-offer" padding="0" radius="var(--ui-space-18, 18px)">
           <section class="identity" :aria-label="t('membership.title')">
             <ProfileBackgroundArt background-id="background_member_sail" class="pass-art" aria-hidden="true" />
+            <figure class="offer-look">
+              <AvatarFramePreview
+                :src="user.headPicture || icon.communityChat.defaultAvatar"
+                :size="dimension(device.isMobile ? 46 : 84, 'layout')"
+                frame-id="frame_member_sail"
+                pause-when-offscreen
+              />
+              <figcaption>{{ t('membership.appearance') }}<small>{{ t('membership.included') }}</small></figcaption>
+            </figure>
             <div class="offer-copy">
               <h2>{{ t('membership.title') }}</h2>
               <p class="offer-price">
-                <strong v-if="center">¥{{ center.amount.toFixed(2) }}</strong>
+                <strong v-if="price">{{ price }}</strong>
                 <span>{{ t('membership.terms') }}</span>
               </p>
               <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
               <BButton
                 v-else-if="offerAction"
+                ref="heroBuy"
                 class="hero-buy"
                 type="primary"
                 :disabled="!preview && !canBuy"
@@ -211,15 +226,6 @@
                 }}
               </p>
             </div>
-            <figure class="offer-look">
-              <AvatarFramePreview
-                :src="user.headPicture || icon.communityChat.defaultAvatar"
-                :size="dimension(device.isMobile ? 46 : 84, 'layout')"
-                frame-id="frame_member_sail"
-                pause-when-offscreen
-              />
-              <figcaption>{{ t('membership.appearance') }}<small>{{ t('membership.included') }}</small></figcaption>
-            </figure>
           </section>
           <ul class="offer-highlights" :aria-label="t('membership.highlights')">
             <li v-for="item in highlights" :key="item.title">
@@ -231,14 +237,13 @@
             </li>
           </ul>
         </BCard>
-        <MembershipBenefitsComparison class="member-wide">
-          <template #guide>
-            <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
-          </template>
+        <MembershipShowcase :avatar="user.headPicture" />
+        <MembershipBenefitsComparison class="member-wide" :guide="guideTarget">
           <template v-if="offerAction && !device.isMobile" #action>
-            <BButton class="hero-buy" type="primary" :disabled="!preview && !canBuy" @click="startOffer">
+            <BButton class="hero-buy" type="primary" block :disabled="!preview && !canBuy" @click="startOffer">
               {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
             </BButton>
+            <small v-if="center" class="table-price">{{ price }} · {{ t('membership.lifetime') }}</small>
           </template>
         </MembershipBenefitsComparison>
       </template>
@@ -252,6 +257,15 @@
       />
     </div>
     <template #overlays>
+      <div v-if="buyBar" class="buy-bar" :class="{ 'is-shown': !heroBuyVisible }">
+        <div>
+          <strong>{{ price }}</strong>
+          <small>{{ t('membership.terms') }}</small>
+        </div>
+        <BButton class="hero-buy" type="primary" :disabled="!canBuy" @click="startOffer">
+          {{ t('membership.activate') }}
+        </BButton>
+      </div>
       <BModal
         v-if="center?.active"
         v-model:visible="appearance"
@@ -260,20 +274,19 @@
         :close-disabled="busy"
         width="var(--ui-layout-560, 560px)"
       >
-        <MembershipAppearanceScene :avatar="user.headPicture" :name="name" :frame="frame" :background="background" />
+        <MembershipAppearanceScene
+          :avatar="user.headPicture"
+          :name="name"
+          :frame-id="previewed('frame')"
+          :background-id="previewed('background')"
+        />
+        <MembershipChatPreview class="appearance-chat" :bubble-id="previewed('bubble')" />
         <div class="appearance-actions">
-          <BButton type="ghost" :aria-pressed="frame" :disabled="busy" @click="frame = !frame">
-            <span class="appearance-label">
-              <span :aria-hidden="frame">{{ t('membership.wearFrame') }}</span>
-              <span :aria-hidden="!frame">{{ t('membership.removeFrame') }}</span>
-            </span>
-          </BButton>
-          <BButton type="ghost" :aria-pressed="background" :disabled="busy" @click="background = !background">
-            <span class="appearance-label">
-              <span :aria-hidden="background">{{ t('membership.showBackground') }}</span>
-              <span :aria-hidden="!background">{{ t('membership.hideBackground') }}</span>
-            </span>
-          </BButton>
+          <div class="appearance-picks" role="group" :aria-label="t('membership.manage')">
+            <BCheckbox v-model="wearing.frame" :label="t('membership.dressFrame')" :disabled="busy" />
+            <BCheckbox v-model="wearing.background" :label="t('membership.dressBackground')" :disabled="busy" />
+            <BCheckbox v-model="wearing.bubble" :label="t('membership.dressBubble')" :disabled="busy" />
+          </div>
           <BButton type="primary" :loading="busy" @click="saveAppearance">
             {{ t('membership.saveAppearance') }}
           </BButton>
@@ -297,7 +310,8 @@
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import { useTransientClaimReceipt } from '@/composables/useGrowthClaimFeedback';
   import type { ClaimRewardItem } from '@/utils/growthClaimFeedback';
-  import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+  import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+  import { MEMBER_CHAT_BUBBLE_ID, type ChatBubbleId } from '@lightnote/shared';
   import { useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -325,6 +339,7 @@
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -333,6 +348,8 @@
   import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
   import MembershipAppearanceScene from './MembershipAppearanceScene.vue';
   import MembershipAutoCheck from './MembershipAutoCheck.vue';
+  import MembershipChatPreview from './MembershipChatPreview.vue';
+  import MembershipShowcase from './MembershipShowcase.vue';
   import { useGuideArticles } from '@/components/personCenter/help/guideArticles';
   import MembershipBenefitsComparison from './MembershipBenefitsComparison.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -354,7 +371,7 @@
   const error = ref('');
   const { dimension } = useUiDensity();
   const { load: reloadQuota } = useAiQuotaStatus({ autoLoad: false });
-  const { growth, load: reloadGrowth, equipFrame, equipBackground } = useGrowth();
+  const { growth, load: reloadGrowth, equipFrame, equipBackground, equipChatBubble } = useGrowth();
   // 初次加载可用会员快照，已加载的装扮以导航和个人资料共享的状态为准，null 表示已摘下。
   const equippedFrame = computed(() =>
     growth.value?.equippedFrame === undefined ? center.value?.frame : growth.value.equippedFrame,
@@ -367,8 +384,8 @@
   const busy = ref(false);
   const checkout = ref(false);
   const appearance = ref(false);
-  const frame = ref(true);
-  const background = ref(true);
+  // 弹窗里勾选的装扮，保存前只影响预览。
+  const wearing = reactive({ frame: false, background: false, bubble: false });
   const desktop = computed(() => !device.isMobile && !device.isMobileDevice && !device.isTablet);
   const providers = computed(
     () => center.value?.providers.filter((p) => p === 'afdian' || (p === 'alipay' && desktop.value)) ?? [],
@@ -391,6 +408,26 @@
     if (preview.value) device.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath);
     else checkout.value = true;
   }
+  const price = computed(() => (center.value ? `¥${center.value.amount.toFixed(2)}` : ''));
+  // 手机上首屏的开通按钮滚出视野后，底部接上购买条；登录和不能付款时没有。
+  const buyBar = computed(
+    () => device.isMobile && center.value?.active === false && offerAction.value === 'membership.activate',
+  );
+  const heroBuy = ref<InstanceType<typeof BButton>>();
+  const heroBuyVisible = ref(true);
+  watch(
+    heroBuy,
+    (button, _, onCleanup) => {
+      heroBuyVisible.value = true;
+      if (!button?.$el || typeof IntersectionObserver === 'undefined') return;
+      const observer = new IntersectionObserver(([entry]) => {
+        heroBuyVisible.value = entry.isIntersecting;
+      });
+      observer.observe(button.$el);
+      onCleanup(() => observer.disconnect());
+    },
+    { flush: 'post' },
+  );
   watch(providers, (available) => {
     if (!available.length || center.value?.active) checkout.value = false;
   });
@@ -431,7 +468,7 @@
     {
       icon: icon.bookmarkManage.healthCheck,
       title: t('membership.autoCheck'),
-      hint: t('membership.autoCheckHighlightHint'),
+      hint: t('membership.autoCheckEveryWeek'),
     },
     {
       icon: icon.growth.storage,
@@ -451,11 +488,37 @@
   const giftClaimed = computed(() =>
     Boolean(center.value?.aiClaimed && manor.value?.state.adopted && !supplies.value.remaining),
   );
-  function openAppearance() {
-    const data = center.value;
-    if (!data?.active) return;
-    frame.value = equippedFrame.value === 'frame_member_sail';
-    background.value = equippedBackground.value === 'background_member_sail';
+  // 三件会员装扮：当前使用的、会员专属的，以及换上或摘下的接口。
+  const dress = {
+    frame: {
+      current: equippedFrame,
+      sail: 'frame_member_sail',
+      equip: (on: boolean) => equipFrame(on ? 'frame_member_sail' : null),
+    },
+    background: {
+      current: equippedBackground,
+      sail: 'background_member_sail',
+      equip: (on: boolean) => equipBackground(on ? 'background_member_sail' : null),
+    },
+    bubble: {
+      current: computed(() => growth.value?.equippedChatBubble),
+      sail: MEMBER_CHAT_BUBBLE_ID,
+      equip: (on: boolean) => equipChatBubble(on ? MEMBER_CHAT_BUBBLE_ID : null),
+    },
+  };
+  type Dress = keyof typeof dress;
+  const isWorn = (kind: Dress) => dress[kind].current.value === dress[kind].sail;
+  // 没勾选时，原本用着别的装扮就继续显示那一件，保存也不会动它。
+  function previewed<K extends Dress>(kind: K) {
+    const { current, sail } = dress[kind];
+    const id = wearing[kind] ? sail : isWorn(kind) ? null : (current.value ?? null);
+    return id as K extends 'bubble' ? ChatBubbleId : string | null;
+  }
+  async function openAppearance() {
+    const owner = user.id;
+    await reloadGrowth();
+    if (user.id !== owner || !center.value?.active) return;
+    for (const kind of Object.keys(dress) as Dress[]) wearing[kind] = isWorn(kind);
     appearance.value = true;
   }
   const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
@@ -630,19 +693,12 @@
     const owner = user.id;
     const current = () => owner === user.id && !user.adminContext && center.value?.active;
     try {
-      const currentFrame = equippedFrame.value;
-      const currentBg = equippedBackground.value;
-      if (frame.value !== (currentFrame === 'frame_member_sail')) {
-        const res = await equipFrame(frame.value ? 'frame_member_sail' : null);
+      for (const kind of Object.keys(dress) as Dress[]) {
+        if (wearing[kind] === isWorn(kind)) continue;
+        const res = await dress[kind].equip(wearing[kind]);
         if (!current() || !center.value) return;
         if (res?.status !== 200 || !res.data?.ok) throw Error();
-        center.value.frame = res.data.equipped;
-      }
-      if (background.value !== (currentBg === 'background_member_sail')) {
-        const res = await equipBackground(background.value ? 'background_member_sail' : null);
-        if (!current() || !center.value) return;
-        if (res?.status !== 200 || !res.data?.ok) throw Error();
-        center.value.background = res.data.equipped;
+        if (kind !== 'bubble') center.value[kind] = res.data.equipped;
       }
       appearance.value = false;
       message.success(t('membership.appearanceSaved'));
@@ -735,15 +791,29 @@
     --pass-gold: #885429;
     --pass-border: #ecddc9;
     --pass-paper: linear-gradient(115deg, #fff9f0, #fffdfb);
+    --pass-gold-bg: #fae8c9;
     --pass-action: #40283e;
     --pass-action-text: #ffe5b5;
+    // 对比表会员列和手机购买条共用的深色会员配色。
+    --vip-top: #33203f;
+    --vip-bottom: #1f1129;
+    --vip-edge: #b78f5a;
+    --vip-line: rgb(255 224 170 / 13%);
+    --vip-text: #eddcc6;
+    --vip-number: #ffdc97;
+    --vip-shadow: 0 26px 30px -24px rgb(38 18 46 / 62%), 0 1px 6px rgb(38 18 46 / 14%);
   }
   html[data-theme='night'] .membership-page {
     --pass-gold: #f3cc98;
     --pass-border: #614750;
     --pass-paper: linear-gradient(115deg, #3b3036, #302932);
+    --pass-gold-bg: #4a3a35;
     --pass-action: #f5d5a6;
     --pass-action-text: #40283e;
+    --vip-top: #45294f;
+    --vip-bottom: #2b1735;
+    --vip-edge: #a07c50;
+    --vip-shadow: 0 26px 30px -24px rgb(0 0 0 / 72%), 0 1px 6px rgb(0 0 0 / 26%);
   }
   .member-pass {
     --b-card-border-color: var(--pass-border);
@@ -820,7 +890,6 @@
   // 未开通时沿用会员卡，主视觉换成价格、装扮和四项核心权益。
   .member-offer {
     .identity {
-      grid-template-columns: minmax(0, 1fr);
       min-height: var(--ui-layout-240, 240px);
     }
     .identity h2 {
@@ -836,10 +905,6 @@
       line-height: 1.6;
     }
   }
-  .offer-copy {
-    // 右侧留给居中的头像框，长标题换行。
-    max-width: calc(50% - var(--ui-layout-80, 80px));
-  }
   .offer-price {
     display: flex;
     flex-wrap: wrap;
@@ -848,6 +913,7 @@
     margin: var(--ui-space-12, 12px) 0 var(--ui-space-18, 18px);
     color: #f1d8b3;
     font-size: var(--ui-font-14, 14px);
+    text-shadow: 0 1px 4px #240d22;
 
     strong {
       color: #ffe2ac;
@@ -858,14 +924,10 @@
     }
   }
   .offer-look {
-    position: absolute;
-    top: 50%;
-    left: 50%;
     display: flex;
     flex-direction: column;
     align-items: center;
     margin: 0;
-    transform: translate(-50%, -50%);
 
     figcaption {
       display: flex;
@@ -917,9 +979,18 @@
       line-height: 1.6;
     }
   }
+  // 窄窗口右侧的船和月亮离文字更近：长标题先换行，再窄时价格说明也换行，四项亮点两两一行。
   @media (max-width: 1099px) {
-    .is-tablet .offer-look small {
-      display: none;
+    .offer-copy {
+      max-width: var(--ui-layout-340, 340px);
+    }
+  }
+  @media (max-width: 899px) {
+    .offer-copy {
+      max-width: var(--ui-layout-236, 236px);
+    }
+    .offer-highlights {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .panel-heading,
@@ -1030,20 +1101,12 @@
     color: var(--sub-text-color);
     font-size: var(--ui-font-13, 13px);
   }
-  .tool-rule,
-  .tool-footer {
+  .tool-rule {
     display: block;
     margin-top: var(--ui-space-6, 6px);
     color: var(--sub-text-color);
     font-size: var(--ui-font-13, 13px);
     line-height: 1.55;
-  }
-  .tool-footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--ui-space-6, 6px);
-    margin-top: var(--ui-space-16, 16px);
   }
   .tools,
   .perks {
@@ -1101,6 +1164,29 @@
       margin: 0;
       grid-column: 2;
     }
+  }
+  .more-perks {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin: var(--ui-space-22, 22px) 0 0;
+    padding-top: var(--ui-space-16, 16px);
+    border-top: 1px solid var(--surface-divider-color);
+    color: var(--sub-text-color);
+    font-size: var(--ui-font-13, 13px);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+
+    > :first-child {
+      flex: none;
+      color: var(--pass-gold);
+    }
+  }
+  .table-price {
+    display: block;
+    margin-top: var(--ui-space-7, 7px);
+    font-size: var(--ui-font-12, 12px);
+    text-align: center;
   }
   .is-tablet,
   .is-mobile {
@@ -1219,32 +1305,43 @@
       margin-top: var(--ui-space-4, 4px);
     }
   }
+  .appearance-chat {
+    margin-top: var(--ui-space-10, 10px);
+  }
   .appearance-actions {
     display: flex;
-    gap: var(--ui-space-8, 8px);
     flex-wrap: wrap;
-    margin-top: var(--ui-space-12, 12px);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-10, 10px);
+    margin-top: var(--ui-space-14, 14px);
   }
-  // 两种翻译共同占位，佩戴、摘下时不挤动相邻操作。
-  .appearance-label {
-    display: grid;
-
-    > span {
-      grid-area: 1 / 1;
-    }
-
-    [aria-hidden='true'] {
-      visibility: hidden;
-    }
+  .appearance-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-14, 14px);
   }
 
-  html.light-note-mobile-rendering .appearance-actions :deep(.b_btn) {
-    flex: 1 0 auto;
-    min-height: var(--ui-control-44, 44px);
+  html.light-note-mobile-rendering {
+    .appearance-picks :deep(.b-checkbox),
+    .appearance-actions :deep(.b_btn) {
+      min-height: var(--ui-control-44, 44px);
+    }
+  }
+  // 弹窗挂在页面外层，手机布局按视口宽度判断。
+  @media (max-width: 767px) {
+    .appearance-picks {
+      flex: 1 0 100%;
+      justify-content: space-between;
+    }
+    .appearance-actions > .b_btn {
+      flex: 1 0 100%;
+    }
   }
   // 手机上价格和付款说明在上，下方留给完整画面和头像框。
   .is-mobile .member-offer {
     .identity {
+      grid-template-columns: minmax(0, 1fr);
       min-height: 0;
       padding: var(--ui-space-20, 20px) var(--ui-space-18, 18px) 28%;
     }
@@ -1273,12 +1370,11 @@
       font-size: var(--ui-font-28, 28px);
     }
     .offer-look {
-      top: auto;
+      position: absolute;
       bottom: 3%;
       left: var(--ui-space-14, 14px);
       flex-direction: row;
       gap: var(--ui-space-4, 4px);
-      transform: none;
     }
     .offer-look figcaption {
       flex-direction: column;
@@ -1287,7 +1383,6 @@
       font-size: var(--ui-font-13, 13px);
     }
     .offer-highlights {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--ui-space-16, 16px) var(--ui-space-10, 10px);
       padding: var(--ui-space-16, 16px) var(--ui-space-14, 14px);
     }
@@ -1303,6 +1398,55 @@
       height: var(--ui-layout-32, 32px);
       border-radius: var(--ui-space-10, 10px);
     }
+  }
+  .buy-bar {
+    position: fixed;
+    z-index: 100;
+    inset-inline: var(--ui-space-12, 12px);
+    bottom: calc(var(--ui-space-12, 12px) + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-12, 12px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-10, 10px) var(--ui-space-10, 10px) var(--ui-space-18, 18px);
+    border: 1px solid var(--vip-edge);
+    border-radius: var(--ui-space-16, 16px);
+    background: linear-gradient(100deg, var(--vip-bottom), var(--vip-top));
+    box-shadow: var(--vip-shadow);
+    color: var(--vip-text);
+    transform: translateY(calc(100% + var(--ui-space-40, 40px)));
+    visibility: hidden;
+    transition:
+      transform 0.24s ease,
+      visibility 0.24s;
+
+    &.is-shown {
+      transform: none;
+      visibility: visible;
+    }
+    strong {
+      display: block;
+      color: var(--vip-number);
+      font-size: var(--ui-font-20, 20px);
+      line-height: 1.25;
+    }
+    small {
+      display: block;
+      font-size: var(--ui-font-11, 11px);
+      line-height: 1.5;
+    }
+    .hero-buy.b_btn {
+      flex: none;
+      min-width: var(--ui-layout-104, 104px);
+      min-height: var(--ui-control-44, 44px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+  // 购买条盖住的高度留在页面末尾，最后一行能完整滚出来。
+  .has-buy-bar {
+    padding-bottom: calc(var(--ui-space-84, 84px) + env(safe-area-inset-bottom, 0px));
   }
   @media (max-width: 340px) {
     .is-mobile .member-offer {

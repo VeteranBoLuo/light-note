@@ -19,9 +19,17 @@ vi.mock('@/store', () => ({
   useUserStore: () => user,
   bookmarkStore: () => device,
 }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/composables/useManorAttention', () => ({ refreshManorAttention: vi.fn() }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
-vi.mock('@/composables/useGrowth', () => ({ useGrowth: () => ({ growth: { value: null }, load: vi.fn() }) }));
+const growthApi = vi.hoisted(() => ({
+  growth: { value: null as Record<string, unknown> | null },
+  load: vi.fn(), equipFrame: vi.fn(), equipBackground: vi.fn(), equipChatBubble: vi.fn(),
+}));
+vi.mock('@/composables/useGrowth', () => ({ useGrowth: () => growthApi }));
+vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+  default: { props: ['visible'], template: '<div v-if="visible" class="modal"><slot /></div>' },
+}));
 vi.mock('@/composables/useAiQuotaStatus', () => ({ useAiQuotaStatus: () => ({ load: vi.fn() }) }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ currentRoute: { value: { fullPath: '/membership?from=store' } } }) }));
 vi.mock('@/components/support/CommercePageShell.vue', () => ({ default: { template: '<main><slot /><slot name="overlays" /></main>' } }));
@@ -38,6 +46,8 @@ afterEach(() => {
   app?.unmount();
   Object.assign(user, { id: 'owner', role: 'user', adminContext: false });
   Object.assign(device, { isMobile: true, isTablet: false, isMobileDevice: false });
+  growthApi.growth.value = null;
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -124,6 +134,7 @@ it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', asyn
   expect(host.querySelector('.member-error, .offer-price strong, .auto-check')).toBeNull();
   expect(host.textContent).not.toContain(zh.aiGuide.heading);
   expect(host.textContent).toContain(zh.membership.resourceRule);
+  expect(host.textContent).toContain(zh.membership.autoCheckIntro);
   expect(api.getMembershipCenter).not.toHaveBeenCalled();
   host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
   expect(device.openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', '/membership?from=store');
@@ -158,7 +169,33 @@ it.each([
   api.getMembershipCenter.mockResolvedValue({ ...offer, providers });
   const host = renderPage();
   await vi.waitFor(() => expect(host.textContent).toContain(zh.entitlementStore.layout[hint]));
-  expect(host.querySelector('.hero-buy, .member-error')).toBeNull();
+  expect(host.querySelector('.hero-buy, .member-error, .buy-bar')).toBeNull();
+});
+
+it('手机首屏的开通按钮滚出视野后，底部购买条接上，点了直接结算', async () => {
+  let report!: (entries: { isIntersecting: boolean }[]) => void;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof report) { report = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  api.getMembershipCenter.mockResolvedValue({ ...offer, providers: ['afdian'] });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelector('.buy-bar')).not.toBeNull());
+  const shown = () => host.querySelector('.buy-bar')!.classList.contains('is-shown');
+  report([{ isIntersecting: true }]);
+  await nextTick();
+  expect(shown()).toBe(false);
+  report([{ isIntersecting: false }]);
+  await nextTick();
+  expect(shown()).toBe(true);
+  expect(host.querySelector('.buy-bar')!.textContent).toContain('¥49.90');
+  host.querySelector<HTMLButtonElement>('.buy-bar button')!.click();
+  await nextTick();
+  expect(host.querySelector('output')?.textContent).toBe('afdian');
+  device.isMobile = false;
+  await nextTick();
+  expect(host.querySelector('.buy-bar')).toBeNull();
 });
 
 it.each([
@@ -186,15 +223,20 @@ it('对比表说明自动检测和每项数量，电脑上末尾也能开通', a
   await vi.waitFor(() => expect(host.querySelectorAll('.hero-buy')).toHaveLength(2));
   const rows = Object.fromEntries(
     [...host.querySelectorAll('tbody tr:not(.group)')].map((row) => [
-      row.querySelector('th span')!.textContent,
+      row.querySelector('th span')!.textContent!.trim(),
       [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim()),
     ]),
   );
-  expect(Object.keys(rows)).toHaveLength(13);
+  expect(Object.keys(rows)).toHaveLength(15);
   expect(rows[zh.membership.autoCheck]).toEqual(['手动检查', '每周自动查']);
-  expect(rows[zh.membership.dailyAi]).toEqual(['无', '每天 5,000']);
-  expect(rows[zh.membership.bookmark]).toEqual(['正常计费', '每天免费 20 次']);
+  expect(rows[zh.bookmarkMg.snapshot]).toEqual(['新增时存', '漏存的自动补']);
+  expect(rows[zh.membership.dailyAi]).toEqual(['—', '每天 5,000']);
+  expect(rows[zh.membership.bookmark]).toEqual(['扣 AI 额度', '每天免费 20 次']);
   expect(rows[zh.membership.freeFishing]).toEqual(['每天 3 次', '每天 5 次']);
+  expect(rows[zh.membership.morePerks]).toEqual(['—', '上线即可用']);
+  expect(host.querySelector('.none')!.getAttribute('aria-label')).toBe(zh.membership.notIncluded);
+  expect(host.querySelector('tbody .guide')?.textContent).toContain(zh.aiGuide.heading);
+  expect(host.querySelector('tfoot')!.textContent).toContain('¥49.90 · 永久有效');
   host.querySelectorAll<HTMLButtonElement>('.hero-buy')[1].click();
   await nextTick();
   expect(host.querySelector('output')?.textContent).toBe('alipay');
@@ -219,7 +261,7 @@ it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫�
   expect(host.querySelector('output')).toBeNull();
 });
 
-it('会员分别展示已用完与仍可用次数，并告知转扣规则和帮助入口', async () => {
+it('会员分别展示已用完与仍可用次数，并给出帮助入口', async () => {
   api.getMembershipCenter.mockResolvedValue({
     ...offer, active: true, aiClaimed: true, remaining: { bookmark: 2, workshop: 1, resource: 0 },
   });
@@ -228,6 +270,59 @@ it('会员分别展示已用完与仍可用次数，并告知转扣规则和帮�
   await vi.waitFor(() => expect(host.querySelector('.tool.exhausted')?.textContent).toContain(zh.membership.resource));
   expect(host.querySelector('.auto-check')).not.toBeNull();
   expect(host.querySelectorAll('.tool.exhausted')).toHaveLength(1);
-  expect(host.textContent).toContain(zh.membership.resourceFallback);
   expect(host.textContent).toContain(zh.aiGuide.heading);
+  expect(host.textContent).toContain(zh.membership.morePerksComing);
+  expect(host.querySelector('.buy-bar')).toBeNull();
+});
+
+async function openDressing(growth: Record<string, unknown>) {
+  growthApi.growth.value = growth;
+  api.getMembershipCenter.mockResolvedValue({ ...offer, active: true, aiClaimed: true });
+  api.getManor.mockResolvedValue({ state: { adopted: false } });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelector('.manage')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('.manage')!.click();
+  await vi.waitFor(() => expect(host.querySelector('.modal')).not.toBeNull());
+  const boxes = () => [...host.querySelectorAll<HTMLElement>('.modal [role="checkbox"]')];
+  return {
+    host,
+    boxes,
+    checked: () => boxes().map((box) => box.getAttribute('aria-checked')),
+    own: () => host.querySelector('.modal .is-own .bubble')!.classList,
+    save: () => host.querySelector<HTMLButtonElement>('.modal button')!.click(),
+  };
+}
+
+it('管理装扮可以单独换聊天气泡，只保存改过的那一件', async () => {
+  const { host, boxes, checked, own, save } = await openDressing({
+    equippedFrame: 'frame_member_sail', equippedBackground: null, equippedChatBubble: null,
+  });
+  expect(checked()).toEqual(['true', 'false', 'false']);
+  expect(own().contains('is-member-bubble')).toBe(false);
+  boxes()[2].click();
+  await nextTick();
+  expect(own().contains('is-member-bubble')).toBe(true);
+  growthApi.equipChatBubble.mockResolvedValue({ status: 200, data: { ok: true, equipped: 'bubble_member_sail' } });
+  save();
+  await vi.waitFor(() => expect(host.querySelector('.modal')).toBeNull());
+  expect(growthApi.equipChatBubble).toHaveBeenCalledWith('bubble_member_sail');
+  expect(growthApi.equipFrame).not.toHaveBeenCalled();
+  expect(growthApi.equipBackground).not.toHaveBeenCalled();
+});
+
+it('正在用别的装扮时照实预览，不勾选就不改动它；保存失败保留弹窗', async () => {
+  const { host, boxes, checked, own, save } = await openDressing({
+    equippedFrame: 'frame_other', equippedBackground: 'background_member_sail', equippedChatBubble: 'bubble_summit',
+  });
+  expect(checked()).toEqual(['false', 'true', 'false']);
+  expect(own().contains('is-summit-bubble')).toBe(true);
+  boxes()[1].click();
+  await nextTick();
+  growthApi.equipBackground.mockResolvedValue({ status: 500 });
+  save();
+  await vi.waitFor(() => expect(growthApi.equipBackground).toHaveBeenCalledWith(null));
+  await nextTick();
+  expect(host.querySelector('.modal')).not.toBeNull();
+  expect(growthApi.equipFrame).not.toHaveBeenCalled();
+  expect(growthApi.equipChatBubble).not.toHaveBeenCalled();
 });

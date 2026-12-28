@@ -1,5 +1,6 @@
 <template>
   <BCard as="section" class="benefits-table" padding="0" radius="var(--ui-space-18, 18px)">
+    <div class="member-panel" aria-hidden="true"></div>
     <table>
       <colgroup>
         <col />
@@ -11,40 +12,75 @@
           <th scope="col"
             ><h2>{{ t('membership.comparison') }}</h2></th
           >
-          <th scope="col">{{ t('membership.standard') }}</th>
-          <th scope="col" class="member"
-            ><SvgIcon :src="icon.growth.crown" size="18" aria-hidden="true" />{{ t('membership.lifetimeLabel') }}</th
-          >
+          <th scope="col" class="standard">{{ t('membership.standard') }}</th>
+          <th scope="col" class="member">
+            <div>
+              <SvgIcon :src="icon.growth.crown" :size="device.isMobile ? 17 : 20" aria-hidden="true" />
+              <span>{{ t('membership.lifetimeLabel') }}</span>
+            </div>
+          </th>
         </tr>
       </thead>
       <tbody v-for="group in groups" :key="group.title">
         <tr class="group">
-          <th scope="rowgroup" colspan="2"
-            ><span><SvgIcon :src="group.icon" size="18" aria-hidden="true" />{{ group.title }}</span></th
-          >
+          <th scope="rowgroup" colspan="2">
+            <div>
+              <span><SvgIcon :src="group.icon" size="18" aria-hidden="true" />{{ group.title }}</span>
+              <RouterLink v-if="group.guide && guide" class="guide" :to="guide">
+                {{ t('aiGuide.heading') }}<SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
+              </RouterLink>
+            </div>
+          </th>
           <td class="member"></td>
         </tr>
         <tr v-for="row in group.rows" :key="row.name">
           <th scope="row">
             <div
               ><span>{{ row.name }}</span
-              ><small v-if="row.hint">{{ row.hint }}</small></div
+              ><small>{{ row.hint }}</small></div
             >
           </th>
-          <td>{{ row.standard }}</td>
+          <td class="standard">
+            <template v-if="row.standard">{{ row.standard }}</template>
+            <span v-else class="none" role="img" :aria-label="t('membership.notIncluded')">—</span>
+          </td>
           <td class="member">
-            <i18n-t :keypath="`membership.${row.member}`" scope="global">
+            <i18n-t v-if="row.n" tag="span" class="value" :keypath="`membership.${row.member}`" scope="global">
               <template #n
                 ><b>{{ row.n }}</b></template
               >
             </i18n-t>
+            <span v-else class="value is-included">
+              <SvgIcon :src="icon.organize.check" :size="device.isMobile ? 14 : 16" aria-hidden="true" />{{
+                t(`membership.${row.member}`)
+              }}
+            </span>
           </td>
         </tr>
       </tbody>
-      <tfoot>
+      <tbody class="more">
         <tr>
-          <td :colspan="$slots.action ? 2 : 3">{{ t('membership.resourceFallback') }}<slot name="guide" /></td>
-          <td v-if="$slots.action" class="member"><slot name="action" /></td>
+          <th scope="row">
+            <div>
+              <span
+                ><SvgIcon :src="icon.organize.spark" size="18" aria-hidden="true" />{{
+                  t('membership.morePerks')
+                }}</span
+              ><small>{{ t('membership.morePerksHint') }}</small>
+            </div>
+          </th>
+          <td class="standard">
+            <span class="none" role="img" :aria-label="t('membership.notIncluded')">—</span>
+          </td>
+          <td class="member">
+            <span class="value">{{ t('membership.morePerksReady') }}</span>
+          </td>
+        </tr>
+      </tbody>
+      <tfoot v-if="$slots.action">
+        <tr>
+          <td colspan="2"></td>
+          <td class="member"><slot name="action" /></td>
         </tr>
       </tfoot>
     </table>
@@ -54,27 +90,32 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import type { RouteLocationRaw } from 'vue-router';
   import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
   import { manorModel } from '@lightnote/shared/manor';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { bookmarkStore } from '@/store';
   import icon from '@/config/icon';
   import { memberDailyTokens, memberStorage, memberToolLimits } from './membershipBenefits';
   import { dailySupplies } from './memberSupplies';
 
-  // member 是会员权益的文案 key，其中的数字单独加粗。
-  type Benefit = { name: string; hint?: string; standard: string; member: string; n?: number | string };
+  defineProps<{ guide?: RouteLocationRaw | null }>();
+
+  // member 是会员权益的文案 key，其中的数字单独加粗；没有数字的前面带对勾。standard 留空表示普通账号没有。
+  type Benefit = { name: string; hint: string; standard?: string; member: string; n?: number | string };
 
   const { t, n } = useI18n();
-  const groups = computed<{ title: string; icon: string; rows: Benefit[] }[]>(() => [
+  const device = bookmarkStore();
+  const groups = computed<{ title: string; icon: string; guide?: boolean; rows: Benefit[] }[]>(() => [
     {
       title: t('membership.groupWork'),
       icon: icon.ai.organize,
+      guide: true,
       rows: [
         {
           name: t('membership.dailyAi'),
           hint: t('membership.dailyAiHint'),
-          standard: t('membership.notIncluded'),
           member: 'aiPerDay',
           n: n(memberDailyTokens),
         },
@@ -84,10 +125,16 @@
           standard: t('membership.manualCheck'),
           member: 'weeklyCheck',
         },
+        {
+          name: t('bookmarkMg.snapshot'),
+          hint: t('membership.archiveHint'),
+          standard: t('membership.archiveStandard'),
+          member: 'archiveFilled',
+        },
         ...(['bookmark', 'resource', 'workshop'] as const).map((tool) => ({
           name: t(`membership.${tool}`),
           hint: t(`membership.${tool}Rule`),
-          standard: t('membership.regularPricing'),
+          standard: t('membership.usesAiTokens'),
           member: 'freePerDay',
           n: memberToolLimits[tool],
         })),
@@ -107,7 +154,7 @@
         {
           name: t('membership.trash'),
           hint: t('membership.trashHint'),
-          standard: t('membership.byLevel'),
+          standard: t('membership.trashFrom', { n: 30 }),
           member: 'trashDays',
           n: 180,
         },
@@ -127,7 +174,6 @@
         {
           name: t('membership.appearance'),
           hint: t('membership.appearanceHint'),
-          standard: t('membership.notIncluded'),
           member: 'included',
         },
         {
@@ -139,12 +185,14 @@
         },
         {
           name: t('membership.freeFishing'),
+          hint: t('membership.freeFishingHint'),
           standard: t('membership.perDay', { n: manorModel.RULES.dailyFree }),
           member: 'perDay',
           n: manorModel.dailyCastLimit({ memberActive: true }),
         },
         {
           name: t('growth.dailySurprise'),
+          hint: t('membership.surpriseHint'),
           standard: t('membership.surpriseStandard'),
           member: 'surprisePerDay',
           n: 1,
@@ -162,33 +210,48 @@
 </script>
 
 <style scoped lang="less">
+  // 会员列是一整块凸出表格的深色底板，列宽只在这里定，底板、表头和单元格共用。
   .benefits-table {
-    --member-bg: #fdf7ec;
-    --member-line: #f2e5ce;
-    --member-text: #6d4224;
-    // 表头要吸在滚动容器顶部，clip 只裁圆角、不另建滚动层；旧浏览器退回普通表头。
-    overflow: hidden;
-    overflow: clip;
+    --member-width: var(--ui-layout-332, 332px);
+    --member-edge: var(--ui-space-20, 20px);
+    --member-pad: var(--ui-space-32, 32px);
+    --member-head: var(--ui-layout-58, 58px);
+    --guide-border: #cbc8f4;
+    position: relative;
+    margin-block: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
   }
   html[data-theme='night'] .benefits-table {
-    --member-bg: #3c3130;
-    --member-line: #51423d;
-    --member-text: #f1d0a0;
+    --guide-border: #535678;
+  }
+  .member-panel {
+    position: absolute;
+    z-index: 1;
+    inset-block: calc(-1 * var(--ui-space-14, 14px));
+    right: var(--member-edge);
+    box-sizing: border-box;
+    width: var(--member-width);
+    border: 1px solid var(--vip-edge);
+    border-radius: var(--ui-space-18, 18px);
+    background: linear-gradient(180deg, var(--vip-top), var(--vip-bottom));
+    box-shadow: var(--vip-shadow);
   }
   table {
+    position: relative;
+    z-index: 2;
     width: 100%;
     border-spacing: 0;
     table-layout: fixed;
   }
   .standard-col {
-    width: 21%;
+    width: var(--ui-layout-176, 176px);
   }
   .member-col {
-    width: 34%;
+    width: calc(var(--member-width) + var(--member-edge));
   }
   th,
   td {
-    padding: var(--ui-space-10, 10px) var(--ui-space-28, 28px);
+    box-sizing: border-box;
+    padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
     text-align: start;
     vertical-align: middle;
     font-size: var(--ui-font-14, 14px);
@@ -196,162 +259,288 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  td {
+  th:first-child {
+    padding-inline-start: var(--ui-space-30, 30px);
+  }
+  .standard {
     color: var(--sub-text-color);
+    font-size: var(--ui-font-13, 13px);
+    text-wrap: balance;
+  }
+  .none {
+    opacity: 0.62;
   }
   .member {
-    background: var(--member-bg);
-    color: var(--member-text);
-    font-weight: 500;
+    padding-inline: var(--member-pad) calc(var(--member-edge) + var(--ui-space-12, 12px));
+    color: var(--vip-text);
   }
-  .member b {
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
+  .value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ui-space-5, 5px);
+
+    b {
+      color: var(--vip-number);
+      font-size: var(--ui-font-21, 21px);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    > :first-child:not(b) {
+      flex: none;
+      align-self: center;
+      color: var(--vip-number);
+    }
   }
+
+  // 表头吸在滚动容器顶部；会员列的表头自带底色，滚动时不透出下面的行。
   thead th {
     position: sticky;
-    z-index: 2;
+    z-index: 3;
     top: 0;
-    height: var(--ui-control-40, 40px);
+    height: var(--member-head);
     border-bottom: 1px solid var(--surface-divider-color);
     background: var(--card-background);
-    color: var(--sub-text-color);
+
+    &:first-child {
+      border-start-start-radius: var(--ui-space-18, 18px);
+    }
   }
   h2 {
     margin: 0;
-    color: var(--text-color);
     font-size: var(--ui-font-20, 20px);
     line-height: 1.4;
   }
   thead .member {
-    border-bottom-color: transparent;
-    background: linear-gradient(100deg, #2b1933, #472c45);
-    color: #ffe5b5;
-    font-size: var(--ui-font-15, 15px);
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    padding: 0;
+    border-bottom: 0;
+    background: none;
 
-    > :first-child {
-      display: inline-block;
-      margin-inline-end: var(--ui-space-8, 8px);
-      vertical-align: -3px;
+    > div {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-9, 9px);
+      box-sizing: border-box;
+      width: var(--member-width);
+      height: var(--member-head);
+      padding-inline: var(--member-pad) var(--ui-space-8, 8px);
+      border-bottom: 1px solid var(--vip-line);
+      background: var(--vip-top);
+      // 两侧补上底板描边，吸顶时边线不断开。
+      box-shadow:
+        inset 1px 0 var(--vip-edge),
+        inset -1px 0 var(--vip-edge);
+      color: var(--vip-number);
+      font-size: var(--ui-font-17, 17px);
+      font-weight: 700;
+      letter-spacing: 0.02em;
     }
   }
+
   tbody tr:not(.group) > * {
-    box-sizing: border-box;
-    height: var(--ui-control-48, 48px);
+    height: var(--ui-layout-50, 50px);
   }
-  tbody tr + tr > * {
+  tbody tr:not(.group) + tr > *,
+  .more tr > * {
     border-top: 1px solid var(--surface-divider-color);
   }
-  tbody tr + tr > .member {
-    border-top-color: var(--member-line);
-  }
-  tbody .group + tr > * {
-    border-top: 0;
+  // 会员列的分隔线只画在文字宽度内，不碰底板描边。
+  tbody tr:not(.group) + tr > .member,
+  .more .member,
+  tfoot .member {
+    border-top: 1px solid transparent;
+    background: linear-gradient(var(--vip-line), var(--vip-line)) var(--member-pad) 0 /
+      calc(var(--member-width) - 2 * var(--member-pad)) 1px no-repeat;
   }
   .group th {
-    padding-block: var(--ui-space-22, 22px) var(--ui-space-8, 8px);
+    padding-block: var(--ui-space-22, 22px) var(--ui-space-6, 6px);
 
-    > span {
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
+    }
+    span {
       display: flex;
       align-items: center;
       gap: var(--ui-space-8, 8px);
       color: var(--workspace-purple-text);
-      font-weight: 600;
+      font-weight: 700;
+    }
+  }
+  .guide {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-3, 3px);
+    box-sizing: border-box;
+    min-height: var(--ui-layout-26, 26px);
+    padding: 0 var(--ui-space-7, 7px) 0 var(--ui-space-11, 11px);
+    border: 1px solid var(--guide-border);
+    border-radius: 99px;
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+
+    // 胶囊本身不高，点击范围向外扩到便于点按的高度。
+    &::after {
+      position: absolute;
+      inset: calc(-1 * var(--ui-space-9, 9px)) calc(-1 * var(--ui-space-4, 4px));
+      content: '';
+    }
+    &:focus-visible {
+      outline: 2px solid var(--workspace-purple-text);
+      outline-offset: 2px;
+    }
+    @media (hover: hover) {
+      &:hover {
+        border-color: var(--workspace-purple-text);
+        background: var(--workspace-purple-selected);
+      }
     }
   }
   th[scope='row'] {
-    color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
-    font-weight: 600;
-
+    > div {
+      display: grid;
+      grid-template-columns: var(--ui-layout-148, 148px) minmax(0, 1fr);
+      align-items: baseline;
+      gap: var(--ui-space-12, 12px);
+    }
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ui-space-6, 6px);
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 700;
+    }
     small {
-      display: block;
-      margin-top: var(--ui-space-1, 1px);
       color: var(--sub-text-color);
-      font-size: var(--ui-font-12, 12px);
-      font-weight: 400;
+      font-size: var(--ui-font-13, 13px);
+      text-wrap: balance;
     }
   }
-  tfoot td {
-    padding-block: var(--ui-space-20, 20px);
-    border-top: 1px solid var(--surface-divider-color);
-    font-size: var(--ui-font-12, 12px);
+  .more {
+    tr > * {
+      height: var(--member-head);
+    }
+    th > div {
+      align-items: center;
+    }
+    th span > :first-child {
+      color: var(--pass-gold);
+    }
+    .value {
+      color: var(--vip-number);
+    }
+  }
+  tfoot .member {
+    padding-block: var(--ui-space-18, 18px) var(--ui-space-16, 16px);
+    padding-inline-end: calc(var(--member-edge) + var(--member-pad));
+  }
 
-    &.member {
-      border-top-color: var(--member-line);
+  // 平板和窄窗口：名称与说明上下排。
+  @media (max-width: 1099px) {
+    .benefits-table {
+      --member-width: var(--ui-layout-264, 264px);
     }
-    :slotted(.member-link) {
-      margin-inline-start: var(--ui-space-12, 12px);
-      font-size: var(--ui-font-12, 12px);
+    .standard-col {
+      width: var(--ui-layout-142, 142px);
     }
-  }
-  @media (min-width: 1100px) {
     th[scope='row'] {
       > div {
-        display: grid;
-        grid-template-columns: var(--ui-layout-148, 148px) minmax(0, 1fr);
-        align-items: baseline;
-        gap: var(--ui-space-12, 12px);
+        display: block;
       }
       small {
-        margin: 0;
-        font-size: var(--ui-font-13, 13px);
+        display: block;
+        margin-top: var(--ui-space-1, 1px);
+        font-size: var(--ui-font-12, 12px);
       }
     }
   }
+
   .is-mobile .benefits-table {
-    .standard-col {
-      width: 25%;
+    --member-width: 33vw;
+    --member-edge: var(--ui-space-7, 7px);
+    --member-pad: var(--ui-space-11, 11px);
+    --member-head: var(--ui-layout-50, 50px);
+    margin-block: var(--ui-space-8, 8px);
+
+    .member-panel {
+      inset-block: calc(-1 * var(--ui-space-8, 8px));
+      border-radius: var(--ui-space-15, 15px);
     }
-    .member-col {
-      width: 35%;
+    .standard-col {
+      width: 21vw;
     }
     th,
     td {
-      padding: var(--ui-space-10, 10px) var(--ui-space-6, 6px) var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      padding: var(--ui-space-9, 9px) var(--ui-space-4, 4px);
       font-size: var(--ui-font-13, 13px);
     }
-    tbody td:not(.member),
-    thead th:nth-child(2) {
-      padding-inline: var(--ui-space-4, 4px);
+    th:first-child {
+      padding-inline-start: var(--ui-space-14, 14px);
+    }
+    .standard {
       font-size: var(--ui-font-12, 12px);
+    }
+    td.member {
+      padding-inline: var(--member-pad) var(--ui-space-9, 9px);
+    }
+    .value {
+      flex-wrap: wrap;
+      gap: 0 var(--ui-space-4, 4px);
+
+      // 长文案自己换行，对勾留在同一行。
+      &.is-included {
+        flex-wrap: nowrap;
+      }
+      b {
+        font-size: var(--ui-font-18, 18px);
+      }
     }
     h2 {
       font-size: var(--ui-font-17, 17px);
     }
-    .member b {
-      font-size: var(--ui-font-16, 16px);
-    }
-    th[scope='row'] {
-      font-size: var(--ui-font-14, 14px);
+    thead .member {
+      padding: 0;
+
+      > div {
+        gap: var(--ui-space-5, 5px);
+        padding-inline-end: var(--ui-space-4, 4px);
+        font-size: var(--ui-font-14, 14px);
+        letter-spacing: 0;
+      }
     }
     .group th {
-      padding-block: var(--ui-space-18, 18px) var(--ui-space-8, 8px);
+      padding-block: var(--ui-space-18, 18px) var(--ui-space-5, 5px);
     }
-    tfoot td {
-      padding: var(--ui-space-14, 14px) var(--ui-space-12, 12px);
-    }
-    tfoot :slotted(.member-link) {
-      display: flex;
-      width: fit-content;
-      min-height: var(--ui-control-40, 40px);
-      margin: 0 0 calc(-1 * var(--ui-space-10, 10px));
+    th[scope='row'] span {
+      font-size: var(--ui-font-14, 14px);
     }
   }
   @media (max-width: 340px) {
     .is-mobile .benefits-table {
-      .member-col {
-        width: 36%;
-      }
-      tbody .member {
-        padding-inline: var(--ui-space-10, 10px) var(--ui-space-2, 2px);
+      --member-pad: var(--ui-space-8, 8px);
+
+      td.member {
+        padding-inline-end: var(--ui-space-7, 7px);
         font-size: var(--ui-font-12, 12px);
       }
-      .member b {
-        font-size: var(--ui-font-14, 14px);
+      .value b {
+        font-size: var(--ui-font-16, 16px);
+      }
+      .standard {
+        padding-inline: var(--ui-space-2, 2px);
+      }
+      .more th span > :first-child {
+        display: none;
+      }
+      thead .member > div {
+        padding-inline-end: var(--ui-space-2, 2px);
+        font-size: var(--ui-font-13, 13px);
       }
     }
   }

@@ -1,12 +1,12 @@
 <template>
   <div class="scene" role="img" :aria-label="t('membership.appearancePreview')">
-    <ProfileBackgroundArt v-if="background" background-id="background_member_sail" />
+    <ProfileBackgroundArt v-if="backgroundId" :background-id="backgroundId" />
     <div class="scene-profile">
       <AvatarFramePreview
         class="scene-avatar"
         :src="avatar || icon.communityChat.defaultAvatar"
         :size="portraitSize"
-        :frame-id="frame ? 'frame_member_sail' : null"
+        :frame-id="frameId"
         pause-when-offscreen
       />
       <strong v-if="name">{{ name }}</strong>
@@ -23,10 +23,7 @@
   import { bookmarkStore } from '@/store';
   import icon from '@/config/icon';
 
-  withDefaults(defineProps<{ avatar?: string; frame?: boolean; background?: boolean; name?: string }>(), {
-    frame: true,
-    background: true,
-  });
+  defineProps<{ avatar?: string; name?: string; frameId: string | null; backgroundId: string | null }>();
 
   const { t } = useI18n();
   const device = bookmarkStore();
