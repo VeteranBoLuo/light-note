@@ -1,6 +1,6 @@
 import { MEMBER_TOOL_LIMITS } from '@lightnote/shared';
 import { getToolboxTool, TOOLBOX_TRANSLATION_MAX_CHARS } from '@lightnote/shared/toolbox-protocol';
-import { ECONOMY_CATALOGS } from './pointsEconomyCatalog.js';
+import { ECONOMY_CATALOGS, freeDrawsFor } from './pointsEconomyCatalog.js';
 
 export const RICH_MEDIA_HELP_ENTRY = Object.freeze({
   title: '富文本笔记怎么让图片和文字一一对应',
@@ -52,6 +52,7 @@ export function buildHelpKnowledgeRefreshEntries({ ranks, guestQuota, makeupWind
   const link = (label, path) => `[${label}](${site}${path})`;
   const economy = ECONOMY_CATALOGS[economyVersion];
   const surprisePool = economy?.freePolicy.pool || [];
+  const topDraws = freeDrawsFor(15, economyVersion);
   const pointsOnlySurprise = Boolean(economy) && surprisePool.every((reward) => reward.kind === 'points');
   const surpriseWeight = surprisePool.reduce((total, prize) => total + prize.weight, 0);
   const surpriseAssets = surprisePool
@@ -387,7 +388,7 @@ ${rankTable}
 
 ${storage}
 
-免费「每日惊喜」次数按等级解锁：Lv.1～2 无，Lv.3～5 每日 1 次，Lv.6～9 每日 2 次，Lv.10 及以上每日 3 次，以当前页面为准。每日惊喜与付费积分抽奖分别管理，奖励不是保证收入。历史已到账资产继续保留。${surpriseAssetHelp ? `除了积分，${surpriseAssetHelp}。切换或回退不恢复已使用次数，历史奖品收据保持原样。` : pointsOnlySurprise ? `免费每日惊喜只赠送积分，奖项为 ${surprisePool.map(({ amount }) => amount).join('、')} 积分。切换或回退不恢复已使用次数，历史奖品收据保持原样。` : ''}
+免费「每日惊喜」次数按等级解锁：Lv.1～2 无，Lv.3～5 每日 1 次，Lv.6～9 每日 2 次，${topDraws > 3 ? `Lv.10～14 每日 3 次，Lv.15 每日 ${topDraws} 次` : 'Lv.10 及以上每日 3 次'}，以当前页面为准。每日惊喜与付费积分抽奖分别管理，奖励不是保证收入。历史已到账资产继续保留。${surpriseAssetHelp ? `除了积分，${surpriseAssetHelp}。切换或回退不恢复已使用次数，历史奖品收据保持原样。` : pointsOnlySurprise ? `免费每日惊喜只赠送积分，奖项为 ${surprisePool.map(({ amount }) => amount).join('、')} 积分。切换或回退不恢复已使用次数，历史奖品收据保持原样。` : ''}
 
 当前权益可在${link('我的成长', '/growth')}、云空间容量详情和${link('AI 用量', '/ai-usage')}核对。`,
   );

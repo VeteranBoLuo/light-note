@@ -27,10 +27,10 @@ function levelOf(exp) {
 
 // 最近日期快照会被时区切换覆盖；逐日额度必须读取不可变流水。
 // 写入方已锁住成长账号，current read 避免收据查询建立的 RR 旧快照。
+// 行数受当日额度约束，不另设 LIMIT：写死上限会在额度调高后漏计。
 async function freeDrawsUsed(db, userId, day, growth, { lock = false } = {}) {
   const [rows] = await db.query(
-    `SELECT id FROM points_log WHERE user_id = ? AND reason = 'lottery_free' AND ref = ?
-     LIMIT 5${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT id FROM points_log WHERE user_id = ? AND reason = 'lottery_free' AND ref = ?${lock ? ' FOR UPDATE' : ''}`,
     [userId, day],
   );
   const snapshot = growth.lottery_free_day === day ? Math.max(0, Number(growth.lottery_free_used) || 0) : 0;

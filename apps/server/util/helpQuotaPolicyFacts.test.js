@@ -97,4 +97,12 @@ describe('target help facts', () => {
       expect(content).toContain('抽中自动到账');
     }
   });
+
+  it('每日惊喜次数按目标目录写入，满级 5 次只用于 C16', () => {
+    const content = (economyVersion) => buildHelpKnowledgeRefreshEntries(selectHelpPolicyFacts(facts, { ...target, economyVersion }, {
+      catalogs: ECONOMY_CATALOGS, schedules: AI_LEVEL_GIFT_VERSIONS,
+    })).find((item) => item.key === 'entitlements').content;
+    expect(content('points-economy-c15')).toContain('Lv.10 及以上每日 3 次');
+    expect(content('points-economy-c16')).toContain('Lv.10～14 每日 3 次，Lv.15 每日 5 次');
+  });
 });

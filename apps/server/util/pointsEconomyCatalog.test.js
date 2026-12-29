@@ -167,11 +167,13 @@ describe('积分经济 C9 单一目录', () => {
     expect(getActiveEconomyVersion({ POINTS_ECONOMY_C12_ENABLED: 'false', POINTS_ECONOMY_C11_ENABLED: 'true' })).toBe(previous.version);
   });
 
-  it('已开启 C12 的环境部署后默认使用 C15，逐级关闭可退回 C12', () => {
+  it('已开启 C12 的环境部署后默认使用 C16，逐级关闭可退回 C12', () => {
     const env = { POINTS_ECONOMY_C12_ENABLED: 'true', POINTS_ECONOMY_C11_ENABLED: 'true' };
-    expect(getActiveEconomyVersion(env)).toBe('points-economy-c15');
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c16');
     expect(getEconomyRuntime(env).catalog.utilityItems.filter((item) => item.effect === 'ai_pack').map((item) => [item.id, item.cost, item.bonusTokens]))
       .toEqual([['ai_pack_starter', 60, 50_000], ['ai_pack_small', 240, 150_000], ['ai_pack', 420, 300_000]]);
+    env.POINTS_ECONOMY_C16_ENABLED = 'false';
+    expect(getActiveEconomyVersion(env)).toBe('points-economy-c15');
     env.POINTS_ECONOMY_C15_ENABLED = 'false';
     expect(getActiveEconomyVersion(env)).toBe('points-economy-c14');
     env.POINTS_ECONOMY_C14_ENABLED = 'false';
@@ -180,10 +182,16 @@ describe('积分经济 C9 单一目录', () => {
     expect(getActiveEconomyVersion(env)).toBe('points-economy-c12');
   });
 
-  it('C4/C5 免费次数都按 0/1/2/3 封顶，且写协议不能被环境变量降级', () => {
-    expect([1, 2, 3, 5, 6, 9, 10, 15].map((level) => freeDrawsFor(level, POINTS_ECONOMY_VERSION))).toEqual([
-      0, 0, 1, 1, 2, 2, 3, 3,
-    ]);
+  it('C16 只把满级免费次数提高到 5 次，商品与奖池沿用 C15', () => {
+    const draws = (version) => [1, 2, 3, 5, 6, 9, 10, 14, 15].map((level) => freeDrawsFor(level, version));
+    expect(draws(POINTS_ECONOMY_VERSION)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 5]);
+    for (const version of [C4_POINTS_ECONOMY_VERSION, C5_POINTS_ECONOMY_VERSION, 'points-economy-c15'])
+      expect(draws(version)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 3]);
+    expect({ ...getEconomyCatalogSnapshot('points-economy-c16'), version: 'points-economy-c15' })
+      .toEqual(getEconomyCatalogSnapshot('points-economy-c15'));
+  });
+
+  it('写协议不能被环境变量降级', () => {
     expect(
       getEconomyRuntime({
         POINTS_ECONOMY_C4_ENABLED: 'true',

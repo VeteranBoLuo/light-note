@@ -123,6 +123,39 @@ describe('免费次数逐日防重', () => {
     expect(days).toEqual(['20261023', '20261022']);
     expect(growth.points).toBe(20);
   });
+
+  it('C16 满级会员每天 6 次，切到另一天再返回也按全部流水计数', async () => {
+    vi.stubEnv('POINTS_ECONOMY_C16_ENABLED', 'true');
+    const growth = { points: 0, exp: 50000, lottery_count: 0, lottery_free_day: null, lottery_free_used: 0, member_active: 1 };
+    const days = [];
+    const query = vi.fn(async (sql, params = []) => {
+      const text = String(sql);
+      if (text.includes('FROM points_economy_operations')) return [[]];
+      if (text.includes('INSERT IGNORE INTO points_economy_operations')) return [{ affectedRows: 1, insertId: 1 }];
+      if (text.includes('FROM points_log')) {
+        const limit = Number(text.match(/LIMIT (\d+)/)?.[1] ?? Infinity);
+        return [days.filter((day) => day === params[1]).slice(0, limit).map((_, id) => ({ id }))];
+      }
+      if (text.includes('FROM user_growth')) return [[{ ...growth }]];
+      if (text.includes('SET lottery_free_day')) [growth.lottery_free_day, growth.lottery_free_used] = params;
+      if (text.includes("'lottery_free', ?")) days.push(params[1]);
+      return [{ affectedRows: 1 }];
+    });
+    mocks.getConnection.mockResolvedValue({
+      query, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+    });
+    mocks.poolQuery.mockImplementation(query);
+    mocks.levelForExp.mockReturnValue(15);
+    const draw = (dayKey) => drawLottery('u1', {
+      ...c4Request({ mode: 'free', calendar: { dayKey }, randomIntFn: () => 0 }),
+      economyVersion: 'points-economy-c16',
+    });
+    for (let used = 0; used < 6; used += 1) expect(await draw('20270102')).toMatchObject({ ok: true });
+    expect(await draw('20270101')).toMatchObject({ ok: true });
+    expect(await draw('20270102')).toMatchObject({ ok: false, reason: 'no_free' });
+    expect(await getLotteryStatus('u1', { calendar: { dayKey: '20270102' } }))
+      .toMatchObject({ free: { daily: 6, remaining: 0 } });
+  });
 });
 
 describe('C4 加权随机边界', () => {

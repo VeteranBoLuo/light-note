@@ -74,13 +74,13 @@ describe('C5 积分治理时间窗与只读模拟器', () => {
     expect(result).toMatchObject({
       readOnly: true,
       policyVersion: 'points-earning-c9',
-      economyVersion: 'points-economy-c15',
+      economyVersion: 'points-economy-c16',
       stableWeek: 309,
       input: { checkinDaily: 12, dailyQuestDaily: 15, weeklyChallenges: 120, milestonePool: 1800, achievementPool: 4710 },
       firstYearOneTime: 2_278_500,
       disclaimer: 'simulation_only_no_production_write',
     });
-    [309, 333.3845, 357.769, 382.1535].forEach((value, index) =>
+    [309, 333.3845, 357.769, 382.1535, 430.9225].forEach((value, index) =>
       expect(result.tiers[index].expectedWeek).toBeCloseTo(value, 6));
     expect(result.goalCycles.length).toBeGreaterThan(0);
   });
@@ -109,8 +109,8 @@ describe('C5 积分治理时间窗与只读模拟器', () => {
   it('免费惊喜期望跟随模拟目录的奖池，并允许小数模拟而不放宽其他整数金额', () => {
     vi.stubEnv('POINTS_ECONOMY_C10_ENABLED', 'true');
     const result = simulatePointsPolicy();
-    expect(result).toMatchObject({ economyVersion: 'points-economy-c15', input: { freeDrawExpected: 3.4835 } });
-    [0, 24.3845, 48.769, 73.1535].forEach((value, index) =>
+    expect(result).toMatchObject({ economyVersion: 'points-economy-c16', input: { freeDrawExpected: 3.4835 } });
+    [0, 24.3845, 48.769, 73.1535, 121.9225].forEach((value, index) =>
       expect(result.tiers[index].randomWeek).toBeCloseTo(value, 6));
     expect(simulatePointsPolicy({ freeDrawExpected: 2.5 }).input.freeDrawExpected).toBe(2.5);
     for (const freeDrawExpected of [-1, 1001, Infinity, 'invalid']) {

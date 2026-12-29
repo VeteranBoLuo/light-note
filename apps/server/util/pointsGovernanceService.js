@@ -781,7 +781,7 @@ export function simulatePointsPolicy(input = {}) {
   if (!Number.isFinite(freeDrawExpected) || freeDrawExpected < 0 || freeDrawExpected > 1000) {
     throw new PointsGovernanceError('INVALID_SIMULATOR_INPUT', '免费惊喜期望必须在 0～1000');
   }
-  const freeDrawsByTier = Array.isArray(input.freeDrawsByTier) ? input.freeDrawsByTier : [0, 1, 2, 3];
+  const freeDrawsByTier = Array.isArray(input.freeDrawsByTier) ? input.freeDrawsByTier : [0, 1, 2, 3, 5];
   if (freeDrawsByTier.length < 1 || freeDrawsByTier.length > 8) {
     throw new PointsGovernanceError('INVALID_SIMULATOR_INPUT', '免费次数档位无效');
   }

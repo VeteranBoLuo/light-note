@@ -241,7 +241,7 @@ describe('积分消费幂等收据', () => {
 });
 
 describe('积分经济激活门禁', () => {
-  it.each(['points-economy-c14', 'points-economy-c15'])('%s 沿用 C12 兑换次数迁移标记', async (economyVersion) => {
+  it.each(['points-economy-c14', 'points-economy-c15', 'points-economy-c16'])('%s 沿用 C12 兑换次数迁移标记', async (economyVersion) => {
     const runtime = { economyVersion };
     const db = { query: vi.fn().mockResolvedValueOnce([[{ ready: 1 }]]).mockResolvedValueOnce([[{ ready: 1 }]]).mockResolvedValueOnce([[]]) };
     await expect(assertPointsEconomyActivationReady({ db, runtime })).rejects.toThrow('POINTS_ECONOMY_C12_MIGRATION_REQUIRED');

@@ -5,6 +5,7 @@ import {
   C13_POINTS_ECONOMY_VERSION,
   C14_POINTS_ECONOMY_VERSION,
   C15_POINTS_ECONOMY_VERSION,
+  C16_POINTS_ECONOMY_VERSION,
 } from './pointsEconomyCatalog.js';
 
 export function parseHelpPolicyTarget(args) {
@@ -38,6 +39,7 @@ export function selectHelpPolicyFacts(current, target, { catalogs, schedules }) 
     C13_POINTS_ECONOMY_VERSION,
     C14_POINTS_ECONOMY_VERSION,
     C15_POINTS_ECONOMY_VERSION,
+    C16_POINTS_ECONOMY_VERSION,
   ].includes(catalog?.version);
   if (!catalog || !schedule || (target.billingMode === 'permanent_only' && !supportsPermanentOnly))
     throw new Error('HELP_TARGET_UNSUPPORTED');

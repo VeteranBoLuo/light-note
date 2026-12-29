@@ -427,9 +427,8 @@
   }
   function itemDesc(it: ShopItem) {
     if (it.purchaseCosts) return t('growth.shopRedemptionDescription', { gb: Number(it.storageMb || 0) / 1024 });
-    if ([
-      'points-economy-c11', 'points-economy-c12', 'points-economy-c13', 'points-economy-c14', 'points-economy-c15',
-    ].includes(shop.value?.economyVersion || '') && it.effect === 'ai_pack' && !it.purchaseLimit) {
+    // 到账量随积分版本变化，按接口返回显示，不按版本名单选用固定文案。
+    if (it.effect === 'ai_pack' && it.bonusTokens && !it.purchaseLimit) {
       return t('aiQuotaOneTime.packDescription', { amount: formatPoints(it.bonusTokens) });
     }
     const k = 'growth.shopItems.' + it.id + '.desc';

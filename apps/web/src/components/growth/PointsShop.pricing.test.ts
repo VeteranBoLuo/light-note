@@ -170,6 +170,20 @@ describe('积分头像框价格与持有状态', () => {
   });
 });
 
+describe('AI 加油包说明', () => {
+  it.each(['points-economy-c16', 'points-economy-c99'])('%s 按接口到账量显示，不回落到旧版固定数额', async (economyVersion) => {
+    const shop = mocks.model.shop.value as Shop;
+    shop.economyVersion = economyVersion;
+    shop.items = [
+      { ...frame(), id: 'ai_pack', type: 'consumable', effect: 'ai_pack', cost: 420, bonusTokens: 300_000 },
+    ];
+    await mount();
+    const item = host.querySelector('[data-shop-item-id="ai_pack"]')!;
+    expect(item.textContent).toContain('+300,000 tokens');
+    expect(item.textContent).not.toContain('60 万');
+  });
+});
+
 describe('积分扩容兑换进度', () => {
   it('小档限兑一次，2 GB 档显示二次价格且确认时使用弹框打开时的报价', async () => {
     const shop = mocks.model.shop.value as Shop;

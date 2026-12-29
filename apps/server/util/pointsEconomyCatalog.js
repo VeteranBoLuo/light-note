@@ -15,7 +15,8 @@ export const C12_POINTS_ECONOMY_VERSION = 'points-economy-c12';
 export const C13_POINTS_ECONOMY_VERSION = 'points-economy-c13';
 export const C14_POINTS_ECONOMY_VERSION = 'points-economy-c14';
 export const C15_POINTS_ECONOMY_VERSION = 'points-economy-c15';
-export const POINTS_ECONOMY_VERSION = C15_POINTS_ECONOMY_VERSION;
+export const C16_POINTS_ECONOMY_VERSION = 'points-economy-c16';
+export const POINTS_ECONOMY_VERSION = C16_POINTS_ECONOMY_VERSION;
 
 const LEGACY_UTILITY_ITEMS = [
   {
@@ -387,7 +388,7 @@ const C14_ECONOMY_CATALOGS = Object.freeze({
 
 const c14 = C14_ECONOMY_CATALOGS[C14_POINTS_ECONOMY_VERSION];
 const c15PaidWeights = { card: 35, ai: 100, s128: 33, s512: 2 };
-export const ECONOMY_CATALOGS = Object.freeze({
+const C15_ECONOMY_CATALOGS = Object.freeze({
   ...C14_ECONOMY_CATALOGS,
   [C15_POINTS_ECONOMY_VERSION]: Object.freeze({
     ...c14,
@@ -397,6 +398,15 @@ export const ECONOMY_CATALOGS = Object.freeze({
       poolVersion: 'c15-paid-v1',
       pool: c14.paidPolicy.pool.map(prize => ({ ...prize, weight: c15PaidWeights[prize.id] ?? prize.weight })),
     }),
+  }),
+});
+
+// C16 只把满级的每日惊喜提高到 5 次（见 freeDrawsFor），商品与两套奖池沿用 C15。
+export const ECONOMY_CATALOGS = Object.freeze({
+  ...C15_ECONOMY_CATALOGS,
+  [C16_POINTS_ECONOMY_VERSION]: Object.freeze({
+    ...C15_ECONOMY_CATALOGS[C15_POINTS_ECONOMY_VERSION],
+    version: C16_POINTS_ECONOMY_VERSION,
   }),
 });
 
@@ -415,8 +425,9 @@ export function parseRuntimeFlag(value, defaultValue) {
 }
 
 export function getActiveEconomyVersion(env = process.env) {
-  // C13–C15 与 C12 结构相同，未单独配置时随 C12 生效，部署新代码即启用；逐级设为 false 可退回。
+  // C13–C16 与 C12 结构相同，未单独配置时随 C12 生效，部署新代码即启用；逐级设为 false 可退回。
   const c12Enabled = parseRuntimeFlag(env.POINTS_ECONOMY_C12_ENABLED, false);
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C16_ENABLED, c12Enabled)) return C16_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C15_ENABLED, c12Enabled)) return C15_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C14_ENABLED, c12Enabled)) return C14_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C13_ENABLED, c12Enabled)) return C13_POINTS_ECONOMY_VERSION;
@@ -455,6 +466,7 @@ export function getEconomyRuntime(env = process.env) {
       C13_POINTS_ECONOMY_VERSION,
       C14_POINTS_ECONOMY_VERSION,
       C15_POINTS_ECONOMY_VERSION,
+      C16_POINTS_ECONOMY_VERSION,
     ].includes(catalog.version),
     // C4 及其后续版本激活后协议不可降级；该开关只用于 C3 兼容代码提前上线时主动收紧旧写入口。
     requireWriteVersion: versionedEconomyActive || parseRuntimeFlag(env.POINTS_ECONOMY_REQUIRE_WRITE_VERSION, false),
@@ -466,7 +478,7 @@ export function getEconomyRuntime(env = process.env) {
 
 export function freeDrawsFor(level, version = getActiveEconomyVersion()) {
   const lv = Math.max(1, Number(level) || 1);
-  if (version === LEGACY_POINTS_ECONOMY_VERSION && lv >= 15) return 5;
+  if (lv >= 15 && [LEGACY_POINTS_ECONOMY_VERSION, C16_POINTS_ECONOMY_VERSION].includes(version)) return 5;
   if (lv >= 10) return 3;
   if (lv >= 6) return 2;
   if (lv >= 3) return 1;
