@@ -145,7 +145,7 @@
                   :class="messageBubbleClass(item)"
                 >
                   <span v-if="item.messageKind === 'sticker'">{{ t('communityChat.sticker.messageFallback') }}</span>
-                  <ChatInlineEmojiText v-if="item.content" :content="item.content" links />
+                  <ChatInlineEmojiText v-if="item.content" :content="item.content" :post-link-titles="postLinkTitles" links />
                 </div>
                 <ChatMessageAttachments
                   v-if="item.attachments.length"
@@ -295,7 +295,7 @@
   import { bookmarkStore, useUserStore } from '@/store';
   import { requestAndroidDownload } from '@/http/common';
   import icon from '@/config/icon';
-  import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
+  import { useChatPostLinkTitles } from '@/composables/useChatPostLinkTitles';
   import { communityChatExpiredPreviewUrl, type ChatImageViewerImage } from '@/utils/communityChatImagePreview';
   import { chatBatchContinuations, chatReplyAttachment } from '@/utils/communityChatMessageBatch';
   import { publicArtworkUrl } from '@/utils/publicArtwork';
@@ -309,7 +309,7 @@
   import CommunityMemberCard from '@/components/community/CommunityMemberCard.vue';
   import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import ChatInlineEmojiText from '@/components/communityChat/ChatInlineEmojiText.vue';
-  import { chatMessageMatchesPage, splitChatMessageLinks } from '@/components/communityChat/chatMessageLinks';
+  import { isStandaloneChatLink } from '@/components/communityChat/chatMessageLinks';
   import ChatJumpButton from '@/components/communityChat/ChatJumpButton.vue';
   import { mobileChatBubbleActions } from '@/components/communityChat/mobileChatBubbleActions';
   import ChatMessageActions from '@/components/communityChat/ChatMessageActions.vue';
@@ -320,6 +320,7 @@
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   const props = defineProps<{
     peerId: string;
+    postLinkScope: string;
     access: CommunityChatAccess;
     historyOpen: boolean;
     canReedit: (item: DirectMessage) => boolean;
@@ -362,6 +363,10 @@
   watch(serverTime, (time) => {
     if (time) emit('clock', time);
   });
+  const postLinkTitles = useChatPostLinkTitles(
+    () => props.postLinkScope,
+    () => items.value.filter((item) => !item.recalledAt && item.content).map((item) => item.content),
+  );
   const batchContinuations = computed(() => chatBatchContinuations(items.value));
   watch(peer, (value) => emit('peer', props.peerId, value));
   function openProfile() {
@@ -376,14 +381,11 @@
 
   function hasTextBubble(item: DirectMessage) {
     if (!item.content || item.messageKind === 'sticker') return false;
-    const content = item.content.trim();
-    if (!/^https?:\/\//i.test(content) || /\s/.test(content)) return true;
-    const [part, trailing] = splitChatMessageLinks(content);
-    return Boolean(trailing) || part?.type !== 'link' || !chatMessageMatchesPage(part.value, PERSON_CENTER_ENTRIES.feedback.path);
+    return !isStandaloneChatLink(item.content);
   }
 
   function messageBubbleClass(item: DirectMessage) {
-    if (!hasTextBubble(item)) return false;
+    if (!hasTextBubble(item)) return item.messageKind !== 'sticker' && 'is-standalone-card';
     const selection = item.isOwn ? growth.value?.equippedChatBubble : undefined;
     return chatBubbleClass(selection === undefined ? item.chatBubbleId : selection);
   }
@@ -833,6 +835,7 @@
     font-size: var(--ui-font-11, 11px);
   }
   .direct-message__bubble {
+    grid-template-columns: minmax(0, 1fr);
     max-width: 100%;
     display: grid;
     gap: var(--ui-space-6, 6px);
@@ -851,6 +854,12 @@
     background: var(--primary-color);
     border-color: var(--primary-color);
     border-radius: 14px 4px 14px 14px;
+  }
+  .direct-message .direct-message__bubble.is-standalone-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    white-space: normal;
   }
   .direct-message .direct-message__bubble:is(.is-member-bubble, .is-summit-bubble) {
     .member-chat-bubble();

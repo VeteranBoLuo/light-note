@@ -530,12 +530,14 @@ export async function postLinkTitles({ user, input, env = process.env, db = pool
   await access(db, user, { env });
   const viewer = user?.id || '';
   const [items] = await db.query(
-    `SELECT p.public_id AS publicId,r.title FROM community_posts p
+    `SELECT p.public_id AS publicId,r.title,
+            EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS hasHtml
+     FROM community_posts p
      JOIN community_post_revisions r ON r.id=p.published_revision_id
      WHERE p.public_id IN (${ids.map(() => '?').join(',')}) AND ${PUBLISHED_POST_VISIBLE}`,
     [...ids, viewer, viewer],
   );
-  return { items };
+  return { items: items.map(({ publicId, title, hasHtml }) => ({ publicId, title, ...(hasHtml ? { isHtml: true } : {}) })) };
 }
 const REJECTED_LATEST = "(p.status NOT IN ('withdrawn','removed') AND r.status='rejected')";
 // 作者自己的列表补上回应数，以及未通过、已下架的原因和申诉状态。

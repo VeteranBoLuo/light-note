@@ -3,7 +3,7 @@ import { createApp, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import ChatInlineEmojiText from './ChatInlineEmojiText.vue';
-import { chatMessageLinkNavigatorKey } from './chatMessageLinks';
+import { chatMessageLinkNavigatorKey, type ChatPostLink, isStandaloneChatLink } from './chatMessageLinks';
 
 let cleanup: (() => void) | undefined;
 afterEach(() => cleanup?.());
@@ -12,7 +12,7 @@ async function mount(
   content: string,
   links = true,
   navigator?: (path: string) => void,
-  postLinkTitles?: ReadonlyMap<string, string | null>,
+  postLinkTitles?: ReadonlyMap<string, ChatPostLink>,
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -32,7 +32,13 @@ async function mount(
     legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false,
     messages: {
       'zh-CN': {
-        communityChat: { postLinkUnavailable: '帖子不可用', postLinkLabel: '广场帖子' },
+        communityChat: {
+          postLinkUnavailable: '帖子不可用',
+          postLinkLabel: '广场帖子',
+          postLinkHtml: '官方图文',
+          postLinkLoading: '正在读取帖子…',
+          postLinkOpen: '打开原帖',
+        },
         personCenter: { feedback: '意见反馈' },
       },
     },
@@ -86,7 +92,7 @@ it('lets an overlay close itself before an in-app link navigates', async () => {
   expect(router.currentRoute.value.path).toBe('/community/chat');
 });
 
-it('shows a clickable title only for a resolved Light Note post link', async () => {
+it('shows a post card before its title arrives and preserves the original destination', async () => {
   const visible = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff73';
   const unavailable = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff74';
   const titlePending = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff75';
@@ -96,7 +102,7 @@ it('shows a clickable title only for a resolved Light Note post link', async () 
   const navigator = vi.fn();
   const { host } = await mount(
     `图文 ${href} ${outside} https://boluo66.top/community/posts/${unavailable} ${fallback}`,
-    true, navigator, new Map([[visible, '轻笺接入教程'], [unavailable, null]]),
+    true, navigator, new Map([[visible, { title: '轻笺接入教程' }], [unavailable, null]]),
   );
   const [post, external, unresolved] = [...host.querySelectorAll('a')];
   expect(post.matches('.chat-message-link--entry')).toBe(true);
@@ -104,7 +110,12 @@ it('shows a clickable title only for a resolved Light Note post link', async () 
   expect(post.textContent).toContain('轻笺接入教程');
   expect(post.getAttribute('href')).toBe(href);
   expect(external.textContent).toBe(outside);
-  expect(unresolved.textContent).toBe(fallback);
+  expect(unresolved.textContent).toContain('正在读取帖子…');
+  expect(unresolved.getAttribute('href')).toBe(fallback);
+  expect(host.textContent).not.toContain(fallback);
+  expect(isStandaloneChatLink(' ' + fallback + '?from=/community/feed ')).toBe(true);
+  expect(isStandaloneChatLink('图文 ' + fallback)).toBe(false);
+  expect(isStandaloneChatLink(outside)).toBe(false);
   expect(host.textContent).toContain('帖子不可用');
   expect(click(post).defaultPrevented).toBe(true);
   expect(navigator).toHaveBeenCalledWith('/community/posts/' + visible + '?from=/community/feed');
@@ -123,4 +134,18 @@ it('labels the feedback page without confusing independent sites or similarly na
   expect(other.textContent).toBe(otherPath);
   expect(click(page).defaultPrevented).toBe(true);
   expect(navigator).toHaveBeenCalledWith('/opinions/?from=chat#form');
+});
+
+it('uses the published post type and keeps failed title lookups clickable without showing the raw URL', async () => {
+  const html = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff73';
+  const retry = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff74';
+  const base = window.location.origin + '/community/posts/';
+  const links = new Map<string, ChatPostLink>([[html, { title: '新版特辑', isHtml: true }], [retry, 'failed']]);
+  const { host } = await mount('@所有人 ' + base + html + '?from=/community/feed\n' + base + retry, true, undefined, links);
+  const [post, other] = [...host.querySelectorAll('a')];
+  expect(post.textContent).toContain('官方图文');
+  expect(post.textContent).toContain('新版特辑');
+  expect(other.textContent).toContain('打开原帖');
+  expect(other.getAttribute('href')).toBe(base + retry);
+  expect(host.textContent).not.toContain(base);
 });

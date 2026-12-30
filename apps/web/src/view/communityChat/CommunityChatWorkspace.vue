@@ -93,6 +93,7 @@
         @clock="directComposer.syncClock"
         ref="directTimeline"
         :peer-id="directPeerId"
+        :post-link-scope="postLinkScope"
         :access="access"
         :history-open="historyDocked"
         @peer="setDirectPeer"
@@ -970,8 +971,7 @@
   import CommunityChatComposer from '@/components/communityChat/CommunityChatComposer.vue';
   import { copyInlineEmojiSelection } from '@/components/communityChat/inlineEmojiClipboard';
   import ChatInlineEmojiText from '@/components/communityChat/ChatInlineEmojiText.vue';
-  import { chatMessageMatchesPage, chatMessagePostId, splitChatMessageLinks } from '@/components/communityChat/chatMessageLinks';
-  import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
+  import { isStandaloneChatLink } from '@/components/communityChat/chatMessageLinks';
   import ChatMentionSuggestions from '@/components/communityChat/ChatMentionSuggestions.vue';
   import ChatPollCard from '@/components/communityChat/ChatPollCard.vue';
   import ChatPollComposerModal from '@/components/communityChat/ChatPollComposerModal.vue';
@@ -1543,12 +1543,12 @@
   });
   const postLinkVisibilityRevision = ref(0);
   const postLinkScope = computed(() =>
-    workspaceActive.value && props.access.canRead && selectedRoomSlug.value
-      ? JSON.stringify([realtimeIdentityKey.value, selectedRoomSlug.value, postLinkVisibilityRevision.value])
+    workspaceActive.value && props.access.canRead && (isDirect.value || selectedRoomSlug.value)
+      ? JSON.stringify([realtimeIdentityKey.value, directPeerId.value, selectedRoomSlug.value, postLinkVisibilityRevision.value])
       : '',
   );
   const postLinkTitles = useChatPostLinkTitles(
-    () => postLinkScope.value,
+    () => (isDirect.value ? '' : postLinkScope.value),
     () => chatMessages.value
       .filter((item) => item.status === 'active' && item.messageKind !== 'poll' && item.content)
       .map((item) => item.content),
@@ -1745,14 +1745,7 @@
 
   function isStandaloneLinkCard(chatMessage: CommunityChatMessage) {
     if (chatMessage.mentionEveryone || chatMessage.mentions?.length) return false;
-    const content = chatMessage.content?.trim();
-    if (!content || !/^https?:\/\//i.test(content) || /\s/.test(content)) return false;
-    const [link] = splitChatMessageLinks(content);
-    if (link?.type !== 'link' || link.value !== content) return false;
-    const postId = chatMessagePostId(content);
-    return postId
-      ? Boolean(postLinkTitles.value.get(postId))
-      : chatMessageMatchesPage(content, PERSON_CENTER_ENTRIES.feedback.path);
+    return isStandaloneChatLink(chatMessage.content);
   }
 
   function messageAttachments(chatMessage: CommunityChatMessage): CommunityChatAttachment[] {
@@ -6440,6 +6433,7 @@
   }
 
   .community-message__content {
+    box-sizing: border-box;
     max-width: 100%;
     margin: 0;
     padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
@@ -6477,33 +6471,6 @@
     border: 0;
     background: transparent;
     white-space: normal;
-  }
-
-  .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--post) {
-    max-width: min(100%, var(--ui-layout-460, 460px));
-    gap: var(--ui-space-8, 8px);
-    margin-block: var(--ui-space-5, 5px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-12, 12px);
-    border-radius: var(--ui-space-12, 12px);
-    font-size: var(--ui-font-13, 13px);
-
-    .chat-message-link__mark {
-      width: var(--ui-layout-32, 32px);
-      height: var(--ui-layout-32, 32px);
-      border-radius: var(--ui-space-9, 9px);
-    }
-
-    .chat-message-link__label {
-      gap: var(--ui-space-3, 3px);
-    }
-
-    .chat-message-link__title {
-      grid-row: 1;
-    }
-
-    .chat-message-link__arrow {
-      display: inline-flex;
-    }
   }
 
   .community-message.is-own .community-message__mention {

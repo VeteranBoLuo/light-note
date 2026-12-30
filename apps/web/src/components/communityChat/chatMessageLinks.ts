@@ -1,6 +1,9 @@
 import type { InjectionKey } from 'vue';
 import { SITE_ORIGIN } from '@/utils/seoMeta';
+import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
+import { splitChatMessageLinks } from '@lightnote/shared/community-chat-links';
 
+export type ChatPostLink = { title: string; isHtml?: boolean } | 'failed' | null;
 export { splitChatMessageLinks, type ChatMessageTextPart } from '@lightnote/shared/community-chat-links';
 /** Links inside a history-backed overlay close it before navigating; elsewhere the router pushes directly. */
 export const chatMessageLinkNavigatorKey: InjectionKey<(path: string) => void> = Symbol('chatMessageLinkNavigator');
@@ -32,4 +35,13 @@ export function chatMessagePostId(href: string, origin = window.location.origin)
     url.pathname,
   );
   return match?.[1].toLowerCase();
+}
+
+// 是否单独占一张卡片只取决于原消息，标题异步返回时不能再切换气泡布局。
+export function isStandaloneChatLink(content?: string): boolean {
+  const text = content?.trim();
+  if (!text || !/^https?:\/\//i.test(text) || /\s/.test(text)) return false;
+  const [link] = splitChatMessageLinks(text);
+  if (link?.type !== 'link' || link.value !== text) return false;
+  return Boolean(chatMessagePostId(text)) || chatMessageMatchesPage(text, PERSON_CENTER_ENTRIES.feedback.path);
 }

@@ -2,7 +2,7 @@
   <span ref="root" class="chat-inline-emoji-text" @dblclick="selectInlineEmoji" @click="selectInlineEmojiParagraph">
     <template v-for="(segment, index) in segments" :key="index">
       <span v-if="segment.type === 'text'">{{ segment.value }}</span>
-      <ChatMessageLink v-else-if="segment.type === 'link'" :href="segment.value" :post-title="postTitle(segment.value)" />
+      <ChatMessageLink v-else-if="segment.type === 'link'" :href="segment.value" :post="postLink(segment.value)" />
       <span
         v-else
         data-emoji-atom
@@ -39,11 +39,11 @@
   import { useI18n } from 'vue-i18n';
   import { inlineEmojiBounds } from './inlineEmojiBounds';
   import { selectInlineEmoji, selectInlineEmojiParagraph, syncInlineEmojiSelection } from './inlineEmojiSelection';
-  import { chatMessagePostId, splitChatMessageLinks, type ChatMessageTextPart } from './chatMessageLinks';
+  import { chatMessagePostId, splitChatMessageLinks, type ChatMessageTextPart, type ChatPostLink } from './chatMessageLinks';
   import ChatMessageLink from './ChatMessageLink.vue';
 
   const props = withDefaults(
-    defineProps<{ content?: string; links?: boolean; postLinkTitles?: ReadonlyMap<string, string | null> }>(),
+    defineProps<{ content?: string; links?: boolean; postLinkTitles?: ReadonlyMap<string, ChatPostLink> }>(),
     { content: '', links: false },
   );
   const { t } = useI18n();
@@ -60,10 +60,12 @@
   onMounted(() => document.addEventListener('selectionchange', syncSelection));
   onBeforeUnmount(() => document.removeEventListener('selectionchange', syncSelection));
 
-  function postTitle(href: string) {
+  function postLink(href: string) {
     if (!props.postLinkTitles) return;
     const id = chatMessagePostId(href);
-    return id ? props.postLinkTitles.get(id) : undefined;
+    if (!id) return;
+    const value = props.postLinkTitles.get(id);
+    return value === undefined ? 'pending' : value;
   }
 
   function emojiLabel(id: string) {

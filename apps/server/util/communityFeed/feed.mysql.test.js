@@ -271,6 +271,9 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     const [card] = (await run(listPosts, B, {})).items;
     expect(card).toMatchObject({ pinned: true, htmlRevision: 1, status: 'published' });
     expect(JSON.stringify(card)).not.toContain('<script>');
+    expect(await run(postLinkTitles, B, { ids: post.publicId })).toEqual({
+      items: [{ publicId: post.publicId, title: card.title, isHtml: true }],
+    });
     expect((await run(ownPosts, ROOT, {})).items[0]).toMatchObject({ htmlRevision: 1, pinned: true });
     const read = (revision, user = B) => readHtmlPost({ user, id: post.publicId, input: { revision }, env, db });
     expect(await read(1)).toEqual({ document: source });
