@@ -13,7 +13,7 @@
         ><h2>{{ t('organizeWorkspace.title') }}</h2
         ><p>{{ t('organizeWorkspace.description') }}</p></div
       ><div class="workspace-tools"
-        ><BButton v-if="!reviewEntry" type="primary" @click="resetDraft">{{
+        ><BButton v-if="run && !reviewEntry" type="primary" @click="resetDraft">{{
           t('organize.aiSuggestions.regenerate')
         }}</BButton></div
       ></header
@@ -32,7 +32,7 @@
     <div v-else-if="!run && !error" class="workspace-empty"
       ><h3>{{ t('organizeWorkspace.empty') }}</h3
       ><p>{{ t('organizeWorkspace.emptyHint') }}</p
-      ><BButton @click="resetDraft">{{ t('organizeWorkspace.start') }}</BButton></div
+      ><BButton type="primary" @click="resetDraft">{{ t('organize.summaryView.aiAction') }}</BButton></div
     >
     <section v-if="run" class="workspace-results" :aria-busy="loading">
       <BCard class="workspace-overview" padding="0" radius="16px">
@@ -582,7 +582,7 @@
       v-bind="fromOverview
         ? { visible: drawer, showFooter: false, fullscreenMobile: true, closeDisabled: starting, contentClass: 'organize-wizard-modal' }
         : { open: drawer, bodyPadding: '0' }"
-      :title="fromOverview ? t('organize.views.aiSuggestions') : t('organize.aiSuggestions.regenerate')"
+      :title="run ? t('organize.aiSuggestions.regenerate') : t('organize.summaryView.aiAction')"
       width="var(--ui-layout-660, 660px)"
       @close="closeDrawer"
     >
@@ -702,7 +702,7 @@
   const props = defineProps<{ fromOverview?: boolean }>();
   const emit = defineEmits<{
     'refresh-summary': [];
-    'run-status': [status: string];
+    'run-status': [status: string, pending: boolean];
     'wizard-close': [];
     'wizard-started': [];
   }>();
@@ -1882,8 +1882,8 @@
     { flush: 'sync' },
   );
   watch(
-    () => run.value?.status,
-    (status) => emit('run-status', status || ''),
+    [() => run.value?.status, () => run.value?.overview?.review.pending ?? run.value?.review?.pending],
+    ([status, pending]) => emit('run-status', status || '', Boolean(pending)),
   );
   let active = false;
   let lastHandoffToken: string | undefined;
@@ -2644,6 +2644,13 @@
     justify-items: center;
     gap: var(--ui-space-14, 14px);
     color: var(--ow-muted);
+  }
+  @media (max-width: 767px) {
+    .workspace-empty > .b_btn,
+    .workspace-header .workspace-tools > .b_btn {
+      min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+      padding-inline: var(--ui-space-18, 18px);
+    }
   }
   .workspace-notice {
     display: flex;

@@ -162,6 +162,7 @@
           </template>
         </BSelect>
         <TagEditorDialog
+          origin="bookmark"
           v-if="tagDialogOpen"
           v-model:visible="tagDialogOpen"
           tag-id="add"

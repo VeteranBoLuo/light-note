@@ -38,6 +38,7 @@ const migrations = [
   '20261116_points_leaderboard_freeze_lock.sql',
   '20261202_leaderboard_monthly_storage_reward.sql',
   '20261124_community_comment_resources.sql',
+  '20261229_community_public_references.sql',
   '20261129_xls_workbook_preview.sql',
   '20261129_agent_access_grants.sql',
   '20261129_agent_folder_creations.sql',
@@ -64,6 +65,9 @@ const migrations = [
   '20261228_chat_bubble_selection.sql',
   '20261215_todo_member_recovery.sql',
   '20261224_membership_auto_check.sql',
+  '20261230_membership_services.sql',
+  '20261230_membership_history.sql',
+  '20261230_membership_budget.sql',
   '20261210_note_share_owner_copy.sql',
   '20261211_weekly_report_archives.sql',
   '20261222_weekly_report_previous_cards.sql',
@@ -118,6 +122,7 @@ try {
     if (file === '20260814_points_earning_c5.sql') await (await import('../util/growthCenterSchema.js')).ensureGrowthCenterSchema();
     if (file === '20260905_organize_ai_group.sql') await (await import('../util/organizeSchema.js')).ensureOrganizeSchema();
     if (file === '20261107_afdian_fixed_products.sql') await (await import('../util/afdianSupportSchema.js')).ensureAfdianSupportSchema();
+    if (file === '20261229_community_public_references.sql') await applySql(await fs.readFile(new URL('../migrations/20260915_community_resources.sql', import.meta.url), 'utf8'));
     if (file === '20261130_community_post_pinning.sql') await applySql(await fs.readFile(new URL('../migrations/20260914_community_feed.sql', import.meta.url), 'utf8'));
     if (file === '20261204_community_direct_messages.sql') await (await import('../util/communityChatSchema.js')).ensureCommunityChatSchema();
     await applySql(await fs.readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
@@ -154,6 +159,22 @@ try {
   console.log('[manor-v8] 本地升级', manor.applied, '份，补水', manor.water, '滴');
   await (await import('../util/huaweiPushDeliverySchema.js')).ensureHuaweiPushDeliverySchema(pool);
   await (await import('../util/publicResources/schema.js')).migratePublicResourceSchema(pool);
+  const saveHistory = '20261228_public_resource_save_history';
+  const [saveHistoryApplied] = await pool.query('SELECT name FROM local_test_migrations WHERE name=?', [saveHistory]);
+  if (!saveHistoryApplied.length) {
+    const { backfillPublicResourceSaves } = await import('../util/publicResources/saveHistory.js');
+    const result = await backfillPublicResourceSaves(pool, { apply: true });
+    await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [saveHistory]);
+    console.log('[local-bootstrap] public resource save history %s', JSON.stringify(result));
+  }
+  const dailySaves = '20261229_daily_public_resource_notifications';
+  const [dailySavesApplied] = await pool.query('SELECT name FROM local_test_migrations WHERE name=?', [dailySaves]);
+  if (!dailySavesApplied.length) {
+    const { mergeLegacySaveNotifications } = await import('../util/publicResources/saveHistory.js');
+    const result = await mergeLegacySaveNotifications(pool);
+    await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [dailySaves]);
+    console.log('[local-bootstrap] daily save notifications %s', JSON.stringify(result));
+  }
   await (await import('../util/bookmarkIconRuntimeCheck.js')).assertBookmarkIconWorkerRuntime();
   await (await import('../util/searchPinyinSchema.js')).migrateSearchPinyin(pool);
   const accountsFile = path.join(stateDir, 'accounts.json');

@@ -1,33 +1,66 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp, nextTick } from 'vue';
+import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import TagFilterSelector from './TagFilterSelector.vue';
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/noteLibrary/library/TagFilterSelector.vue'), 'utf8');
-const standardSource = source.replace(/var\(--ui-[\w-]+, ([\d.]+px)\)/g, '$1');
+vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: true }) }));
 
-describe('TagFilterSelector', () => {
-  it('移动紧凑态使用标准下拉箭头，并在展开时转为向上', () => {
-    expect(source.match(/:src="icon\.noteTree\.chevron"/gu)).toHaveLength(1);
-    expect(source.match(/:size="compact \? 10 : 14"/gu)).toHaveLength(1);
-    expect(source.match(/:class="\{ 'is-open': filterVisible \}"/gu)).toHaveLength(1);
-    expect(source).not.toContain('icon.arrow_left');
-    expect(source).toMatch(/\.filter-chevron\s*\{[\s\S]*transform:\s*rotate\(0deg\);/u);
-    expect(source).toMatch(/&\.is-open\s*\{[\s\S]*transform:\s*rotate\(180deg\);/u);
+let cleanup: () => void;
+afterEach(() => cleanup?.());
+
+async function mountFilter(query: Record<string, string> = {}) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/noteLibrary', component: TagFilterSelector }],
+  });
+  await router.push({ path: '/noteLibrary', query });
+  const app = createApp(TagFilterSelector, { compact: true, allTags: [{ id: 'work', name: '工作' }] });
+  app.use(router);
+  app.use(createI18n({
+    legacy: false,
+    locale: 'zh',
+    missingWarn: false,
+    messages: { zh: { note: { tagsTab: '标签', allNote: '全部笔记' }, inbox: { pendingBadge: '待整理' } } },
+  }));
+  app.directive('click-log', () => {});
+  const host = document.createElement('div');
+  document.body.append(host);
+  app.mount(host);
+  cleanup = () => {
+    app.unmount();
+    host.remove();
+  };
+  return { trigger: host.querySelector('button')!, router };
+}
+
+describe('笔记库移动端标签筛选', () => {
+  it('图标入口保留可访问名称，选择标签后收起并显示筛选状态', async () => {
+    const { trigger, router } = await mountFilter();
+    expect(trigger.textContent?.trim()).toBe('');
+    expect(trigger.getAttribute('aria-label')).toContain('全部笔记');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    trigger.click();
+    await nextTick();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const item = document.querySelector('.filter-item .tag-prefix')!.closest('button')!;
+    expect(item.textContent).toContain('工作');
+    item.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.query.tag).toBe('work'));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-label')).toContain('工作');
+    expect(trigger.classList.contains('active')).toBe(true);
   });
 
-  it('箭头保持低视觉权重，并尊重减少动态效果设置', () => {
-    expect(source.match(/class="filter-chevron"/gu)).toHaveLength(1);
-    expect(source.match(/:size="compact \? 10 : 14"/gu)).toHaveLength(1);
-    expect(source).toMatch(/\.filter-chevron\s*\{[\s\S]*opacity:\s*0\.68;/u);
-    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition:\s*none;/u);
-  });
-
-  it('移动端紧凑入口放大标签与箭头，但保持和相邻视图控件同高', () => {
-    expect(source.match(/:src="icon\.resource\.tag"/gu)).toHaveLength(1);
-    expect(source.match(/:size="compact \? 18 : 16"/gu)).toHaveLength(2);
-    expect(source.match(/'is-compact': compact/gu)).toHaveLength(2);
-    expect(standardSource).toMatch(
-      /\.noteType-select\.is-compact\s*\{[\s\S]*?height:\s*36px;[\s\S]*?gap:\s*3px;[\s\S]*?padding-inline:\s*0;/u,
-    );
+  it('待整理仍有文字提示，清空筛选保留目录范围', async () => {
+    const { trigger, router } = await mountFilter({ tag: 'work', pending: '1', parent: 'docs' });
+    expect(trigger.textContent?.trim()).toBe('待整理');
+    expect(trigger.getAttribute('aria-label')).toContain('工作');
+    trigger.click();
+    await nextTick();
+    document.querySelector<HTMLButtonElement>('.clear-action--mobile')!.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ parent: 'docs' }));
+    expect(trigger.textContent?.trim()).toBe('');
+    expect(trigger.classList.contains('active')).toBe(false);
   });
 });

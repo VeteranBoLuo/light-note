@@ -5,19 +5,22 @@
       <div class="landing-hero__pitch">
         <div>
           <h1 class="hero-title">
-            {{ t('landing.hero.title') }}<em>{{ t('landing.hero.titleAccent') }}</em>
+            {{ t('landing.hero.title') }}
+            <em>{{ t('landing.hero.titleAccent') }}</em>
           </h1>
           <p class="landing-hero__lead landing-phrases">{{ t('landing.hero.lead') }}</p>
         </div>
         <div class="landing-hero__start">
           <LandingCta place="hero" />
           <small class="landing-only-desktop">{{ t('landing.hero.hint') }}</small>
-          <small class="landing-phrases landing-only-mobile landing-only-android">{{
-            t('landing.hero.androidHint', {
-              size: formatFileSize(ANDROID_RELEASE.fileSizeBytes),
-              version: ANDROID_RELEASE.minAndroidVersion,
-            })
-          }}</small>
+          <small class="landing-phrases landing-only-mobile landing-only-android">
+            {{
+              t('landing.hero.androidHint', {
+                size: formatFileSize(ANDROID_RELEASE.fileSizeBytes),
+                version: ANDROID_RELEASE.minAndroidVersion,
+              })
+            }}
+          </small>
           <small class="landing-phrases landing-only-mobile landing-only-ios">{{ t('landing.hero.iosHint') }}</small>
         </div>
       </div>
@@ -26,7 +29,7 @@
         v-model:active-tab="desktopView"
         class="landing-tabs landing-hero__tabs landing-only-desktop"
         variant="solid"
-        :options="desktopViews"
+        :options="desktopTabs"
         :aria-label="t('landing.hero.previewLabel')"
         @pointerenter="desktopShots?.preload()"
         @focusin="desktopShots?.preload()"
@@ -35,11 +38,11 @@
           <SvgIcon :src="VIEW_ICONS[tab.key!]" size="28" aria-hidden="true" />
           <span>
             <b>{{ tab.label }}</b>
-            <small>{{ t(`landing.hero.${tab.key}.desc`) }}</small>
+            <small>{{ tab.key === 'search' ? t('landing.search.desc') : t(`landing.hero.${tab.key}.desc`) }}</small>
           </span>
         </template>
       </BTabs>
-      <div class="landing-hero__window landing-only-desktop">
+      <div v-show="desktopView !== 'search'" class="landing-hero__window landing-only-desktop">
         <LandingShots
           ref="desktopShots"
           :items="desktopViews"
@@ -54,10 +57,11 @@
         v-model:active-tab="phoneView"
         class="landing-tabs landing-hero__tabs landing-only-mobile"
         variant="solid"
-        :options="phoneViews"
+        :options="phoneTabs"
         :aria-label="t('landing.hero.phonePreviewLabel')"
       />
-      <div class="landing-phone landing-hero__phone landing-only-mobile">
+      <LandingSearch :class="{ 'hide-wide': desktopView !== 'search', 'hide-narrow': phoneView !== 'search' }" />
+      <div v-show="phoneView !== 'search'" class="landing-phone landing-hero__phone landing-only-mobile">
         <LandingShots :items="phoneViews" :active="phoneView" :width="600" :height="1248" :source="phoneShot" />
       </div>
     </div>
@@ -72,6 +76,7 @@
   import { ANDROID_RELEASE, formatFileSize } from '@/config/androidRelease.ts';
   import icon from '@/config/icon';
   import { useLandingShots } from '../landingShots.ts';
+  import LandingSearch from './LandingSearch.vue';
   import LandingCta from './LandingCta.vue';
   import LandingScene from './LandingScene.vue';
   import LandingShots from './LandingShots.vue';
@@ -79,6 +84,7 @@
   const { t } = useI18n();
   const { desktopShot, phoneShot } = useLandingShots();
   const VIEW_ICONS: Record<string, string> = {
+    search: icon.resource.centerEmblem,
     bookmark: icon.resource.bookmarkEmblem,
     notes: icon.noteTree.libraryEmblem,
     files: icon.resource.cloudEmblem,
@@ -88,8 +94,10 @@
     keys.map((key) => ({ key, label: t(`landing.hero.${key}.name`), alt: t(`landing.hero.${key}.alt`) }));
   const desktopViews = computed(() => views(['bookmark', 'notes', 'files', 'tasks']));
   const phoneViews = computed(() => views(['today', 'library', 'mtasks', 'community']));
-  const desktopView = ref('bookmark');
-  const phoneView = ref('today');
+  const desktopTabs = computed(() => [{ key: 'search', label: t('landing.search.name') }, ...desktopViews.value]);
+  const phoneTabs = computed(() => [{ key: 'search', label: t('landing.search.mobile') }, ...phoneViews.value]);
+  const desktopView = ref('search');
+  const phoneView = ref('search');
   const desktopShots = ref<InstanceType<typeof LandingShots>>();
 </script>
 
@@ -244,7 +252,7 @@
     }
   }
 
-  @media (min-width: 768px) and (max-width: 1000px) {
+  @media (min-width: 768px) and (max-width: 1150px) {
     .landing-hero__tabs.landing-tabs {
       :deep(.tab) {
         justify-content: center;
@@ -284,8 +292,8 @@
     }
 
     .landing-hero__tabs.landing-tabs {
-      /* 按文字长短分配宽度，英文页签的左右留白才一致。 */
-      grid-auto-columns: minmax(max-content, auto);
+      /* 窄屏英文按文字长短分配宽度。 */
+      grid-auto-columns: minmax(0, auto);
       margin: .ui-space(28px) [] 0 .ui-space(14px) [];
 
       :deep(.tab) {
@@ -294,13 +302,43 @@
     }
   }
 
-  @media (max-width: 374px) {
+  @media (min-width: 768px) {
+    .hide-wide {
+      display: none;
+    }
+  }
+  @media (max-width: 767px) {
+    .hide-narrow {
+      display: none;
+    }
     .landing-hero__tabs.landing-tabs :deep(.tab) {
-      font-size: .ui-font(14px) [];
-
-      &:lang(en) {
-        font-size: .ui-font(13px) [];
-      }
+      padding-inline: .ui-space(2px) [];
+      font-size: .ui-font(13px) [];
+    }
+  }
+  @media (max-width: 380px) {
+    .landing-hero__tabs.landing-tabs:lang(en) {
+      gap: .ui-space(2px) [];
+      grid-template-columns: 1fr 0.9fr 1fr 0.86fr 1.5fr;
+    }
+    .landing-hero__tabs.landing-tabs:lang(en) :deep(.tab) {
+      font-size: .ui-font(11px) [];
+    }
+    .landing-hero__tabs.landing-tabs :deep(.tab) {
+      font-size: .ui-font(12px) [];
+      padding-inline: 0;
+    }
+  }
+  .landing-hero__lead.landing-phrases {
+    word-break: normal;
+    text-wrap: pretty;
+  }
+  .landing-hero__tabs.landing-tabs small {
+    font-size: .ui-font(13px) [];
+  }
+  @media (min-width: 1151px) {
+    .landing-hero__tabs.landing-tabs :deep(.tab) {
+      padding-inline: .ui-space(10px) [];
     }
   }
 </style>

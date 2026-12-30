@@ -526,3 +526,22 @@ describe('游客示例整理生命周期', () => {
     expect(restrictions).toHaveBeenCalledWith('admin');
   });
 });
+
+it.each(['补齐', '删除', '只缺标签'])('恢复前重查已%s的书签，不用旧任务阻塞队首', async (state) => {
+  const row = { ...run(), status:'paused', rule_phase:'completed', options_json:{...options, checks:['tags','description']} };
+  const bookmark = buildSnapshot('bookmark', {
+    id:'b', name:'手动修改', url:'https://example.org', description:'手动补充',
+  },state === '只缺标签' ? [] : [{id:'t',name:'已处理'}]);
+  readSuggestionSources.mockResolvedValue(state==='删除'?[]:[bookmark]);
+  const db=dbFor(sql=>{
+    if(sql.includes('FROM user'))return [[{id:'u',role:'user'}]];
+    if(sql.includes('FROM organize_suggestion_items'))return [[{resource_type:'bookmark',resource_id:'b',ai_kinds_json:['tags','description']}]];
+    if(sql.includes('FROM organize_suggestion_runs'))return [[row]];
+    if(sql.includes('FROM tag'))return [[]];
+  });
+  const prepare=vi.fn(async()=>({url:bookmark.url,pageInfo:{title:'页面',content:'正文'},metadataSource:'webpage'}));
+  const quota=vi.fn(async()=>({remaining:state==='只缺标签'?100000:0}));
+  expect(await resumeV2(db,{userId:'u',id:'r'},{prepare,quota,restrictions:async()=>[]})).toMatchObject({status:'running'});
+  if(state==='只缺标签') expect(prepare).toHaveBeenCalledWith(bookmark);
+  else {expect(prepare).not.toHaveBeenCalled();expect(quota).not.toHaveBeenCalled();}
+});

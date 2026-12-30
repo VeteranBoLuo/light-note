@@ -74,13 +74,27 @@ export function openAfdianDonation(amount: number, opener?: ExternalWindowOpener
   return openNewPage(url.href, opener);
 }
 
-/** Android WebView 拦截同一个 _blank 请求并交给应用内浏览页。 */
+/** 新版 Android 将支付页交给系统浏览器，保留原订单弹窗。 */
 export function openAfdianPackageCheckout(value: unknown, openWindow?: ExternalWindowOpener): boolean {
   const url = normalizeAfdianPackageCheckoutUrl(value);
   return Boolean(url) && openNewPage(url, openWindow);
 }
 
 export function normalizeAlipayQrCheckoutUrl(value: unknown): string {
+  return normalizeAlipayLink(value);
+}
+
+export function normalizeAlipayWapCheckoutUrl(value: unknown, intentId: string): string {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(intentId)) return '';
+  return normalizeAlipayLink(value, intentId);
+}
+
+export function openAlipayWapCheckout(value: unknown, intentId: string): boolean {
+  const url = normalizeAlipayWapCheckoutUrl(value, intentId);
+  return Boolean(url) && openNewPage(url);
+}
+
+function normalizeAlipayLink(value: unknown, wapOrder?: string): string {
   if (typeof value !== 'string') return '';
   try {
     const url = new URL(value);
@@ -88,11 +102,22 @@ export function normalizeAlipayQrCheckoutUrl(value: unknown): string {
       url.origin,
     );
     if (!validGateway || url.username || url.password || url.hash || url.pathname !== '/gateway.do') return '';
-    if (url.searchParams.getAll('method').length !== 1 || url.searchParams.get('method') !== 'alipay.trade.page.pay')
-      return '';
-    if (url.searchParams.has('return_url') || url.searchParams.getAll('biz_content').length !== 1) return '';
-    const details = JSON.parse(url.searchParams.get('biz_content') || '');
-    if (details?.qr_pay_mode !== '4') return '';
+    const params = url.searchParams;
+    const method = wapOrder ? 'alipay.trade.wap.pay' : 'alipay.trade.page.pay';
+    if (params.getAll('method').length !== 1 || params.get('method') !== method ||
+        params.getAll('biz_content').length !== 1) return '';
+    const details = JSON.parse(params.get('biz_content') || '');
+    if (wapOrder) {
+      const target = new URL(params.get('return_url') || '');
+      const sandbox = url.hostname === 'openapi-sandbox.dl.alipaydev.com';
+      const trusted = sandbox
+        ? target.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(target.hostname)
+        : target.protocol === 'https:' && target.origin === window.location.origin;
+      if (!trusted || target.username || target.password || target.hash || target.pathname !== '/store' ||
+          target.search !== '?paymentOrder=' + wapOrder || params.getAll('return_url').length !== 1 ||
+          details?.quit_url !== target.href || details.product_code !== 'QUICK_WAP_WAY' ||
+          details.out_trade_no !== 'LN_' + wapOrder.replaceAll('-', '') || !params.get('sign')) return '';
+    } else if (params.has('return_url') || details?.qr_pay_mode !== '4') return '';
     return url.href;
   } catch {
     return '';

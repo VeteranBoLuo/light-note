@@ -4,7 +4,7 @@
       <!-- 移动端弹框使用正常 flex 流；三个以上操作改为整宽纵向排列，避免窄屏下长文案被压成多行。 -->
       <div
         class="bAlert bAlert--mobile"
-        :class="{ out: isExit, 'bAlert--stacked-actions': footer.length > 2, 'bAlert--choices': choices.length > 0, 'bAlert--checkbox': !!checkbox }"
+        :class="{ out: isExit, 'bAlert--stacked-actions': footer.length > 2, 'bAlert--choices': choices.length > 0, 'bAlert--checkbox': !!checkbox, 'bAlert--custom': !!$slots.default }"
       >
         <div class="bAlert-m-body">
           <slot name="title">
@@ -16,6 +16,7 @@
             <BRadio v-model:value="selectedChoice" vertical :options="choices" :aria-label="choiceLabel" />
             <p v-if="choiceHint" class="bAlert-choice-hint">{{ choiceHint }}</p>
           </div>
+          <div v-else-if="$slots.default" class="bAlert-m-content"><slot /></div>
           <div v-else class="bAlert-m-content" v-html="safeContent" />
           <BCheckbox v-if="checkbox && !choices.length" v-model="checked" class="bAlert-checkbox">
             {{ checkbox.label }}
@@ -69,6 +70,7 @@
           <BRadio v-model:value="selectedChoice" vertical :options="choices" :aria-label="choiceLabel" />
           <p v-if="choiceHint" class="bAlert-choice-hint">{{ choiceHint }}</p>
         </div>
+        <div v-else-if="$slots.default" class="bAlert-content"><slot /></div>
         <div v-else class="bAlert-content" v-html="safeContent" />
         <BCheckbox v-if="checkbox && !choices.length" v-model="checked" class="bAlert-checkbox">
           {{ checkbox.label }}
@@ -185,6 +187,7 @@
   }
 
   function runAfterHistory(action: () => void) {
+    if (pendingHistoryAction) return;
     pendingHistoryAction = action;
     if (historyHandle && requestMobileOverlayHistoryClose(historyHandle)) return;
     historyHandle = null;
@@ -212,14 +215,16 @@
   }
 
   function handleEscape(event: KeyboardEvent) {
-    if (!props.keyboard || event.key !== 'Escape' || isExit.value) return;
+    // 路由返回中的确认框没有单独的历史占位，Android 返回键通过 Escape 取消本次离开。
+    const directlyClosable = props.keyboard || (isMobileLayout.value && !historyHandle);
+    if (!directlyClosable || event.key !== 'Escape' || isExit.value) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     cancelAlert();
   }
   onMounted(() => {
     document.addEventListener('keydown', handleEscape, true);
-    if (isMobileLayout.value) historyHandle = registerMobileOverlayHistory(closeFromMobileHistory);
+    if (isMobileLayout.value) historyHandle = registerMobileOverlayHistory(closeFromMobileHistory, { confirmation: true });
   });
 
   onBeforeUnmount(() => {
@@ -494,6 +499,7 @@
     flex-direction: column;
     background-color: var(--phone-menu-item-bg-color);
   }
+  .bAlert.bAlert--mobile.bAlert--custom,
   .bAlert.bAlert--mobile.bAlert--checkbox {
     width: min(100%, var(--ui-layout-360, 360px));
     .bAlert-m-body { min-height: 0; }
@@ -560,6 +566,9 @@
   .bAlert--mobile .btn.is-primary {
     color: var(--primary-color);
     font-weight: 600;
+  }
+  .bAlert--mobile.bAlert--custom .btn.is-primary {
+    color: var(--workspace-purple-text);
   }
   .bAlert--mobile .btn.is-danger {
     color: var(--button-danger-fg);

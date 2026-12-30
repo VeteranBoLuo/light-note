@@ -186,11 +186,15 @@ scenario('draft, images and retry', async () => {
   assert.match(await page.locator('.opinion-count').innerText(), /至少写 6 个字/);
   assert.equal(await submit.isDisabled(), true);
   await text.fill('  建议保留最近使用的标签  ');
+  const bugHint = await text.getAttribute('placeholder');
   await page.locator('[role=radio]').first().focus();
   await page.keyboard.press('ArrowRight');
+  const questionHint = await text.getAttribute('placeholder');
   assert.equal(await page.locator('[role=radio]').nth(1).getAttribute('aria-checked'), 'true');
   assert.equal(await page.locator('.opinion-tip button').isVisible(), false);
   await page.keyboard.press('ArrowRight');
+  const hints = [bugHint, questionHint, await text.getAttribute('placeholder')];
+  assert(hints.every(Boolean) && new Set(hints).size === 3);
   // 去共建看一眼再回来，草稿仍在。
   await page.locator('.opinion-tip button').click();
   await waitLocation(page, '/co-build');
@@ -234,6 +238,9 @@ scenario('draft, images and retry', async () => {
 
   await page.locator('.opinion-contact-toggle').click();
   await page.locator('.opinion-contact input').fill('feedback@example.invalid');
+  await page.locator('.opinion-contact-toggle').click();
+  await page.locator('.opinion-contact input').waitFor({ state: 'hidden' });
+  assert.match(await page.locator('.opinion-contact-toggle').innerText(), /编辑/);
   // 查看记录再回来，草稿不丢。
   await page.locator('.opinion-record').first().click();
   await page.locator('.opinion-thread').waitFor();
@@ -259,6 +266,38 @@ scenario('draft, images and retry', async () => {
   assert.equal(await page.locator('.opinion-image').count(), 0);
   await page.close();
 });
+
+for (const width of [1280, 390, 320]) {
+  scenario(`attachments and remove contact ${width}`, async () => {
+    const height = width === 1280 ? 720 : width === 390 ? 844 : 568;
+    const page = await open(width, { density: 'large', locale: width === 320 ? 'en-US' : 'zh-CN' }, height);
+    await page.locator('textarea').fill('附上三张截图说明遇到的问题');
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('.opinion-add-image').click();
+    await (await chooser).setFiles([imageFile, imageFile, imageFile]);
+    await page.locator('.opinion-image').nth(2).waitFor();
+    const tops = await page.locator('.opinion-image').evaluateAll((images) => images.map((el) => el.offsetTop));
+    assert.equal(new Set(tops).size, 1, 'screenshots should fit on one row');
+    const tools = await assertInView(page, '.opinion-toolbar', height);
+    const actions = await page.locator('.opinion-footer, .opinion-mobile-actions').boundingBox();
+    assert(tools.y + tools.height <= actions.y + 1, 'submit bar covers attachment controls');
+    if (width === 1280) await assertInView(page, '.opinion-kind-section', height);
+    await assertFits(page);
+    await page.locator('.opinion-contact-toggle').click();
+    const contact = page.locator('.opinion-contact input');
+    await contact.fill('remove@example.invalid');
+    await page.locator('.opinion-contact-toggle').click();
+    await contact.waitFor({ state: 'hidden' });
+    await page.locator('.opinion-contact-toggle').click();
+    assert.equal(await contact.inputValue(), 'remove@example.invalid');
+    await page.locator('.opinion-contact-remove').click();
+    assert.equal(await contact.inputValue(), '');
+    await page.locator('[type=submit]').click();
+    await page.waitForFunction(() => window.opinionFixture.calls.some((call) => call.url.endsWith('/recordOpinion')));
+    assert.equal((await calls(page, '/recordOpinion'))[0].data.phone, '');
+    await page.close();
+  });
+}
 
 scenario('desktop unread and contact', async () => {
   const page = await open(1440, { state: 'unread' });
@@ -361,6 +400,18 @@ for (const width of [1440, 390]) {
       await page.evaluate(() => window.opinionFixture.setDensity('small'));
       await page.waitForTimeout(200);
       assert(Math.abs((await first()) - anchor) <= 1, 'density change lost the current feedback');
+    } else {
+      const record = page.locator('.opinion-record').nth(29);
+      await record.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const before = await record.boundingBox();
+      await record.click();
+      await page.locator('.opinion-thread').waitFor();
+      await page.locator('.mobile-page-header button').first().click();
+      await record.waitFor();
+      assert.equal(await page.locator('.opinion-record').count(), 45);
+      assert(Math.abs((await record.boundingBox()).y - before.y) <= 1, 'return lost the selected feedback');
+      const refreshed = (await calls(page, '/getOpinionList')).filter((call) => !call.data.filters.opinionId);
+      assert.equal(refreshed.length, lists.length, 'return reloaded the first page');
     }
     await page.close();
   });

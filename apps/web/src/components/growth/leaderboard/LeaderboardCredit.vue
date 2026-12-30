@@ -8,6 +8,7 @@
       role="img"
       :aria-label="t('growth.leaderboard.storageAward', { n: n(row.rewardStorageMb) })"
     >
+      <SvgIcon :src="icon.resource.file" size="13" aria-hidden="true" />
       {{ t('growth.leaderboard.storageAmount', { n: n(row.rewardStorageMb) }) }}
     </span>
     <span v-if="row.rewardSlot && row.rewardSlot !== row.rank" class="credit-muted">
@@ -20,6 +21,8 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import type { LeaderboardRow } from '@/api/pointsLeaderboardApi';
 
   defineProps<{ row: LeaderboardRow }>();
@@ -46,6 +49,14 @@
     font-size: var(--ui-font-12, 12px);
   }
 
+  .award-storage {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ui-space-4, 4px);
+    color: var(--desc-color);
+    font-weight: 500;
+  }
   .credit-muted { color: var(--desc-color); font-weight: 500; }
   .credit-pending { color: var(--chip-pending-fg); }
 </style>

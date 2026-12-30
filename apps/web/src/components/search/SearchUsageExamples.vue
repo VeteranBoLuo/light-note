@@ -1,7 +1,24 @@
 <template>
-  <div class="search-usage-examples" :class="`is-${variant}`">
-    <strong v-if="variant !== 'subtitle'">{{ t('featureShortcut.searchHelp') }}</strong>
-    <span v-if="variant === 'popover'" class="search-usage-hint">{{ t('featureShortcut.searchHelpHint') }}</span>
+  <div v-if="quick" class="search-usage-examples is-quick">
+    <span>{{ t(mobile ? 'featureShortcut.mobileHelp' : 'featureShortcut.quickHelp') }}</span>
+    <div class="quick-examples">
+      <span>{{ t('featureShortcut.tryExample') }}</span>
+      <BButton
+        v-for="example in examples"
+        :key="example.query"
+        type="ghost"
+        @mousedown.prevent
+        @click="emit('select', example.query)"
+      >
+        {{ example.query }}
+      </BButton>
+      <SvgIcon :src="icon.toolbox.arrow" size="15" aria-hidden="true" />
+      <strong>会议记录</strong>
+    </div>
+  </div>
+  <div v-else class="search-usage-examples is-popover">
+    <strong>{{ t('featureShortcut.searchHelp') }}</strong>
+    <span class="search-usage-hint">{{ t('featureShortcut.searchHelpHint') }}</span>
     <div class="search-usage-grid">
       <span v-for="example in examples" :key="example.query" class="search-usage-example">
         <code>{{ example.query }}</code>
@@ -18,7 +35,12 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 
-  withDefaults(defineProps<{ variant?: 'popover' | 'inline' | 'subtitle' }>(), { variant: 'popover' });
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+
+  defineProps<{ quick?: boolean; mobile?: boolean }>();
+  const emit = defineEmits<{ select: [query: string] }>();
   const { t } = useI18n();
   const examples = [
     { query: '会议', match: '会议', rest: '记录' },
@@ -55,61 +77,53 @@
     padding-top: var(--ui-space-8, 8px);
     border-top: 1px solid var(--surface-border-color);
   }
-  .is-subtitle {
+  .is-quick {
+    gap: var(--ui-space-8, 8px);
+    padding-inline: var(--ui-space-14, 14px);
+    border-radius: 10px;
     color: var(--text-color);
-    padding: 0;
-    font-size: inherit;
-    line-height: inherit;
+    background: rgba(97, 92, 237, 0.06);
   }
-  .is-subtitle .search-usage-grid {
+  .quick-examples {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--ui-space-12, 12px);
-  }
-  .is-subtitle .search-usage-example {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-  }
-  .is-subtitle .search-usage-example + .search-usage-example {
-    border-left: 1px solid var(--surface-border-color);
-    padding-left: var(--ui-space-12, 12px);
-  }
-  .is-inline {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: var(--ui-space-16, 16px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
-    border-radius: 10px;
-    color: var(--text-color);
-    background: var(--workspace-purple-selected);
-  }
-  .is-inline strong {
-    color: var(--workspace-purple-text);
-  }
-  .is-inline .search-usage-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .is-inline .search-usage-example {
-    display: flex;
-    justify-content: center;
     gap: var(--ui-space-8, 8px);
-    border-left: 1px solid var(--surface-border-color);
+    color: var(--desc-color);
+    strong {
+      color: var(--text-color);
+      font-weight: 550;
+    }
+    .b_btn {
+      height: var(--ui-control-28, 28px);
+      min-width: var(--ui-layout-48, 48px);
+      padding: 0 var(--ui-space-10, 10px);
+      color: var(--workspace-purple-text);
+      background: var(--menu-body-bg-color);
+      border: 1px solid var(--surface-border-color);
+      border-radius: 7px;
+      font-size: inherit;
+      font-weight: 550;
+      &:hover,
+      &:focus-visible {
+        border-color: var(--workspace-purple-text);
+        background: var(--workspace-purple-selected);
+      }
+    }
   }
   @media (max-width: 767px) {
-    .is-inline {
+    .is-quick {
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+    }
+    .quick-examples {
+      gap: var(--ui-space-5, 5px);
       font-size: var(--ui-font-12, 12px);
-      gap: var(--ui-space-10, 10px);
-      padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
     }
-    .is-inline .search-usage-grid {
-      grid-template-columns: 1fr;
-      gap: var(--ui-space-2, 2px);
-    }
-    .is-inline .search-usage-example {
-      display: grid;
-      padding-left: var(--ui-space-12, 12px);
+    .quick-examples .b_btn {
+      height: var(--ui-control-36, 36px);
+      min-width: var(--ui-layout-44, 44px);
+      padding-inline: var(--ui-space-6, 6px);
+      font-size: var(--ui-font-13, 13px);
     }
   }
 </style>

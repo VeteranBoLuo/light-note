@@ -54,13 +54,13 @@ function isAssetRequest(request, requestUrl) {
   );
 }
 
-async function cacheFirst(request) {
+async function cacheFirst(request, url) {
   const cache = await caches.open(ASSET_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
-  const response = await fetch(request);
+  const response = await fetchPublicMedia(request, url);
   // 只保存完整的同源成功响应；写入失败（如配额不足）不影响本次请求。
-  if (response.status === 200 && response.type === 'basic') {
+  if (response.status === 200 && (response.type === 'basic' || response.type === 'default')) {
     cache.put(request, response.clone()).catch(() => {});
   }
   return response;
@@ -92,6 +92,62 @@ self.addEventListener('message', (event) => {
   port.postMessage(path);
 });
 
+// 发布时只在 OBS 全量校验通过后写入。未接管的页面和本地构建沿用原站。
+const STATIC_MEDIA = null;
+const bookmarkBitmap = /^\/uploads\/bookmark-icon-([a-f0-9]{64})\.(?:png|ico|jpe?g|webp)$/;
+let retryMediaAt = 0;
+
+async function fetchPublicMedia(request, url, iconHash) {
+  if (!STATIC_MEDIA || url.search || Date.now() < retryMediaAt || request.signal.aborted) return fetch(request);
+  const path = url.pathname;
+  const key = iconHash ? 'bookmark-icons/v1/' + iconHash + '.webp' : STATIC_MEDIA.paths[path];
+  if (!key) return fetch(request);
+  const hash = key.split('/').pop().split('.')[0];
+  const range = request.headers.get('range');
+  const interval = range?.match(/^bytes=(\d+)-(\d*)$/);
+  if (range && (!interval || !path.endsWith('.mp3'))) return fetch(request);
+
+  // OBS 的不可变地址共用浏览器 HTTP 缓存。校验完整内容后只转交媒体，不透传附件头。
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  request.signal.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, iconHash ? 3000 : 8000);
+  try {
+    const response = await fetch(STATIC_MEDIA.base + key, {
+      credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+      cache: 'force-cache', signal: controller.signal,
+      // 图标以原图哈希寻址，返回的是重新编码的小图。
+      integrity: iconHash ? '' : 'sha256-' + hash.replace(/-/g, '+').replace(/_/g, '/') + '=',
+    });
+    if (response.status !== 200) {
+      if (response.status === 404 || response.status === 403) return fetch(request);
+      throw Error('Media unavailable');
+    }
+    const blob = await response.blob();
+    if (!blob.size || (iconHash && (blob.size > 128 * 1024 || blob.type !== 'image/webp')) ||
+        !/^(image\/(png|webp|svg\+xml)|audio\/mpeg)$/.test(blob.type)) throw Error('Invalid media');
+    const headers = { 'Content-Type': blob.type, 'Content-Length': String(blob.size) };
+    // Safari 音频探测与跳转使用单段 Range，复用已校验的整曲。
+    if (interval) {
+      const start = Number(interval[1]);
+      const end = Math.min(Number(interval[2] || blob.size - 1), blob.size - 1);
+      if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + blob.size } });
+      return new Response(blob.slice(start, end + 1), { status: 206, headers: {
+        ...headers, 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1),
+        'Content-Range': `bytes ${start}-${end}/${blob.size}`,
+      } });
+    }
+    return new Response(blob, { headers });
+  } catch (error) {
+    if (request.signal.aborted) throw error;
+    retryMediaAt = Date.now() + 30000;
+    return fetch(request);
+  } finally {
+    clearTimeout(timer);
+    request.signal.removeEventListener('abort', cancel);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
@@ -109,8 +165,16 @@ self.addEventListener('fetch', (event) => {
     }));
     return;
   }
+  if (STATIC_MEDIA && requestUrl.origin === self.location.origin && !requestUrl.search &&
+      event.request.destination === 'image' && !event.request.headers.has('range')) {
+    const hash = bookmarkBitmap.exec(requestUrl.pathname)?.[1];
+    if (hash || requestUrl.pathname.startsWith('/screenshots/') || requestUrl.pathname === '/og-card.png') {
+      event.respondWith(fetchPublicMedia(event.request, requestUrl, hash));
+      return;
+    }
+  }
   if (isAssetRequest(event.request, requestUrl)) {
-    event.respondWith(cacheFirst(event.request));
+    event.respondWith(cacheFirst(event.request, requestUrl));
     return;
   }
   if (
@@ -120,7 +184,7 @@ self.addEventListener('fetch', (event) => {
   ) {
     // Forward public manor subresources explicitly. In WebKit, falling through
     // a controlling fetch handler can bypass the HTTP cache on iframe reloads.
-    event.respondWith(fetch(event.request));
+    event.respondWith(fetchPublicMedia(event.request, requestUrl));
     return;
   }
   if (requestUrl.origin === self.location.origin && OFFLINE_STATIC_PATHS.has(requestUrl.pathname)) {
@@ -159,7 +223,7 @@ async function readReleaseState(cache) {
 // 页面启动后读取线上发布清单：版本变化时把旧的当前版本降为上一版本，并删除两版之外的缓存。
 async function syncReleaseAssets() {
   if (!ASSET_CACHE_ENABLED) return { enabled: false };
-  const response = await fetch(RELEASE_MANIFEST_URL, { cache: 'no-store', credentials: 'same-origin' });
+  const response = await fetch(RELEASE_MANIFEST_URL, { cache: 'no-cache', credentials: 'same-origin' });
   if (!response.ok) return { enabled: true, synced: false };
   const current = (await response.text())
     .split('\n')

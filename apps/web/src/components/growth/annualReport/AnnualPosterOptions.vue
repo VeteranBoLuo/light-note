@@ -1,5 +1,5 @@
 <template>
-  <div class="ar-poster-options" :class="{ 'is-dark': dark }">
+  <div class="ar-poster-options">
     <div class="arpo-row">
       <span class="arpo-text">
         {{ t('annualReport.share.showName') }}
@@ -7,7 +7,7 @@
       </span>
       <BSwitch :disabled="disabled" v-model:checked="showName" :aria-label="t('annualReport.share.showName')" />
     </div>
-    <div v-if="!light" class="arpo-row">
+    <div v-if="hasKeywords" class="arpo-row">
       <span class="arpo-text">
         {{ t('annualReport.share.showKeywords') }}
         <small>{{ t('annualReport.share.showKeywordsHint') }}</small>
@@ -21,7 +21,7 @@
   import { useI18n } from 'vue-i18n';
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
 
-  defineProps<{ year: number; light: boolean; dark?: boolean; disabled?: boolean }>();
+  defineProps<{ year: number; hasKeywords: boolean; disabled?: boolean }>();
   const showName = defineModel<boolean>('showName', { required: true });
   const showKeywords = defineModel<boolean>('showKeywords', { required: true });
   const { t } = useI18n();
@@ -46,14 +46,9 @@
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
   }
-  /* 移动端最后一页压在固定深色背景上，文字固定为浅色。 */
-  .is-dark {
-    color: #fff;
-  }
-  .is-dark .arpo-row + .arpo-row {
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .is-dark .arpo-text small {
-    color: rgba(255, 255, 255, 0.6);
+  .arpo-row + .arpo-row {
+    margin-top: var(--ui-space-10, 10px);
+    padding-top: var(--ui-space-18, 18px);
+    border-top: 1px solid var(--workspace-divider);
   }
 </style>

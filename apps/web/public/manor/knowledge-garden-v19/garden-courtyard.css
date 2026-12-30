@@ -50,9 +50,6 @@
 .seaside-courtyard .rod-body { transform-origin: 650px 260px; }
 .seaside-courtyard .scene-pond[data-phase] .rod-body,
 .seaside-courtyard .scene-pond[data-phase] .line-and-float { animation: none; }
-.seaside-courtyard .scene-pond[data-phase="retrieve"] .line-and-float { animation: sea-line-out .48s ease both; }
-.seaside-courtyard .scene-pond:is([data-phase="cast"],[data-phase="retrieve"]) .sea-ripples {opacity:0;}
-@keyframes sea-line-out { 0%,75% {opacity:1} 100% {opacity:0} }
 /* 手机保留已确认的完整庭院；仅调整同一画面的构图和控件密度。 */
 .environment-motion { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .frog-hit { position:absolute; z-index:7; width:calc(44px * var(--d)); height:calc(44px * var(--d)); padding:0; border:0; border-radius:50%; background:transparent; translate:-50% -50%; cursor:pointer; }

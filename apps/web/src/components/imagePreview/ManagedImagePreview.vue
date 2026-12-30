@@ -3,7 +3,7 @@
     ref="root"
     class="managed-image-preview"
     :data-presentation="usingOriginal ? undefined : state?.presentation"
-    :data-preview-state="usingOriginal ? 'original' : failed ? 'failed' : state?.status || 'queued'"
+    :data-preview-state="usingOriginal ? 'original' : renewing ? 'queued' : failed ? 'failed' : state?.status || 'queued'"
   >
     <img
       v-if="hasPreview || usingOriginal"
@@ -14,6 +14,7 @@
       decoding="async"
       fetchpriority="low"
       draggable="false"
+      @load="onPreviewLoad"
       @error="onDisplayedImageError"
     />
     <template v-else>
@@ -72,18 +73,20 @@
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { useI18n } from 'vue-i18n';
+  import { readLoadedPreview, rememberLoadedPreview } from './previewRevisit';
   import { retryImagePreview } from '@/api/imagePreview';
   import { imagePreviewMessageKey } from '@/utils/imagePreviewMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
-  import { useImagePreview, refreshImagePreview } from '@/composables/useImagePreview';
+  import { useImagePreview, refreshImagePreview, renewPreviewUrl } from '@/composables/useImagePreview';
   import type { ImagePreviewSource, ImagePreviewState } from '@/api/imagePreview';
   const props = withDefaults(
     defineProps<{
       source: ImagePreviewSource;
       alt?: string;
       initial?: ImagePreviewState;
+      revisitKey?: string;
       originalUrl?: string;
       originalBytes?: number;
       mediaKind?: 'image' | 'video';
@@ -106,11 +109,31 @@
   const waitingTooLong = ref(false);
   const originalRequested = ref(false);
   const originalFailed = ref(false);
-  const state = useImagePreview(
+  const renewing = ref(false);
+  const cached = ref<ImagePreviewState>();
+  if (props.revisitKey) {
+    // 进入视口时重新检查签名期限，滚出后停止订阅，仍可复用已加载的图片。
+    watch([() => props.revisitKey, visible], ([key]) => {
+      cached.value = key ? readLoadedPreview(key) : undefined;
+    }, { immediate: true });
+  }
+  const active = useImagePreview(
     computed(() => props.source),
     visible,
-    computed(() => props.initial),
+    computed(() => props.initial ?? cached.value),
   );
+  // 回访时首帧就能绘制，仍由可见性观察器控制查询和续签。
+  const state = computed(() => active.value ?? (props.initial && props.initial.url !== cached.value?.url ? undefined : cached.value));
+  function onPreviewLoad(event: Event) {
+    if (!props.revisitKey || usingOriginal.value) return;
+    const image = event.target as HTMLImageElement;
+    const preview = state.value;
+    if (!preview?.url || image.getAttribute('src') !== preview.url) return;
+    rememberLoadedPreview(props.revisitKey, preview);
+    if (cached.value?.url !== preview.url && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      image.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+    }
+  }
   const hasPreview = computed(
     () =>
       Boolean(state.value?.url) &&
@@ -180,13 +203,14 @@
     { immediate: true },
   );
   async function onImageError() {
+    if (props.revisitKey) rememberLoadedPreview(props.revisitKey);
     failed.value = true;
     if (reloads++ === 0) {
       const target = { ...props.source };
       const requestEpoch = epoch;
-      const { resolveImagePreviews } = await import('@/api/imagePreview');
+      renewing.value = !!props.revisitKey;
       try {
-        const [fresh] = await resolveImagePreviews([target], true);
+        const fresh = await renewPreviewUrl(target);
         if (
           requestEpoch !== epoch ||
           target.sourceId !== props.source.sourceId ||
@@ -200,6 +224,8 @@
         }
       } catch {
         /* Show a local, actionable failure after the single automatic reload. */
+      } finally {
+        if (requestEpoch === epoch) renewing.value = false;
       }
     }
   }
@@ -245,6 +271,7 @@
       originalFailed.value = false;
       detailsOpen.value = false;
       failed.value = false;
+      renewing.value = false;
       reloads = 0;
       retrying.value = false;
       imageGeneration.value++;

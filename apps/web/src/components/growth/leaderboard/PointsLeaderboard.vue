@@ -7,12 +7,12 @@
     :tabindex="scrollWholeBoard ? 0 : undefined"
     :aria-label="t('growth.leaderboard.title')"
   >
-    <header v-if="!mobile || (data && !hasPersonalCard)" class="leaderboard-heading" :inert="switchingBoard">
+    <header v-if="!mobile" class="leaderboard-heading" :inert="switching">
       <div class="leaderboard-title">
         <span class="title-mark" aria-hidden="true"><SvgIcon :src="icon.growth.trophy" size="24" /></span>
         <h2>{{ t('growth.leaderboard.title') }}</h2>
       </div>
-      <BButton type="text" :disabled="!rules" @click="rulesOpen = true">
+      <BButton type="text" tone="muted" :disabled="!rules" @click="rulesOpen = true">
         <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
         {{ t('growth.leaderboard.rules') }}
       </BButton>
@@ -25,19 +25,12 @@
         :variant="mobile ? 'pill' : 'line'"
         :aria-label="t('growth.leaderboard.tab')"
         @change="selectBoard"
-      >
-        <template #label="{ tab }">
-          <span class="board-tab-label">
-            <SvgIcon v-if="!mobile" :src="boardIcons[tab.key as LeaderboardType]" size="17" class="board-label-icon" aria-hidden="true" />
-            {{ tab.label }}
-          </span>
-        </template>
-      </BTabs>
+      />
       <BLoading v-if="switchHint" bar loading class="board-progress" :title="switchHint" />
-      <div v-if="!mobile || (data && !hasPersonalCard)" class="leaderboard-period" :inert="switchingBoard">
+      <div class="leaderboard-period" :inert="switchingBoard">
         <span v-if="rangeLabel" class="board-period-label">
-          <SvgIcon :src="board === 'total' ? icon.noteDetail.history : icon.common.calendar" size="15" class="board-label-icon" aria-hidden="true" />
-          <span><strong>{{ rangeLabel }}</strong><span v-if="periodHint"> · {{ periodHint }}</span></span>
+          <SvgIcon v-if="!mobile" :src="board === 'total' ? icon.noteDetail.history : icon.common.calendar" size="15" class="board-label-icon" aria-hidden="true" />
+          <span>{{ rangeLabel }}<span v-if="periodHint"> · {{ periodHint }}</span></span>
         </span>
         <BTabs
           v-if="board !== 'total' && previousAvailable"
@@ -51,57 +44,34 @@
       </div>
     </div>
 
-    <BCard v-if="data && hasPersonalCard" as="section" :padding="mobile ? '14px 16px' : '12px 16px'" class="leaderboard-mine" :inert="switchingBoard">
-      <header class="mine-heading">
-        <h3 class="mine-title"><SvgIcon v-if="!mobile" :src="icon.growth.rank" size="17" class="mine-icon" aria-hidden="true" />{{ mobile && weekly && !historical ? t('growth.mobileGrowth.rankWeek') : personalTitle }}</h3>
-        <BButton v-if="mobile" type="text" size="small" trailing-chevron :disabled="!rules" @click="rulesOpen = true">{{ t('growth.leaderboard.rules') }}</BButton>
-        <span v-if="historical && personalHint" class="mine-award" :class="{ 'is-paid': data.mine?.rewardState === 'paid' }">{{ personalHint }}</span>
-      </header>
-      <dl class="my-metrics" :class="{ 'has-days': showPersonalDays }">
-        <div>
-          <dt>{{ t('growth.leaderboard.myRank') }}</dt>
-          <dd :class="{ 'my-rank': data.mine }">{{ data.mine ? t('growth.leaderboard.placeValue', { n: number(data.mine.rank) }) : t('growth.leaderboard.unranked') }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('growth.leaderboard.score') }}</dt>
-          <dd>{{ number(data.mine?.score ?? 0) }} <small v-if="!historical && !mobile">{{ t('growth.leaderboard.pointsUnit') }}</small></dd>
-        </div>
-        <div v-if="showPersonalDays">
-          <dt>{{ t('growth.leaderboard.days') }}</dt>
-          <dd>{{ number(data.ownDays) }} <small>{{ t('growth.leaderboard.daysUnit') }}</small></dd>
-        </div>
-      </dl>
-      <div v-if="mobile && (rangeLabel || (previousAvailable && board !== 'total'))" class="mobile-period">
-        <span>{{ rangeLabel }}<template v-if="periodHint"> · {{ periodHint }}</template></span>
-        <BTabs v-if="previousAvailable && board !== 'total'" class="leaderboard-period-tabs" :active-tab="requestedPeriod"
-          :options="periodOptions" :aria-label="t('growth.leaderboard.period')" variant="pill" @change="selectPeriod" />
+    <div ref="columnsElement" class="leaderboard-columns" :inert="switching"
+      :class="{ 'has-prizes': currentRewards, 'is-total': board === 'total' }">
+      <div class="ranking-main">
+        <LeaderboardMine v-if="data && hasPersonalCard" :data="data" :period-key="periodKey" :mobile="mobile" />
+        <LeaderboardRows
+          :title="rankingTitle"
+          :data="data"
+          :historical="historical"
+          :show-qualification="showQualification"
+          :mobile="mobile"
+          :bounded="!mobile && !scrollWholeBoard"
+          :loading="loading"
+          :error="error"
+          @rules="rulesOpen = true"
+          @tasks="emit('tasks')"
+          @retry="load()"
+          @profile="openProfile"
+        />
       </div>
-      <div v-if="!historical && (personalHint || sources.length)" class="my-detail">
-        <strong v-if="personalHint">{{ personalHint }}</strong>
-        <span v-if="sources.length">{{ sources.join(' · ') }}</span>
+      <div v-if="data && currentRewards" class="reward-column">
+        <LeaderboardRewards
+          :board="data.board"
+          :rules="data.rules"
+          :rewards="currentRewards"
+          :mobile="mobile"
+        />
+        <slot name="achievement" />
       </div>
-    </BCard>
-
-    <div ref="columnsElement" class="leaderboard-columns" :inert="switching" :class="{ 'has-prizes': currentRewards }">
-      <LeaderboardRows
-        :title="rankingTitle"
-        :data="data"
-        :historical="historical"
-        :show-qualification="showQualification"
-        :mobile="mobile"
-        :bounded="!mobile && !scrollWholeBoard"
-        :loading="loading"
-        :error="error"
-        @retry="load()"
-        @profile="openProfile"
-      />
-      <LeaderboardRewards
-        v-if="data && currentRewards"
-        :board="data.board"
-        :rules="data.rules"
-        :rewards="currentRewards"
-        :mobile="mobile"
-      />
     </div>
     <ChatUserProfileModal
       v-model:visible="profileOpen"
@@ -115,6 +85,7 @@
       :is-own="profile?.isOwn"
       :chat-actions="false"
       :session-key="profileSession"
+      :height="reserveProfileSpace ? (mobile ? '86dvh' : 'min(var(--ui-layout-620, 620px), 86vh)') : 'auto'"
       @profile-saved="refreshOwnCard"
       @retry="loadProfile"
       @navigate="navigateFromProfile"
@@ -135,8 +106,9 @@
   import { formatLeaderboardRange } from '@/utils/leaderboardPeriod';
   import { getPointsLeaderboard, type LeaderboardData, type LeaderboardPeriod, type LeaderboardType } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import LeaderboardMine from './LeaderboardMine.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -148,7 +120,7 @@
   import LeaderboardRules from './LeaderboardRules.vue';
 
   const props = defineProps<{ mobile: boolean }>();
-  const emit = defineEmits<{ weeklyRank: [rank: number | null | undefined] }>();
+  const emit = defineEmits<{ tasks: []; weeklyRank: [rank: number | null | undefined] }>();
   const { t, locale } = useI18n();
   const user = useUserStore();
   const router = useRouter();
@@ -156,6 +128,7 @@
   const { visible: profileOpen, open: showCard, close: closeCard } = useProfileCardOpening();
   const profile = ref<PublicUserCard | null>(null);
   const profileLoading = ref(false);
+  const reserveProfileSpace = ref(false);
   const profileError = ref(false);
   const profileSession = ref(0);
   let profileRequest: AbortController | null = null;
@@ -208,7 +181,11 @@
   }
 
   watch(profileOpen, (open) => {
-    if (open) return;
+    if (open) {
+      // 仅在骨架已先展示时固定本次名片高度，快请求仍按实际内容排版。
+      reserveProfileSpace.value = profileLoading.value;
+      return;
+    }
     profileRequest?.abort();
   });
 
@@ -253,29 +230,27 @@
   const snapshots = new Map<string, Snapshot>();
   const requestKey = computed(() => requestedBoard.value + ':' + requestedPeriod.value);
 
-  const boardIcons = { week: icon.growth.checkin, month: icon.common.calendar, total: icon.growth.crown };
   const weekly = computed(() => board.value === 'week');
   const boardOptions = computed(() => ['week', 'month', 'total'].map((key) => ({ key, label: t('growth.leaderboard.' + key) })));
   const periodOptions = computed(() => [
     { key: 'current', label: t(weekly.value ? 'growth.leaderboard.currentWeek' : 'growth.leaderboard.currentMonth') },
-    { key: 'previous', label: t(weekly.value ? 'growth.leaderboard.ranking.previous' : 'growth.leaderboard.ranking.lastMonth') },
+    { key: 'previous', label: t(weekly.value ? 'growth.leaderboard.previousWeek' : 'growth.leaderboard.previousMonth') },
   ]);
   const previousAvailable = computed(() => data.value?.previousAvailable ?? (period.value === 'previous'));
   const loading = ref(true);
   const error = ref(false);
-  const hasPersonalCard = computed(() => data.value && data.value.canParticipate !== false && data.value.phase !== 'closing');
+  const hasPersonalCard = computed(() => data.value && data.value.canParticipate !== false && data.value.phase !== 'closing' &&
+    (data.value.total > 0 || data.value.mine || data.value.ownDays > 0));
   const historical = computed(() => period.value === 'previous');
   const rewards = computed(() => data.value?.weekly ?? data.value?.monthly);
   const currentRewards = computed(() => historical.value ? null : rewards.value);
-  const showPersonalDays = computed(() => board.value !== 'total');
   const showQualification = computed(() => !historical.value && (weekly.value || data.value?.monthly?.mode === 'reward'));
   const rules = computed(() => data.value?.rules);
   const rulesOpen = ref(false);
   const boardViewport = ref<HTMLElement | null>(null);
+  useDensityScrollAnchor(boardViewport);
   const columnsElement = ref<HTMLElement | null>(null);
   const scrollWholeBoard = ref(false);
-  const formatter = computed(() => new Intl.NumberFormat(locale.value));
-  const number = (value: number) => formatter.value.format(value);
   let inflight: AbortController | null = null;
 
   const refresh = useForegroundRefresh({ refresh: () => load(true), canRefresh: () => !inflight });
@@ -306,7 +281,7 @@
       if (result.board === 'week' && targetPeriod === 'current' && result.phase === 'live') {
         emit('weeklyRank', result.canParticipate === false ? undefined : result.mine?.rank ?? null);
       }
-      if (props.mobile && result.phase !== 'closing') snapshots.set(key, displayed.value);
+      if (result.phase !== 'closing') snapshots.set(key, displayed.value);
       else snapshots.delete(key);
       error.value = false;
       refresh.markLoaded();
@@ -333,7 +308,7 @@
       displayed.value = undefined;
     }
     rulesOpen.value = false;
-    displayed.value = props.mobile ? snapshots.get(key) ?? displayed.value : undefined;
+    displayed.value = snapshots.get(key) ?? displayed.value;
     if (boardViewport.value) boardViewport.value.scrollTop = 0;
     void load();
   }, { immediate: true });
@@ -350,7 +325,7 @@
     const list = columns?.querySelector<HTMLElement>('.leaderboard-list');
     if (!viewport || !columns || !list) return;
 
-    const prizes = columns.querySelector<HTMLElement>('.leaderboard-prizes');
+    const prizes = columns.querySelector<HTMLElement>('.reward-column');
     const listParts = Array.from(list.querySelectorAll<HTMLElement>('.list-heading, .award-mobile-heading, .table-header-viewport, .list-state'));
     const firstRow = list.querySelector<HTMLElement>('.table-row, .mobile-list-row');
     if (firstRow) listParts.push(firstRow);
@@ -358,15 +333,13 @@
     // Leave room for the fixed content and at least one row before making the list the scroll owner.
     const updateScrollMode = () => {
       const columnsOffset = columns.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
-      const available = viewport.clientHeight - columnsOffset;
-      const listBorder = list.offsetHeight - list.clientHeight;
+      const available = viewport.clientHeight - columnsOffset - parseFloat(getComputedStyle(columns).paddingTop);
+      const mineHeight = columns.querySelector<HTMLElement>('.leaderboard-mine')?.offsetHeight ?? 0;
+      const listBorder = list.offsetHeight - list.clientHeight + mineHeight;
       const listHeight = listParts.reduce((height, part) => height + part.offsetHeight, listBorder);
       const prizeHeight = prizes?.offsetHeight ?? 0;
-      const stacked = prizes && prizes.offsetLeft === list.offsetLeft;
-      const needed = stacked
-        ? listHeight + prizeHeight + parseFloat(getComputedStyle(columns).rowGap)
-        : Math.max(listHeight, prizeHeight);
-      scrollWholeBoard.value = needed > available + 1;
+      const stacked = prizes && prizes.getBoundingClientRect().left === list.getBoundingClientRect().left;
+      scrollWholeBoard.value = Boolean(stacked) || Math.max(listHeight, prizeHeight) > available + 1;
       if (!scrollWholeBoard.value) viewport.scrollTop = 0;
     };
 
@@ -374,6 +347,8 @@
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(updateScrollMode);
     for (const element of [viewport, ...viewport.children, ...listParts]) observer.observe(element);
+    const mine = columns.querySelector('.leaderboard-mine');
+    if (mine) observer.observe(mine);
     if (prizes) observer.observe(prizes);
     onCleanup(() => observer.disconnect());
   }, { flush: 'post' });
@@ -397,10 +372,10 @@
   });
 
   const periodHint = computed(() => {
-    if (historical.value) return '';
-    if (board.value === 'month' && rewards.value?.mode === 'reward') return t('growth.leaderboard.monthCutoff');
+    if (historical.value) return data.value?.phase === 'settled' ? t('growth.leaderboard.settled') : '';
+    if (board.value === 'month' && rewards.value?.mode === 'reward') return t(props.mobile ? 'growth.leaderboard.shortMonthCutoff' : 'growth.leaderboard.monthCutoff');
     if (!weekly.value) return t('growth.leaderboard.rankingOnly');
-    return t(data.value?.weekly?.mode === 'observation' ? 'growth.leaderboard.observation' : 'growth.leaderboard.cutoff');
+    return t(data.value?.weekly?.mode === 'observation' ? 'growth.leaderboard.observation' : props.mobile ? 'growth.leaderboard.shortCutoff' : 'growth.leaderboard.cutoff');
   });
 
   const periodKey = computed(() => {
@@ -408,326 +383,166 @@
     if (board.value === 'month' && period.value === 'previous') return 'lastMonth';
     return board.value;
   });
-  const personalTitle = computed(() => t('growth.leaderboard.personal.' + periodKey.value));
   const rankingTitle = computed(() => t('growth.leaderboard.ranking.' + periodKey.value));
 
-  const sources = computed(() => {
-    if (!weekly.value) return [];
-    return Object.entries(data.value?.mine?.sources ?? {}).map(([key, points]) => {
-      // resultData camel-cases nested API keys, but the points dictionary uses reason codes.
-      const reason = key.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase());
-      const label = reason === 'manor_sale' ? 'growth.leaderboard.cropSale'
-        : reason === 'manor_aquarium_sale' ? 'growth.leaderboard.aquariumSale'
-        : 'growth.pointsReason.' + reason;
-      return t(label) + ' ' + number(points);
-    });
-  });
-
-  const personalHint = computed(() => {
-    const snapshot = data.value;
-    const summary = rewards.value;
-    if (!snapshot || !summary || summary.mode === 'scheduled') return '';
-    const monthly = snapshot.board === 'month';
-    const mine = snapshot.mine;
-    if (historical.value) {
-      if (!mine) return t(monthly ? 'growth.leaderboard.noPreviousMonth' : 'growth.leaderboard.noPrevious');
-      if (summary.mode === 'observation') return '';
-      if (mine.rewardState === 'paid') {
-        return mine.rewardStorageMb
-          ? t('growth.leaderboard.awards.minePaidWithStorage', { n: number(mine.rewardPoints), storage: number(mine.rewardStorageMb) })
-          : t('growth.leaderboard.awards.minePaid', { n: number(mine.rewardPoints) });
-      }
-      if (mine.rewardState === 'pending') return t('growth.leaderboard.pending');
-      if (mine.rewardState === 'skipped') return t('growth.leaderboard.skipped');
-      return t('growth.leaderboard.awards.notWon');
-    }
-    if (!mine && !monthly) return t('growth.leaderboard.startHint');
-    if (summary.mode === 'observation') return '';
-    if (!mine?.qualified) {
-      const missing = [];
-      const score = snapshot.rules.minimumScore - (mine?.score ?? 0);
-      const days = snapshot.rules.minimumDays - snapshot.ownDays;
-      if (score > 0) missing.push(t('growth.leaderboard.scoreValue', { n: number(score) }));
-      if (days > 0) missing.push(t('growth.leaderboard.effectiveDaysValue', { n: days }));
-      return t('growth.leaderboard.shortfall', { missing: new Intl.ListFormat(locale.value).format(missing) });
-    }
-    if (mine.rewardPoints) {
-      if (mine.rewardStorageMb) {
-        return t('growth.leaderboard.monthProjectedWithStorage', {
-          n: number(mine.rewardPoints), slot: mine.rewardSlot, storage: number(mine.rewardStorageMb),
-        });
-      }
-      return t(monthly ? 'growth.leaderboard.monthProjected' : 'growth.leaderboard.ownProjected', {
-        n: number(mine.rewardPoints), slot: mine.rewardSlot,
-      });
-    }
-    if (monthly && snapshot.scoreAtLastSeat != null) {
-      return t('growth.leaderboard.monthRewardLine', { n: number(snapshot.scoreAtLastSeat) });
-    }
-    return t(mine.rank > snapshot.rules.prizes.length
-      ? 'growth.leaderboard.qualifiedOutsideTop'
-      : 'growth.leaderboard.qualified');
-  });
 </script>
 
 <style scoped lang="less">
+  @import (reference) '../mobile.less';
   .points-leaderboard {
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
-    gap: var(--ui-space-12, 12px);
+    gap: .ui-space(14px)[];
     min-width: 0;
     min-height: 0;
     overflow: hidden;
     font-variant-numeric: tabular-nums;
   }
-
-  .leaderboard-heading, .leaderboard-toolbar, .leaderboard-mine { flex: none; }
-
-  .leaderboard-heading, .leaderboard-toolbar, .leaderboard-period {
+  .leaderboard-heading, .leaderboard-title, .leaderboard-toolbar, .leaderboard-period, .board-period-label {
     display: flex;
     align-items: center;
+    gap: .ui-space(10px)[];
+    min-width: 0;
+  }
+  .leaderboard-heading, .leaderboard-toolbar {
+    flex: none;
     justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
   }
-
-  .leaderboard-heading h2 {
-    margin: 0;
-    font-size: var(--ui-font-24, 24px);
-    font-weight: 720;
-  }
-
-  .leaderboard-title, .board-tab-label, .board-period-label, .mine-title {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-7, 7px);
-    min-width: 0;
-  }
-
-  .leaderboard-title { gap: var(--ui-space-12, 12px); }
+  .leaderboard-heading h2 { margin: 0; font-size: .ui-font(23px)[]; }
   .title-mark {
     display: grid;
     place-items: center;
     flex: none;
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    border-radius: var(--ui-space-12, 12px);
+    width: .ui-layout(38px)[];
+    height: .ui-layout(38px)[];
+    border-radius: 11px;
     color: var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
   }
-
-  .board-label-icon { flex: none; }
-  .mine-icon { color: var(--workspace-purple-text); }
-
   .leaderboard-toolbar {
-    border-bottom: 1px solid var(--workspace-border);
-    flex-wrap: wrap;
+    position: relative;
+    border-bottom: 1px solid var(--workspace-divider);
   }
-
+  .board-progress {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1;
+  }
+  .leaderboard-board-tabs.is-line {
+    margin: 0;
+    padding: 0;
+    gap: .ui-space(48px)[];
+    border: 0;
+    :deep(.tab) { height: .ui-control(44px)[]; box-sizing: border-box; font-weight: 600; }
+    :deep(.tab.is-active), :deep(.tab:hover) { color: var(--workspace-purple-text); }
+    :deep(.underline) { height: .ui-layout(3px)[]; border-radius: 2px; background: var(--primary-color); }
+  }
   .leaderboard-period {
-    font-size: var(--ui-font-13, 13px);
-    color: var(--desc-color);
     margin-left: auto;
     flex-wrap: wrap;
-
-    strong { color: var(--text-color); }
-  }
-
-  .leaderboard-period-tabs { flex: none; }
-
-  .mine-heading {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    flex-wrap: wrap;
-  }
-
-  .mine-award {
-    font-size: var(--ui-font-12, 12px);
+    justify-content: end;
+    font-size: .ui-font(13px)[];
     color: var(--desc-color);
-
-    &.is-paid { color: var(--chip-success-fg); }
+    gap: .ui-space(6px)[] .ui-space(18px)[];
   }
-
-  .leaderboard-mine h3 {
-    font-size: var(--ui-font-16, 16px);
-    margin: 0;
+  .board-period-label { gap: .ui-space(6px)[]; }
+  .board-label-icon { flex: none; }
+  .leaderboard-period-tabs.is-pill {
+    .mobile-segment();
+    background: var(--workspace-canvas);
+    :deep(.tab) {
+      min-width: .ui-layout(66px)[];
+      min-height: .ui-control(30px)[];
+      padding-inline: .ui-space(8px)[];
+      font-weight: 600;
+      font-size: .ui-font(13px)[];
+    }
   }
-
-  .my-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: var(--ui-space-8, 8px) 0 0;
-    gap: var(--ui-space-12, 12px);
-
-    &.has-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    > div + div {
-      border-inline-start: 1px solid var(--workspace-divider);
-      padding-inline-start: var(--ui-space-16, 16px);
-    }
-    dt {
-      color: var(--desc-color);
-      font-size: var(--ui-font-12, 12px);
-    }
-    dd {
-      margin: var(--ui-space-3, 3px) 0 0;
-      font-size: var(--ui-font-24, 24px);
-      font-weight: 700;
-      overflow-wrap: anywhere;
-    }
-    small {
-      font-size: var(--ui-font-12, 12px);
-      font-weight: 500;
-      color: var(--desc-color);
-    }
-    .my-rank { color: var(--workspace-purple-text); }
-  }
-
-  .is-historical .my-metrics { max-inline-size: var(--ui-layout-460, 460px); }
-
-  .my-detail {
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
-    border-top: 1px solid var(--workspace-divider);
-    margin-top: var(--ui-space-8, 8px);
-    padding-top: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-    line-height: 1.45;
-
-    strong { color: var(--workspace-purple-text); }
-  }
-
   .leaderboard-columns {
-    display: grid;
+    display: flex;
     flex: 1 1 0;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: .ui-space(24px)[] .ui-space(32px)[];
     min-height: 0;
-    gap: var(--ui-space-16, 16px);
-    align-items: start;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-
-    &.has-prizes {
-      grid-template-columns: minmax(0, 1fr) clamp(var(--ui-layout-220, 220px), 26%, var(--ui-layout-300, 300px));
-    }
+    width: 100%;
+    margin: 0 auto;
+    padding-top: .ui-space(4px)[];
+    box-sizing: border-box;
+    &.is-total { max-width: .ui-layout(920px)[]; }
   }
-
-  .is-mobile {
-    gap: var(--ui-space-8, 8px);
-
-    .leaderboard-heading h2 { font-size: var(--ui-font-18, 18px); }
-    .title-mark { width: var(--ui-layout-36, 36px); height: var(--ui-layout-36, 36px); }
-    .leaderboard-toolbar {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      align-items: stretch;
-      border: 0;
-    }
-    .leaderboard-board-tabs {
-      width: 100%;
-      box-sizing: border-box;
-
-      :deep(.tab) {
-        flex: 1;
-        min-width: 0;
-        min-height: var(--ui-control-32, 32px);
-        padding-inline: var(--ui-space-6, 6px);
-      }
-      :deep(.tab.is-active) {
-        color: var(--workspace-purple-text);
-        background: var(--workspace-content);
-      }
-    }
-    .leaderboard-period {
-      margin-left: 0;
-      align-items: flex-start;
-
-      .board-period-label {
-        align-self: center;
-        margin-inline-start: auto;
-        text-align: end;
-      }
-    }
-    .leaderboard-period-tabs { order: -1; }
-    .leaderboard-columns.has-prizes {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .my-metrics {
-      gap: var(--ui-space-6, 6px);
-      > div + div { padding-inline-start: var(--ui-space-8, 8px); }
-      dd { font-size: var(--ui-font-20, 20px); }
-    }
+  .is-historical .leaderboard-columns { max-width: .ui-layout(1040px)[]; }
+  .ranking-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 .ui-layout(600px)[];
+    min-width: 0;
+    height: 100%;
   }
-
+  .reward-column {
+    box-sizing: border-box;
+    flex: 1 1 .ui-layout(320px)[];
+    max-width: 100%;
+    align-self: flex-start;
+    min-width: 0;
+    padding: .ui-space(20px)[];
+    border-radius: 16px;
+    background: var(--workspace-canvas);
+  }
+  .has-prizes .ranking-main { flex-grow: 20; }
   .points-leaderboard.scroll-whole-board {
     overflow-y: auto;
     overscroll-behavior-y: contain;
-
-    .leaderboard-columns {
-      flex: none;
-      grid-template-rows: auto;
-    }
+    .leaderboard-columns { flex: none; }
+    .ranking-main { height: auto; }
   }
-
-  @import (reference) '../mobile.less';
   .points-leaderboard.is-mobile {
-    gap: .ui-space(12px)[];
+    gap: .ui-space(8px)[];
     flex: none;
     overflow: visible;
     .leaderboard-toolbar {
-      order: -1;
-      position: relative;
-    }
-    .board-progress {
-      position: absolute;
-      inset: auto 0 0;
-      z-index: 1;
-    }
-    .leaderboard-board-tabs.tab-container { .mobile-segment(); margin: 0; }
-    .leaderboard-mine {
-      background: linear-gradient(110deg, color-mix(in srgb, var(--primary-color) 12%, var(--surface-card-bg)), color-mix(in srgb, #7fb0ff 17%, var(--surface-card-bg)));
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
       border: 0;
-      border-radius: 16px;
-    }
-    .mine-heading {
-      flex-wrap: wrap;
       gap: .ui-space(4px)[];
-      .mine-title { .mobile-heading(); }
-      .b_btn { .mobile-link(); margin-left: auto; }
-      .mine-award { flex-basis: 100%; }
     }
-    .my-metrics {
-      margin-block: .ui-space(10px)[] .ui-space(14px)[];
-      > div { text-align: center; }
-      dd { font-size: .ui-font(21px)[]; line-height: 1.4; }
-      dt { font-size: .ui-font(13px)[]; }
+    .leaderboard-board-tabs.is-pill {
+      .mobile-segment();
+      :deep(.tab) { min-height: .ui-control(32px)[]; font-weight: 600; }
     }
-    .mobile-period {
-      padding-top: .ui-space(8px)[];
-      border-top: 1px solid var(--surface-divider-color);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: .ui-space(4px)[];
+    .leaderboard-period {
+      margin: 0;
+      min-height: .ui-control(36px)[];
       font-size: .ui-font(12px)[];
-      color: var(--desc-color);
-      .leaderboard-period-tabs { margin-left: auto; order: 0; }
-      :deep(.tab) { font-size: .ui-font(12px)[]; padding-inline: .ui-space(6px)[]; }
-      :deep(.tab.is-active) { color: var(--workspace-purple-text); }
+      gap: .ui-space(4px)[];
+      justify-content: space-between;
+      flex-wrap: nowrap;
     }
-    .my-detail strong { color: var(--desc-color); font-weight: 400; }
-    .leaderboard-columns, .leaderboard-columns.has-prizes {
+    .leaderboard-period-tabs.is-pill {
+      background: var(--surface-divider-color);
       flex: none;
-      gap: .ui-space(12px)[];
-      grid-template-rows: auto;
+      :deep(.tab) {
+        min-width: .ui-layout(56px)[];
+        min-height: .ui-control(32px)[];
+        padding-inline: .ui-space(5px)[];
+        font-size: .ui-font(12px)[];
+      }
     }
+    .leaderboard-columns {
+      flex: none;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      gap: .ui-space(10px)[];
+      padding: 0;
+    }
+    .ranking-main, .reward-column { display: contents; }
+    .leaderboard-mine { order: -2; }
+    .leaderboard-prizes { order: -1; }
+    .leaderboard-list { order: 0; }
+
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .leaderboard-board-tabs :deep(.underline) { transition: none; }
   }
 </style>

@@ -20,12 +20,21 @@ export function useProfileAvatar(open: Readonly<Ref<boolean>>) {
   const changed = computed(() => source.value !== persisted.value);
   const owner = () => `${user.id}|${user.role}|${user.adminContext?.subjectUserId || ''}`;
   let generation = 0;
+  // 这次保存过的内置头像，还原时仍能标出是哪一款。账号里只存图片，不存编号。
+  let savedBuiltin: { source: string; id: BuiltinAvatarId } | null = null;
+  // 当前图片对应的选择。新图片准备失败时退回这里，不影响已经选好的头像。
+  let settled: { kind: typeof kind.value; id: BuiltinAvatarId | null } = { kind: 'current', id: null };
+
+  function settle(nextKind: typeof kind.value, id: BuiltinAvatarId | null) {
+    settled = { kind: nextKind, id };
+    kind.value = nextKind;
+    selectedId.value = id;
+  }
 
   function reset() {
     generation++;
     source.value = persisted.value;
-    kind.value = 'current';
-    selectedId.value = null;
+    settle('current', savedBuiltin?.source === persisted.value ? savedBuiltin.id : null);
     preparing.value = false;
     saving.value = false;
     error.value = '';
@@ -50,25 +59,31 @@ export function useProfileAvatar(open: Readonly<Ref<boolean>>) {
     error.value = '';
     try {
       const value = await render();
-      if (request === generation && identity === owner() && open.value) source.value = value;
+      if (request === generation && identity === owner() && open.value) {
+        settle(nextKind, id);
+        source.value = value;
+      }
     } catch {
-      if (request === generation && identity === owner() && open.value) error.value = 'prepare';
+      if (request === generation && identity === owner() && open.value) {
+        settle(settled.kind, settled.id);
+        error.value = 'prepare';
+      }
     } finally {
       if (request === generation && identity === owner() && open.value) preparing.value = false;
     }
   }
   const selectBuiltin = (id: BuiltinAvatarId) => prepare('builtin', id, () => renderBuiltinAvatar(id));
   const upload = (file: File) => prepare('custom', null, () => compressAvatarFile(file));
-  function selectDefault() {
+  /** 直接选用一张现成的图片，空字符串为默认头像。 */
+  function selectSource(value: string) {
     if (!open.value || saving.value) return;
     reset();
-    kind.value = 'default';
-    source.value = '';
+    settle(value ? 'custom' : 'default', null);
+    source.value = value;
   }
 
   async function save() {
-    if (!open.value || !canEdit.value || saving.value || preparing.value || !changed.value || error.value === 'prepare')
-      return false;
+    if (!open.value || !canEdit.value || saving.value || preparing.value || !changed.value) return false;
     const request = generation;
     const identity = owner();
     const value = source.value;
@@ -80,6 +95,7 @@ export function useProfileAvatar(open: Readonly<Ref<boolean>>) {
       if (request !== generation || identity !== owner() || !open.value) return false;
       if (response.status !== 200) throw new Error('AVATAR_SAVE_FAILED');
       // setUserInfo 会重建整份账号状态，局部成功这里只更新头像。
+      if (selectedId.value) savedBuiltin = { source: value, id: selectedId.value };
       user.headPicture = value;
       return true;
     } catch {
@@ -102,7 +118,7 @@ export function useProfileAvatar(open: Readonly<Ref<boolean>>) {
     reset,
     selectBuiltin,
     upload,
-    selectDefault,
+    selectSource,
     save,
   };
 }

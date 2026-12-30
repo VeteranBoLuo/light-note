@@ -7,7 +7,7 @@ const read = (name: string) => readFileSync(resolve(process.cwd(), 'public/manor
 
 afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
-function fixture() {
+function fixture({ reduced = false, random = Math.random } = {}) {
   document.body.innerHTML = '<section class="seaside-courtyard"><div id="pondSpot"></div></section>';
   const scene = document.querySelector<HTMLElement>('section')!;
   let width = 1470, height = 726;
@@ -31,7 +31,8 @@ function fixture() {
   let nextFrame: (time: number) => void = () => {};
   const context: any = {
     document, FarmStage: stage, devicePixelRatio: 1,
-    matchMedia: () => ({ matches: false }),
+    Math: Object.assign(Object.create(Math), { random }),
+    matchMedia: () => ({ matches: reduced }),
     ResizeObserver: class { observe() {} disconnect() {} },
     Image: class { complete = false; src = ''; },
     requestAnimationFrame: (fn: (time: number) => void) => { nextFrame = fn; return 1; }, cancelAnimationFrame() {},
@@ -52,10 +53,10 @@ function fixture() {
     camera = { ...camera, ...change };
     width = camera.width; height = camera.height;
   };
-  return { tick, snapshot, move, critters, habitat: context.GardenHabitat, companions: () => {
+  return { tick, snapshot, move, critters, habitat: context.GardenHabitat, companions: (plots?: () => unknown[]) => {
     critters.unmount(); context.GardenCritters = critters;
     const companions = runInNewContext(`${read('garden-companions.js')};GardenCompanions`, context);
-    companions.mount(scene);
+    companions.mount(scene, plots);
     return { companions, snapshot: () => JSON.parse(scene.querySelector<HTMLCanvasElement>('.companion-layer')!.dataset.visitors!) };
   } };
 }
@@ -108,6 +109,25 @@ it('相机取景高度不改变动物相对场景的身长，宽度缩放仍保�
   expect(f.habitat.animalUnit(false, 1470, 885)).toBe(size);
   f.move({ sx: .8, sy: .8, width: 2940 });
   expect(f.habitat.animalUnit(false, 2940, 885)).toBeCloseTo(size * 2);
+  f.critters.unmount();
+});
+
+it('蜻蜓飞过地块边缘时让出鼠标，飞离后恢复互动，不逐帧测量地块', () => {
+  const f = fixture({ random: () => 0 });
+  const scene = document.querySelector('section')!;
+  const plot = document.createElement('button');
+  plot.className = 'farm-plot';
+  scene.append(plot);
+  const bounds = vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 220, 90, 80));
+  f.critters.mount(scene);
+  f.tick(1000);
+  expect(f.critters.peek().flyPoint).toMatchObject({ overPlot: true });
+  bounds.mockClear();
+  f.critters.poke('fly');
+  scene.dispatchEvent(new MouseEvent('pointermove', { clientX: 700, clientY: 250 }));
+  for (let t = 1050; t <= 2000; t += 50) f.tick(t);
+  expect(f.critters.peek().flyPoint).toMatchObject({ overPlot: false });
+  expect(bounds).not.toHaveBeenCalled();
   f.critters.unmount();
 });
 
@@ -171,6 +191,129 @@ it('昆虫互动途中重排也保留当前轨迹，不跳回随机停靠点', (
   expect(after.x).toBeCloseTo(before.x);
   expect(after.y).toBeCloseTo(before.y + 160);
   c.companions.unmount();
+});
+
+it('成功收获的反馈可被点击打断，拾取只唤起礼物旁的一只麻雀', () => {
+  const f = fixture();
+  const scene = document.querySelector('section')!;
+  const giftPoint = () => ({x: 320, y: 500});
+  const deliverSeed = vi.fn();
+  f.critters.mount(scene, { seedReady: true, giftPoint, deliverSeed });
+  f.tick(1000);
+  f.critters.act('seed');
+  f.critters.act('carrot', [400, 900]);
+  f.tick(1050);
+  expect(f.snapshot().birds.filter((b: any) => b.thanking)).toHaveLength(1);
+  expect(f.snapshot().rabbit.state).toBe('notice');
+  f.critters.poke('rabbit');
+  for (let t = 1100; t <= 1650; t += 50) f.tick(t);
+  expect(f.snapshot().birds[0].state).toBe('hop');
+  expect(f.snapshot().rabbit.action).toBe('hop');
+  expect(deliverSeed).not.toHaveBeenCalled();
+  f.critters.unmount();
+});
+
+it('兔子朝菜地蹦跳、闻闻后原路返回，冷却期不重复触发', () => {
+  const f = fixture({ random: () => .4 });
+  f.tick(1000);
+  const origin = f.snapshot().rabbit;
+  f.critters.act('carrot', [300, 900]);
+  const phases = new Set();
+  for (let t = 1050; t <= 8500; t += 50) {
+    f.tick(t);
+    phases.add(f.snapshot().rabbit.state);
+  }
+  expect([...phases]).toEqual(['notice','hop','sniff','idle']);
+  f.critters.act('carrot', [300, 900]);
+  f.tick(8550);
+  expect(f.snapshot().rabbit).toMatchObject({state: 'idle', x: origin.x, y: origin.y});
+  f.critters.unmount();
+});
+
+it('减弱动效时没有跳水、追竿和作物访客动画', () => {
+  const f = fixture({ reduced: true });
+  f.critters.act('catch');
+  expect(f.critters.peek()).toBeUndefined();
+  const c = f.companions(() => [{ i: 0, key: 'tomato', flower: false, waterable: true, x: 920, y: 850 }]);
+  const pour = vi.fn();
+  for (let t = 1000; t <= 14000; t += 50) f.tick(t);
+  c.companions.water([{ i: 0 }], pour);
+  f.tick(14050);
+  expect(c.snapshot()[1]).toMatchObject({ mode: 'idle', moving: false });
+  expect(pour).not.toHaveBeenCalled();
+  c.companions.unmount();
+});
+
+it('花开后到花心，瓢虫优先停在能补水的叶片，覆盖层关闭才响应对应地块', () => {
+  const f = fixture({ random: () => .4 });
+  const beds = [
+    { i: 1, key: 'sunflower', flower: true, waterable: false, x: 460, y: 820 },
+    { i: 2, key: 'tomato', flower: false, waterable: true, x: 980, y: 860 },
+    { i: 3, key: 'carrot', flower: false, waterable: false, x: 1450, y: 820 },
+  ];
+  const c = f.companions(() => beds);
+  for (let t = 1000; t <= 11900; t += 50) f.tick(t);
+  const [butterfly, lady] = c.snapshot();
+  expect(butterfly).toMatchObject({ plot: 1, moving: false, x: 184, y: 348 });
+  expect(lady).toMatchObject({ plot: 2, moving: false, x: 392, y: 364 });
+  expect(document.querySelector<HTMLButtonElement>('[data-companion="ladybird"]')!.hidden).toBe(true);
+  const pour = vi.fn();
+  c.companions.water([{ i: 3 }], pour);
+  f.tick(11950);
+  expect(pour).not.toHaveBeenCalled();
+  const modal = document.createElement('div');
+  modal.id = 'modal';
+  document.body.append(modal);
+  c.companions.water([{ i: 2 }], pour);
+  beds[1].waterable = false;
+  beds.shift();
+  c.companions.syncPlots();
+  for (let t = 12000; t <= 14000; t += 50) f.tick(t);
+  expect(pour).not.toHaveBeenCalled();
+  modal.hidden = true;
+  for (let t = 14050; t <= 14600; t += 50) f.tick(t);
+  expect(pour).toHaveBeenCalledExactlyOnceWith(2);
+  for (const visitor of c.snapshot()) {
+    expect(visitor.plot).toBeUndefined();
+    expect(visitor.moving).toBe(true);
+  }
+  c.companions.unmount();
+});
+
+it('竿身停靠不会截走抛竿，只有钓获才惊蛙，揭晓卡后探头返回', () => {
+  const f = fixture({ random: () => .4 });
+  const rod = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  rod.classList.add('sea-rod');
+  document.querySelector('#pondSpot')!.append(rod);
+  const matrix = {};
+  Object.assign(rod, {
+    getTotalLength: () => 100,
+    getScreenCTM: () => matrix,
+    getPointAtLength: (x: number) => ({ matrixTransform: () => ({x: x + 60, y: 512}) }),
+  });
+  f.tick(1000);
+  for (let t = 1050; t <= 15000; t += 50) {
+    f.tick(t);
+    if (f.snapshot().dragonfly.state === 'perch') break;
+  }
+  expect(f.snapshot().dragonfly).toMatchObject({x: 132, y: 512, state: 'perch'});
+  expect(f.critters.peek().flyPoint).toBeNull();
+  rod.dispatchEvent(new MouseEvent('click', {bubbles:true,clientX:132,clientY:512}));
+  f.critters.act('cast');
+  f.tick(15100);
+  expect(f.snapshot().dragonfly.state).toBe('cruise');
+  expect(f.snapshot().frog.state).toBe('sit');
+  f.critters.act('catch');
+  for (let t = 15150; t <= 16500; t += 50) f.tick(t);
+  document.body.classList.add('catch-showing');
+  for (let t = 16550; t <= 20000; t += 50) f.tick(t);
+  expect(f.snapshot().frog).toMatchObject({state: 'under', peek:false});
+  document.body.classList.remove('catch-showing');
+  for (let t = 20050; t <= 21000; t += 50) f.tick(t);
+  expect(f.snapshot().frog).toMatchObject({state: 'under', peek:true});
+  for (let t = 21050; t <= 22500; t += 50) f.tick(t);
+  expect(f.snapshot().frog.state).toBe('sit');
+  f.critters.unmount();
 });
 
 it('兔子共用贴图，分帧准备的网格与一次生成一致，切区后不再挂载', async () => {

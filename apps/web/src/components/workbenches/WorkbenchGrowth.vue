@@ -524,7 +524,7 @@
 
   onMounted(() => {
     load();
-    loadClaimable();
+    loadClaimable('entry');
     if (props.expanded || props.desk) void loadAiQuota();
   });
 </script>
@@ -1102,8 +1102,37 @@
   .growth-card--member .growth-overview i.desk-bone {
     background: #ffffff38;
   }
+  .growth-card--desk .member-link.b_btn {
+    min-height: .ui-control(32px)[];
+  }
   .growth-card--desk .growth-actions button {
     min-width: 0;
+    min-height: .ui-control(32px)[];
+    padding-inline: .ui-space(10px)[];
+  }
+  .growth-card--desk .growth-actions .checkin-button {
+    min-width: .ui-layout(58px)[];
+    flex-shrink: 0;
+  }
+  // 保留 BButton 禁用底纹，完成态文字在两种主题下都要清晰。
+  .growth-card--desk .growth-actions .checkin-button:disabled:not(.loading) {
+    --button-disabled-fg: #545661;
+    color: var(--button-disabled-fg);
+    -webkit-text-fill-color: currentColor;
+    transition: none;
+    font-weight: 600;
+    opacity: 1;
+  }
+  html[data-theme='night'] .growth-card--desk .growth-actions .checkin-button:disabled:not(.loading) {
+    --button-disabled-fg: #d9dbe3;
+  }
+  @media (max-width: 360px) {
+    .growth-card--desk .growth-actions button {
+      padding-inline: .ui-space(7px)[];
+    }
+    .growth-card--desk .growth-actions .checkin-button {
+      min-width: .ui-layout(52px)[];
+    }
   }
 
   .growth-card--desk .growth-receipt {
@@ -1126,7 +1155,7 @@
     --button-soft-hover: #ffdaa0;
     --button-soft-pressed: #f3cb8b;
 
-    .checkin-button.primary_btn {
+    .checkin-button.primary_btn:where(:not(:disabled), .loading) {
       color: #ffe7b8;
     }
 
@@ -1144,7 +1173,7 @@
     --button-soft-hover: #5a3e47;
     --button-soft-pressed: #3c2931;
 
-    .checkin-button.primary_btn {
+    .checkin-button.primary_btn:where(:not(:disabled), .loading) {
       color: #361f32;
     }
 

@@ -1,7 +1,7 @@
 <template>
   <form
     class="opinion-compose"
-    :class="{ 'is-mobile': bookmark.isMobile, 'is-compact': bookmark.isTablet }"
+    :class="{ 'is-mobile': bookmark.isMobile, 'is-compact': bookmark.isTablet, 'is-guest': isGuest }"
     @submit.prevent="submit"
   >
     <section class="opinion-kind-section">
@@ -50,7 +50,7 @@
           :maxlength="OPINION_CONTENT_MAX_LENGTH"
           :disabled="submitting"
           :aria-describedby="countId"
-          :placeholder="t(`personCenter.opinions.${bookmark.isMobile ? 'mobilePlaceholder' : 'composePlaceholder'}`)"
+          :placeholder="t(`personCenter.opinions.placeholders.${kindOf(draft.type).key}`)"
           @focus="focused = true"
           @focusout="focused = false"
         />
@@ -79,7 +79,7 @@
             </BButton>
           </div>
         </div>
-        <div class="opinion-toolbar">
+        <div ref="toolbarRef" class="opinion-toolbar">
           <BUpload
             ref="uploadRef"
             multiple
@@ -112,6 +112,7 @@
       <BButton
         type="text"
         class="opinion-contact-toggle"
+        :disabled="submitting"
         :aria-expanded="draft.showContact"
         :aria-controls="contactId"
         @click="toggleContact"
@@ -123,11 +124,20 @@
       <div :id="contactId" ref="contactRef" class="opinion-contact">
         <div class="opinion-contact__head">
           <label class="opinion-title" :for="contactInputId">{{ t('personCenter.opinions.contactInfo') }}</label>
-          <span class="opinion-hint">{{ t('personCenter.opinions.optional') }}</span>
+          <BButton
+            v-if="!isGuest && hasContact"
+            type="text"
+            class="opinion-contact-remove"
+            :disabled="submitting"
+            @click="removeContact"
+            >{{ t('personCenter.opinions.removeContact') }}</BButton
+          >
+          <span v-else class="opinion-hint">{{ t('personCenter.opinions.optional') }}</span>
         </div>
         <p v-if="isGuest" class="opinion-hint">{{ t('personCenter.opinions.guestContactHint') }}</p>
         <BInput
           :id="contactInputId"
+          ref="contactInput"
           v-model:value="draft.phone"
           height="42px"
           :maxlength="100"
@@ -143,17 +153,16 @@
       </BButton>
     </MobileStickyActionBar>
     <footer v-else class="opinion-footer">
-      <template v-if="!isGuest">
-        <span v-if="!bookmark.isTablet" class="opinion-hint">{{ t('personCenter.opinions.replyHint') }}</span>
-        <BButton
-          type="text"
-          class="opinion-contact-toggle"
-          :aria-expanded="draft.showContact"
-          :aria-controls="contactId"
-          @click="toggleContact"
-          >{{ contactToggleLabel }}</BButton
-        >
-      </template>
+      <BButton
+        v-if="!isGuest"
+        type="text"
+        class="opinion-contact-toggle"
+        :disabled="submitting"
+        :aria-expanded="draft.showContact"
+        :aria-controls="contactId"
+        @click="toggleContact"
+        >{{ contactToggleLabel }}</BButton
+      >
       <BButton
         type="primary"
         size="large"
@@ -169,7 +178,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, useId, watch } from 'vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { OPINION_CONTENT_MAX_LENGTH, OPINION_CONTENT_MIN_LENGTH } from '@lightnote/shared';
@@ -201,6 +210,8 @@
   const contactId = useId();
   const contactInputId = useId();
   const contactRef = ref<HTMLElement | null>(null);
+  const contactInput = ref<InstanceType<typeof BInput> | null>(null);
+  const toolbarRef = ref<HTMLElement | null>(null);
   const uploadRef = ref<InstanceType<typeof BUpload> | null>(null);
   const focused = ref(false);
   const dragging = ref(false);
@@ -224,13 +235,22 @@
     if (draft.images.length) return t('personCenter.opinions.imageRemaining', { count: remaining.value });
     return t(`personCenter.opinions.${bookmark.isMobile ? 'imageLimit' : 'pasteHint'}`, { count: MAX_IMAGES });
   });
-  const contactToggleLabel = computed(() =>
-    t(`personCenter.opinions.${draft.showContact ? 'hideContact' : 'addContact'}`),
-  );
+  const hasContact = computed(() => Boolean(draft.phone.trim()));
+  const contactToggleLabel = computed(() => {
+    if (draft.showContact) return t('personCenter.opinions.hideContact');
+    if (hasContact.value) return t('personCenter.opinions.editContact');
+    return t('personCenter.opinions.addContact');
+  });
+
+  function removeContact() {
+    draft.phone = '';
+    contactInput.value?.focus();
+  }
 
   function toggleContact() {
     draft.showContact = !draft.showContact;
     if (!draft.showContact) return;
+    void nextTick(() => contactInput.value?.focus());
     // 等展开过渡结束再滚动，避免输入框停在固定提交栏后面。
     window.setTimeout(() => {
       if (draft.showContact) contactRef.value?.scrollIntoView({ block: 'nearest' });
@@ -245,6 +265,7 @@
     if (submitting.value) return;
     const accepted = sources.filter(Boolean).slice(0, remaining.value);
     draft.images.push(...accepted.map((src) => ({ id: nextImageId++, src })));
+    if (accepted.length) void nextTick(() => toolbarRef.value?.scrollIntoView({ block: 'nearest' }));
     if (accepted.length < sources.length) {
       message.warning(t('personCenter.opinions.imageFull', { count: MAX_IMAGES }));
     }
@@ -303,7 +324,7 @@
       const res = await opinionApi.createOpinion({
         type: draft.type,
         content: draft.content.trim(),
-        phone: props.isGuest || draft.showContact ? draft.phone.trim() : '',
+        phone: draft.phone.trim(),
         imgArray: JSON.stringify(draft.images.map((item) => item.src)),
       });
       if (res.status !== 200 || user.id !== userId) return;
@@ -372,6 +393,9 @@
   }
   .opinion-kinds :deep(.b-radio-option.b_btn.is-selected) {
     border-color: var(--primary-color);
+  }
+  html:not(.light-note-mobile-rendering) .opinion-kinds.is-card :deep(.b-radio-option.b_btn.is-selected) {
+    background: color-mix(in srgb, var(--workspace-purple-selected) 65%, var(--workspace-content));
   }
   .opinion-kinds :deep(.is-selected strong) {
     color: var(--workspace-purple-text);
@@ -529,6 +553,7 @@
     position: relative;
   }
   .opinion-toolbar {
+    scroll-margin-bottom: var(--ui-layout-80, 80px);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -553,12 +578,18 @@
   }
   .opinion-contact__head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    padding-top: var(--ui-space-16, 16px);
+    min-height: var(--ui-control-32, 32px);
+    padding-top: var(--ui-space-8, 8px);
+    padding-bottom: var(--ui-space-6, 6px);
   }
   .opinion-contact__head .opinion-title {
-    margin-bottom: var(--ui-space-6, 6px);
+    margin-bottom: 0;
+  }
+  .opinion-contact-remove.b_btn {
+    padding-right: 0;
+    font-size: var(--ui-font-13, 13px);
   }
   .opinion-contact > p {
     margin: 0 0 var(--ui-space-8, 8px);
@@ -595,12 +626,12 @@
   .is-compact .opinion-tip span {
     display: none;
   }
-  .is-compact .opinion-contact-toggle.b_btn {
+  .opinion-footer .opinion-contact-toggle.b_btn {
     margin-left: calc(0px - var(--ui-space-10, 10px));
   }
   .is-compact .opinion-kinds :deep(.b-radio-option.b_btn) {
     gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-10, 10px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-6, 6px);
   }
   // 窄卡片里标题会顶到右上角，选中标记改为骑在卡片角上。
   .is-compact .opinion-kinds :deep(.b-radio-option__indicator) {
@@ -611,6 +642,47 @@
     width: var(--ui-layout-32, 32px);
     height: var(--ui-layout-32, 32px);
     border-radius: 10px;
+  }
+
+  @media (max-height: 800px) {
+    // 矮窗口预留附件空间，添加和删除截图时不移动类型卡和提交按钮。
+    .opinion-compose:not(.is-mobile) {
+      .opinion-detail {
+        margin-top: var(--ui-space-12, 12px);
+      }
+      .opinion-kind-section > .opinion-title,
+      .opinion-detail > .opinion-title {
+        margin-bottom: var(--ui-space-8, 8px);
+      }
+      .opinion-image__preview.b_btn {
+        width: var(--ui-layout-88, 88px);
+        height: var(--ui-layout-54, 54px);
+      }
+      .opinion-footer {
+        padding-block: var(--ui-space-12, 12px);
+      }
+    }
+    .opinion-compose:not(.is-mobile, .is-compact, .is-guest) .opinion-contact {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) var(--ui-layout-100, 100px);
+      align-items: center;
+      column-gap: var(--ui-space-12, 12px);
+      .opinion-contact__head {
+        display: contents;
+      }
+      .opinion-hint,
+      .opinion-contact-remove {
+        justify-self: end;
+      }
+      .opinion-contact__head > *,
+      .input-container {
+        margin-top: var(--ui-space-8, 8px);
+      }
+      .input-container {
+        grid-column: 2;
+        grid-row: 1;
+      }
+    }
   }
 
   .opinion-compose.is-mobile {
@@ -651,6 +723,20 @@
     .opinion-add-image.b_btn {
       height: var(--ui-control-44, 44px);
     }
+    .opinion-images {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, var(--ui-layout-104, 104px)));
+      gap: var(--ui-space-18, 18px);
+    }
+    .opinion-contact-remove.b_btn {
+      min-height: var(--ui-control-32, 32px);
+    }
+    .opinion-image__preview.b_btn {
+      width: 100%;
+    }
+    .opinion-toolbar {
+      scroll-margin-bottom: calc(var(--ui-layout-80, 80px) + env(safe-area-inset-bottom));
+    }
     .opinion-contact-toggle.b_btn {
       height: var(--ui-control-44, 44px);
       padding-right: 0;
@@ -660,9 +746,6 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--ui-space-8, 8px);
-    }
-    .opinion-contact__head {
-      padding-top: var(--ui-space-8, 8px);
     }
     // 访客没有上面那行提示，与其他小标题留一样的间距。
     .opinion-detail + .opinion-expand .opinion-contact__head {

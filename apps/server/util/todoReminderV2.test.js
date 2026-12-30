@@ -193,3 +193,13 @@ describe('todoReminderV2', () => {
     expect(todoReminderV2Internals.isAmbiguousSmtpError({ code: 'EENVELOPE' })).toBe(false);
   });
 });
+
+it('积压的当天催办过了投递窗口直接跳过', async () => {
+  const connection = {
+    beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+    query: vi.fn().mockResolvedValueOnce([[validJob({nudgeExpired: 1})]]).mockResolvedValueOnce([{affectedRows:1}]),
+  };
+  mocks.pool.getConnection.mockResolvedValue(connection);
+  expect(await todoReminderV2Internals.claimJob('job-1')).toBeNull();
+  expect(connection.query.mock.calls[1][1]).toEqual(['nudge_window_ended','job-1']);
+});

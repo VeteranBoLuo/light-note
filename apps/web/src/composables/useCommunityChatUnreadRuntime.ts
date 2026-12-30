@@ -1,5 +1,6 @@
-import { computed, onBeforeUnmount, onMounted, watch, type ComputedRef, type Ref } from 'vue';
-import { useCommunityChatSocket, type CommunityChatRealtimeEvent } from './useCommunityChatSocket';
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
+import { useCommunityChatSocket, type CommunityChatRealtimeEvent, type UseCommunityChatSocketOptions } from './useCommunityChatSocket';
+import { communityChatConnectionKey } from './useCommunityChatWorkspaceSocket';
 import { useCommunityChatUnread } from './useCommunityChatUnread';
 import { clearCommunityChatReadingPositions } from './useCommunityChatDraftMemory';
 
@@ -20,7 +21,7 @@ const PASSIVE_REFRESH_MIN_INTERVAL_MS = 1_000;
 /**
  * 应用级聊天室角标与全项目在线状态运行时。
  *
- * 聊天页面自己的连接负责消息列表；其余页面由这里维持唯一的公共房间订阅，
+ * 聊天页面激活时接管消息事件；其余页面由这里维持唯一的公共房间订阅，
  * 收到事件后再读取服务端权威目录。不能在客户端直接 +1，因为是否产生角标
  * 取决于每个账号的「关闭 / 仅管理员 / 仅提及 / 管理员和提及 / 全部消息」设置。
  * 游客也会维持同一条轻量连接用于项目在线人数，但不会产生未读或额外刷新消息目录。
@@ -30,9 +31,18 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
   const previewContext = computed(() => options.previewContextId?.value || '');
   const active = computed(() => options.realtimeActive.value && !previewContext.value);
   const authenticated = computed(() => Boolean(options.userId.value) && options.userRole.value !== 'visitor');
-  const roomSlug = computed(() => unread.rooms.value[0]?.slug || 'general');
-  const socketEnabled = computed(() => active.value && unread.realtimeAvailable.value && Boolean(roomSlug.value));
   const identityKey = computed(() => `${options.userId.value || 'guest'}:${options.userRole.value || 'visitor'}`);
+  // 导航与聊天页共用连接。身份、房间或启用状态变化仍由 socket 自己重订阅。
+  const workspace = shallowRef<UseCommunityChatSocketOptions>();
+  const receiver = computed(() => {
+    const target = workspace.value;
+    if (!target?.enabled.value || previewContext.value || target.identityKey?.value !== identityKey.value) return;
+    return target;
+  });
+  const roomSlug = computed(() => receiver.value?.roomSlug.value ?? (unread.rooms.value[0]?.slug || 'general'));
+  const socketEnabled = computed(() =>
+    Boolean(roomSlug.value && (receiver.value || (active.value && unread.realtimeAvailable.value))),
+  );
   let mounted = false;
   let passiveRefreshTimer: number | undefined;
   let fallbackRefreshTimer: number | undefined;
@@ -46,7 +56,7 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
   }
 
   function refreshNow({ afterCurrent = false } = {}) {
-    // 聊天室页面由 Workspace 的实时连接和目录刷新维护状态，
+    // 聊天室页面由 Workspace 的事件处理和目录刷新维护状态，
     // 根层角标运行时不应再发起一组重复 REST 请求。
     if (!active.value || document.visibilityState !== 'visible') return;
     void unread.refresh({ afterCurrent });
@@ -84,12 +94,17 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
     enabled: socketEnabled,
     roomSlug,
     identityKey,
-    onEvent: handleRealtimeEvent,
-    // 断线期间可能漏过事件；重新订阅成功后必须用 REST 补齐权威角标。
+    onEvent: (event) => {
+      if (receiver.value) return receiver.value.onEvent?.(event);
+      if (active.value) handleRealtimeEvent(event);
+    },
+    // 只有真实订阅（包括断线恢复）触发补拉，切换接收方不制造一次重连。
     onSynchronized: () => {
+      if (receiver.value) return receiver.value.onSynchronized?.();
       if (authenticated.value) schedulePassiveRefresh({ afterCurrent: true });
     },
   });
+  provide(communityChatConnectionKey, { workspace, socket });
 
   watch(
     [options.userId, options.userRole, previewContext],
@@ -107,6 +122,8 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
     active,
     (active) => {
       clearPassiveRefreshTimer();
+      // 访客离开聊天室时可沿用刚确认过的公共房间订阅，不需要为未读角标再读目录。
+      if (!authenticated.value && unread.directoryAccess.value?.canRead && unread.realtimeAvailable.value) return;
       if (mounted && active) refreshNow();
     },
     { flush: 'post' },

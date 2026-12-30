@@ -312,10 +312,7 @@ try {
     await waitProfile(guest);
     assert.equal(await guest.locator('.profile-social').count(), 0);
     await guest.getByText('共建轻笺', { exact: true }).waitFor();
-    assert.equal(
-      await guest.locator('.profile-cover').evaluate((node) => getComputedStyle(node).backgroundImage.includes('url(')),
-      false,
-    );
+    await guest.locator('.profile-cover .profile-background-art.is-default').waitFor();
     await guest.close();
     scenarios++;
     for (const mobile of [true, false]) {
@@ -328,12 +325,7 @@ try {
       );
       if (mobile) {
         await waitProfile(page);
-        assert.equal(
-          await page
-            .locator('.profile-cover')
-            .evaluate((node) => getComputedStyle(node).backgroundImage.includes('url(')),
-          false,
-        );
+        await page.locator('.profile-cover .profile-background-art.is-default').waitFor();
       }
       const menu = page.locator('.navigation-right-area .navigation-icon').last();
       // 桌面头像菜单进入社区主页后查看关系，移动端可在个人中心直接查看。

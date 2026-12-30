@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getTagEditorBootstrap, getTagTodoPage } from './tagEditorService.js';
+import { applyTodoTagChanges } from './todoOrganizationService.js';
 import { getTagSpaceOverview, queryTagSpaceList, queryTagSpaceResources } from './tagSpaceService.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
@@ -22,7 +24,8 @@ describe.skipIf(!socketPath)('tag subtree browsing', () => {
       'files(id INT,create_by INT,file_name TEXT,file_type TEXT,file_size INT,folder_id INT,del_flag INT,create_time DATETIME)',
       'folders(id INT, create_by INT, name TEXT, del_flag INT)',
       'todo_tag_relations(tag_id INT, target_id INT, user_id INT, target_type TEXT)',
-      'todo_items(id INT, user_id INT, del_flag INT, instance_state TEXT, status TEXT)',
+      'todo_items(id INT, user_id INT, del_flag INT, instance_state TEXT, status TEXT, title TEXT, due_at DATETIME, series_id INT, update_time DATETIME, list_id INT)',
+      'todo_lists(id INT, user_id INT, name TEXT)',
       'collection_forms(id INT, user_id INT)',
       'collection_form_tags(form_id INT, tag_id INT, user_id INT)',
     ])
@@ -46,6 +49,71 @@ describe.skipIf(!socketPath)('tag subtree browsing', () => {
       await db.end();
     }
   });
+  it('groups before pagination and keeps filtered counts separate from subtree totals', async () => {
+    const scope = { userId: '1', tagId: '1', includeDescendants: true, groupByType: true, pageSize: 1 };
+    const pages = [];
+    for (const page of [1, 2, 3]) {
+      const result = await queryTagSpaceResources(db, { ...scope, page });
+      pages.push(result.items[0].type);
+      expect(result.matchedCounts).toEqual({ total: 3, bookmark: 1, note: 1, file: 1 });
+    }
+    expect(pages).toEqual(['bookmark', 'note', 'file']);
+    const filtered = await queryTagSpaceResources(db, { ...scope, keyword: 'memo' });
+    expect(filtered.matchedCounts).toEqual({ total: 1, bookmark: 0, note: 1, file: 0 });
+    expect(filtered.counts).toBeUndefined();
+  });
+
+  it('pages candidates separately from linked instances and edits only the live owned pending occurrence', async () => {
+    await db.beginTransaction();
+    try {
+      const rows = Array.from({ length: 65 }, (_, i) => [i + 1, 1, 0, 'normal', 'pending', 'task ' + (i + 1), 1]);
+      rows.push(
+        [66, 1, 0, 'normal', 'completed', 'done', 1],
+        [67, 2, 0, 'normal', 'pending', 'foreign', null],
+        [68, 1, 1, 'normal', 'pending', 'removed', null],
+        [69, 1, 0, 'skipped', 'pending', 'skip', 1],
+      );
+      await db.query('INSERT INTO todo_items (id,user_id,del_flag,instance_state,status,title,series_id) VALUES ?', [
+        rows,
+      ]);
+      await db.query(
+        "INSERT INTO todo_tag_relations VALUES (2,1,1,'todo'), (2,66,1,'todo'), (2,1,1,'series'), (3,1,1,'todo'), (2,68,1,'todo')",
+      );
+      const bootstrap = () => getTagEditorBootstrap(db, { userId: '1', tagId: '2', details: true });
+      const { todos, tag, resources } = await bootstrap();
+      expect(tag.parent_name).toBe('root');
+      expect(resources.map((r) => r.name)).toEqual(['hidden', 'web', 'memo', 'project.pdf']);
+      expect(todos.totals).toEqual({ pending: 65, completed: 1 });
+      expect(todos.items).toHaveLength(60);
+      expect(todos.selected.map((row) => row.id)).toEqual([66, 1]);
+      expect(todos.selected[1].tagCount).toBe(2);
+      const next = await getTagTodoPage(db, '1', null, { status: 'all', offset: 60 });
+      expect(next.items.map((r) => r.id)).toEqual([5, 4, 3, 2, 1, 66]);
+      const search = await getTagTodoPage(db, '1', null, { status: 'pending', keyword: 'done' });
+      expect(search.totals).toEqual({ completed: 1 });
+      expect(search.items).toEqual([]);
+      const patch = (add, remove = []) => applyTodoTagChanges(db, '1', '2', { add, remove });
+      await patch(['65'], ['1']);
+      expect((await bootstrap()).todos.selected.map((row) => row.id)).toEqual([66, 65]);
+      expect(
+        (await db.query('SELECT tag_id, target_type FROM todo_tag_relations WHERE target_id=1 ORDER BY tag_id'))[0],
+      ).toEqual([
+        { tag_id: 2, target_type: 'series' },
+        { tag_id: 3, target_type: 'todo' },
+      ]);
+      await expect(patch([], ['66'])).rejects.toMatchObject({ code: 'TODO_COMPLETED_READ_ONLY' });
+      for (const id of ['67', '68', '69']) await expect(patch([id])).rejects.toMatchObject({ code: 'TODO_NOT_FOUND' });
+      await db.query("INSERT INTO tag (id,user_id,name) VALUES (7,1,'limit')");
+      await db.query(
+        "INSERT INTO todo_tag_relations VALUES (1,2,1,'todo'),(3,2,1,'todo'),(4,2,1,'todo'),(7,2,1,'todo')",
+      );
+      await expect(patch(['2', '3'], ['65'])).rejects.toMatchObject({ code: 'TODO_TAGS_INVALID' });
+      expect((await bootstrap()).todos.selected.map((row) => row.id)).toEqual([66, 65]);
+    } finally {
+      await db.rollback();
+    }
+  });
+
   const scope = { userId: '1', tagId: '1', includeDescendants: true, sort: 'added', pageSize: 2 };
   it('does not report a missing file size as an empty file', async () => {
     const { items } = await queryTagSpaceResources(db, { ...scope, pageSize: 10 });

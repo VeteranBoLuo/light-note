@@ -156,6 +156,9 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
     button('新增标签').click();
     await nextTick();
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const associations = () => dialog.querySelector<HTMLButtonElement>('button[aria-expanded="false"].fold');
+    await vi.waitFor(() => expect(associations()).toBeTruthy());
+    associations()!.click();
     await vi.waitFor(() => expect(dialog.textContent).toContain('其他书签'));
     expect(dialog.textContent).not.toContain(bookmark.name);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -173,7 +176,8 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
       button('放弃并离开').click();
     } else {
       if (action === '保存') fill(name, '  新标签  ');
-      button(action, dialog).click();
+      await nextTick();
+      button(action === '保存' ? '创建' : action, dialog).click();
     }
     await vi.waitFor(() => expect(document.contains(dialog)).toBe(false));
     expect(router.currentRoute.value.fullPath).toBe(path);

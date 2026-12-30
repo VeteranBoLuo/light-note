@@ -52,3 +52,45 @@
   border: 0;
   outline: 0;
 }
+
+.workspace-search-width() {
+  width: clamp(var(--ui-layout-200, 200px), 19vw, var(--ui-layout-320, 320px));
+}
+
+// 与 BSelect compact 共用工具栏底色。组合筛选仍由各自的弹层管理条件。
+.workspace-filter-trigger() {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--surface-panel-bg);
+  color: var(--workspace-text);
+  font-size: var(--ui-font-13, 13px);
+  font-weight: 500;
+  @media (hover: hover) and (pointer: fine) {
+    &:where(:not(:disabled):hover) {
+      background: var(--workspace-hover);
+      color: var(--workspace-purple-text);
+    }
+  }
+  &[aria-expanded='true'], &.is-active {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--workspace-purple-text);
+    outline-offset: -2px;
+  }
+}
+
+.workspace-view-group() {
+  gap: var(--ui-space-2, 2px);
+  padding: var(--ui-space-3, 3px);
+  border-radius: 10px;
+  background: var(--surface-panel-bg);
+}
+
+.workspace-view-selected() {
+  background: var(--workspace-content);
+  color: var(--workspace-purple-text);
+  border: 1px solid var(--workspace-border);
+  box-shadow: var(--surface-card-shadow);
+}

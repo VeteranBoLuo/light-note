@@ -5,6 +5,48 @@ import {
   formatWeeklyReportExperience,
 } from "./notificationPresentation.js";
 describe("shared notification presentation", () => {
+  it("distinguishes new savers from the lifetime total in both languages", () => {
+    const save = (resourceKind, count, total, locale = "zh-CN") =>
+      notificationPresentation({
+        type: "public_resource",
+        meta: { kind: "save", resourceKind, count, total },
+      }, locale).title;
+    expect(save("note", 2, 2)).toBe("2 人保存了你的笔记");
+    expect(save("note", 1, 3)).toBe("又有 1 人保存了你的笔记");
+    expect(save("bookmark", 2, 5)).toBe("又有 2 人收藏了你的书签");
+    expect(save("bookmark", 1, 2, "en-US")).toBe("1 more person saved your bookmark");
+    expect(save("note", 2, 4, "en-US")).toBe("2 more people saved your note");
+  });
+  it("shows anonymous single and grouped saves in both languages", () => {
+    const type = "public_resource";
+    const meta = {
+      kind: "save",
+      resourceKind: "note",
+      resourceTitle: "复盘 $&",
+      count: 1,
+    };
+    expect(notificationPresentation({ type, meta })).toEqual({
+      title: "有人保存了你的笔记",
+      content: "《复盘 $&》",
+    });
+    expect(
+      notificationPresentation({ type, meta: { ...meta, count: 3 } }, "en-US"),
+    ).toEqual({
+      title: "3 people saved your note",
+      content: "“复盘 $&”",
+    });
+    const bookmark = { ...meta, resourceKind: "bookmark" };
+    expect(
+      notificationPresentation(
+        { type, meta: JSON.stringify(bookmark) },
+        "en-US",
+      ).title,
+    ).toBe("Someone saved your bookmark");
+    expect(
+      notificationPresentation({ type, meta: { ...bookmark, count: 2 } }).title,
+    ).toBe("2 人收藏了你的书签");
+  });
+
   it("localizes follow notices and treats display names as literal text", () => {
     const type = "community_feed";
     const meta = { kind: "follow", actorName: "小$&菠萝" };

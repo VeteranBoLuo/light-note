@@ -22,7 +22,7 @@ import {
   unblockedSql,
 } from './core.js';
 import { audit, pageOptions } from './posts.js';
-import { bindCommentResources, commentResources } from './resources.js';
+import { bindCommentResources, commentResources, lockResources } from './resources.js';
 
 export async function createComment({ user, input, env = process.env, db = pool }) {
   strictFields(input, ['requestId', 'postId', 'replyTo', 'body', 'mentions', 'resources']);
@@ -51,8 +51,10 @@ export async function createComment({ user, input, env = process.env, db = pool 
       if (!reply) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
       await requirePair(c, user.id, reply.author_id, { lock: true });
     }
+    const attachments = await lockResources(c, ids, user, env, true);
     const id = randomUUID(),
-      status = feature(env).reviewAllWrites ? 'pending_review' : 'published';
+      status =
+        feature(env).reviewAllWrites || attachments.some((row) => !row.publication_id) ? 'pending_review' : 'published';
     const [result] = await c.query(
       'INSERT INTO community_comments (public_id,post_id,author_id,root_comment_id,reply_to_comment_id,body,mentions,status) VALUES (?,?,?,?,?,?,?,?)',
       [
@@ -313,6 +315,8 @@ export async function listComments({ user, input, env = process.env, db = pool }
     page
       .filter((c) => c.status === 'published' && Number(c.author_visible))
       .map((c) => ({ id: c.id, publicId: c.public_id, postId: post.public_id })),
+    user,
+    env,
   );
   return {
     items: page.map((c) => ({
@@ -364,7 +368,7 @@ export async function ownComments({ user, input = {}, env = process.env, db = po
     [user.id, user.id, user.id, ...(before ? [before] : []), limit + 1],
   );
   const page = rows.slice(0, limit);
-  const resources = await commentResources(db, page);
+  const resources = await commentResources(db, page, user, env);
   return {
     items: page.map(({ id, postTitle, postVisible, ...row }) => ({
       ...row,

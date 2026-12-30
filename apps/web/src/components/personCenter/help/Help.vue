@@ -118,7 +118,7 @@
   import { computed, onMounted, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
-  import { getHelpConfig } from '@/api/helpApi';
+  import { usePublishedHelp } from './publishedHelp';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -149,8 +149,12 @@
   const isTablet = computed(() => bookmark.isTablet);
 
   // 内容：正式文章来自知识库，AI 能力指南在前端维护并先核实能否使用。
-  const published = shallowRef<HelpArticle[]>([]);
-  const catalog = ref<'loading' | 'failed' | 'ready'>('loading');
+  const reader = usePublishedHelp();
+  const cached = reader.peek();
+  // 直达新文章或分区时不使用过期目录判断目标是否存在。
+  const initial = cached ?? (route.query.article || route.query.section ? undefined : reader.preview());
+  const published = shallowRef<HelpArticle[]>(initial ?? []);
+  const catalog = ref<'loading' | 'failed' | 'ready'>(initial ? 'ready' : 'loading');
   const { guides, checking, failure, refresh: refreshGuides, owner } = useGuideArticles();
   const guideName = computed(() => t('aiGuide.heading'));
   const guidePending = computed(() => checking.value || Boolean(failure.value));
@@ -159,17 +163,15 @@
   const homeGroups = computed(() => (catalog.value === 'loading' ? [] : groups.value));
 
   async function load() {
-    catalog.value = 'loading';
+    if (catalog.value !== 'ready') catalog.value = 'loading';
     try {
-      const { status, data } = await getHelpConfig();
-      if (status !== 200 || !Array.isArray(data)) throw new Error('INVALID_HELP_CONFIG_RESPONSE');
-      published.value = data;
+      published.value = await reader.load();
       catalog.value = 'ready';
     } catch {
       catalog.value = 'failed';
     }
   }
-  onMounted(load);
+  if (!cached) onMounted(load);
 
   const catalogNotice = computed(() => {
     if (catalog.value === 'loading') return { loading: true };

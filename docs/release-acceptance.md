@@ -71,7 +71,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 静态资源缓存
 
-- Service Worker 资源缓存发布后在浏览器与 App 各验证：页面已被接管；Wi-Fi 下空闲后 Cache Storage 的 `light-note-assets-v1` 含当前版本全部代码，蜂窝网络下只预取常驻入口；断网后打开未访问过的模块仍能加载；再次发布后只保留两版文件；App 的分享入口与网络出错页行为不变。紧急停用时把 `public/light-note-sw.js` 的 `ASSET_CACHE_ENABLED` 改为 `false` 并发布网页，客户端下次打开页面即更新 Service Worker 并清空资源缓存，回退为 HTTP 缓存。
+- Service Worker 资源缓存发布后在浏览器与 App 各验证：页面已被接管；普通网页按需缓存，安装版在允许完整预热的网络上空闲后检查 `light-note-assets-v1` 与离线代码命中。明确蜂窝、计费或手机网络未知时不启动后台预热，移动浏览器仅确认 Wi-Fi 时只预热核心组。网络变为计费时取消在途预热。再次发布后只保留两版文件。App 的分享入口与网络出错页行为不变。紧急停用时把 `public/light-note-sw.js` 的 `ASSET_CACHE_ENABLED` 改为 `false` 并发布网页，客户端下次打开页面即更新 Service Worker 并清空资源缓存，回退为 HTTP 缓存。
 - 站点 Nginx 的 `/assets/` 必须覆盖图片、字体、JS、CSS 和 WASM 的长期 HTTP 缓存，配置入口为 [`scripts/nginx/static-assets-cache.conf`](../scripts/nginx/static-assets-cache.conf)。与既有同路径 `location` 合并或替换，不能重复声明；保留安全响应头继承。该目录只放内容哈希产物，禁止同地址覆盖不同内容。
 - `/static-prewarm.json` 重新验证且缺失时返回 404，不回退 SPA HTML。它随构建生成并绑定当前入口；旧页面遇到新清单只停止预热，不触发刷新。公共图片的哈希副本和普通构建资源一起纳入现有当前版／上一版资源保留机制。
 - 缓存配置修改属于部署操作，须有上线授权并通过 `nginx -t` 后生效。发布验收抽查图片与代码响应头、重复访问缓存命中、新版本 URL，以及已有页面的懒加载；仅本地代码检查不能证明生产缓存已生效。
@@ -126,6 +126,8 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 支付宝电脑网站支付
 
+手机网站支付的签约与开关见[结算与发放](./support-packages.md#结算与发放)。先更新 API、Web 与 Android 安装包。验收账号在手机浏览器及新版 App 分别核对打开收银台、退出、切回、跨端续付、到账和重复通知。确认手机渠道关闭时电脑扫码与已配置的爱发电商品仍可用。若电脑已全量开放，启用手机开关也会面向全量账号。
+
 部署先安装 [支付宝结算结构](../apps/server/migrations/20261207_support_alipay_checkouts.sql)，再执行 Schema 检查。验收仅在隔离环境使用沙箱商家和买家。正式应用启用前保持全量开关关闭，指定一个验收账号，核对普通账号无法创建订单。用验收账号在桌面商店扫一笔小额订单，按商户订单号对照实付金额、首次验签通知时间和唯一权益流水。仅有查单成功或公网地址返回成功不足以证明真实回调到账。验证关单、通知重放和对账后按授权开放。关闭正式入口后保留原应用的查单及通知配置，处理已发起订单。
 
 ### 爱发电订单继续付款
@@ -140,7 +142,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 同一入口幂等安装[待办提取会员结算索引](../apps/server/migrations/20261215_todo_member_recovery.sql)，无需改写历史记录。启动回收 Worker 前确认 `check:schema` 通过，回滚时可保留索引。
 
-同一入口还安装[书签自动检测字段](../apps/server/migrations/20261224_membership_auto_check.sql)，已有会员默认开启并从第一遍开始。该功能依赖[书签失效检查原因](#书签失效检查原因)的字段，两者一起安装后再更新 API 与资源治理 Worker，最后更新 Web。发布后用会员验收账号核对第一遍进度、书签标记和关闭后停止检测。回滚时保留新增字段；旧 Worker 不识别自动存档的失败状态，会把它显示为普通失败，须先停止新 Worker 再回滚。
+同一入口还安装[书签自动检测字段](../apps/server/migrations/20261224_membership_auto_check.sql)，再依次安装[会员自动服务表和开关](../apps/server/migrations/20261230_membership_services.sql)、[历史整理批次、队列与计次来源](../apps/server/migrations/20261230_membership_history.sql)和[自动整理共用上限](../apps/server/migrations/20261230_membership_budget.sql)。核对旧账号授权剩余为零。回滚额度逻辑前先停止自动整理派发并核对在途预占，防止旧结算器遗漏授权账本。升级前停止旧资源治理 Worker，不能与新 Worker 混跑。核对老会员按原值拆分检测和存档，新会员两项初始关闭，自动标签仅在授权后开启。该功能依赖[书签失效检查原因](#书签失效检查原因)的字段，两者一起安装后再更新 API 与资源治理 Worker，最后更新 Web。发布后用会员验收账号核对第一遍进度、书签标记和关闭后停止检测。回滚时保留新增字段，先停新 Worker。旧版无法表达分项授权，恢复旧 Worker 前须核对并保护用户已关闭的服务。旧 Worker 无法识别历史批次和等待次数的任务，须先隔离这些任务。未完成隔离时保持旧 Worker 停止。
 
 ### 社区私聊
 
@@ -227,6 +229,8 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 邮箱健康检查启用前显式运行 `pnpm --filter server migrate:account-email-health`，安装 `20261023_account_email_health.sql` 的月度续跑与独立通知去重表，并补齐邮件收件地址查询索引，再通过 `check:schema`。迁移不扫描或修改历史账号，不回填邮箱验证状态。调度随 API 启动，仅生产运行环境消费；结构缺失时跳过新调度，不影响注册登录。API 与前端需同步保留专用更换邮箱协议；回滚保留去重事实，不能恢复个人资料直接修改邮箱。验证码与近期 GitHub 身份证明仅存短时 Redis，不能记录到日志或跨用途复用。
 
 站内公开资源启用前显式运行 `pnpm --filter server migrate:public-resources-schema`，安装加法迁移 `20261021_public_resources.sql`（包括副本来源表），通过 `check:schema` 与 MySQL 5.7 事务门禁，再部署同版本 API 和前端。帮助内容通过独立 `20261021_public_resources_help.sql` 幂等更新。`PUBLIC_RESOURCES_ENABLED`、`PUBLIC_RESOURCES_SUBMISSIONS_ENABLED`、`PUBLIC_RESOURCES_AI_ENABLED` 均默认关闭；首期即使开放资源与投稿，也保持 AI 预审关闭，用户显示“提交审核”，Root 终审、通知及失效任务收尾继续运行。AI 预算由 `PUBLIC_RESOURCES_AI_DAILY_BUDGET_TOKENS` 控制，关闭 Kernel 同时降级入口文案。新表缺失仅关闭新域，不能影响个人搜索和原资源删除。
+
+首次启用公开管理收藏人数时，确认公开资源表就绪，暂停公开资源写入并等在途请求完成。运行 `pnpm --filter server backfill:public-resource-saves` 只读核对来源数、无法匹配数和待补数。获得目标环境数据补齐授权后，加 `--apply` 仅写入能核实作者、已通过版本和副本编号的历史事件。重跑只读检查，确认 `missing=0`，再开放新版写入。脚本按保存者和发布对象去重，不补发通知。本地测试环境启动时自动执行一次。
 
 本域审核与站内通知消费者随 API 启动，沿用 production-only 策略，与旧广场开关独立。回退优先关闭入口、投稿与 AI，保留新增表、撤回／治理、原稿删除同步及队列降级能力；不能只回滚 UI 后继续暴露公开内容。观察待审及过期任务、预审失败原因、人工处理记录、预算账本、API 搜索耗时和撤回后的拒绝读取；只记录数量、耗时与稳定错误码，不记录关键词、完整网址、正文或模型原文。发布前完成 PC／移动、主题、中英文、三档桌面密度和共享移动渲染验收；真实 Provider 质量验收遵守下文授权边界。
 
@@ -444,7 +448,13 @@ Web 发布默认用 `rsync` 增量同步到独立暂存目录，以内容校验�
 
 `.lightnote-release-assets` 记录当前版本自身的哈希资源。切换时仅把上一版本清单中的资源补入新目录，使已打开的页面仍能完成懒加载。清单不得记录继承资源，确保线上只保留当前版与上一版资源。`apps/web/deploy.sh` 作为兼容入口转发到仓库统一发布脚本。
 
-庄园静态资源使用 [manor-cache.conf](../scripts/nginx/manor-cache.conf) 的站点内规则；变更规则时备份原配置，通过 `nginx -t` 后平滑重载。带 `-r数字` 版本的图片长期缓存且内容不可变，更新图片必须增加文件名版本，安装脚本在替换线上目录前拒绝同名改图。未改动的庄园文件继承线上修改时间，使无版本素材的 HTTP 条件请求复用本地副本；入口和预取清单始终重新验证。账号接口、存档、余额和操作收据不缓存。
+[公共素材同步脚本](../scripts/lib/static-obs.mjs) 随 Web 暂存目录传输并校验。增量与归档两种发布都在切换前用服务端后端的 OBS 凭据和 SDK 同步广州独立桶 `light-note-static-cn`。桶禁止匿名列举、写入，仅发布的公开对象允许匿名读。CORS 允许无凭据 GET、HEAD 和 Range。不得混用私有云空间桶。
+
+- 同步庄园构建媒体、当版清单中的哈希 WebP、官网截图 WebP 和分享图，分别放在 `manor/v1/`、`artwork/v1/`、`screenshots/v1/`、`brand/v1/`。按 SHA-256 去重，缓存一年，保留历史对象。JS、CSS、用户原图、模型和安装包不在此清单内。OBS 默认公网域名禁止 APK 下载，官网分发路径保持不变。
+- 切换前逐项校验匿名访问、跨域、类型、长度、缓存头与 ETag，验证通过才写入暂存 Service Worker 和公开页面映射。失败时停止切换。抽查受控页面冷启动、重访、音频分段、官网首访和原站回退。回退时恢复上一版网页及其 Service Worker，保留已发布的不可变对象。
+- 书签图标由生产图标服务动态生成，后端发布通过 `--missing` 只补缺失项。个别失败有明确告警，使用原图，后续发布重试。如需全量复核，可在服务器后端目录执行 `node scripts/syncBookmarkIcons.js --sync` 补齐，须有相应写入授权。脚本只新增并验证 `bookmark-icons/v1/` 下的小图，不改数据库和原文件。检查 ImageMagick 位图解码和 WebP 编码，异常或不支持时沿用原图。不得将整个 `/uploads/` 同步到公开桶。
+
+庄园原站副本使用 [manor-cache.conf](../scripts/nginx/manor-cache.conf) 的站点内规则；变更规则时备份原配置，通过 `nginx -t` 后平滑重载。带 `-r数字` 版本的图片长期缓存且内容不可变，更新图片必须增加文件名版本，安装脚本在替换线上目录前拒绝同名改图。未改动的庄园文件继承线上修改时间，使无版本素材的 HTTP 条件请求复用本地副本；入口和预取清单始终重新验证。账号接口、存档、余额和操作收据不缓存。
 
 官网 Android APK 不入 Git。Web 部署须按共享发布记录校验 `public` 中的安装包及构建后 `dist` 中的副本；
 工作树缺少文件时只从官网同一版本地址恢复并核对大小与 SHA-256。无法取得或校验失败时，在切换线上

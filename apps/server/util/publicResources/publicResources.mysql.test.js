@@ -15,8 +15,10 @@ import { detail, search, readJoins, visibleSql } from './read.js';
 import { decide, report, handleReport, moderationDetail, reportDetail, history } from './moderation.js';
 import { withdrawDeletedSources, purgePublicResourceData } from './lifecycle.js';
 import { save, savedSource } from './saved.js';
+import { backfillPublicResourceSaves, mergeLegacySaveNotifications } from './saveHistory.js';
 import { createNote } from '../services/noteService.js';
 import { createBookmark } from '../services/bookmarkService.js';
+import { ensureMembershipSchema } from '../lifetimeMembership.js';
 import { softDeleteResources } from '../services/resourceDeleteService.js';
 import { deleteOwnedNoteSubtrees } from '../services/noteTreeService.js';
 import { consumePublicResourceReview } from './reviewWorker.js';
@@ -125,6 +127,8 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     await migratePublicResourceSchema(db);
     await migratePublicResourceSchema(db);
     await migrateSearchPinyin(db);
+    // 新增书签会按会员设置写入自动标签任务。
+    await ensureMembershipSchema(db);
   });
   afterAll(async () => {
     await db?.end();
@@ -1001,11 +1005,260 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     expect(result).toMatchObject({ id: 'existing', existing: true, inTrash: true });
     expect((await db.query("SELECT description FROM bookmark WHERE id='existing'"))[0][0].description).toBe('私人说明');
     expect((await savedSource(opts(B, { input: { kind: 'bookmark', resourceId: 'existing' } }))).source).toBeNull();
+    expect((await db.query("SELECT id FROM public_resource_events WHERE kind='save'"))[0]).toHaveLength(0);
   });
   const canonicalCopies = {
     createNoteService: (options) => createNote({ ...options, afterCommit: () => {} }),
     createBookmarkService: (options) => createBookmark({ ...options, afterCommit: () => {} }),
   };
+  const copyFor = (user, p) =>
+    save(opts(user, { id: p.publicId, input: input({ expectedVersion: p.version }), ...canonicalCopies }));
+  const saveNotices = async () => {
+    for (let i = 0; i < 30 && (await consumePublicResourceEvent({ db })); i++) {
+      /* drain */
+    }
+    const [rows] = await db.query(
+      "SELECT * FROM notification WHERE source_type='public_resource_save' ORDER BY source_id",
+    );
+    return rows.map((row) => ({ ...row, meta: typeof row.meta === 'string' ? JSON.parse(row.meta) : row.meta }));
+  };
+  it('counts saves only on the owner page, independently of delivery, revision, withdrawal and copy deletion', async () => {
+    const note = await publish();
+    const bookmark = await draft({ kind: 'bookmark', sourceId: 'b' });
+    await decide(
+      opts(ROOT, { id: bookmark.publicId, input: input({ expectedVersion: bookmark.version, action: 'approve' }) }),
+    );
+    const queries = [];
+    const monitored = {
+      query(sql, params) {
+        if (sql.includes('FROM public_resource_events')) queries.push(params);
+        return db.query(sql, params);
+      },
+    };
+    const ownPage = (input = {}) => workspace(opts(A, { db: monitored, input }));
+    await copyFor(B, note);
+    await copyFor(ROOT, note);
+    await copyFor(A, note);
+    const result = await ownPage({ status: 'submitted' });
+    expect(result.total).toBe(2);
+    expect(Object.fromEntries(result.items.map((i) => [i.kind, i.publication.saveCount]))).toEqual({
+      note: 2,
+      bookmark: 0,
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0][0]).toHaveLength(2);
+    expect(JSON.stringify(result)).not.toMatch(/recipient_id|publication_id|event_key/);
+    expect(await detail(opts(B, { id: note.publicId }))).not.toHaveProperty('saveCount');
+    expect(JSON.stringify(await search(opts(B)))).not.toContain('saveCount');
+    expect((await workspace(opts(B))).items.every((i) => !i.publication)).toBe(true);
+    await ownPage({ status: 'unpublished' });
+    expect(queries).toHaveLength(1);
+    await db.query("DELETE FROM note WHERE create_by='b'");
+    await db.query("UPDATE note SET title='新版' WHERE id='n'");
+    const next = await publish();
+    await copyFor(B, next);
+    await withdraw(opts(A, { id: next.publicId, input: input({ expectedVersion: next.version }) }));
+    const after = await ownPage({ kind: 'note', status: 'withdrawn' });
+    expect(queries.at(-1)[0]).toHaveLength(1);
+    expect(after.items[0].publication.saveCount).toBe(2);
+  });
+  it('backfills verified historical saves once without sending, reopening, or inflating notifications', async () => {
+    const first = await publish();
+    const historic = await copyFor(B, first);
+    await db.query("UPDATE note SET title='旧版之后' WHERE id='n'");
+    const current = await publish();
+    await copyFor(B, current);
+    await copyFor(A, current);
+    const bookmark = await draft({ kind: 'bookmark', sourceId: 'b' });
+    await decide(
+      opts(ROOT, { id: bookmark.publicId, input: input({ expectedVersion: bookmark.version, action: 'approve' }) }),
+    );
+    await copyFor(B, await detail(opts(B, { id: bookmark.publicId })));
+    await db.query("DELETE FROM public_resource_events WHERE kind='save'");
+    await db.query('DELETE FROM note WHERE id=?', [historic.id]);
+    await db.query(
+      `INSERT INTO public_resource_saved_sources
+      SELECT 'root',kind,'wrong-id',author_public_id,author_name,source_url,revision
+      FROM public_resource_saved_sources WHERE resource_id=?`,
+      [historic.id],
+    );
+    expect(await saveNotices()).toEqual([]);
+    const before = (await db.query('SELECT * FROM notification ORDER BY id'))[0];
+    const preview = await backfillPublicResourceSaves(db, { batchSize: 1 });
+    expect(preview).toEqual({ scanned: 5, unmatched: 2, unique: 2, missing: 2, inserted: 0 });
+    const apply = () => backfillPublicResourceSaves(db, { apply: true, batchSize: 2 });
+    expect(await apply()).toEqual({ ...preview, inserted: 2 });
+    expect(await apply()).toMatchObject({ missing: 0, inserted: 0 });
+    const submitted = await workspace(opts(A, { input: { status: 'submitted' } }));
+    expect(submitted.items.map((i) => i.publication.saveCount)).toEqual([1, 1]);
+    expect(await saveNotices()).toEqual([]);
+    expect((await db.query('SELECT * FROM notification ORDER BY id'))[0]).toEqual(before);
+    await db.query("UPDATE public_resource_events SET status='pending' WHERE kind='save_history'");
+    expect(await consumePublicResourceEvent({ db })).toBe(false);
+    await db.query("UPDATE note SET title='再次更新' WHERE id='n'");
+    const next = await publish();
+    await copyFor(B, next);
+    expect(await saveNotices()).toEqual([]);
+    await copyFor(ROOT, next);
+    expect(await apply()).toMatchObject({ missing: 0, inserted: 0 });
+    expect(await saveNotices()).toMatchObject([{ meta: { resourceKind: 'note', count: 1 } }]);
+    expect(
+      (await workspace(opts(A, { input: { kind: 'note', status: 'submitted' } }))).items[0].publication.saveCount,
+    ).toBe(2);
+  });
+  it('keeps one daily notice, resets the new count after reading and never restores deleted notices', async () => {
+    const p = await publish();
+    expect(p.isOwn).toBe(false);
+    expect(await detail(opts(A, { id: p.publicId }))).toMatchObject({ isOwn: true, title: p.title });
+    expect(p).not.toHaveProperty('owner_id');
+    await copyFor(A, p);
+    expect(await saveNotices()).toEqual([]);
+    const copy = await copyFor(B, p);
+    expect(await copyFor(B, p)).toMatchObject({ existing: true });
+    const [first] = await saveNotices();
+    expect(first).toMatchObject({
+      user_id: A.id,
+      type: 'public_resource',
+      link: '/public-resources/' + p.publicId,
+      browser_push_pending: 0,
+      browser_push_created_at: null,
+      content: null,
+      is_read: 0,
+    });
+    expect(first.meta).toEqual({
+      kind: 'save',
+      resourceKind: 'note',
+      publicationId: p.publicId,
+      resourceTitle: p.title,
+      count: 1,
+      total: 1,
+    });
+    await db.query('DELETE FROM note WHERE id=?', [copy.id]);
+    await copyFor(B, p);
+    await db.query("UPDATE note SET title='新标题' WHERE id='n'");
+    const updated = await publish();
+    await copyFor(B, updated);
+    expect(await saveNotices()).toEqual([first]);
+    await copyFor(ROOT, updated);
+    const merged = await saveNotices();
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ id: first.id, meta: { count: 2, resourceTitle: '新标题' } });
+    await db.query('UPDATE notification SET is_read=1,read_time=NOW() WHERE id=?', [first.id]);
+    const third = { id: 'third', role: 'user' };
+    await db.query('INSERT INTO user(id,role) VALUES(?,?)', [third.id, third.role]);
+    await copyFor(third, updated);
+    const readThenNew = await saveNotices();
+    expect(readThenNew).toMatchObject([
+      { id: first.id, is_read: 0, read_time: null, title: '又有 1 人保存了你的笔记', meta: { count: 1, total: 3 } },
+    ]);
+    await db.query('UPDATE notification SET del_flag=1 WHERE id=?', [first.id]);
+    await db.query("UPDATE public_resource_events SET status='pending',recipient_cursor='' WHERE kind='save'");
+    expect(await saveNotices()).toEqual([{ ...readThenNew[0], del_flag: 1 }]);
+    const fourth = { id: 'fourth', role: 'user' };
+    await db.query('INSERT INTO user(id,role) VALUES(?,?)', [fourth.id, fourth.role]);
+    await copyFor(fourth, updated);
+    expect(await saveNotices()).toMatchObject([
+      { id: first.id, del_flag: 1 },
+      { del_flag: 0, is_read: 0, meta: { count: 1, total: 4 } },
+    ]);
+  });
+  it.each(['note', 'bookmark'])(
+    'splits %s saves at Beijing midnight even when delivery is delayed or reordered',
+    async (kind) => {
+      const d = await draft({ kind, sourceId: kind === 'note' ? 'n' : 'b' });
+      await decide(opts(ROOT, { id: d.publicId, input: input({ expectedVersion: d.version, action: 'approve' }) }));
+      const p = await detail(opts(B, { id: d.publicId }));
+      const midnight = Date.parse('2026-12-29T00:00:00+08:00') / 1000;
+      await copyFor(B, p);
+      await db.query(
+        "UPDATE public_resource_events SET created_at=FROM_UNIXTIME(?),next_attempt_at=DATE_ADD(NOW(),INTERVAL 1 HOUR) WHERE kind='save'",
+        [midnight - 0.001],
+      );
+      await copyFor(ROOT, p);
+      await db.query(
+        "UPDATE public_resource_events SET created_at=FROM_UNIXTIME(?) WHERE kind='save' ORDER BY id DESC LIMIT 1",
+        [midnight],
+      );
+      const [today] = await saveNotices();
+      expect(today.meta).toMatchObject({ count: 1, total: 2, resourceKind: kind });
+      await db.query("UPDATE public_resource_events SET next_attempt_at=NOW() WHERE kind='save'");
+      const split = await saveNotices();
+      expect(split).toMatchObject([
+        { is_read: 0, meta: { count: 1, total: 1 } },
+        { id: today.id, is_read: 0, meta: { count: 1, total: 2 } },
+      ]);
+      expect(split[0].create_time.getTime()).toBeLessThan(today.create_time.getTime());
+      await db.query('UPDATE notification SET is_read=1,read_time=NOW() WHERE id=?', [today.id]);
+      for (const id of ['third', 'fourth']) {
+        await db.query("INSERT INTO user(id,role) VALUES(?,'user')", [id]);
+        await copyFor({ id, role: 'user' }, p);
+      }
+      await db.query(
+        "UPDATE public_resource_events SET created_at=FROM_UNIXTIME(?) WHERE kind='save' AND status='pending'",
+        [midnight + 60],
+      );
+      const next = await saveNotices();
+      expect(next[0]).toEqual(split[0]);
+      expect(next).toHaveLength(2);
+      expect(next[1]).toMatchObject({ id: today.id, is_read: 0, read_time: null, meta: { count: 2, total: 4 } });
+      expect(next[1].create_time.getTime()).toBeGreaterThan(today.create_time.getTime());
+      await db.query("UPDATE public_resource_events SET status='pending',recipient_cursor='' WHERE kind='save'");
+      expect(await saveNotices()).toEqual(next);
+    },
+  );
+  it('folds the local preview’s split read notices without sending or reviving anything', async () => {
+    const note = await publish();
+    await copyFor(B, note);
+    const [first] = await saveNotices();
+    await copyFor(ROOT, note);
+    const [last] = await saveNotices();
+    await db.query(
+      "UPDATE notification SET meta=JSON_REMOVE(JSON_SET(meta,'$.count',1),'$.total'),is_read=1,read_time=NOW() WHERE id=?",
+      [last.id],
+    );
+    await db.query(
+      "INSERT INTO notification(id,user_id,type,source_type,source_id,is_read,meta) VALUES(?,?,?,?,?,1,JSON_REMOVE(?,'$.total'))",
+      [randomUUID(), A.id, first.type, first.source_type, first.source_id, JSON.stringify(first.meta)],
+    );
+    expect(await mergeLegacySaveNotifications(db)).toEqual({ merged: 1, updated: 1 });
+    const visible = (await saveNotices()).filter((row) => !row.del_flag);
+    expect(visible).toMatchObject([{ id: last.id, is_read: 1, meta: { count: 1, total: 2 } }]);
+    expect(await mergeLegacySaveNotifications(db)).toEqual({ merged: 0, updated: 0 });
+  });
+  it('handles out-of-order saves, filters withdrawn sources and respects the in-app opt-out', async () => {
+    const note = await publish();
+    await db.query("UPDATE user SET preferences=JSON_OBJECT('notificationsInApp',CAST('false' AS JSON)) WHERE id='a'");
+    await copyFor(B, note);
+    expect(await saveNotices()).toEqual([]);
+    await db.query("UPDATE user SET preferences='{}' WHERE id='a'");
+    const draftBookmark = await draft({ kind: 'bookmark', sourceId: 'b' });
+    await decide(
+      opts(ROOT, {
+        id: draftBookmark.publicId,
+        input: input({ expectedVersion: draftBookmark.version, action: 'approve' }),
+      }),
+    );
+    const bookmark = await detail(opts(B, { id: draftBookmark.publicId }));
+    await copyFor(B, bookmark);
+    await db.query(
+      "UPDATE public_resource_events SET next_attempt_at=DATE_ADD(NOW(),INTERVAL 1 HOUR) WHERE kind='save' AND status='pending'",
+    );
+    await copyFor(ROOT, bookmark);
+    const notices = await saveNotices();
+    expect(notices).toMatchObject([{ meta: { resourceKind: 'bookmark', count: 2, resourceTitle: bookmark.title } }]);
+    await db.query("UPDATE public_resource_events SET next_attempt_at=NOW() WHERE kind='save'");
+    expect(await saveNotices()).toEqual(notices);
+    const visible = async (enabled) =>
+      (
+        await db.query(
+          `SELECT id FROM notification WHERE source_type='public_resource_save' AND ${publicResourceNotificationVisibleSql(true, enabled)}`,
+        )
+      )[0];
+    expect(await visible(true)).toEqual([{ id: notices[0].id }]);
+    expect(await visible(false)).toEqual([]);
+    await withdraw(opts(A, { id: bookmark.publicId, input: input({ expectedVersion: bookmark.version }) }));
+    expect(await visible(true)).toEqual([]);
+  });
   it('only reuses byte-identical bookmark URLs, preserving case-sensitive paths and queries', async () => {
     await db.query("UPDATE bookmark SET url='https://example.org/Article?key=Value' WHERE id='b'");
     const p = await draft({ kind: 'bookmark', sourceId: 'b' });

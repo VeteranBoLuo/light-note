@@ -1161,3 +1161,24 @@ it('保存多固定时间时只创建一条待办，完整列表保存在同一�
   const saved = JSON.parse(rules[0][1][0].schedule_json);
   expect(saved.schedule.once.fixedAts).toEqual(['2026-08-07 09:00:00', '2026-08-08 10:17:00']);
 });
+
+it('按待办本地日期截断催办，站内和邮件共用提醒时刻，后续滚动生成保留限制', () => {
+  const reminder = todoSeriesInternals.reminderFromRule({
+    mode: 'nudge', trigger_type: 'fixed_time', fixed_local_time: '21:00',
+    stop_type: 'same_day', repeat_interval_minutes: 120, max_count: 3,
+    channels: '["in_app","email"]', target_email: 'test@example.com',
+  });
+  const plan = previewTodoPlan({
+    title: '复盘', timing: { timezone: 'America/New_York', anchorDate: '2027-03-14' },
+    plan: { type: 'scheduled', frequency: 'daily', interval: 1, end: {mode: 'count', count: 7} },
+    reminder,
+  }, { now: new Date('2027-03-13T00:00:00Z') });
+  expect(plan).toMatchObject({ reminderMomentCount: 14, reminderJobCount: 28 });
+  const occurrence = plan.occurrences[0];
+  const moments = todoSeriesInternals.reminderMomentsForAdHocOccurrence(occurrence, reminder, new Date('2027-03-13T00:00:00Z'));
+  expect(moments.map(m => m.scheduledAtLocal)).toEqual(['2027-03-14 21:00:00', '2027-03-14 23:00:00']);
+  const jobs = todoSeriesInternals.jobRowsForOccurrence({
+    userId:'u', todoId:'i', seriesId:'s', rule:{id:'r',version:1}, occurrence, reminder, momentEntry:{moments},
+  });
+  expect(jobs.map(job => job.stop_at_utc)).toEqual(Array(4).fill('2027-03-15 04:00:00'));
+});

@@ -4,17 +4,17 @@ import type { MembershipCenterData, MembershipTool } from '@/api/membershipApi';
 export function useAccountToolRemaining(
   tool: MembershipTool,
   account: () => string,
-  loadMembership: () => Promise<MembershipCenterData>,
+  loadMembership: (force: boolean) => Promise<MembershipCenterData>,
 ) {
   const remaining = ref<number | null>(null);
   const membershipActive = ref<boolean | null>(null);
   const unavailable = ref(false);
   let version = 0;
-  async function refresh() {
+  async function refresh(force = true) {
     const current = ++version;
     if (!account()) return;
     try {
-      const membership = await loadMembership();
+      const membership = await loadMembership(force);
       if (current !== version) return;
       unavailable.value = false;
       membershipActive.value = membership.active;
@@ -33,7 +33,7 @@ export function useAccountToolRemaining(
     unavailable.value = false;
     membershipActive.value = null;
     remaining.value = null;
-    void refresh();
+    void refresh(false);
   }, { immediate: true, flush: 'sync' });
   return { remaining, membershipActive, unavailable, refresh, markExhausted };
 }

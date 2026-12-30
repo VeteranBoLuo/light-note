@@ -38,6 +38,7 @@ export interface AnnualReport {
     byType: Record<AnnualReportRecordType, number>;
     resources: number;
     batchExcluded: number;
+    recent?: AnnualResourceItem[];
     first: AnnualResourceItem | null;
     last: AnnualResourceItem | null;
   };
@@ -112,9 +113,10 @@ export const ANNUAL_CHAPTER_ICONS: Record<AnnualReportChapter, string> = {
   poster: icon.growth.crown,
 };
 
-/** 有明细列表的章节；其余章节在明细位置显示口径说明。 */
+/** 移动端只为有明细的章节提供抽屉，桌面端其余章节展示年度概览。 */
 export function annualChapterHasDetails(report: AnnualReport, chapter: AnnualReportChapter) {
-  if (chapter === 'overview') return Boolean(report.overview?.first || report.light?.items.length);
+  if (chapter === 'overview')
+    return Boolean(report.overview?.first || report.overview?.recent?.length || report.light?.items.length);
   if (chapter === 'notes') return Boolean(report.notes?.highlights.length);
   if (chapter === 'bookmarks') return Boolean(report.bookmarks?.domains.length);
   if (chapter === 'keywords') return Boolean(report.keywords?.top.length);

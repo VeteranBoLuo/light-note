@@ -1,8 +1,14 @@
 <template>
-  <BPopover v-model:open="open" trigger="click" placement="bottom-left" overlay-class-name="cloud-scope-popover">
+  <BPopover
+    v-model:open="open"
+    trigger="click"
+    placement="bottom-left"
+    overlay-class-name="cloud-scope-popover b-popover-panel--dropdown"
+  >
     <BButton
       ref="trigger"
       class="cloud-scope-trigger"
+      :class="{ 'is-active': kind === 'tag' && includeDescendants }"
       size="small"
       :aria-label="label('scopeLabel')"
       :aria-expanded="open"
@@ -143,12 +149,6 @@
 </script>
 
 <style scoped lang="less">
-  :global(.b-popover-panel.cloud-scope-popover) {
-    border-color: var(--surface-border-color);
-    border-radius: 10px;
-    background: var(--menu-body-bg-color);
-    box-shadow: var(--action-menu-shadow);
-  }
   .cloud-scope-trigger.b_btn {
     display: inline-flex;
     align-items: center;

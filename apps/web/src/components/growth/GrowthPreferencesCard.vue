@@ -9,7 +9,7 @@
       <span>{{ t('growth.preferencesLoadFailed') }}</span>
       <BButton size="small" @click="$emit('retry')">{{ t('common.retry') }}</BButton>
     </div>
-    <template v-else>
+    <div class="growth-preferences__form" :inert="!preferences">
       <div class="growth-preferences__target">
         <BSelect
           variant="row"
@@ -23,20 +23,25 @@
       </div>
       <div class="growth-preferences__row">
         <div><strong>{{ t('growth.streakReminderTitle') }}</strong><span>{{ t('growth.streakReminderDesc') }}</span></div>
-        <BSwitch v-model:checked="draft.streakReminderEnabled" :disabled="readOnly || saving" />
+        <BSwitch v-model:checked="draft.streakReminderEnabled" :aria-label="t('growth.streakReminderTitle')" :disabled="readOnly || saving" />
       </div>
       <div class="growth-preferences__row">
         <div><strong>{{ t('growth.celebrationTitle') }}</strong><span>{{ t('growth.celebrationDesc') }}</span></div>
-        <BSwitch v-model:checked="draft.celebrationEnabled" :disabled="readOnly || saving" />
+        <BSwitch v-model:checked="draft.celebrationEnabled" :aria-label="t('growth.celebrationTitle')" :disabled="readOnly || saving" />
       </div>
       <div class="growth-preferences__row">
         <div><strong>{{ t('growth.lowPressureTitle') }}</strong><span>{{ t('growth.lowPressureDesc') }}</span></div>
-        <BSwitch v-model:checked="draft.lowPressureMode" :disabled="readOnly || saving" />
+        <BSwitch v-model:checked="draft.lowPressureMode" :aria-label="t('growth.lowPressureTitle')" :disabled="readOnly || saving" />
       </div>
-      <BButton v-if="dirty && !readOnly" type="primary" size="small" :loading="saving" @click="save">
-        {{ t('common.save') }}
-      </BButton>
-    </template>
+      <footer v-if="!readOnly">
+        <span v-if="saveFailed" role="alert">{{ t('growth.preferencesRetry') }}</span>
+        <span v-else-if="dirty && !saving" role="status">{{ t('growth.preferencesDirty') }}</span>
+        <BButton :disabled="saving" @click="$emit('cancel')">{{ t('common.cancel') }}</BButton>
+        <BButton type="primary" :disabled="!dirty || saving" :loading="saving" @click="save">
+          {{ t(saveFailed ? 'growth.preferencesRetryAction' : 'common.save') }}
+        </BButton>
+      </footer>
+    </div>
   </section>
 </template>
 
@@ -57,13 +62,14 @@
       loading?: boolean;
       error?: boolean;
       saving?: boolean;
+      saveFailed?: boolean;
       readOnly?: boolean;
       /** 放进带标题的弹框时由弹框提供标题，避免重复。 */
       showHeader?: boolean;
     }>(),
     { loading: false, error: false, saving: false, readOnly: false, showHeader: true },
   );
-  const emit = defineEmits<{ save: [value: Partial<GrowthPreferences>]; retry: [] }>();
+  const emit = defineEmits<{ save: [value: Partial<GrowthPreferences>]; retry: []; cancel: []; edit: [] }>();
   const { t } = useI18n();
   const draft = reactive<GrowthPreferences>({
     weeklyActiveTarget: 5,
@@ -94,7 +100,11 @@
           value.lowPressureMode !== draft.lowPressureMode),
     );
   });
+  watch(draft, () => {
+    if (props.saveFailed) emit('edit');
+  });
   function save() {
+    if (props.readOnly || props.saving || !dirty.value) return;
     emit('save', {
       weeklyActiveTarget: Number(draft.weeklyActiveTarget) as 0 | 3 | 5 | 7,
       streakReminderEnabled: draft.streakReminderEnabled,
@@ -105,18 +115,41 @@
 </script>
 
 <style scoped lang="less">
-  .growth-preferences { display: flex; flex-direction: column; gap: var(--ui-space-12, 12px); }
-  header { display: flex; align-items: center; gap: var(--ui-space-10, 10px); }
+  .growth-preferences { display: grid; grid-template-columns: minmax(0, 1fr); }
+  header { display: flex; align-items: center; gap: var(--ui-space-10, 10px); margin-bottom: var(--ui-space-12, 12px); }
+  // 用实际表单撑开弹窗，加载和重试时不暴露默认值。
+  .growth-preferences__form, .growth-preferences__loading, .growth-preferences__error { grid-area: 2 / 1; }
+  .growth-preferences__form { display: flex; flex-direction: column; gap: var(--ui-space-12, 12px); }
+  .growth-preferences__form[inert] { visibility: hidden; }
   h2 { margin: 0; color: var(--text-color); font-size: var(--ui-font-16, 16px); }
   p { margin: var(--ui-space-2, 2px) 0 0; color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
   .growth-preferences__icon { display: grid; width: var(--ui-layout-36, 36px); height: var(--ui-layout-36, 36px); place-items: center; border: 1px solid var(--primary-color); border-radius: 10px; color: var(--primary-color); }
-  .growth-preferences__row { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-14, 14px); padding: var(--ui-space-10, 10px) 0; border-top: 1px solid var(--card-border-color); }
-  .growth-preferences > .growth-preferences__row:first-child { border-top: 0; }
+  .growth-preferences__row { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-14, 14px); padding: var(--ui-space-10, 10px) 0; border-top: 1px solid var(--surface-divider-color); }
   .growth-preferences__row > div { display: flex; min-width: 0; flex-direction: column; }
   .growth-preferences__row strong { color: var(--text-color); font-size: var(--ui-font-13, 13px); }
-  .growth-preferences__row span { color: var(--desc-color); font-size: var(--ui-font-11_5, 11.5px); }
   .growth-preferences__loading { display: grid; min-height: var(--ui-layout-100, 100px); place-items: center; }
   .growth-preferences__error { display: flex; min-height: var(--ui-layout-100, 100px); align-items: center; justify-content: center; gap: var(--ui-space-8, 8px); color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
-  .growth-preferences > .b_btn { align-self: flex-end; }
-  @media (max-width: 560px) { .growth-preferences__row { align-items: flex-start; } }
+  .growth-preferences__target p { margin-top: var(--ui-space-6, 6px); }
+  .growth-preferences__row span {
+    color: var(--desc-color);
+    margin-top: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.5;
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-10, 10px);
+    padding-top: var(--ui-space-16, 16px);
+    border-top: 1px solid var(--surface-divider-color);
+    span { margin-right: auto; font-size: var(--ui-font-13, 13px); color: var(--desc-color); }
+    [role="alert"] { color: var(--danger-color); }
+    .b_btn { min-width: var(--ui-layout-80, 80px); }
+  }
+  @media (max-width: 420px) {
+    footer span { flex: 1; min-width: 0; }
+    footer .b_btn { min-width: var(--ui-layout-64, 64px); padding-inline: var(--ui-space-10, 10px); }
+  }
 </style>

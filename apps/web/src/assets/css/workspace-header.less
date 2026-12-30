@@ -5,6 +5,14 @@
   box-sizing: border-box;
   min-height: var(--header-height);
   padding: var(--header-inset) @inline-padding;
+
+  // 仅桌面页头显式接入。四字操作等宽，较长的翻译和子页面名称按内容展开。
+  :deep(.workspace-header-action) {
+    min-width: var(--ui-layout-112, 112px);
+    height: var(--ui-control-36, 36px);
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
 }
 
 .workspace-title-row() {
@@ -12,5 +20,28 @@
 
   h1 {
     font-size: var(--ui-font-26, 26px);
+  }
+}
+
+// 手机资料页的目录入口和同排工具共用触控高度，长名称只收缩文字。
+.workspace-mobile-scope() {
+  min-width: 0;
+  height: var(--ui-control-44, 44px);
+  padding: 0;
+  gap: var(--ui-space-5, 5px);
+  justify-content: flex-start;
+  color: var(--text-color);
+  font-size: var(--ui-font-15, 15px);
+  font-weight: 700;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > [aria-hidden='true'] {
+    flex-shrink: 0;
   }
 }

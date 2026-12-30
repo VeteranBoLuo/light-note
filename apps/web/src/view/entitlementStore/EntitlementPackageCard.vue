@@ -216,7 +216,7 @@
   .tier-cover {
     position: relative;
     width: 100%;
-    aspect-ratio: 1.52;
+    aspect-ratio: 1.54;
     background: var(--surface-panel-bg);
     img {
       position: absolute;
@@ -261,7 +261,7 @@
     align-items: center;
     flex: auto;
     box-sizing: border-box;
-    min-height: .ui-layout(108px) [];
+    min-height: .ui-layout(104px) [];
     gap: .ui-space(4px) [];
     padding: .ui-space(7px) [];
     overflow-wrap: anywhere;
@@ -286,7 +286,7 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: .ui-space(5px) [];
-    min-height: .ui-control(56px) [];
+    min-height: .ui-control(53px) [];
     margin: 0 .ui-space(12px) [];
     border-top: 1px dashed var(--surface-border-color);
   }
@@ -309,12 +309,12 @@
   }
   .tier.is-mobile {
     .tier-cover {
-      aspect-ratio: 1.72;
+      aspect-ratio: 1.86;
     }
     .tier-details {
-      min-height: .ui-layout(88px) [];
+      min-height: .ui-layout(82px) [];
       gap: .ui-space(2px) [];
-      padding: .ui-space(5px) [];
+      padding: .ui-space(3px) [] .ui-space(5px) [];
     }
     .tier-name {
       font-size: .ui-font(14px) [];
@@ -333,6 +333,22 @@
     }
     .tier-unavailable {
       font-size: .ui-font(11px) [];
+    }
+  }
+  @media (max-height: 680px) {
+    .tier-cover {
+      aspect-ratio: 1.72;
+    }
+    .tier-footer {
+      min-height: .ui-control(46px) [];
+    }
+  }
+  @media (max-height: 745px) {
+    .tier.is-mobile .tier-cover {
+      aspect-ratio: 2.04;
+    }
+    .tier.is-mobile .tier-details {
+      min-height: .ui-layout(80px) [];
     }
   }
   .package-card {

@@ -1,7 +1,12 @@
 <template>
-  <div class="nt-categories" :class="{ 'is-compact': compact, 'is-mobile': mobile }" ref="container">
+  <div
+    ref="container"
+    class="nt-categories"
+    :class="{ 'is-compact': compact, 'is-mobile': mobile, 'is-en': locale.startsWith('en') }"
+  >
     <BTabs
       class="nt-tabs"
+      @scroll.passive="updateHiddenCounts"
       variant="pill"
       :aria-label="t('notification.categoryLabel')"
       :options="visibleTabs"
@@ -9,7 +14,7 @@
       @select="emit('change', $event)"
     >
       <template #label="{ tab }">
-        <span class="nt-tab-label">{{ tab.label }}</span>
+        <span class="nt-tab-label" :data-label="tab.label">{{ tab.label }}</span>
         <span v-if="tab.key && tab.key !== 'all'" class="nt-count-slot">
           <span v-if="counts[tab.key]" class="nt-tab-badge">{{ cap(counts[tab.key]) }}</span>
         </span>
@@ -22,7 +27,8 @@
       :aria-label="t('notification.categoryLabel')"
       @select="emit('change', $event)"
     >
-      <BButton type="ghost" class="nt-categories-more">
+      <BButton type="ghost" class="nt-categories-more" :aria-label="moreLabel">
+        <span v-if="hiddenUnread" class="nt-hidden-dot" aria-hidden="true"></span>
         {{ t('common.more') }}<SvgIcon :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
       </BButton>
     </BActionMenu>
@@ -31,7 +37,8 @@
         type="ghost"
         icon-only
         class="nt-expand"
-        :aria-label="t('notification.categoryLabel')"
+        :aria-label="hiddenUnread ? t('notification.moreUnread') : t('notification.categoryLabel')"
+        :class="{ 'has-hidden-unread': hiddenUnread }"
         :aria-expanded="expanded"
         @click="expanded = true"
       >
@@ -83,15 +90,28 @@
   const container = ref<HTMLElement | null>(null);
   const overflow = ref(false);
   let observer: ResizeObserver | undefined;
+  const offscreenUnread = ref(false);
+  function updateHiddenCounts() {
+    const tabs = container.value?.querySelector<HTMLElement>('.nt-tabs');
+    if (!tabs || props.compact) return;
+    const bounds = tabs.getBoundingClientRect();
+    offscreenUnread.value = Array.from(tabs.querySelectorAll('.nt-tab-badge')).some((el) => {
+      const badge = el.getBoundingClientRect();
+      return badge.left < bounds.left || badge.right > bounds.right;
+    });
+  }
   function updateOverflow() {
     const el = container.value;
     const tabs = el?.querySelector<HTMLElement>('.nt-tabs');
     overflow.value = !!(el && tabs && !props.mobile && !props.compact && tabs.scrollWidth > el.clientWidth + 1);
+    updateHiddenCounts();
   }
   onMounted(() => {
     if (typeof ResizeObserver === 'undefined') return;
     observer = new ResizeObserver(updateOverflow);
     if (container.value) observer.observe(container.value);
+    const tabs = container.value?.querySelector<HTMLElement>('.nt-tabs');
+    if (tabs) observer.observe(tabs);
     updateOverflow();
   });
   onBeforeUnmount(() => observer?.disconnect());
@@ -104,6 +124,13 @@
     if (active && !visible.includes(active)) visible[visible.length - 1] = active;
     return visible;
   });
+  const hiddenUnread = computed(() =>
+    props.compact ? props.tabs.some((tab) => tab.count > 0 && !visibleTabs.value.includes(tab)) : offscreenUnread.value,
+  );
+  const moreLabel = computed(() =>
+    hiddenUnread.value ? t('common.more') + ' · ' + t('notification.moreUnread') : t('common.more'),
+  );
+  watch(counts, updateHiddenCounts, { flush: 'post' });
   const moreItems = computed(() =>
     props.tabs
       .filter((tab) => overflow.value || !visibleTabs.value.includes(tab))
@@ -178,6 +205,16 @@
       }
     }
   }
+  .nt-tab-label {
+    display: inline-grid;
+    &::after {
+      content: attr(data-label);
+      font-weight: 600;
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+    }
+  }
   .nt-count-slot {
     display: inline-flex;
     width: var(--ui-space-25, 25px);
@@ -205,11 +242,33 @@
     .nt-tabs {
       flex: 1;
       justify-content: space-between;
+      // 最后一项还要容纳从“更多”选中的最长分类，前面几个入口保持原位。
+      :deep(.tab:last-child) {
+        min-width: calc(4 * var(--ui-font-13, 13px) + var(--ui-space-44, 44px));
+        justify-content: center;
+        box-sizing: border-box;
+      }
     }
   }
+  .nt-categories.is-compact.is-en .nt-tabs :deep(.tab:last-child) {
+    min-width: calc(8.5 * var(--ui-font-13, 13px) + var(--ui-space-44, 44px));
+  }
+  .nt-hidden-dot,
+  .nt-expand.has-hidden-unread::after {
+    content: '';
+    position: absolute;
+    top: var(--ui-space-7, 7px);
+    right: var(--ui-space-20, 20px);
+    width: var(--ui-space-6, 6px);
+    height: var(--ui-space-6, 6px);
+    background: var(--primary-color);
+    border-radius: 50%;
+  }
+
   .nt-categories .nt-categories-more {
+    position: relative;
     padding: 0 var(--ui-space-6, 6px);
-    gap: var(--ui-space-4, 4px);
+    gap: var(--ui-space-10, 10px);
     font-size: var(--ui-font-13, 13px);
     color: var(--desc-color);
   }
@@ -241,6 +300,10 @@
       min-width: var(--ui-space-44, 44px);
       color: var(--desc-color);
     }
+    .nt-expand.has-hidden-unread::after {
+      top: var(--ui-space-10, 10px);
+      right: var(--ui-space-9, 9px);
+    }
     .nt-expand::before {
       content: '';
       height: var(--ui-space-16, 16px);
@@ -254,6 +317,37 @@
     padding-inline: var(--ui-space-6, 6px);
     &:first-child {
       padding-inline: var(--ui-space-10, 10px);
+    }
+  }
+  @media not all and (min-width: 1800px) {
+    // 小弹窗保留完整的 99+ 角标和“更多”入口，只收紧分类间距。
+    .nt-categories.is-compact:not(.is-en) .nt-tabs {
+      gap: 0;
+      :deep(.tab) {
+        padding-inline: var(--ui-space-3, 3px);
+        &:first-child {
+          padding-inline: var(--ui-space-8, 8px);
+        }
+      }
+    }
+  }
+  @media not all and (min-width: 1400px) {
+    .nt-categories.is-compact {
+      &:not(.is-en) .nt-tabs {
+        .nt-count-slot {
+          padding-left: var(--ui-space-2, 2px);
+        }
+        :deep(.tab:last-child) {
+          min-width: calc(4 * var(--ui-font-13, 13px) + var(--ui-space-38, 38px));
+        }
+      }
+      .nt-categories-more {
+        padding-inline: var(--ui-space-2, 2px);
+        gap: var(--ui-space-8, 8px);
+      }
+      .nt-hidden-dot {
+        right: var(--ui-space-16, 16px);
+      }
     }
   }
   .nt-category-grid {

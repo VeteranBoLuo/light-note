@@ -5,6 +5,7 @@ import icon from '@/config/icon';
 import zhCN from '@/i18n/locales/zh-CN';
 import enUS from '@/i18n/locales/en-US';
 import {
+  DESKTOP_PERSON_CENTER_GUEST_ENTRIES,
   DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES,
   MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES,
   MOBILE_PERSON_CENTER_MANAGEMENT_ENTRIES,
@@ -32,8 +33,18 @@ describe('personal center menu contract', () => {
     expect(PERSON_CENTER_ENTRIES.trash.tone).toBe('neutral');
   });
 
+  it('桌面游客首行从成长中心开始，回收站排在设置后，第二行与登录用户一致', () => {
+    expect(DESKTOP_PERSON_CENTER_GUEST_ENTRIES.slice(0, 4).map((entry) => entry.name)).toEqual([
+      'growth',
+      'entitlementStore',
+      'settings',
+      'trash',
+    ]);
+    expect(DESKTOP_PERSON_CENTER_GUEST_ENTRIES.slice(4)).toEqual(DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES.slice(4));
+  });
+
   it('桌面快捷入口在两种语言下都有名称，并沿用共享目录的目标和图标', () => {
-    for (const entry of DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES) {
+    for (const entry of [...DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES, ...DESKTOP_PERSON_CENTER_GUEST_ENTRIES]) {
       const original = PERSON_CENTER_ENTRIES[entry.name];
       expect(entry.path).toBe(original.path);
       expect(entry.icon).toBe(original.icon);

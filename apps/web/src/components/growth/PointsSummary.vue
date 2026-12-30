@@ -317,6 +317,9 @@
       gap: var(--ui-space-24, 24px);
       margin-top: 0;
     }
+    @media (min-width: 1024px) {
+      .totals { gap: var(--ui-space-40, 40px); }
+    }
     .summary-period {
       padding-right: var(--ui-space-24, 24px);
       border-right: 1px solid var(--workspace-divider);

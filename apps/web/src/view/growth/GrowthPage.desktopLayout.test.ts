@@ -11,9 +11,17 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
   it('复用全站桌面与紧凑布局判断，只在宽屏显示左侧导航', () => {
     expect(source).toContain('bookmark.isDesktop && !bookmark.isCompactLayout');
     expect(source).toContain('<aside v-if="useWideDesktopLayout" class="growth-desktop-sidebar">');
-    expect(source).toMatch(/<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventoryDetail"[\s\S]*?class="growth-section-tabs"/);
+    expect(source).toMatch(/<BTabs[\s\S]*?v-if="bookmark.isMobile && !mobileInventoryDetail"[\s\S]*?class="growth-section-tabs"/);
     expect(source).toMatch(/\.growth-workspace--wide\s*\{[\s\S]*?grid-template-columns:\s*200px minmax\(0, 1fr\)/);
     expect(source).toContain('max-width: 1480px');
+  });
+
+  it('桌面各页共用页面留白，切到排行榜时侧栏高度与顶部页签位置不变', () => {
+    expect(source).toMatch(/\.growth-page:not\(\.growth-page--mobile\)\s*\{\s*padding-bottom:/);
+    const leaderboard = source.match(/\.growth-page\.growth-page--leaderboard:not\(\.growth-page--mobile\) \{[\s\S]*?\n  \}/)?.[0] || '';
+    expect(leaderboard).toContain('.growth-main');
+    expect(leaderboard).not.toMatch(/padding-(?:top|bottom):/);
+    expect(leaderboard).not.toMatch(/\.growth-container[^{}]*\{[^{}]*gap:/);
   });
 
   it('宽屏把返回与标题压缩为侧栏首行，紧凑布局仍显示顶部标题', () => {
@@ -35,14 +43,14 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     );
   });
 
-  it('宽屏把奖励页扁平化为一级入口，紧凑布局仍保留顶部二级 Tab', () => {
+  it('宽屏把奖励页扁平化为一级入口，移动端仍保留二级 Tab', () => {
     expect(source).toContain('v-for="group in desktopNavigationGroups"');
     expect(source).toContain('v-for="option in group.options"');
     expect(source).toContain('@click="selectDesktopNavigation(option)"');
     expect(source).toContain('key: `reward-${option.key}`');
     expect(source).not.toContain('growth-side-subnav');
     expect(source).toMatch(
-      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventoryDetail"[\s\S]*?class="growth-reward-tabs"/,
+      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="bookmark.isMobile && !mobileInventoryDetail"[\s\S]*?class="growth-reward-tabs"/,
     );
   });
 
@@ -57,8 +65,7 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).toContain("document.getElementById('lottery-title')");
     expect(source).toContain('requestAnimationFrame(() => requestAnimationFrame(() => resolve()))');
     expect(source).toContain('scrollIntoContainer(container, lotteryTitle, 112');
-    expect(source).toContain('@focus-draw="scrollLotteryToPreferredPosition(true)"');
-    expect(source).toContain("if (section === 'lottery') void scrollLotteryToPreferredPosition()");
+    expect(source).toContain('@focus-draw="scrollLotteryToPreferredPosition()"');
   });
 
   it('扁平导航不再依赖折叠状态，奖励项直接切换对应页', () => {

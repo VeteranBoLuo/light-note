@@ -118,6 +118,7 @@
   import { isValidEmail } from '@/utils/validator';
   import { createGithubAuthorizationUrl, rememberGithubOAuthFlow } from '@/utils/githubOAuth';
   import { rememberAuthNavigationIntent } from '@/utils/authNavigationIntent';
+  import { updateRememberedEmail } from '@/utils/authStorage';
 
   const visible = defineModel<boolean>('visible', { default: false });
   const { t } = useI18n();
@@ -230,6 +231,12 @@
         return;
       }
       if (confirming) {
+        updateRememberedEmail(account.value.email, res.data?.email);
+        try {
+          sessionStorage.setItem('manualLogout', '1');
+        } catch {
+          // 退出提示标记写入失败也不能把已完成的换绑显示成失败。
+        }
         message.success(t('accountSettings.emailChanged'));
         visible.value = false;
         window.dispatchEvent(new CustomEvent('light-note:auth-expired'));

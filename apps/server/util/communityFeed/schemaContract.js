@@ -281,7 +281,18 @@ export const COMMUNITY_IMAGE_PREVIEW_SCHEMA = {
 
 export const COMMUNITY_RESOURCE_SCHEMA = {
   community_resource_snapshots: {
-    columns: ['public_id', 'owner_id', 'post_id', 'kind', 'title', 'body', 'url', 'created_at'],
+    columns: [
+      'public_id',
+      'owner_id',
+      'post_id',
+      'kind',
+      'title',
+      'body',
+      'url',
+      'created_at',
+      'publication_id',
+      'publication_revision',
+    ],
     indexes: [
       ['PRIMARY', 'public_id', 0],
       ['idx_owner', 'owner_id,post_id', 1],

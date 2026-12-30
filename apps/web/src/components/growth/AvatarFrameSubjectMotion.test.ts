@@ -62,6 +62,17 @@ describe('已确认头像框在正式组件中的加载和切换', () => {
     expect(target.querySelectorAll('.avatar-frame__portrait')).toHaveLength(1);
     expect(target.querySelector('.avatar-frame__motion--front')).not.toBeNull();
   });
+  it('凌云之冠使用完整前景，关闭动画依然保留头像和原画', async () => {
+    const { animated } = mount('frame_summit');
+    const shell = target.querySelector('.avatar-frame__art--front-shell');
+    expect(shell?.getAttribute('src')).toContain('frame_summit.webp');
+    expect(target.querySelectorAll('.avatar-frame__motion--front i')).toHaveLength(4);
+    animated.value = false;
+    await nextTick();
+    expect(target.querySelector('.avatar-frame--motion-paused')).not.toBeNull();
+    expect(target.querySelector('.avatar-frame__art--front-shell')).toBe(shell);
+    expect(target.querySelectorAll('.avatar-frame__portrait')).toHaveLength(1);
+  });
   it('慢速加载和失败时保持完整旧框，不显示缺主体的新框', async () => {
     const { images } = mount();
     images()[0].dispatchEvent(new Event('load'));

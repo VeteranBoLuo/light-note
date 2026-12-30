@@ -38,6 +38,7 @@ import { descendantTagIds, loadOwnedTagHierarchy, tagPaths } from '../util/servi
 import { moveOwnedTag } from '../util/services/tagMoveService.js';
 import { createIconBatch } from '../util/bookmarkIconBatchService.js';
 import { getIconBatchStatus, retryIconBatchFailures } from '../util/bookmarkIconBatchService.js';
+import { applyTodoTagChanges } from '../util/services/todoOrganizationService.js';
 import { batchDeleteOwnedTags } from '../util/services/tagBatchDeleteService.js';
 import { createTag as createTagService, deleteOwnedTag, normalizeTagDescription } from '../util/services/tagService.js';
 import {
@@ -337,6 +338,25 @@ export const updateTagSort = async (req, res) => {
   }
 };
 
+function tagEditorFailure(req, error) {
+  if (['INVALID_TAG_POSITION', 'TAG_NOT_FOUND', 'INVALID_TAG_PARENT', 'TAG_NAME_EXISTS'].includes(error.code)) {
+    return resultData(null, error.status || 409, error.message);
+  }
+  if (error.code === 'ER_DUP_ENTRY' || error.message?.startsWith('TAG_DUPLICATE:')) {
+    return resultData(null, 409, L(req, '同一级已存在同名标签', 'This tag already exists in this folder'));
+  }
+  if (error.code === 'TODO_TAGS_INVALID')
+    return resultData(null, 409, L(req, '待办最多关联 4 个标签，请调整选择', 'A task can have up to four tags'));
+  if (String(error.code || '').startsWith('TODO_'))
+    return resultData(
+      null,
+      error.status || 409,
+      L(req, '待办已变化，请重新打开标签核对', 'Tasks have changed. Reopen the tag to review.'),
+    );
+  if (error.status >= 400 && error.status < 500) return resultData(null, error.status, error.message);
+  return resultData(null, 500, L(req, '保存标签失败，请重试', 'Could not save the tag. Try again.'));
+}
+
 export const addTag = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   try {
@@ -397,16 +417,18 @@ export const addTag = async (req, res) => {
           userId,
         });
       }
+      await applyTodoTagChanges(connection, userId, insertedTagId, req.body.todoChanges);
       await connection.commit(); // 提交事务
+      await invalidatePersonalKnowledgeCache(userId).catch(() => {});
       res.send(resultData({ id: insertedTagId })); // 发送成功响应
     } catch (error) {
       await connection.rollback(); // 回滚事务
-      res.send(resultData(null, 500, '服务器内部错误: ' + error.message)); // 设置状态码为500
+      res.send(tagEditorFailure(req, error));
     } finally {
-      connection.release(); // 释放连接
+      connection.release();
     }
   } catch (error) {
-    res.send(resultData(null, 400, '客户端请求异常: ' + error.message)); // 设置状态码为400
+    res.send(tagEditorFailure(req, error));
   }
 };
 
@@ -448,12 +470,13 @@ export const delTag = async (req, res) => {
 
 export const updateTag = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
-  const connection = await pool.getConnection();
+  let connection;
   try {
-    await connection.beginTransaction(); // 开始事务
-    const { id: id1, bookmarkList, noteList, fileList } = req.body;
-    const id = id1; // 获取标签ID
-    const paramsData = JSON.parse(JSON.stringify(req.body));
+    const { id, bookmarkList, noteList, fileList } = req.body;
+    if (typeof id !== 'string' || !id.trim()) return res.send(resultData(null, 400, L(req, '标签无效', 'Invalid tag')));
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const paramsData = req.body;
     const params = {
       name: paramsData.name,
       description: normalizeTagDescription(paramsData.description),
@@ -461,7 +484,7 @@ export const updateTag = async (req, res) => {
     };
     const userId = (req.resourceUser || req.user).id;
     // 归属校验：确认标签属于当前用户，避免越权改动及破坏关系表
-    const [own] = await connection.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0', [
+    const [own] = await connection.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0 FOR UPDATE', [
       id,
       userId,
     ]);
@@ -542,15 +565,15 @@ export const updateTag = async (req, res) => {
       });
     }
 
+    await applyTodoTagChanges(connection, userId, String(own[0].id), req.body.todoChanges);
     await connection.commit(); // 提交事务
     await invalidatePersonalKnowledgeCache(userId).catch(() => {});
     res.send(resultData({ ...updateResult, ...moveResult }));
   } catch (error) {
-    await connection.rollback();
-    const status = error.code === 'ER_DUP_ENTRY' ? 409 : error.status || 500;
-    res.send(resultData(null, status, status === 500 ? '更新标签失败' : error.code === 'ER_DUP_ENTRY' ? '同一级已存在同名标签' : error.message));
+    if (connection) await connection.rollback();
+    res.send(tagEditorFailure(req, error));
   } finally {
-    await connection.release(); // 释放连接
+    connection?.release(); // 释放连接
   }
 };
 export const getBookmarkList = async (req, res) => {

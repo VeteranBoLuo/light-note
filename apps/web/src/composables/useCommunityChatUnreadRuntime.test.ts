@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref } from 'vue';
+import { computed, createApp, h, KeepAlive, nextTick, ref } from 'vue';
+import { communityChatWorkspaceActive, useCommunityChatActivation } from './useCommunityChatActivation';
+import { useCommunityChatWorkspaceSocket } from './useCommunityChatWorkspaceSocket';
 import {
   clearCommunityChatDraftMemory,
   getCommunityChatDraftSession,
@@ -93,6 +95,65 @@ describe('useCommunityChatUnreadRuntime', () => {
     await flushRequests();
     expect(mocks.socketOptions?.enabled.value).toBe(false);
     expect(useCommunityChatUnread().rooms.value).toEqual([]);
+  });
+
+  it('同房间切换只交接事件，停活的工作区不接收消息，换房间和代看仍更新订阅', async () => {
+    const show = ref(false);
+    const roomSlug = ref('general');
+    const previewContextId = ref('');
+    const onEvent = vi.fn();
+    const onSynchronized = vi.fn();
+    const chat = {
+      setup() {
+        const enabled = useCommunityChatActivation();
+        useCommunityChatWorkspaceSocket({ enabled, roomSlug, identityKey: ref('user-b:user'), onEvent, onSynchronized });
+        return () => h('div');
+      },
+    };
+    const app = createApp({
+      setup() {
+        useCommunityChatUnreadRuntime({
+          userId: ref('user-b'),
+          userRole: ref('user'),
+          realtimeActive: computed(() => !communityChatWorkspaceActive.value),
+          previewContextId,
+        });
+        return () => h(KeepAlive, null, () => show.value ? h(chat) : null);
+      },
+    });
+    apps.push(app);
+    app.mount(document.createElement('div'));
+    await flushRequests();
+    const socket = mocks.socketOptions!;
+    const event = { type: 'message.created', payload: { roomSlug: 'general' } };
+    for (let index = 0; index < 2; index++) {
+      show.value = true;
+      await flushRequests();
+      expect(mocks.socketOptions).toBe(socket);
+      expect(socket.enabled.value).toBe(true);
+      expect(socket.roomSlug.value).toBe('general');
+      // 首挂已有首屏请求，停活后恢复则另补一次消息。
+      expect(onSynchronized).toHaveBeenCalledTimes(index * 2);
+      socket.onEvent(event);
+      socket.onSynchronized();
+      expect(onSynchronized).toHaveBeenCalledTimes(index * 2 + 1);
+      roomSlug.value = 'other';
+      expect(socket.roomSlug.value).toBe('other');
+      show.value = false;
+      await flushRequests();
+      expect(socket.roomSlug.value).toBe('general');
+      expect(socket.enabled.value).toBe(true);
+      socket.onEvent(event);
+      expect(onEvent).toHaveBeenCalledTimes(index + 1);
+      roomSlug.value = 'general';
+    }
+    show.value = true;
+    await flushRequests();
+    previewContextId.value = 'preview';
+    await flushRequests();
+    expect(socket.enabled.value).toBe(false);
+    socket.onEvent(event);
+    expect(onEvent).toHaveBeenCalledTimes(2);
   });
 
   it('在聊天室外订阅公共房间，并在新消息事件后立即刷新服务端权威角标', async () => {
@@ -197,6 +258,30 @@ describe('useCommunityChatUnreadRuntime', () => {
     expect(mocks.socketOptions?.roomSlug.value).toBe('general');
     expect(useCommunityChatUnread().totalUnread.value).toBe(0);
     expect(mocks.getRooms).not.toHaveBeenCalled();
+  });
+
+  it('访客离开已确认可订阅的聊天室时直接恢复在线连接，缺少目录时重新读取', async () => {
+    const runtime = await mountRuntime();
+    runtime.userRole.value = 'visitor';
+    runtime.realtimeActive.value = false;
+    await flushRequests();
+    const unread = useCommunityChatUnread();
+    unread.syncDirectory({
+      access: { canRead: true, realtimeEnabled: true, authenticated: false },
+      messagingEnabled: true,
+      items: [{ slug: 'general', unreadCount: 0, mentionCount: 0 }],
+    } as any);
+    mocks.getRooms.mockClear();
+    runtime.realtimeActive.value = true;
+    await flushRequests();
+    expect(mocks.socketOptions?.enabled.value).toBe(true);
+    expect(mocks.getRooms).not.toHaveBeenCalled();
+    runtime.realtimeActive.value = false;
+    await flushRequests();
+    unread.reset();
+    runtime.realtimeActive.value = true;
+    await flushRequests();
+    expect(mocks.getRooms).toHaveBeenCalledTimes(1);
   });
 
   it('服务端关闭 realtime 时保留低频 REST 兜底但不反复建立 WebSocket', async () => {

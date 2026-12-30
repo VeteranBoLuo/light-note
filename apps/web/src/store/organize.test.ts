@@ -27,6 +27,23 @@ describe('organize store', () => {
     vi.clearAllMocks();
   });
 
+  it('入口共享静默刷新，写入后的刷新仍能取代旧结果', async () => {
+    const store = useOrganizeStore();
+    const pending = deferred<any>();
+    mocks.getOrganizeSummary.mockResolvedValueOnce({ status: 200, data: { count: 1 } })
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ status: 200, data: { count: 3 } });
+    await store.loadSummary();
+    const old = store.loadSummary({ silent: true, entry: true });
+    await store.loadSummary({ silent: true, entry: true });
+    expect(mocks.getOrganizeSummary).toHaveBeenCalledTimes(2);
+    await store.loadSummary({ silent: true });
+    pending.resolve({ status: 200, data: { count: 2 } });
+    await old;
+    expect(store.summary).toEqual({ count: 3 });
+    expect(store.summaryPending).toBe(false);
+  });
+
   it('筛选切换后忽略旧请求的迟到响应', async () => {
     const first = deferred<any>();
     const second = deferred<any>();

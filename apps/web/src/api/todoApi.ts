@@ -84,7 +84,7 @@ export interface TodoReminderV2Config {
   quietPolicy?: 'defer_once' | 'skip';
   nudge?: {
     intervalMinutes: number;
-    stop: 'completion_or_due' | 'max_count';
+    stop: 'completion_or_due' | 'max_count' | 'same_day';
     maxCount: number;
   };
   /** 列表 hydration 返回的运行态摘要。 */
@@ -145,6 +145,11 @@ export interface TodoPlanPreview {
   generatedNowCount: number;
   actionableCount: number;
   skippedCount: number;
+  occurrences?: Array<{ occurrenceNo: number; occurrenceDate: string | null; state: string }>;
+  reminderMoments?: Array<{
+    occurrenceNo: number;
+    moments: Array<{ scheduledAtLocal: string; deliverable: boolean }>;
+  }>;
   reminderMomentCount?: number;
   normalizedPlan?: { plan: TodoPlanConfig; reminder: TodoReminderV2Config | TodoSingleTaskReminderSchedule };
   reminderJobCount: number;
@@ -304,7 +309,7 @@ export const setTodoReminderPause = (todoId: string, action: TodoReminderPauseAc
 
 export type TodoList = TodoListSummary;
 export interface TodoWorkspaceQuery {
-  presentation?: 'series' | 'agenda' | 'calendar';
+  presentation?: 'series' | 'agenda' | 'calendar' | 'matrix';
   status?: TodoFilterStatus;
   keyword?: string;
   sort?: TodoSort;

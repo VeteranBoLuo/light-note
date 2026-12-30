@@ -4,7 +4,6 @@
     class="chat-profile-content"
     :class="{
       'chat-profile-content--identity-only': identityOnly,
-      'chat-profile-content--stable': stableLayout,
       'chat-profile-content--card': cardLayout,
       'chat-profile-content--mobile': cardLayout && isMobileLayout,
       'chat-profile-content--public': publicLayout,
@@ -48,8 +47,9 @@
         </header>
         <ProfileBackgroundSurface
           :background-id="profile.backgroundId"
+          :paused="backgroundPaused"
           :banner="publicLayout && isMobileLayout"
-          :wide="publicLayout || stableLayout"
+          :wide="publicLayout"
           :class="{
             'chat-profile-content__hero': !publicLayout && $slots.identityActions,
             'chat-profile-content__public-hero': publicLayout,
@@ -60,21 +60,6 @@
             <template v-if="publicLayout && isMobileLayout && $slots.identityActions" #headingActions>
               <slot name="identityActions" />
             </template>
-            <template v-if="inlineIdentityActions && !identityOnly" #utility>
-              <ProfileUtilityActions />
-            </template>
-            <template
-              v-if="inlineIdentityActions && !identityOnly && communityActions && profile.userPublicId"
-              #actions
-            >
-              <CommunityProfileActions
-                :user-public-id="profile.userPublicId"
-                :prepared-profile="actionsProfile"
-                :own-card="isOwn"
-                card-layout
-                @navigate="emit('navigate', $event)"
-              />
-            </template>
           </ProfileIdentity>
           <slot v-if="!publicLayout" name="identityActions" />
         </ProfileBackgroundSurface>
@@ -82,7 +67,6 @@
           <div
             v-if="
               cardLayout &&
-              !inlineIdentityActions &&
               (isOwn || (communityActions && profile.userPublicId) || (authenticated && chatActions))
             "
             class="chat-profile-content__toolbar"
@@ -117,9 +101,10 @@
               </span>
             </div>
             <p :class="{ 'is-empty': !profile.bio }">
-              {{
+              <span v-if="cardLayout && profile.bio" class="profile-bio-label">{{ t('communityChat.profile.bio') }}</span>
+              <span>{{
                 profile.bio || t(cardLayout ? 'communityChat.profile.bioEmptyShort' : 'communityChat.profile.bioEmpty')
-              }}
+              }}</span>
             </p>
             <p v-if="!cardLayout && profile.communityTenureLabel" class="chat-profile-content__tenure">
               <SvgIcon :src="icon.growth.tenure" size="15" aria-hidden="true" />
@@ -330,10 +315,8 @@
   import GrowthLevelChip from '@/components/growth/GrowthLevelChip.vue';
   import icon from '@/config/icon';
   import { frameVariant } from '@/config/growthFrames';
-  import { profileBackground } from '@/config/profileBackgrounds';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useMobileLayout } from '@/composables/useMobileLayout';
-  import { avatarFrameStableSlot } from '@/config/avatarFrameArtwork';
   import type { CommunityProfileActionsState } from '@/composables/useCommunityChatProfile';
 
   type ProfileView = 'summary' | 'achievements';
@@ -341,13 +324,13 @@
   const props = withDefaults(
     defineProps<{
       identityOnly?: boolean;
+      backgroundPaused?: boolean;
       compact?: boolean;
       /** 仅弹窗名片使用紧凑布局；公开主页与装扮预览沿用各自的结构。 */
       cardLayout?: boolean;
       publicLayout?: boolean;
       linkLeaderboard?: boolean;
       /** 装扮预览：头像槽按最大头像框预留、默认与插画背景共用同一盒模型，切换时名片内容不位移。 */
-      stableLayout?: boolean;
       communityActions?: boolean;
       chatActions?: boolean | 'block';
       actionsProfile?: CommunityProfileActionsState | null;
@@ -366,7 +349,6 @@
       identityOnly: false,
       compact: false,
       cardLayout: false,
-      stableLayout: false,
       communityActions: true,
       chatActions: true,
       profile: null,
@@ -392,9 +374,6 @@
   }>();
   const { t, te } = useI18n();
   const isMobileLayout = useMobileLayout();
-  const inlineIdentityActions = computed(
-    () => props.cardLayout && !isMobileLayout.value && !profileBackground(props.profile?.backgroundId),
-  );
   const view = ref<ProfileView>('summary');
   const memberActions = computed<BActionMenuItem[]>(() => [
     ...(!props.chatActions || props.profile?.role === 'official'
@@ -415,7 +394,7 @@
         if (props.isOwn && props.authenticated) {
           return h(
             BButton,
-            { type: 'text', class: 'chat-profile-content__edit', onClick: () => emit('edit') },
+            { type: 'soft', class: 'chat-profile-content__edit', onClick: () => emit('edit') },
             {
               default: () => [
                 h(SvgIcon, { src: icon.communityChat.profileEdit, size: 16, 'aria-hidden': 'true' }),
@@ -502,10 +481,9 @@
       return () => {
         const profile = identityProps.profile;
         const validFrameId = profile.frameId && frameVariant(profile.frameId) ? profile.frameId : null;
-        const adaptiveAvatar = props.cardLayout || props.publicLayout;
+        const adaptiveAvatar = props.cardLayout || props.publicLayout || props.identityOnly;
         const baseAvatarSize = adaptiveAvatar ? (isMobileLayout.value ? 52 : 64) : props.compact ? 52 : 68;
-        const avatarSize =
-          props.stableLayout || adaptiveAvatar ? dimension(baseAvatarSize, 'layout') : baseAvatarSize;
+        const avatarSize = adaptiveAvatar ? dimension(baseAvatarSize, 'layout') : baseAvatarSize;
         const avatar = validFrameId
           ? h(AvatarFramePreview, {
               frameId: validFrameId,
@@ -544,20 +522,12 @@
             'span',
             {
               class: ['chat-profile-content__avatar', { 'is-framed': validFrameId }],
-              style: props.stableLayout
-                ? { '--profile-avatar-slot': `${avatarFrameStableSlot(avatarSize)}px` }
-                : undefined,
               'aria-hidden': 'true',
             },
             [avatar],
           ),
           h('div', { class: 'chat-profile-content__identity-copy' }, [
-            props.cardLayout
-              ? h('div', { class: 'chat-profile-content__identity-title' }, [
-                  h('strong', profile.name || t('communityChat.memberFallback')),
-                  slots.utility?.(),
-                ])
-              : h('strong', profile.name || t('communityChat.memberFallback')),
+            h('strong', profile.name || t('communityChat.memberFallback')),
             profile.communityId
               ? h('small', { class: 'chat-profile-content__community-id' }, `@${profile.communityId}`)
               : null,
@@ -570,7 +540,6 @@
                 ])
               : null,
             props.publicLayout ? null : slots.default?.(),
-            slots.actions ? h('div', { class: 'chat-profile-content__identity-actions' }, slots.actions()) : null,
           ]),
           slots.headingActions ? h('div', { class: 'chat-profile-content__heading-actions' }, slots.headingActions()) : null,
           props.publicLayout && slots.default
@@ -723,7 +692,7 @@
 
   .profile-skeleton {
     display: grid;
-    gap: var(--ui-space-20, 20px);
+    gap: var(--ui-space-14, 14px);
 
     span {
       display: block;
@@ -837,44 +806,6 @@
     height: auto;
     min-height: 76px;
     flex: 0 0 auto;
-  }
-
-  // 装扮预览由父级给定高度：描边统一交给背景面，默认与插画背景共用同一内边距；
-  // 头像槽按最大头像框预留，文字列宽度固定，任意切换背景或头像框时名片内容不位移。
-  .chat-profile-content--stable {
-    height: 100%;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  .chat-profile-content--stable > .profile-background-surface {
-    box-sizing: border-box;
-    min-height: 0;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 16px;
-  }
-
-  .chat-profile-content--stable .chat-profile-content__identity,
-  .chat-profile-content--stable .profile-background-surface.is-decorated > .chat-profile-content__identity {
-    box-sizing: border-box;
-    height: 100%;
-    min-height: 0;
-    padding: var(--ui-space-24, 24px);
-    border: 0;
-    border-radius: 15px;
-  }
-
-  .chat-profile-content--stable .chat-profile-content__avatar,
-  .chat-profile-content--stable .chat-profile-content__avatar.is-framed {
-    width: var(--profile-avatar-slot);
-    height: var(--profile-avatar-slot);
-    min-height: 0;
-    flex: 0 0 var(--profile-avatar-slot);
-  }
-
-  .chat-profile-content--stable .chat-profile-content__identity-copy {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: var(--ui-layout-260, 260px);
   }
 
   .chat-profile-content__avatar-image {
@@ -1230,7 +1161,8 @@
 
   .chat-profile-content--card {
     min-height: 0;
-    gap: var(--ui-space-20, 20px);
+    gap: var(--ui-space-14, 14px);
+    grid-template-columns: minmax(0, 1fr);
 
     .chat-profile-content__identity {
       padding: 0;
@@ -1266,25 +1198,12 @@
       gap: var(--ui-space-6, 6px);
     }
 
-    .chat-profile-content__identity-title {
+    .chat-profile-content__identity-copy > strong {
       min-width: 0;
-      display: flex;
-      align-items: flex-start;
-      gap: var(--ui-space-12, 12px);
-    }
-
-    .chat-profile-content__identity-title > strong {
-      min-width: 0;
-      flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: var(--ui-font-20, 20px);
-    }
-
-    .chat-profile-content__identity-actions {
-      min-width: 0;
-      margin-top: var(--ui-space-4, 4px);
     }
 
     .chat-profile-content__identity-copy > small {
@@ -1348,6 +1267,17 @@
 
     .chat-profile-content__bio > p {
       font-size: var(--ui-font-13, 13px);
+      overflow-wrap: anywhere;
+    }
+
+    .profile-bio-label {
+      color: var(--desc-color);
+      margin-inline-end: var(--ui-space-10, 10px);
+      font-size: var(--ui-font-12, 12px);
+    }
+
+    .leaderboard-honors {
+      padding-block-start: var(--ui-space-12, 12px);
     }
 
     .chat-profile-content__section-heading {
@@ -1356,8 +1286,12 @@
     }
 
     .chat-profile-content__achievements {
-      padding-top: var(--ui-space-14, 14px);
-      border-top: 1px solid var(--surface-border-color);
+      gap: var(--ui-space-6, 6px);
+    }
+
+    .chat-profile-content__bio + .chat-profile-content__achievements {
+      padding-top: var(--ui-space-10, 10px);
+      border-top: 1px solid var(--workspace-divider);
     }
 
     .chat-profile-content__section-heading strong {
@@ -1383,19 +1317,22 @@
       display: grid;
       width: 100%;
       height: auto;
-      min-height: var(--ui-layout-64, 64px);
-      padding: var(--ui-space-10, 10px) var(--ui-space-8, 8px);
+      min-height: var(--ui-layout-58, 58px);
+      padding: var(--ui-space-8, 8px);
       grid-template-columns: auto minmax(0, 1fr) auto;
-      border: 1px solid var(--surface-border-color);
-      background: var(--card-background);
+      border: 1px solid transparent;
+      background: var(--workspace-canvas);
+      border-radius: var(--ui-space-10, 10px);
       text-align: left;
       line-height: 1.4;
       white-space: normal;
     }
 
-    .chat-profile-content__achievement-list--single .chat-profile-content__achievement {
-      border-color: transparent;
-      background: var(--workspace-panel-bg-color);
+    @media (hover: hover) and (pointer: fine) {
+      .chat-profile-content__achievement.b_btn:hover {
+        background: var(--workspace-purple-selected);
+        color: var(--workspace-purple-text);
+      }
     }
 
     .chat-profile-content__achievement-chevron {
@@ -1449,7 +1386,7 @@
   }
 
   .chat-profile-content--card .chat-profile-content__edit.b_btn {
-    padding: 0;
+    padding-inline: var(--ui-space-12, 12px);
     gap: var(--ui-space-5, 5px);
     font-size: var(--ui-font-13, 13px);
     flex-shrink: 0;
@@ -1469,8 +1406,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-    padding-top: var(--ui-space-14, 14px);
-    border-top: 1px solid var(--surface-border-color);
+    padding-top: var(--ui-space-12, 12px);
+    border-top: 1px solid var(--workspace-divider);
   }
 
   .chat-profile-content__post.b_btn {
@@ -1489,6 +1426,7 @@
     @media (hover: hover) and (pointer: fine) {
       &.text_btn:not(:disabled):hover {
         background: transparent;
+        color: var(--workspace-purple-text);
         text-decoration: none;
       }
     }
@@ -1510,6 +1448,7 @@
 
     small {
       font-size: var(--ui-font-12, 12px);
+      font-weight: 400;
       color: var(--desc-color);
     }
 
@@ -1520,7 +1459,16 @@
   }
 
   .chat-profile-content--card.chat-profile-content--mobile {
-    gap: var(--ui-space-16, 16px);
+    gap: var(--ui-space-12, 12px);
+
+    .chat-profile-content__toolbar {
+      gap: var(--ui-space-8, 8px);
+    }
+
+    .chat-profile-content__edit.b_btn {
+      padding-inline: var(--ui-space-8, 8px);
+      min-height: var(--ui-control-44, 44px);
+    }
 
     .profile-skeleton__items {
       grid-template-columns: minmax(0, 1fr);
@@ -1549,7 +1497,7 @@
       flex-basis: auto;
     }
 
-    .chat-profile-content__identity-title > strong {
+    .chat-profile-content__identity-copy > strong {
       font-size: var(--ui-font-18, 18px);
     }
 
@@ -1713,6 +1661,11 @@
       h2 {
         margin: 0;
         font-size: var(--ui-font-16, 16px);
+      }
+
+      > .b_btn:first-of-type {
+        margin-inline-start: auto;
+        color: var(--workspace-purple-text);
       }
     }
 

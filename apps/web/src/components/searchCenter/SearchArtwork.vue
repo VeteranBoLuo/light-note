@@ -1,15 +1,28 @@
 <template>
-  <span aria-hidden="true" class="search-art" :class="[item.type, { badge, local, alternate }]">
+  <span aria-hidden="true" class="search-art" :class="[item.type, cover, { badge, local }]">
+    <ManagedImagePreview
+      v-if="!badge && item.type === 'file' && item.origin !== 'public' && item.category === 'image' && item.id"
+      :key="item.id + ':' + item.updatedAtMs"
+      :revisit-key="previewRevisitKey(item.id, item.updatedAtMs)"
+      class="file-cover"
+      :source="{ sourceType: 'cloud_file', sourceId: item.id }"
+      :initial="item.raw?.imagePreview"
+      alt=""
+    >
+      <template #fallback
+        ><strong>{{ extension || getSearchTypeLabel(t, 'file') }}</strong></template
+      >
+    </ManagedImagePreview>
     <BookmarkFavicon
-      v-if="item.type === 'bookmark' && item.origin !== 'public' && item.iconUrl && (badge || !local)"
+      v-else-if="item.type === 'bookmark' && item.origin !== 'public' && item.iconUrl && (badge || !local)"
       :src="item.iconUrl"
       :bookmark-id="item.id"
       :tile-size="badge ? 24 : 34"
       :size="badge ? 19 : 26"
     />
     <SvgIcon v-else-if="badge || (item.type === 'file' && !extension)" :src="getSearchTypeIcon(item.type)" size="16" />
+    <strong v-else-if="!badge && item.type === 'file' && extension">{{ extension }}</strong>
     <strong v-if="!badge && item.type === 'bookmark' && !local">{{ item.domain || item.title }}</strong>
-    <strong v-if="!badge && item.type === 'file' && extension">{{ extension }}</strong>
   </span>
 </template>
 
@@ -19,11 +32,19 @@
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import type { DisplaySearchItem } from './searchUtils';
-  import { getSearchTypeIcon } from './searchMeta';
+  import { previewRevisitKey } from '@/components/imagePreview/previewRevisit';
+  import ManagedImagePreview from '@/components/imagePreview/ManagedImagePreview.vue';
+  import { useI18n } from 'vue-i18n';
+  import { getSearchTypeLabel, getSearchTypeIcon } from './searchMeta';
 
   const props = defineProps<{ item: DisplaySearchItem; badge?: boolean }>();
   const local = computed(() => ['localhost', '127.0.0.1', location.hostname].includes(props.item.domain));
-  const alternate = computed(() => Array.from(props.item.id).reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 1);
+  const { t } = useI18n();
+  const cover = computed(() => {
+    if (props.badge || props.item.type !== 'note') return '';
+    // 搜索接口没有笔记封面。用同一结果集的原始顺序分配本地插画，列表与预览保持一致。
+    return ['coast', 'mountains', 'sky', 'fountain'][props.item.originalIndex % 4];
+  });
   const extension = computed(() => fileExtensionLabel(props.item.title, props.item.raw?.ext || props.item.raw?.suffix));
 </script>
 
@@ -67,9 +88,15 @@
       border-radius: 6px;
     }
     &.note:not(.badge) {
-      background: var(--workspace-note-selected) url('@/assets/profile-backgrounds/coast.webp') center 55% / cover;
-      &.alternate {
-        background-image: url('@/assets/profile-backgrounds/mountains.webp');
+      background: var(--workspace-note-selected) url('@/assets/profile-backgrounds/coast-thumb.webp') center 55% / cover;
+      &.mountains {
+        background-image: url('@/assets/profile-backgrounds/mountains-thumb.webp');
+      }
+      &.sky {
+        background-image: url('@/assets/profile-backgrounds/sky-thumb.webp');
+      }
+      &.fountain {
+        background-image: url('@/assets/profile-backgrounds/fountain-thumb.webp');
       }
     }
     &.bookmark:not(.badge) {
@@ -94,14 +121,20 @@
       color: var(--primary-btn-color, white);
       font-size: var(--ui-font-22, 22px);
     }
-    &.todo:not(.badge) {
-      background: var(--chip-todo-bg) url('@/assets/workshop/desk.webp') center/cover;
+    .file-cover {
+      width: 100%;
+      height: 100%;
+      &[data-preview-state='queued'],
+      &[data-preview-state='processing'],
+      &[data-preview-state='ready'] {
+        background: var(--workspace-hover);
+        strong {
+          display: none;
+        }
+      }
     }
   }
   [data-theme='night'] .search-art.bookmark.local:not(.badge) {
     background: var(--workspace-content) url('@/assets/workshop/book-night.webp') center/contain no-repeat;
-  }
-  [data-theme='night'] .search-art.todo:not(.badge) {
-    background-image: url('@/assets/workshop/desk-night.webp');
   }
 </style>

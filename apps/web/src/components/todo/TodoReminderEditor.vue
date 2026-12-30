@@ -42,6 +42,7 @@
   import TodoReminderRepeatEditor from './TodoReminderRepeatEditor.vue';
   import type { TodoReminderChannel, TodoSingleReminderMode, TodoSingleTaskReminderSchedule } from '@/api/todoApi';
 
+  const props = defineProps<{ defaultStart?: string }>();
   const model = defineModel<TodoSingleTaskReminderSchedule>({ required: true });
   const { t } = useI18n();
   const modeOptions = computed<Array<{ value: TodoSingleReminderMode; label: string }>>(() => [
@@ -70,7 +71,12 @@
       mode,
       repeat: model.value.repeat || {
         kind: 'interval',
-        ...(model.value.once?.type === 'fixed_at' ? { startAt: getTodoFixedReminderTimes(model.value.once)[0] } : {}),
+        startAt:
+          model.value.once?.type === 'fixed_at'
+            ? getTodoFixedReminderTimes(model.value.once)[0]
+            : model.value.mode === 'none'
+              ? props.defaultStart
+              : undefined,
         intervalMinutes: 1440,
         stop: { type: 'completion_or_due' },
       },

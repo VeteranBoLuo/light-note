@@ -1,3 +1,4 @@
+import { transaction, effect, updateServices, batchId } from './memberEvents.js';
 import pool from '../db/index.js';
 import { archiveSavedCondition, enqueueAutoArchives } from './bookmarkArchiveJobs.js';
 import { HEALTH_CHECK_BATCH, getHealthSummary, runHealthPool, saveBookmarkHealthObservation } from './linkHealth.js';
@@ -25,36 +26,51 @@ export function createBookmarkAutoCheckPoller({ db = pool, checkLiveness, now = 
   return async () => {
     if (now() < nextAt) return false;
     const [[member]] = await db.query(
-      `SELECT user_id AS userId FROM lifetime_memberships
-        WHERE auto_check_enabled = 1 AND auto_check_next_at <= NOW()
+      `SELECT user_id AS userId, auto_check_enabled AS health, service_revision AS revision, COALESCE(auto_archive_enabled,auto_check_enabled) AS archive FROM lifetime_memberships
+        WHERE (auto_check_enabled = 1 OR auto_archive_enabled=1) AND auto_check_next_at <= NOW()
         ORDER BY auto_check_next_at LIMIT 1`,
     );
     if (!member) {
       nextAt = now() + POLL_MS;
       return false;
     }
-    const { userId } = member;
+    const { userId, revision } = member;
+    const batch = batchId();
     const [claimed] = await db.query(
       `UPDATE lifetime_memberships SET auto_check_next_at = NOW() + INTERVAL 5 MINUTE
-        WHERE user_id = ? AND auto_check_enabled = 1 AND auto_check_next_at <= NOW()`,
-      [userId],
+        WHERE user_id = ? AND service_revision=? AND auto_check_next_at <= NOW()`,
+      [userId, revision],
     );
     if (!claimed.affectedRows) return true;
 
-    const [rows] = await db.query(`SELECT b.id, b.url FROM ${BOOKMARKS} AND ${DUE} LIMIT ${HEALTH_CHECK_BATCH}`, [
-      userId,
-    ]);
+    const [rows] = member.health
+      ? await db.query(`SELECT b.id, b.url FROM ${BOOKMARKS} AND ${DUE} LIMIT ${HEALTH_CHECK_BATCH}`, [userId])
+      : [[]];
     const results = await runHealthPool(rows, (row) =>
-      saveBookmarkHealthObservation(userId, row, { db, checkLiveness }),
+      saveBookmarkHealthObservation(userId, row, {
+        db,
+        checkLiveness,
+        persist: (write) =>
+          transaction(db, async (conn) => {
+            const [[current]] = await conn.query(
+              'SELECT user_id FROM lifetime_memberships WHERE user_id=? AND auto_check_enabled=1 AND service_revision=? FOR UPDATE',
+              [userId, revision],
+            );
+            if (!current) return { saved: false };
+            const result = await write(conn);
+            if (result.saved) await effect(conn, userId, 'health', batch, row.id, result.status);
+            return result;
+          }),
+      }),
     );
-    const archiving = await enqueueAutoArchives(userId, db);
+    const archiving = member.archive && (await enqueueAutoArchives(userId, db));
     const more = rows.length === HEALTH_CHECK_BATCH && results.some((result) => result.saved);
     await db.query(
       `UPDATE lifetime_memberships
           SET auto_check_next_at = NOW() + INTERVAL ? SECOND,
               auto_check_first_done_at = IF(?, auto_check_first_done_at, COALESCE(auto_check_first_done_at, NOW()))
-        WHERE user_id = ? AND auto_check_enabled = 1`,
-      [more ? 0 : archiving ? ARCHIVE_WAIT_SECONDS : IDLE_WAIT_SECONDS, more, userId],
+        WHERE user_id = ? AND service_revision = ?`,
+      [more ? 0 : archiving ? ARCHIVE_WAIT_SECONDS : IDLE_WAIT_SECONDS, more || !member.health, userId, revision],
     );
     return true;
   };
@@ -104,9 +120,6 @@ export async function getBookmarkAutoCheck(userId, db = pool) {
 
 /** 关闭后保留已有结果；重新打开时接着上次的结果继续查。 */
 export async function setBookmarkAutoCheck(userId, enabled, db = pool) {
-  await db.query(
-    'UPDATE lifetime_memberships SET auto_check_enabled = ?, auto_check_next_at = NOW() WHERE user_id = ?',
-    [enabled, userId],
-  );
+  await updateServices(db, userId, { service: 'legacy', enabled });
   return getBookmarkAutoCheck(userId, db);
 }

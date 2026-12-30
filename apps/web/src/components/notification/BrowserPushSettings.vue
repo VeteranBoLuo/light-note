@@ -10,7 +10,7 @@
       <BSwitch
         controlled
         :checked="preferred"
-        :disabled="restricted || guest || busy || state === 'loading' || state === 'unsupported'"
+        :disabled="restricted || guest || busy || checking || state === 'loading' || state === 'unsupported'"
         :aria-label="t('settings.notificationsBrowser')"
         @change="(value) => setEnabled(value, locale)"
       />
@@ -42,9 +42,16 @@
     <BrowserPushFacts v-if="!restricted && !guest" />
     <div class="browser-push-actions">
       <BButton
-        v-if="
-          !restricted && !guest && preferred && (busy || ['pending', 'error', 'invalid', 'deviceLimit'].includes(state))
-        "
+        v-if="!restricted && !guest && (checking || state === 'error' || state === 'denied')"
+        type="secondary"
+        :loading="checking"
+        :disabled="checking || busy"
+        @click="retryCheck"
+      >
+        {{ t('settingsRefine.push.check') }}
+      </BButton>
+      <BButton
+        v-else-if="!restricted && !guest && preferred && (busy || ['pending', 'invalid', 'deviceLimit'].includes(state))"
         type="primary"
         :loading="busy"
         :disabled="busy"
@@ -64,7 +71,7 @@
 </template>
 <script setup lang="ts">
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
-  import { computed, onMounted, onUnmounted } from 'vue';
+  import { computed, onMounted, onUnmounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { isAdminLoginPreview } from '@/utils/authStorage';
@@ -84,6 +91,15 @@
     bookmark = bookmarkStore();
   const guest = computed(() => !user.id || user.role === 'visitor');
   const restricted = computed(() => Boolean(user.adminContext) || isAdminLoginPreview());
+  const checking = ref(false);
+  async function retryCheck() {
+    checking.value = true;
+    try {
+      await refresh();
+    } finally {
+      checking.value = false;
+    }
+  }
   const refreshWhenVisible = () => {
     if (
       browserPushDesktop.value &&

@@ -116,11 +116,11 @@
             <span v-if="page.updateTime">{{ t('noteShare.updatedAt', { time: formatDate(page.updateTime) }) }}</span>
           </div>
 
-          <div v-if="pageLoading" v-show="pageHint" class="note-share-reader__page-loading">
+          <div v-if="pageHint" class="note-share-reader__page-loading">
             <BLoading inline loading :title="pageHint" />
           </div>
           <DrawingNoteEditor
-            v-else-if="page.type === 'drawing'"
+            v-if="page.type === 'drawing'"
             class="note-share-reader__drawing"
             :content="page.content"
             :title="page.title"
@@ -233,7 +233,6 @@
   const accessTicket = ref('');
   const mobileNavigationOpen = ref(false);
   const sidebarTab = ref('pages');
-  const pageRendering = ref(false);
   const readerRef = ref<HTMLElement | null>(null);
   const contentRef = ref<HTMLElement | null>(null);
   const renderedHtml = ref('');
@@ -281,7 +280,7 @@
     { key: 'pages', label: t('noteShare.pages') },
     { key: 'outline', label: t('noteShare.outline') },
   ]);
-  const outlineLoading = computed(() => pageLoading.value || pageRendering.value);
+  const outlineLoading = computed(() => pageLoading.value || loading.value);
   const desktopSidebarVisible = computed(() => isSubtreeShare.value || headings.value.length > 0);
   const rootTreeNode = computed<PublicNoteShareTreeItem | null>(() =>
     share.rootNoteId
@@ -298,31 +297,23 @@
       : null,
   );
 
-  function applyPage(nextPage: PublicNoteSharePage, nextBreadcrumb: Array<{ id: string; title: string }>) {
+  async function applyPage(
+    nextPage: PublicNoteSharePage,
+    nextBreadcrumb: Array<{ id: string; title: string }>,
+    renderVersion: number,
+  ) {
+    // 正文转换完成后一起提交标题、路径和内容，慢网切页时保留当前阅读位置。
+    const html = nextPage.type === 'drawing' ? ''
+      : await noteContentToHtml(normalizeNoteContentResourceUrls(nextPage.content), nextPage.type);
+    if (renderVersion !== pageRenderVersion) return;
+    const content = nextPage.protectedImages ? bindSharedNoteImages(html, share.id, nextPage.id) : html;
     Object.assign(page, { ...nextPage, protectedImages: nextPage.protectedImages === true });
+    renderedHtml.value = content;
+    headings.value = [];
+    activeHeadingIndex.value = null;
     breadcrumb.value = nextBreadcrumb;
     for (const ancestor of nextBreadcrumb) {
       if (ancestor.id !== nextPage.id) expandedShareNodes.add(ancestor.id);
-    }
-    void renderPage();
-  }
-
-  async function renderPage() {
-    const renderVersion = ++pageRenderVersion;
-    const sourceContent = page.content;
-    const sourceType = page.type;
-    headings.value = [];
-    activeHeadingIndex.value = null;
-    renderedHtml.value = '';
-    pageRendering.value = sourceType !== 'drawing';
-    if (sourceType === 'drawing') return;
-    try {
-      const nextHtml = await noteContentToHtml(normalizeNoteContentResourceUrls(sourceContent), sourceType);
-      if (renderVersion !== pageRenderVersion) return;
-      renderedHtml.value = page.protectedImages ? bindSharedNoteImages(nextHtml, share.id, page.id) : nextHtml;
-      await collectRenderedHeadings(renderVersion);
-    } finally {
-      if (renderVersion === pageRenderVersion) pageRendering.value = false;
     }
   }
 
@@ -330,8 +321,6 @@
     await nextTick();
     if (renderVersion !== pageRenderVersion) return;
     const content = contentRef.value;
-    // 从目录切换子页面时 pageLoading 会暂时卸载正文；等 loading 分支结束后由下方 watch 再收集，
-    // 不能在这里把“DOM 尚未挂载”误判成“页面没有标题”。
     if (!content) return;
     const elements = Array.from(content.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')).filter((element) =>
       Boolean(String(element.textContent || '').trim()),
@@ -351,7 +340,9 @@
   }
 
   async function resolveShare() {
+    const renderVersion = ++pageRenderVersion;
     if (!token.value) {
+      loading.value = false;
       requiresCode.value = false;
       errorMessage.value = t('noteShare.unavailableDescription');
       return;
@@ -362,6 +353,7 @@
       const requestedPage = String(route.query.page || '');
       const sessionTicket = readNoteShareSessionTicket(token.value);
       const data = await resolvePublicNoteShare(token.value, accessCode.value.trim(), requestedPage, sessionTicket);
+      if (renderVersion !== pageRenderVersion) return;
       accessTicket.value = data.accessTicket;
       saveNoteShareSessionTicket(token.value, data.accessTicket, data.ticketExpiresIn);
       Object.assign(share, data.share);
@@ -370,11 +362,13 @@
       pendingTreeReads.clear();
       treeChildren.clear();
       treeChildren.set(data.share.rootNoteId, data.children || []);
-      applyPage(data.page, data.breadcrumb || []);
+      await applyPage(data.page, data.breadcrumb || [], renderVersion);
+      if (renderVersion !== pageRenderVersion) return;
       requiresCode.value = false;
       sidebarTab.value = data.share.scopeType === 'subtree' ? 'pages' : 'outline';
       document.title = `${data.page.title || t('note.untitled')} · ${t('noteShare.sharedNote')}`;
     } catch (error: any) {
+      if (renderVersion !== pageRenderVersion) return;
       const code = String(error?.code || '');
       requiresCode.value = code === 'SHARE_CODE_REQUIRED' || code === 'SHARE_CODE_INVALID';
       if (requiresCode.value) {
@@ -390,26 +384,30 @@
         errorMessage.value = t(reasons[code] || 'noteShare.readerLoadFailed');
       }
     } finally {
-      loading.value = false;
+      if (renderVersion === pageRenderVersion) loading.value = false;
     }
   }
 
   async function openPage(noteId: string) {
     if (!noteId || noteId === page.id || pageLoading.value) return;
+    const renderVersion = ++pageRenderVersion;
     pageLoading.value = true;
     try {
       const data = await getPublicNoteSharePage(accessTicket.value, noteId);
-      applyPage(data.page, data.breadcrumb || []);
+      if (renderVersion !== pageRenderVersion) return;
+      await applyPage(data.page, data.breadcrumb || [], renderVersion);
+      if (renderVersion !== pageRenderVersion) return;
       // Vue Router 在只传 query 时会清空 fragment；必须显式保留其中的分享令牌，保证复制/刷新仍可访问。
       await router.replace({
         query: { ...route.query, page: noteId === share.rootNoteId ? undefined : noteId },
         hash: route.hash,
       });
+      if (renderVersion !== pageRenderVersion) return;
       document.title = `${data.page.title || t('note.untitled')} · ${t('noteShare.sharedNote')}`;
     } catch (error: any) {
-      message.warning(error?.message || t('noteShare.pageUnavailable'));
+      if (renderVersion === pageRenderVersion) message.warning(error?.message || t('noteShare.pageUnavailable'));
     } finally {
-      pageLoading.value = false;
+      if (renderVersion === pageRenderVersion) pageLoading.value = false;
     }
   }
 
@@ -512,6 +510,11 @@
   }
 
   watch(token, () => {
+    pageLoading.value = false;
+    renderedHtml.value = '';
+    headings.value = [];
+    activeHeadingIndex.value = null;
+    breadcrumb.value = [];
     mobileNavigationOpen.value = false;
     Object.assign(page, {
       id: '',
@@ -527,7 +530,7 @@
     void resolveShare();
   });
 
-  watch(pageLoading, (busy) => {
+  watch(outlineLoading, (busy) => {
     if (!busy) void collectRenderedHeadings(pageRenderVersion);
   });
 
@@ -548,6 +551,7 @@
   });
 
   onBeforeUnmount(() => {
+    pageRenderVersion++;
     if (headingSpyFrame) window.cancelAnimationFrame(headingSpyFrame);
     readerRef.value?.removeEventListener('scroll', scheduleActiveHeading);
     window.removeEventListener('resize', scheduleActiveHeading);
@@ -567,7 +571,7 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     color: var(--text-color, #24231f);
-    background: var(--body-bg-color, #f5f3ee);
+    background: var(--workspace-canvas, #f5f3ee);
   }
 
   .note-share-reader__header {
@@ -768,6 +772,7 @@
   }
 
   .note-share-reader__article {
+    position: relative;
     width: min(calc(100% - 48px), 880px);
     min-height: calc(100vh - 150px);
     margin: 34px auto 24px;
@@ -849,7 +854,7 @@
       overflow: auto;
       border: 1px solid var(--card-border-color);
       border-radius: 10px;
-      background: var(--body-bg-color);
+      background: var(--workspace-canvas);
     }
 
     :deep(code) {
@@ -882,7 +887,14 @@
     margin-top: 28px;
   }
 
-  .note-share-reader__page-loading,
+  .note-share-reader__page-loading {
+    position: absolute;
+    top: var(--ui-space-12, 12px);
+    inset-inline-end: var(--ui-space-12, 12px);
+    pointer-events: none;
+    background: var(--menu-body-bg-color, #fff);
+  }
+
   .note-share-reader__empty {
     display: grid;
     place-items: center;

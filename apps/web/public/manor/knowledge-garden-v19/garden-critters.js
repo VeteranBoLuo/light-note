@@ -2,8 +2,8 @@
    各自按习性活动，并能点击互动：
    - 兔子：在草地上休息、短跳；点击完成一次小跳，不出现爱心
    - 麻雀：PC四只、手机两只在小路活动；点到便飞往另一处小路；只由第一只投递每日种子
-   - 青蛙（PC）：蹲在垂钓栈桥边，点它跳入水中，停留几秒后沿弧线跳回原处
-   - 蜻蜓（PC）：悬停、巡游；点击后跟随鼠标 5 秒，再次点击重新计时
+   - 青蛙：点击或钓获时跳水，探头后沿弧线跳回栈桥
+   - 蜻蜓：悬停、巡游、在闲置的鱼竿上歇脚；点击后跟随鼠标 5 秒，再次点击重新计时
    兔子在草地活动，麻雀可在田间小路巡游；落点避开菜地、养鱼舱、顶部信息栏与操作坞；减少动态效果时不出现 */
 const GardenCritters = (() => {
   const TAU = Math.PI * 2;
@@ -48,7 +48,7 @@ const GardenCritters = (() => {
   function drawRabbit(ctx, r) {
     const { lift = 0, chew = 0 } = r.pose;
     shadow(ctx, .48 * (1 - lift), .75 - lift);
-    if(GardenAnimals3D.update('rabbit',{x:r.x,y:r.y,size:r.drawSize,face:r.face,head:r.skin.head,mode:r.state,jumping:r.state==='hop',hop:r.hop,lift,time:r.age,distance:r.from&&r.target?Math.hypot(r.target.x-r.from.x,r.target.y-r.from.y)/Math.max(1,r.drawSize||1):1}))return;
+    if(GardenAnimals3D.update('rabbit',{x:r.x,y:r.y,size:r.drawSize,face:r.face,head:r.skin.head,ears:r.skin.ears,mode:r.state,jumping:r.state==='hop',hop:r.hop,lift,time:r.age,distance:r.from&&r.target?Math.hypot(r.target.x-r.from.x,r.target.y-r.from.y)/Math.max(1,r.drawSize||1):1}))return;
     const img = GardenAnimalSkin.rabbitFrame();
     if (!img?.complete || !img.naturalWidth) return;
     ctx.save();
@@ -155,6 +155,8 @@ const GardenCritters = (() => {
     const hx = 0.22 + 0.06 * peck,
       hy = -0.42 + 0.22 * peck;
     ctx.beginPath();
+    ctx.save();
+    ctx.translate(hx,hy);ctx.rotate(b.pose.tilt||0);ctx.translate(-hx,-hy);
     ctx.arc(hx, hy, 0.12, 0, TAU);
     ctx.fillStyle = rgrad(ctx, hx - 0.03, hy - 0.04, 0.01, hx, hy, 0.13, [
       [0, "#a4835f"],
@@ -173,6 +175,7 @@ const GardenCritters = (() => {
     ctx.closePath();
     ctx.fillStyle = "#3d3229";
     ctx.fill();
+    ctx.restore();
     if (flying) wing(-0.35 + 1.05 * Math.sin(flap + 0.25), false);
     ctx.restore();
   }
@@ -191,8 +194,19 @@ const GardenCritters = (() => {
     const { lift = 0, frame = 0 } = f.pose;
     const img = frogFrame();
     if (!img?.complete || !img.naturalWidth) return;
-    shadow(ctx, .36 * (1 - lift * .5), .55 - lift * .35);
+    if(f.pose.peek) {
+      ctx.beginPath();
+      ctx.ellipse(0,0,.46,.09,0,0,TAU);
+      ctx.lineWidth=.034;
+      ctx.strokeStyle="rgba(215,251,255,.85)";
+      ctx.stroke();
+    } else shadow(ctx, .36 * (1 - lift * .5), .55 - lift * .35);
     ctx.save();
+    if(f.pose.peek){
+      ctx.beginPath();ctx.rect(-1,-2,2,2);ctx.clip();
+      // 蹲坐帧的上半部有透明留白，水线从背部移到下颌，露出双眼。
+      ctx.translate(0,.56-.42*f.pose.peek);
+    }
     ctx.translate(0, -lift);
     const jumping = frame >= 3 && frame <= 4;
     const cell = img.naturalWidth / 2;
@@ -280,19 +294,21 @@ const GardenCritters = (() => {
   }
 
   // ---------- 行为 ----------
-  function mount(scene, gifts = {}) {
+  function mount(scene, gifts = {}, sharedLayer) {
     unmount();
     if (!scene || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const courtyard = scene.classList.contains("seaside-courtyard");
     const compactGarden = () => document.documentElement.classList.contains("light-note-mobile-rendering");
     const gardenAnimals = () => !compactGarden() || scene.dataset.manorArea!=="bay";
-    const waterAnimals = () => !compactGarden();
+    const waterAnimals = () => !compactGarden() || scene.dataset.manorArea==="bay";
     const lawn = () => GardenHabitat.lawn(compactGarden(), W, H, unit() * .75);
     if(gardenAnimals())GardenAnimalSkin.rabbitFrame();
-    const canvas = document.createElement("canvas");
-    canvas.className = "critter-layer";
-    canvas.setAttribute("aria-hidden", "true");
-    scene.prepend(canvas);
+    const canvas = sharedLayer || document.createElement("canvas");
+    canvas.classList.add("critter-layer");
+    if(!sharedLayer) {
+      canvas.setAttribute("aria-hidden", "true");
+      scene.prepend(canvas);
+    }
     const frogHit = document.createElement("button");
     frogHit.className = "frog-hit";
     frogHit.type = "button";
@@ -311,12 +327,14 @@ const GardenCritters = (() => {
     let W = 0,
       H = 0,
       dpr = 1,
-      blocks = [], birdBlocks = [], calibratedBirds = false,
+      blocks = [], plotBlocks = [], birdBlocks = [], calibratedBirds = false,
       pond = null,
       lilies = [],
       animalsReady = false, measuredProfile = "", measuredFrame = null, calledSpot = null;
     const stageFrame = () => typeof FarmStage!=="undefined" ? FarmStage.frame() : null;
     const sameFrame = (a,b) => a&&b&&a.ox===b.ox&&a.oy===b.oy&&a.sx===b.sx&&a.sy===b.sy&&a.width===b.width&&a.height===b.height&&a.profile===b.profile;
+    const pier=scene.querySelector("#pondSpot");
+    const casting=()=>pier?.classList.contains("casting");
     function measure() {
       const r = scene.getBoundingClientRect();
       const oldW=W, oldH=H, profile=String(compactGarden());
@@ -324,15 +342,17 @@ const GardenCritters = (() => {
       W = r.width;
       H = r.height;
       dpr = GardenHabitat.rasterScale(W,H,devicePixelRatio||1,compactGarden());
-      if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-      if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
+      if(!sharedLayer) {
+        if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
+        if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
+      }
       ctx.imageSmoothingQuality='high';
       const rel = (el, pad = 0) => {
         if (!el) return null;
         const b = el.getBoundingClientRect();
         return { l: b.left - r.left - pad, t: b.top - r.top - pad, r: b.right - r.left + pad, b: b.bottom - r.top + pad };
       };
-      const plotBlocks = (scene.querySelectorAll ? [...scene.querySelectorAll(".farm-plot, #freshPond")] : []).map(el=>rel(el,2));
+      plotBlocks = (scene.querySelectorAll ? [...scene.querySelectorAll(".farm-plot, #freshPond")] : []).map(el=>rel(el,2));
       const sharedBlocks = [
         // 封存与建成设备、鱼舱和菜单仍不能作为落点。
         ...(scene.querySelectorAll ? [...scene.querySelectorAll(".scene-facility, #purifierSpot")].filter(el=>!el.hidden) : []).map(el=>rel(el,4)),
@@ -355,8 +375,15 @@ const GardenCritters = (() => {
         : [];
       if (animalsReady && profile===measuredProfile && !sameFrame(measuredFrame,nextFrame)) {
         remapAnimals(measuredFrame,nextFrame);
+        if(fly.perched||fly.route?.toRod) {
+          const tip=rodPerch(r);
+          if(!tip)leaveRod(true);
+          else if(fly.perched)Object.assign(fly,tip);
+          else fly.route.to=tip;
+        }
       } else if (animalsReady && profile!==measuredProfile) {
         calledSpot = null;
+        rabbit.trail=rabbit.rest=null;
         for (const c of [rabbit]) {
           Object.assign(c,GardenHabitat.onLawn({x:c.x*W/Math.max(1,oldW),y:c.y*H/Math.max(1,oldH)},lawn()));
           c.state=c===rabbit?"idle":"ground";c.timer=3;c.playHops=0;c.pendingAction=null;c.reactionLeft=0;c.pose={lift:0,frame:0};
@@ -373,7 +400,7 @@ const GardenCritters = (() => {
     const ro = new ResizeObserver(measure);
     ro.observe(scene);
     // 树长大、舱体扩建后障碍区域会变，定时重新量一次
-    const remeasure = setInterval(measure, 2000);
+    const remeasure = gardenAnimals()?setInterval(measure, 2000):null;
     const blocked = (x, y, pad = 0) => {
       if (courtyard) {
         if (!GardenHabitat.inLawn({ x, y }, lawn())) return true;
@@ -402,11 +429,20 @@ const GardenCritters = (() => {
 
     // 兔子
     const rabbit = { kind: "rabbit", x: 0, y: 0, face: Math.random()<.5?-1:1, state: "idle", timer: 1.5+Math.random()*4, hop: 0, hops: 0, target: null, earT: Math.random()*3, blinkT: 1+Math.random()*4, startled: 0, pose: {},skin:GardenAnimalPose.create(),age:Math.random()*3,reactionLeft:0 };
-    const rStart = freeSpot(null) || { x: lawn().cx, y: lawn().cy };
-    Object.assign(rabbit, rStart);
+    if(gardenAnimals())Object.assign(rabbit, freeSpot(null) || { x: lawn().cx, y: lawn().cy });
+    else rabbitHit.hidden=true;
     // 麻雀
-    const sparrows = Array.from({length:compactGarden()?2:4},(_,i) => ({ kind: "sparrow", id:i,routeStep:-1, x: 0, y: 0, face: Math.random()<.5?-1:1, state: "ground", timer: 2.4 + i*1.9+Math.random()*2.5, hop: 0, peck: 0, fly: null, away: 0, pose: {} }));
-    sparrows.forEach((b) => Object.assign(b, freeBirdSpot(b) || { x: lawn().cx+(b.id-1.5)*unit()*1.5, y: lawn().cy }));
+    const sparrows = Array.from({length:!gardenAnimals()?0:compactGarden()?2:4},(_,i) => ({ kind: "sparrow", id:i,routeStep:-1, x: 0, y: 0, face: Math.random()<.5?-1:1, state: "ground", timer: 2.4 + i*1.9+Math.random()*2.5, hop: 0, peck: 0, fly: null, away: 0, pose: {} }));
+    // 已投递的礼物在重新进入庄园时也有一只麻雀守在旁边。
+    function deliverySpot() {
+      const gift = gifts.giftPoint?.();
+      return gift && {x:gift.x + Math.max(26,unit()*.62), y:gift.y + 3, face:-1};
+    }
+    sparrows.forEach((b) => {
+      const gift=b.id===0&&gifts.seedReady&&deliverySpot();
+      Object.assign(b, gift || freeBirdSpot(b) || { x: lawn().cx+(b.id-1.5)*unit()*1.5, y: lawn().cy });
+      if(gift)b.timer=10;
+    });
     // 青蛙
     const frog = { kind: "frog", x: 0, y: 0, face: 1, state: "sit", timer: 2+Math.random()*4, sacT: Math.random()*3, jump: null, hidden: 0, blinkT: 1+Math.random()*4, pose: {} };
     function placeFrog() {
@@ -435,9 +471,10 @@ const GardenCritters = (() => {
     placeFrog();
     function frogSize() { return Math.max(stageFrame()?80*stageFrame().sx:compactGarden()?34:32,unit()*.55*depth(frog.y)); }
     function syncFrogHit() {
-      frogHit.hidden = !waterAnimals() || !pond || frog.state !== "sit";
-      frogHit.disabled = frogHit.hidden;
-      if (pond) {
+      const hidden = !waterAnimals() || !pond || frog.state !== "sit" || casting();
+      if(frogHit.hidden!==hidden)frogHit.hidden=hidden;
+      if(frogHit.disabled!==hidden)frogHit.disabled=hidden;
+      if (pond && !hidden) {
         frogHit.style.left = `${frog.home.x}px`;
         frogHit.style.top = `${frog.home.y-frogSize()*.22}px`;
       }
@@ -452,7 +489,7 @@ const GardenCritters = (() => {
       const point=p=>{if(p&&!seen.has(p)){seen.add(p);Object.assign(p,GardenHabitat.remapPoint(p,from,to));}};
       const endpoints=j=>{if(!j)return;const a=GardenHabitat.remapPoint({x:j.fx,y:j.fy},from,to),b=GardenHabitat.remapPoint({x:j.tx,y:j.ty},from,to);Object.assign(j,{fx:a.x,fy:a.y,tx:b.x,ty:b.y});};
       const ratio=to.sx/from.sx;
-      point(rabbit);point(rabbit.from);point(rabbit.target);point(calledSpot);
+      point(rabbit);point(rabbit.from);point(rabbit.target);point(calledSpot);point(rabbit.trail);point(rabbit.rest);
       for(const b of sparrows){point(b);endpoints(b.fly);if(b.fly){b.fly.bendX*=ratio;b.fly.bendY*=to.sy/from.sy;}}
       point(frog);point(frog.home);point(frog.water);endpoints(frog.jump);
       point(fly);point(fly.anchor);point(fly.target);point(fly.lure);
@@ -463,7 +500,8 @@ const GardenCritters = (() => {
 
     function startHops(target) {
       if (!target) return;
-      const safe = GardenHabitat.onLawn(target, lawn());
+      // 田边有单独标定的往返石路，平时漫游仍限于原来的活动区。
+      const safe = rabbit.trail===target ? target : GardenHabitat.onLawn(target, lawn());
       const dx = safe.x - rabbit.x, dy = safe.y - rabbit.y;
       const ratio = Math.min(1, unit() * .95 / Math.max(1, Math.hypot(dx, dy)));
       const next = { x: rabbit.x + dx * ratio, y: rabbit.y + dy * ratio };
@@ -473,8 +511,52 @@ const GardenCritters = (() => {
       rabbit.state = "hop"; rabbit.hop = 0;
       rabbit.face = dx >= 0 ? 1 : -1;
     }
+    function noticeCarrot(center) {
+      const r=rabbit;
+      if (!gardenAnimals() || !center || r.cooldown>0 || r.reactionLeft>0 || r.playHops || calledSpot || r.rest) return;
+      const [x,y]=FarmStage.toScene(...center);
+      r.cooldown=12;r.steps=null;
+      // 先结束正在进行的一跳。只沿安全草地靠近菜畦，不横穿设施和拾取物。
+      const edge=FarmStage.cal().rabbitLawn?.fieldEdge;
+      if(edge) {
+        const [ex,ey]=FarmStage.toScene(...edge);
+        r.trail={x:ex,y:ey};
+      } else r.trail=GardenHabitat.onLawn({x,y},lawn());
+      r.fieldFace=x>=r.x?1:-1;
+      if(r.state!=="hop")lookAtField();
+    }
+    function lookAtField() {
+      const r=rabbit;
+      r.face=r.fieldFace;
+      r.state="notice";r.age=0;r.timer=.7;
+    }
+    function followScent() {
+      const r=rabbit;
+      if(r.state==="notice" && Math.random()<.65) {
+        r.rest={x:r.x,y:r.y};
+        r.steps=4;
+      }
+      if(r.state==="sniff") {
+        r.trail=r.rest;r.rest=null;r.steps=4;
+      }
+      if(r.steps>0 && Math.hypot(r.trail.x-r.x,r.trail.y-r.y)>unit()*.22) {
+        r.steps--;
+        startHops(r.trail);
+        if(r.state==="hop")return;
+      }
+      if(r.rest){r.state="sniff";r.timer=1.55;r.age=0;}
+      else {r.trail=null;r.state="idle";r.timer=3;}
+    }
     function rabbitAction(action) {
       const r=rabbit,l=lawn();calledSpot=null;r.pendingAction=null;r.age=0;
+      // 田边收到手动互动时，先沿原路跳回活动区，避免被草地边界瞬间拉回。
+      if(r.trail&&!GardenHabitat.inLawn(r,l)) {
+        r.trail=r.rest||r.trail;r.rest=null;r.steps=4;
+        r.state="idle";
+        followScent();
+        return;
+      }
+      r.trail=r.rest=null;
       if(action==='hop'){r.playHops=1;startHops(freeSpot(r,unit())||{x:r.x,y:r.y});}
       else if(action==='play'){r.playHops=3;startHops(freeSpot(r,unit()*2.5)||{x:l.cx+(r.x>l.cx?-.65:.65)*l.rx,y:l.cy});}
       else if(action==='call'){r.playHops=0;calledSpot={x:l.cx+(r.x>l.cx?-.65:.65)*l.rx,y:l.cy};startHops(calledSpot);}
@@ -482,10 +564,11 @@ const GardenCritters = (() => {
     }
     function updateRabbit(dt, t) {
       const r = rabbit;
+      r.cooldown=Math.max(0,(r.cooldown||0)-dt);
       r.age+=dt;r.reactionLeft=Math.max(0,r.reactionLeft-dt);
       let lift = 0, frame = 0, chew = 0;
       if (r.state === "hop") {
-        r.hop = Math.min(1, r.hop + dt / .62);
+        r.hop = Math.min(1, r.hop + dt / (r.trail?.49:.62));
         const pose = GardenHabitat.rabbitHop(r.hop);
         frame = pose.frame; lift = pose.lift*(r.playHops?1.15:.88);
         r.x = r.from.x + (r.target.x - r.from.x) * pose.travel;
@@ -494,6 +577,10 @@ const GardenCritters = (() => {
           r.state = Math.random() < .35 ? "alert" : "idle";
           r.timer = 4 + Math.random() * 5;
           if(r.pendingAction)rabbitAction(r.pendingAction);
+          else if(r.trail) {
+            if(r.steps==null)lookAtField();
+            else followScent();
+          }
           else if(r.playHops>0){r.playHops--;if(r.playHops){r.state="hop-pause";r.timer=1.1+Math.random()*.6;}else{r.state="alert";r.timer=2;}}
           else if (calledSpot && Math.hypot(r.x - calledSpot.x, r.y - calledSpot.y) > 3) startHops(calledSpot);
           else calledSpot = null;
@@ -501,12 +588,13 @@ const GardenCritters = (() => {
       } else {
         r.timer -= dt;
         if(r.state==="alert")frame=2;
-        if (r.timer <= 0) {
+        if (r.timer <= 0 && r.trail)followScent();
+        else if (r.timer <= 0) {
           const l=lawn(),next=freeSpot(r,unit()*2)||(r.playHops?{x:l.cx+(r.x>l.cx?-.65:.65)*l.rx,y:l.cy}:null);
           if(next)startHops(next);else r.timer=2;
         }
       }
-      if (courtyard) Object.assign(r, GardenHabitat.onLawn(r, lawn()));
+      if (courtyard && !r.trail && r.state!=="hop") Object.assign(r, GardenHabitat.onLawn(r, lawn()));
       r.pose = { lift, frame, chew };
       GardenAnimalPose.advance(r.skin,GardenAnimalPose.targets('rabbit',r.state,r.age,r.hop),dt);
     }
@@ -518,7 +606,7 @@ const GardenCritters = (() => {
       if (near && hop) {
         const home = stops.reduce((a, p) => Math.hypot(p.x - near.x, p.y - near.y) < Math.hypot(a.x - near.x, a.y - near.y) ? p : a);
         const next={ x: home.x + (Math.random() - .5) * unit() * .28, y: home.y + (Math.random() - .5) * unit() * .06 };
-        return clear(next)&&free(next)?next:null;
+        return Math.hypot(next.x-near.x,next.y-near.y)<unit()*1.5&&clear(next)&&free(next)?next:null;
       }
       const previous=near?.x?(near.routeStep??-1):Math.floor(Math.random()*stops.length)-1;
       for(let i=1;i<=stops.length;i++) {
@@ -528,9 +616,24 @@ const GardenCritters = (() => {
       return null;
     }
     let giftWait = 6;
+    function thankForSeed() {
+      if(!gardenAnimals())return;
+      const gift=gifts.giftPoint?.();
+      if(!gift)return;
+      let nearest, distance=unit()*3;
+      for(const b of sparrows) {
+        if(b.trip||b.state!=="ground"||b.thanks>0)continue;
+        const d=Math.hypot(b.x-gift.x,b.y-gift.y);
+        if(d<distance){nearest=b;distance=d;}
+      }
+      if(!nearest)return;
+      nearest.face=gift.x>nearest.x?1:-1;
+      nearest.thanks=.58;
+      nearest.timer=2;
+    }
     function updateSparrow(b, dt, t) {
       let lift = 0, peck = 0;
-      if (b === sparrows[0] && !b.trip && gifts.needsSeed?.()) {
+      if (b === sparrows[0] && !b.trip && !b.thanks && gifts.needsSeed?.()) {
         giftWait -= dt;
         if (giftWait <= 0 && b.state === "ground") {
           b.trip = "out";
@@ -541,9 +644,7 @@ const GardenCritters = (() => {
         b.timer -= dt;
         if (b.timer <= 0) {
           b.trip = "return"; b.carrying = true;
-          const gift = gifts.giftPoint?.();
-          // 从画面右侧回来，停在种子右后方，种子落在鸟喙前而非身体下。
-          const next = gift ? {x:gift.x + Math.max(26,unit()*.62), y:gift.y + 3} : freeBirdSpot(b) || {x:lawn().cx,y:lawn().cy};
+          const next = deliverySpot() || freeBirdSpot(b) || {x:lawn().cx,y:lawn().cy};
           birdTrip(b, next, "fly");
         }
         return;
@@ -558,12 +659,22 @@ const GardenCritters = (() => {
           if (b.trip === "out") { b.state = "away"; b.timer = 3; }
           else {
             b.state = "ground"; b.timer = 3+b.id*1.3+Math.random()*4;
-            if (b.trip === "return") { b.trip = null; b.carrying = false; giftWait = 6; b.timer = 1.1; gifts.deliverSeed?.(); }
+            if (b.trip === "return") { b.trip = null; b.carrying = false; giftWait = 6; b.timer = 10; gifts.deliverSeed?.(); }
           }
         }
       } else {
         b.timer -= dt;
         if (Math.hypot(b.x-rabbit.x,b.y-rabbit.y)<unit()*1.1) { flee(b); return; }
+        if(b.thanks>0) {
+          b.thanks=Math.max(0,b.thanks-dt);
+          b.pose={tilt:-.48*Math.sin(Math.PI*clamp(b.thanks/.58,0,1))};
+          if(b.thanks<=0) {
+            // 原地蹦一下，保持在已标定的石路上。
+            const face=b.face;
+            birdTrip(b,b,"hop");b.face=face;
+          }
+          return;
+        }
         peck = b.timer < 2 ? Math.max(0, Math.sin(t * 5)) : 0;
         if (b.timer <= 0) {
           if (Math.random() < .45) flee(b);
@@ -577,6 +688,7 @@ const GardenCritters = (() => {
       b.pose = { lift, peck, flap: t * 26, flying: b.state === "fly" };
     }
     function birdTrip(b, next, state) {
+      b.thanks=0;
       b.fly = { fx: b.x, fy: b.y, tx: next.x, ty: next.y, p: 0,
         bendX:state==="fly"?(b.id%2?1:-1)*unit()*(.3+b.id*.12):0,bendY:state==="fly"?-unit()*(.3+b.id*.14):0,
         duration: state === "fly" ? Math.max(1.6+b.id*.2, Math.hypot(next.x - b.x, next.y - b.y) / (108+b.id*17)) : .45+b.id*.04 };
@@ -590,6 +702,7 @@ const GardenCritters = (() => {
     function updateFrog(dt, t) {
       if (!pond) return;
       const f = frog;
+      f.cooldown=Math.max(0,(f.cooldown||0)-dt);
       f.blinkT -= dt;
       if (f.blinkT < -0.12) f.blinkT = 3 + Math.random() * 3;
       let lift = 0,
@@ -616,7 +729,8 @@ const GardenCritters = (() => {
         lift = Math.sin(Math.PI * travel) * 1.0;
         if (p >= 1) {
           f.state = "under";
-          f.hidden = 3 + Math.random() * 3;
+          f.hidden = f.startled ? 1.9 : 3 + Math.random() * 3;
+          f.startled=false;
           ripples.push({ x: f.x, y: f.y, age: 0, size: unit() * 1.2 }, { x: f.x, y: f.y, age: -0.2, size: unit() * 0.9 });
         }
       } else if (f.state === "return") {
@@ -626,6 +740,10 @@ const GardenCritters = (() => {
         frame=j.p<.2?3:j.p<.8?4:5;
         if(j.p>=1){f.state="sit";f.timer=2;f.face=f.homeFace;frame=0;}
       } else if (f.state === "under") {
+        if(f.hidden>.9 && f.hidden-dt<=.9) {
+          f.face=f.home.x>f.x?1:-1;
+          ripples.push({x:f.x,y:f.y,age:0,size:unit()*.52});
+        }
         f.hidden -= dt;
         if (f.hidden <= 0 && pond) {
           const old={x:f.x,y:f.y};
@@ -634,8 +752,28 @@ const GardenCritters = (() => {
           ripples.push({x:old.x,y:old.y,age:0,size:unit()*.7});
         }
       }
-      f.pose = { lift, sac, frame, blink: f.blinkT < 0 };
+      const peek=f.state==="under"?GardenHabitat.smooth(clamp((.9-f.hidden)/.32,0,1)):0;
+      f.pose = { lift, sac, frame, blink: f.blinkT < 0, peek };
       syncFrogHit();
+    }
+    // 实际竿身包含 SVG 取景和样式偏移。仅选点和相机改变时读取，悬停不测量。
+    function rodPerch(rect=scene.getBoundingClientRect()) {
+      const rod=pier?.querySelector(".sea-rod"),matrix=rod?.getScreenCTM?.();
+      const length=rod?.getTotalLength?.();
+      if(!matrix||casting()||!length)return null;
+      const p=rod.getPointAtLength(length*(compactGarden()?.58:.72)).matrixTransform(matrix);
+      return {x:p.x-rect.left,y:p.y-rect.top};
+    }
+    function flyTo(to,duration,lift,toRod=false) {
+      fly.route={from:{x:fly.x,y:fly.y},to,p:0,duration,lift,toRod};
+      fly.state="cruise";fly.perched=false;
+    }
+    function leaveRod(startled) {
+      if(!fly.perched&&!fly.route?.toRod)return;
+      const air=GardenHabitat.air(compactGarden(),W,H);
+      const target=GardenHabitat.onLawn({x:fly.x+(compactGarden()?-1:1)*unit()*2,y:fly.y-unit()*2},air);
+      fly.rodDelay=25+Math.random()*20;
+      flyTo(target,startled?1.15:2.8,unit()*(startled?1.25:.65));
     }
     function updateFly(dt, t) {
       const d = fly;
@@ -647,6 +785,15 @@ const GardenCritters = (() => {
         d.anchor = {x:region.cx+Math.cos(angle)*region.rx*radius,y:region.cy+Math.sin(angle)*region.ry*radius};
         d.x = d.anchor.x; d.y = d.anchor.y;
         d.state = "hover"; d.timer = 2+Math.random()*5; d.hoverAge = 0;d.heading=Math.random()*TAU;
+      }
+      d.rodDelay=Math.max(0,(d.rodDelay||0)-dt);
+      if(d.perched||d.route?.toRod) {
+        if(casting())leaveRod(true);
+        else if(d.perched){
+          d.timer-=dt;
+          if(d.timer<=0)leaveRod(false);
+          return;
+        }
       }
       if(d.playLeft>0) {
         d.playLeft-=dt;
@@ -664,11 +811,14 @@ const GardenCritters = (() => {
         d.x = d.anchor.x + Math.sin(t * 1.2) * 1.2 * settle;
         d.y = d.anchor.y + Math.sin(t * 1.6) * 1.8 * settle;
         if (d.timer <= 0) {
-          const target = GardenHabitat.onLawn({ x: d.x + (Math.random() - .5) * region.rx,
-            y: d.y + (Math.random() - .5) * region.ry }, region);
-          d.route = { from: { x: d.x, y: d.y }, to: target, p: 0,
-            duration: Math.max(2.4, Math.hypot(target.x - d.x, target.y - d.y) / 55) };
-          d.state = "cruise";
+          const tip=pond&&!casting()&&!d.rodDelay&&Math.random()<.55&&rodPerch();
+          if(tip) {
+            flyTo(tip,clamp(Math.hypot(tip.x-d.x,tip.y-d.y)/(unit()*3),2,6),unit()*.9,true);
+          } else {
+            const target = GardenHabitat.onLawn({ x: d.x + (Math.random() - .5) * region.rx,
+              y: d.y + (Math.random() - .5) * region.ry }, region);
+            flyTo(target,Math.max(2.4, Math.hypot(target.x - d.x, target.y - d.y) / 55),5);
+          }
         }
       } else {
         const r = d.route;
@@ -676,10 +826,15 @@ const GardenCritters = (() => {
         const p = GardenHabitat.smooth(r.p);
         d.x = r.from.x + (r.to.x - r.from.x) * p;
         d.y = r.from.y + (r.to.y - r.from.y) * p - Math.sin(Math.PI * p) * (r.lift||5);
-        const heading = Math.atan2(r.to.y - r.from.y, r.to.x - r.from.x);
+        const heading = r.toRod&&p>.7 ? (compactGarden()?-.16:Math.PI+.16)
+          : Math.atan2(r.to.y - r.from.y, r.to.x - r.from.x);
         const delta = Math.atan2(Math.sin(heading - d.heading), Math.cos(heading - d.heading));
-        d.heading += delta * (1 - Math.exp(-dt * 1.5));
-        if (r.p >= 1) { d.anchor = r.to; d.state = "hover"; d.timer = 4 + Math.random() * 5; d.hoverAge = 0; }
+        d.heading += delta * (1 - Math.exp(-dt * (r.toRod?4:1.5)));
+        if (r.p >= 1) {
+          d.anchor=r.to;d.route=null;d.perched=r.toRod;
+          d.state=d.perched?"perch":"hover";
+          d.timer=(d.perched?7:4)+Math.random()*5;d.hoverAge=0;
+        }
       }
     }
 
@@ -689,7 +844,7 @@ const GardenCritters = (() => {
       if (gardenAnimals() && hit(rabbit, L * depth(rabbit.y) * 0.6, L * depth(rabbit.y) * 1.05)) return rabbit;
       for (const b of sparrows) if (gardenAnimals() && b.state === "ground" && hit(b, L * 0.4, L * 0.5)) return b;
       if (waterAnimals() && pond && frog.state === "sit" && hit(frog, L * 0.45, L * 0.5)) return frog;
-      if (waterAnimals() && Math.hypot(x - fly.x, y - fly.y) < L * 0.6) return fly;
+      if (waterAnimals() && !fly.perched && !casting() && Math.hypot(x - fly.x, y - fly.y) < L * 0.6) return fly;
       return null;
     }
     function interact(c) {
@@ -722,38 +877,46 @@ const GardenCritters = (() => {
       if (bird) {e.preventDefault();e.stopPropagation();interact(bird);}
     }
     function onClick(e) {
-      if (e.target.closest("button, a, input, select, .dialog")) return;
+      if (e.target.closest("button, a, input, select, .dialog, #pondSpot")) return;
       const r = scene.getBoundingClientRect();
       const point = { x: e.clientX - r.left, y: e.clientY - r.top };
       if(fly.playLeft>0)fly.lure=point;
       const c = pick(point.x, point.y);
       if (c) interact(c);
       else if (gardenAnimals() && !scene.classList.contains("farm-tool-selected") && GardenHabitat.inLawn(point, lawn()) && pickupClear(point,unit()*1.7,unit()*1.9)) {
+        if(rabbit.trail&&!GardenHabitat.inLawn(rabbit,lawn()))return;
+        rabbit.trail=rabbit.rest=null;
         calledSpot = point;
         // 先落地再继续下一跳，连续点草地也不会瞬移。
         if (rabbit.state !== "hop") startHops(calledSpot);
       }
     }
     function onMove(e) {
+      const overControl = e.target.closest("button, a, input, select, #pondSpot");
+      const luring = fly.playLeft > 0;
+      if (overControl) {
+        scene.classList.toggle("critter-hover", false);
+        if (!luring) return;
+      }
       const r = scene.getBoundingClientRect();
-      if(fly.playLeft>0)fly.lure={x:e.clientX-r.left,y:e.clientY-r.top};
-      if (e.target.closest("button, a, input, select")) {scene.classList.remove("critter-hover");return;}
-      scene.classList.toggle("critter-hover", !!pick(e.clientX - r.left, e.clientY - r.top));
+      if (luring) fly.lure = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (!overControl) scene.classList.toggle("critter-hover", !!pick(e.clientX - r.left, e.clientY - r.top));
     }
     scene.addEventListener("click", onBirdRoadClick,true);
     scene.addEventListener("click", onClick);
     scene.addEventListener("pointermove", onMove);
-    function startLure(){if(!waterAnimals())return;fly.lastAction='lure';fly.playLeft=5;fly.lure=null;fly.anchor={x:fly.x,y:fly.y};}
+    function startLure(){if(!waterAnimals()||casting()||fly.perched)return;fly.route=null;fly.perched=false;fly.lastAction='lure';fly.playLeft=5;fly.lure=null;fly.anchor={x:fly.x,y:fly.y};}
     function stopLure(){fly.playLeft=0;fly.state='hover';fly.anchor={x:fly.x,y:fly.y};fly.hoverAge=0;fly.timer=3;}
     const onKey=e=>{if(e.key==='Escape'&&fly.playLeft>0)stopLure();};document.addEventListener('keydown',onKey);
 
     let raf = 0,
       last = 0;
     function frame(now) {
-      raf = requestAnimationFrame(frame);
+      if(!sharedLayer)raf = requestAnimationFrame(frame);
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
       last = now;
-      if (document.hidden) return;
+      const modal=document.getElementById("modal");
+      if (document.hidden || (modal&&!modal.hidden) || document.body.classList.contains("catch-showing")) return;
       if(stageFrame()&&!sameFrame(measuredFrame,stageFrame()))measure();
       if(!W)return;
       const t = now / 1000;
@@ -768,14 +931,20 @@ const GardenCritters = (() => {
       }
       if(gardenAnimals())sparrows.forEach((b) => updateSparrow(b, dt, t));
       if(waterAnimals())updateFrog(dt, t);else syncFrogHit();
-      if(waterAnimals())updateFly(dt, t);
+      if(waterAnimals()) {
+        updateFly(dt, t);
+        const layer=sharedLayer||fly.perched||fly.route?.toRod?"7":"";
+        if(canvas.style.zIndex!==layer)canvas.style.zIndex=layer;
+      }
       ripples.forEach((r) => (r.age += dt));
       while (ripples.length && ripples[0].age > 1.1) ripples.shift();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      if(!sharedLayer) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+      }
       ripples.forEach((r) => r.age > 0 && drawRipple(ctx, r));
       // 远的先画、近的后画
-      const ground = [...(gardenAnimals()?[rabbit,...sparrows.filter(b=>b.state!=="away")]:[]), ...(!waterAnimals() || !pond || frog.state === "under" ? [] : [frog])].sort((a, b) => a.y - b.y);
+      const ground = [...(gardenAnimals()?[rabbit,...sparrows.filter(b=>b.state!=="away")]:[]), ...(!waterAnimals() || !pond || (frog.state === "under"&&!frog.pose.peek) ? [] : [frog])].sort((a, b) => a.y - b.y);
       for (const c of ground) {
         const L = c.kind === "frog" ? frogSize() : unit() * depth(c.y) * (c.kind === "sparrow" ? (compactGarden() ? .72 : .55) : .72);
         if(c.kind==='rabbit')c.drawSize=L;
@@ -797,19 +966,27 @@ const GardenCritters = (() => {
       if(waterAnimals()){
         ctx.save();
         ctx.translate(fly.x, fly.y);
-        const FL = unit() * 0.55;
+        const FL = unit() * (compactGarden()?.82:.62);
         ctx.scale(FL, FL);
         drawDragonfly(ctx, fly, t);
         ctx.restore();
       }
-      canvas.dataset.rabbit = JSON.stringify({ x: rabbit.x, y: rabbit.y, state: rabbit.state, frame: rabbit.pose.frame,head:rabbit.skin.head,neck:rabbit.skin.neck,action:rabbit.lastAction,hop:rabbit.hop });
-      canvas.dataset.birds = JSON.stringify(sparrows.map(b => ({id:b.id,x:b.x,y:b.y,state:b.state,routeStep:b.routeStep,destination:b.fly&&b.state!=="ground"?{x:b.fly.tx,y:b.fly.ty}:null,trip:b.trip||null,carrying:!!b.carrying})));
-      canvas.dataset.terrain = JSON.stringify(lawn());
-      canvas.dataset.frog = JSON.stringify(waterAnimals() && pond ? {x:frog.x,y:frog.y,state:frog.state} : null);
+      if(showRabbit)canvas.dataset.rabbit = JSON.stringify({ x: rabbit.x, y: rabbit.y, state: rabbit.state, frame: rabbit.pose.frame,head:rabbit.skin.head,neck:rabbit.skin.neck,action:rabbit.lastAction,hop:rabbit.hop });
+      if(showRabbit)canvas.dataset.birds = JSON.stringify(sparrows.map(b => ({id:b.id,x:b.x,y:b.y,state:b.state,thanking:b.thanks>0,routeStep:b.routeStep,destination:b.fly&&b.state!=="ground"?{x:b.fly.tx,y:b.fly.ty}:null,trip:b.trip||null,carrying:!!b.carrying})));
+      if(showRabbit)canvas.dataset.terrain = JSON.stringify(lawn());
+      canvas.dataset.frog = JSON.stringify(waterAnimals() && pond ? {x:frog.x,y:frog.y,state:frog.state,peek:!!frog.pose.peek} : null);
       canvas.dataset.dragonfly = JSON.stringify(waterAnimals()?{ x: fly.x, y: fly.y, state: fly.state,action:fly.lastAction }:null);
     }
-    raf = requestAnimationFrame(frame);
+    function flyHit() {
+      if (!waterAnimals() || fly.perched || fly.route?.toRod || casting()) return null;
+      // 复用布局时量过的地块，按 .wildlife-hit 的 44px 直径避开田地，不在飞行帧读取 DOM。
+      const { x, y } = fly, radius = 22;
+      const overPlot = plotBlocks.some(p => x + radius > p.l && x - radius < p.r && y + radius > p.t && y - radius < p.b);
+      return { x, y, overPlot };
+    }
+    if(!sharedLayer)raf = requestAnimationFrame(frame);
     current = {
+      paintBay: sharedLayer ? frame : null,
       destroy() {
         cancelAnimationFrame(raf);
         clearInterval(remeasure);
@@ -819,14 +996,22 @@ const GardenCritters = (() => {
         scene.removeEventListener("pointermove", onMove);
         document.removeEventListener('keydown',onKey);
         scene.classList.remove("critter-hover");
-        canvas.remove();
+        if(sharedLayer)canvas.classList.remove("critter-layer");else canvas.remove();
         frogHit.remove();
         rabbitHit.remove();
       },
       // 便于验收：当前各动物的状态
-      peek: () => ({ rabbit: { x: rabbit.x, y: rabbit.y, state: rabbit.state,playHops:rabbit.playHops||0 }, sparrows: sparrows.map((b) => b.state), frog: waterAnimals()&&pond ? frog.state : null, fly: waterAnimals()?fly.state:null,flyPoint:waterAnimals()?{x:fly.x,y:fly.y}:null }),
+      peek: () => ({ rabbit: { x: rabbit.x, y: rabbit.y, state: rabbit.state,playHops:rabbit.playHops||0 }, sparrows: sparrows.map((b) => b.state), frog: waterAnimals()&&pond ? frog.state : null, fly: waterAnimals()?fly.state:null,flyPoint:flyHit() }),
       poke: (kind) => interact(kind === "rabbit" ? rabbit : kind === "frog" ? frog : kind === "fly" ? fly : sparrows[0]),
-      act(action) {
+      act(action,point) {
+        if(action==="carrot")return noticeCarrot(point);
+        if(action==="seed")return thankForSeed();
+        if(action==="cast")return leaveRod(true);
+        if(action==="catch"&&waterAnimals()&&pond&&frog.state==="sit"&&!frog.cooldown) {
+          frog.startled=true;frog.cooldown=8;
+          interact(frog);
+          return;
+        }
         if(['pet','play','call'].includes(action)){if(rabbit.state==='hop')rabbit.pendingAction=action;else rabbitAction(action);}
         else if(action==="lure")startLure();
         else if(action==="stop-lure")stopLure();
@@ -837,6 +1022,6 @@ const GardenCritters = (() => {
     current?.destroy();
     current = null;
   }
-  return { mount, unmount, peek: () => current?.peek(), poke: (k) => current?.poke(k), act:a=>current?.act(a), drawRabbit, drawSparrow, drawFrog, drawDragonfly };
+  return { mount, unmount, paintBay: now=>current?.paintBay?.(now), peek: () => current?.peek(), poke: (k) => current?.poke(k), act:(a,p)=>current?.act(a,p), drawRabbit, drawSparrow, drawFrog, drawDragonfly };
 })();
 if (typeof module !== "undefined") module.exports = GardenCritters;

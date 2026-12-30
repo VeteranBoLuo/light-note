@@ -3,13 +3,13 @@
     as="section"
     class="auto-check"
     :class="{ 'is-mobile': device.isMobile, 'is-loading': !data && !failed }"
-    :padding="device.isMobile ? '16px' : '22px 26px 24px'"
+    :padding="device.isMobile ? '16px' : '20px 26px'"
     aria-labelledby="member-auto-check-title"
   >
     <header>
       <h2 id="member-auto-check-title">{{ t('membership.autoCheck') }}</h2>
       <BSwitch
-        v-if="data"
+        v-if="data&&!readonly"
         controlled
         :checked="data.enabled"
         :disabled="saving"
@@ -36,7 +36,7 @@
         >
       </div>
       <!-- 都是全部书签的累计。有结果可看的带箭头，直达整理中心对应的列表。 -->
-      <div v-else-if="data.total" class="counts">
+      <div v-else-if="data.total" class="counts" :class="{ dense: counts.some((item) => item.count >= 1000) }">
         <component
           :is="item.to ? 'RouterLink' : 'div'"
           v-for="item in counts"
@@ -95,6 +95,7 @@
   import { bookmarkStore } from '@/store';
   import { parseServerTime, publicResourceDay } from '@/utils/publicResourceTime';
 
+  defineProps<{readonly?:boolean}>();
   const BookmarkSnapshotModal = defineAsyncComponent(
     () => import('@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue'),
   );
@@ -117,7 +118,8 @@
   const firstRun = computed(() => data.value?.firstRunChecked ?? 0);
   const status = computed(() => {
     const { total, checkedToday, lastCheckedAt } = data.value!;
-    const parts = [t('membership.autoCheck' + state.value, { n: n(total) })];
+    const compact = device.isMobile && state.value === 'Weekly' && total >= 1000;
+    const parts = [t(compact ? 'membership.autoCheckTotal' : 'membership.autoCheck' + state.value, { n: n(total) })];
     if (state.value === 'Weekly' && checkedToday) parts.push(t('membership.autoCheckToday', { n: n(checkedToday) }));
     else if ((state.value === 'Weekly' || state.value === 'Off') && lastCheckedAt)
       parts.push(t('membership.autoCheckLast', { date: day(lastCheckedAt) }));
@@ -263,7 +265,7 @@
   }
   .counts {
     display: flex;
-    margin-top: var(--ui-space-18, 18px);
+    margin-top: var(--ui-space-16, 16px);
 
     > * {
       flex: 1 1 0;
@@ -278,7 +280,7 @@
       border: 0;
     }
     > a:hover span {
-      text-decoration: underline;
+      color: var(--workspace-purple-text);
     }
     strong {
       display: block;
@@ -304,7 +306,7 @@
     font-weight: 600;
   }
   .recent {
-    margin-top: var(--ui-space-18, 18px);
+    margin-top: var(--ui-space-16, 16px);
 
     li {
       display: grid;
@@ -373,7 +375,10 @@
     }
   }
   .is-mobile {
-    // 列宽跟着内容走，上万个书签时数字也放得下。
+    .counts,
+    .recent {
+      margin-top: var(--ui-space-14, 14px);
+    }
     .counts > * {
       flex-basis: auto;
       padding-inline-start: var(--ui-space-12, 12px);
@@ -409,9 +414,22 @@
       }
     }
   }
+  // 大数值和窄屏给每个结果留出足够的宽度，保留进入列表的箭头。
+  .paired-counts() {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--ui-space-12, 12px);
+    > :nth-child(odd) {
+      padding-inline-start: 0;
+      border: 0;
+    }
+  }
+  .is-mobile .counts.dense {
+    .paired-counts();
+  }
   @media (max-width: 379px) {
-    .is-mobile .counts span > :last-child {
-      display: none;
+    .is-mobile .counts {
+      .paired-counts();
     }
   }
 </style>

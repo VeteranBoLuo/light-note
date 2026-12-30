@@ -44,7 +44,7 @@
   import { randomRequestId } from '@/utils/randomRequestId';
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { manorBrowserSupported } from '@/utils/manorAccess';
-  import { endManorEntrance, prioritizeManorPanel, scheduleManorPrewarm } from '@/utils/manorPrewarm';
+  import { endManorEntrance, prioritizeManorPanel, recordManorVisit, scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { refreshManorAttention } from '@/composables/useManorAttention';
 
   const user = useUserStore(), bookmark = bookmarkStore(), router = useRouter(), growth = useGrowth();
@@ -96,13 +96,13 @@
   // 传入断点，让场景按实际宽度重排。旋转时改变 src 会重新加载整个游戏。
   const sceneRetried = ref(false);
   const frameUrl = computed(() => `/manor/index.html?bridge=${encodeURIComponent(nonce.value)}&loader=host&mobileBelow=${VIEWPORT_BREAKPOINTS.mobile}${sceneRetried.value ? '&retry=1' : ''}`);
-  let dialogOpen = false;
+  const dialogOpen = ref(false);
   function syncDialogHistory(open: boolean) {
-    dialogOpen = open;
+    dialogOpen.value = open;
     if (open && bookmark.isMobile) {
       overlay ??= registerMobileOverlayHistory(() => {
         overlay = null;
-        dialogOpen = false;
+        dialogOpen.value = false;
         control('close-dialog');
       });
     } else if (overlay) {
@@ -110,7 +110,7 @@
       overlay = null;
     }
   }
-  watch(() => bookmark.isMobile, () => syncDialogHistory(dialogOpen));
+  watch(() => bookmark.isMobile, () => syncDialogHistory(dialogOpen.value));
   const questKeys: Record<string, string> = {
     checkin: 'growth.quest_checkin', create: 'growth.quest_create', exp30: 'growth.quest_exp30',
     daily_note: 'growth.quest_daily_note', daily_bookmark: 'growth.quest_daily_bookmark', daily_file: 'growth.quest_daily_file',
@@ -119,11 +119,12 @@
   };
   const current = (g: number) => !disposed && g === generation && owner === user.id && accountEligible();
   let stopPanel: (() => void) | undefined;
-  watch(() => [interactive.value, failed.value, bookmark.isMobile, user.id, user.adminContext] as const,
-    ([ready, error, mobile], _, cleanup) => {
+  const panelOpen = computed(() => dialogOpen.value || !!menu.value);
+  watch(() => [interactive.value, failed.value, bookmark.isMobile, panelOpen.value, user.id, user.adminContext] as const,
+    ([ready, error, mobile, panel], _, cleanup) => {
       if (ready || error) endManorEntrance();
-      if (!ready || error || !current(generation)) return;
-      const stop = scheduleManorPrewarm(mobile);
+      if (!ready || error || panel || !current(generation)) return;
+      const stop = scheduleManorPrewarm(mobile, 'scene');
       cleanup(() => { stopPanel?.(); stopPanel = undefined; stop(); });
     });
   onBeforeUnmount(endManorEntrance);
@@ -314,7 +315,7 @@
     try {
       let value: unknown = null;
       if (data.action === 'panel-intent') {
-        if (interactive.value) {
+        if (interactive.value && !panelOpen.value) {
           const next = prioritizeManorPanel(data.payload);
           if (next) { stopPanel?.(); stopPanel = next; }
         }
@@ -328,6 +329,7 @@
       else if (data.action === 'loading') { clearTimeout(bootTimer); frameShown.value = true; interactive.value = false; return; }
       // Hand keyboard focus to the scene so manor shortcuts work without a first click.
       else if (data.action === 'ready') {
+        if (!testSession) recordManorVisit(owner);
         clearTimeout(bootTimer); frameShown.value = true; interactive.value = true; frame.value?.focus({ preventScroll: true });
         if (takeDailyResume() || openDailyOnEntry) {
           openDailyOnEntry = false;
@@ -446,21 +448,25 @@
     else if (interactive.value) control('back');
     else void exit();
   } });
+  // 首次读档尚未返回且没有待结算操作时，退出不会改变积分、背包或提醒。
+  const needsExitRefresh = () => Boolean(snapshot || pending || settlement);
+
   onBeforeRouteLeave(async () => {
     if (menu.value && current(generation) && !deliberateLeave) {
       if (!menuDialog.value?.backToMenu()) await leaveMenu();
       return false;
     }
     if (interactive.value && !failed.value && current(generation) && !deliberateLeave && !await checkNavigationBack()) return false;
-    // All exits, including browser back and links to tasks/ledger, refresh the shared balance.
-    // These reads must never hold navigation behind a slow or disconnected API.
-    if (current(generation)) refreshSharedBalance();
+    // 已读档和正在结算的退出仍需刷新余额，不能阻塞导航。
+    if (current(generation) && needsExitRefresh()) refreshSharedBalance();
   });
   watch(() => [user.id, user.role, Boolean(user.adminContext)], () => { void initialise(); });
   onMounted(() => { window.addEventListener('message', message); document.addEventListener('visibilitychange', armBootTimer); void initialise(); });
   onBeforeUnmount(() => { navigationCheck?.resolve(false); disposed = true; ++generation; readController.abort(); clearTimeout(bootTimer); window.removeEventListener('message', message); document.removeEventListener('visibilitychange', armBootTimer); releaseMobileOverlayHistory(overlay); });
   // Water, harvests and gifts collected inside change the entry badge; re-read it on the way out.
-  onBeforeUnmount(() => void refreshManorAttention(true));
+  onBeforeUnmount(() => {
+    if (needsExitRefresh()) void refreshManorAttention(true);
+  });
 </script>
 
 <style scoped>

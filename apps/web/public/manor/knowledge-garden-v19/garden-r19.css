@@ -384,17 +384,6 @@ html.light-note-mobile-rendering #modal .fish-detail-art {height:clamp(calc(120p
 /* Visual feedback leaves calibrated fixture hit areas and perspective matrices fixed. */
 .garden-scene :is(.scene-facility,.scene-purifier):is(:hover,:active) {transform:none;filter:none;}
 
-/* Loose dry pellets appear on the ground; collected fertilizer keeps its inventory sack. */
-.rabbit-droppings {position:relative;display:block;width:calc(34px * var(--d));height:calc(25px * var(--d));filter:drop-shadow(0 calc(2px * var(--d)) calc(1px * var(--d)) #48250c55);}
-.rabbit-droppings i {position:absolute;width:calc(9px * var(--d));height:calc(8px * var(--d));border:calc(1px * var(--d)) solid #68431e;border-radius:48% 52% 45% 55%;background:radial-gradient(ellipse at 35% 28%,#b38a4e 0%,#8f642f 33%,#62401d 78%);box-shadow:inset calc(1px * var(--d)) calc(1px * var(--d)) #c2a16c77;}
-.rabbit-droppings i::after {content:"";position:absolute;left:22%;top:30%;width:37%;height:15%;rotate:-25deg;background:#d4b87b88;}
-.rabbit-droppings i:nth-child(1) {left:8%;top:19%;rotate:-22deg;}
-.rabbit-droppings i:nth-child(2) {left:42%;top:5%;rotate:35deg;}
-.rabbit-droppings i:nth-child(3) {left:69%;top:38%;rotate:-12deg;}
-.rabbit-droppings i:nth-child(4) {left:31%;top:43%;rotate:16deg;}
-.rabbit-droppings i:nth-child(5) {left:5%;top:66%;rotate:45deg;}
-.rabbit-droppings i:nth-child(6) {left:54%;top:72%;rotate:-31deg;}
-
 .game-tooltip {--d:1;position:fixed;z-index:20000;max-width:min(calc(230px * var(--d)),calc(100vw - 16px * var(--d)));padding:calc(7px * var(--d)) calc(11px * var(--d));border:calc(1px * var(--d)) solid #b28b4f;border-radius:calc(9px * var(--d));background:linear-gradient(#fff9e7,#f5e7c4);box-shadow:0 calc(3px * var(--d)) calc(8px * var(--d)) #573d2533,inset 0 calc(1px * var(--d)) #fffdf3;color:#684b2a;font:600 calc(12px * var(--d))/1.5 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere;pointer-events:none;}
 .game-tooltip[hidden] {display:none;}
 .game-tooltip::before {content:"";position:absolute;left:var(--tip-arrow);top:calc(-5px * var(--d));width:calc(8px * var(--d));height:calc(8px * var(--d));translate:-50% 0;rotate:45deg;border-top:calc(1px * var(--d)) solid #b28b4f;border-left:calc(1px * var(--d)) solid #b28b4f;background:#fff9e7;}

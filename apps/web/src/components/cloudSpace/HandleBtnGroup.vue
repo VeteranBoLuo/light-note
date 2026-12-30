@@ -4,6 +4,7 @@
       v-if="showControls"
       type="primary"
       class="upload-action"
+      :class="{ 'workspace-header-action': bookmark.isDesktop }"
       :icon-only="!bookmark.isDesktop"
       :leading-icon="bookmark.isDesktop ? icon.file_upload : undefined"
       :loading="upload.checking"

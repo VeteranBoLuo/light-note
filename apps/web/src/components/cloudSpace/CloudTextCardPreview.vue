@@ -7,20 +7,25 @@
     aria-hidden="true"
     inert
   >
-    <div v-if="state.loading" class="cloud-text-card-preview__status">
-      {{ t('cloudSpace.textPreviewLoading') }}
-    </div>
-    <div v-else-if="state.error || (!state.html && !state.text)" class="cloud-text-card-preview__status">
+    <div v-if="!state.loading && (state.error || (!state.html && !state.text))" class="cloud-text-card-preview__status">
       <SvgIcon :src="getFileIcon(fileInfo)" size="42" aria-hidden="true" />
       {{ t(state.error ? 'cloudSpace.previewPanel.loadFailed' : 'cloudSpace.textPreviewEmpty') }}
     </div>
     <div v-else class="cloud-text-card-preview__paper">
+      <div v-if="state.loading || (frameDocument && !frameReady)" class="cloud-text-card-preview__skeleton">
+        <i></i><i></i><i></i><i></i>
+      </div>
       <template v-if="state.kind === 'html'">
         <div class="cloud-text-card-preview__chrome"><i></i><i></i><i></i></div>
         <iframe
+          v-if="frameDocument"
+          ref="frameRef"
+          :key="frameRevision"
           class="cloud-text-card-preview__frame"
           style="pointer-events: none"
-          :srcdoc="createHtmlPreviewDocument(state.html)"
+          :srcdoc="frameDocument"
+          @load="onFrameLoad"
+          @error="onFrameError"
           sandbox=""
           tabindex="-1"
           referrerpolicy="no-referrer"
@@ -44,7 +49,7 @@
   import { useUiDensity } from '@/composables/useUiDensity';
   import { withForegroundActivity } from '@/http/requestActivity';
   import { readTextPreviewSource } from '@/utils/textPreviewSource';
-  import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { isHtmlFile, isMarkdownFile } from '@/constants/cloudFileCategory';
   import { configureMarkdownRenderer } from '@/utils/markdownRenderer';
@@ -54,7 +59,10 @@
     fileName?: string;
     fileType?: string;
     fileUrl?: string;
+    obsKey?: string;
     ext?: string;
+    uploadTime?: string;
+    fileSize?: number;
   };
 
   type PreviewKind = 'html' | 'markdown' | 'text';
@@ -64,7 +72,7 @@
     text: string;
   };
 
-  const props = defineProps<{ fileInfo: CloudTextFile; night?: boolean }>();
+  const props = defineProps<{ fileInfo: CloudTextFile; scope?: string; night?: boolean }>();
   const { t } = useI18n();
   const rootRef = ref<HTMLElement | null>(null);
   const { dimension } = useUiDensity();
@@ -75,6 +83,39 @@
     html: '',
     text: '',
   });
+
+  // srcdoc 写入后浏览器仍要加载隔离文档。保留纸张占位，直到当前文档完成首帧绘制。
+  const frameRef = ref<HTMLIFrameElement | null>(null);
+  const frameDocument = computed(() => state.kind === 'html' && state.html ? createHtmlPreviewDocument(state.html) : '');
+  const frameReady = ref(false);
+  const frameRevision = ref(0);
+  let paint = 0;
+  watch(frameDocument, (document, _, onCleanup) => {
+    frameRevision.value++;
+    frameReady.value = false;
+    if (!document) return;
+    const timer = window.setTimeout(() => {
+      if (!frameReady.value) state.error = true;
+    }, 10000);
+    onCleanup(() => {
+      window.clearTimeout(timer);
+      if (paint) cancelAnimationFrame(paint);
+    });
+  });
+
+  function onFrameLoad(event: Event) {
+    const frame = event.target;
+    if (frame !== frameRef.value) return;
+    paint = requestAnimationFrame(() => {
+      paint = requestAnimationFrame(() => {
+        if (frame === frameRef.value) frameReady.value = true;
+      });
+    });
+  }
+
+  function onFrameError(event: Event) {
+    if (event.target === frameRef.value) state.error = true;
+  }
 
   const SOURCE_READ_LIMIT = 64 * 1024;
   const MAX_CACHE_ENTRIES = 80;
@@ -168,7 +209,10 @@
   }
 
   function previewCacheKey(file: CloudTextFile): string {
-    return [file.id || '', file.fileUrl || '', file.fileName || '', file.fileType || ''].join('|');
+    // 同一对象每次查询会换签。用对象路径和文件版本识别内容，实际读取仍使用最新签名地址。
+    return JSON.stringify([
+      props.scope, file.id, file.obsKey || file.fileUrl, file.fileName, file.fileType, file.ext, file.uploadTime, file.fileSize,
+    ]);
   }
 
   function rememberPreview(key: string, task: Promise<PreviewResult>) {
@@ -182,10 +226,16 @@
 
   async function readPreviewSource(url: string): Promise<string> {
     return withForegroundActivity(async () => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`HTTP_${response.status}`);
-      const { content } = await readTextPreviewSource(response, SOURCE_READ_LIMIT);
-      return content;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP_${response.status}`);
+        const { content } = await readTextPreviewSource(response, SOURCE_READ_LIMIT);
+        return content;
+      } finally {
+        window.clearTimeout(timer);
+      }
     });
   }
 
@@ -308,7 +358,9 @@
     if (!task) {
       task = scheduleLoad(() => buildPreview(file));
       rememberPreview(key, task);
-      task.catch(() => previewCache.delete(key));
+      task.catch(() => {
+        if (previewCache.get(key) === task) previewCache.delete(key);
+      });
     }
 
     try {
@@ -320,6 +372,7 @@
       state.loading = false;
     } catch {
       if (version !== loadVersion) return;
+      if (url !== props.fileInfo.fileUrl) return void loadPreview();
       state.loading = false;
       state.error = true;
     }
@@ -345,13 +398,17 @@
   }
 
   watch(
-    () => [props.fileInfo?.id, props.fileInfo?.fileUrl, props.fileInfo?.fileName],
+    () => previewCacheKey(props.fileInfo),
     () => {
       loadVersion += 1;
       if (hasEnteredViewport) void loadPreview();
       else resetState();
     },
   );
+
+  watch(() => props.fileInfo.fileUrl, () => {
+    if (state.error && hasEnteredViewport) void loadPreview();
+  });
 
   resetState();
   onMounted(observeVisibility);
@@ -452,6 +509,26 @@
         background: #65ca98;
       }
     }
+  }
+  .cloud-text-card-preview__skeleton {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--paper);
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+    display: grid;
+    align-content: start;
+    gap: var(--ui-space-10, 10px);
+    i {
+      height: var(--ui-space-9, 9px);
+      border-radius: var(--ui-space-4, 4px);
+      background: var(--workspace-border);
+      &:first-child { width: 62%; }
+      &:last-child { width: 78%; }
+    }
+  }
+  .cloud-text-card-preview--html .cloud-text-card-preview__skeleton {
+    top: var(--ui-space-20, 20px);
   }
   .cloud-text-card-preview__frame {
     display: block;

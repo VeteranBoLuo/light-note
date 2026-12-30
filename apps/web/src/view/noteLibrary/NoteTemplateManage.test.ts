@@ -24,7 +24,7 @@ vi.mock('@/api/noteTemplate', () => ({
   duplicateNoteTemplate: mocks.duplicate,
   deleteNoteTemplate: mocks.remove,
 }));
-vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: false }) }));
+vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: false }), useUserStore: () => ({ id: 'template-owner' }) }));
 vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: () => undefined }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
@@ -129,6 +129,17 @@ describe('NoteTemplateManage 并发编辑', () => {
     await settle();
     return host;
   }
+
+  it('快速往返共享列表，已卸载的页面不会继续打开模板详情', async () => {
+    let finish!: (data: unknown) => void;
+    mocks.query.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await mountManager();
+    cleanup?.();
+    await mountManager();
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+    finish({ status: 200, data: [{ id: 'tpl-1', name: '周报', type: 'html', revision: 3 }] });
+    await vi.waitFor(() => expect(mocks.detail).toHaveBeenCalledTimes(1));
+  });
 
   it('版本冲突时不覆盖服务端，给出加载最新或另存副本', async () => {
     const host = await mountManager();

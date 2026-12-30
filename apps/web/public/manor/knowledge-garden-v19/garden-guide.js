@@ -35,7 +35,7 @@ const GardenGuide = (() => {
       plant: [FarmArt.packet("radish"), "点亮起的土地", "选一包小萝卜种子"],
       water: [toolSprite("water"), "再点一下这块地", `用 ${M.firstWaterCost("radish")} 滴水开始浇灌`],
       bay: [sprite("tool-rod"), "点路牌去海湾", "作物会继续生长"],
-      fish: [sprite("tool-rod"), "点水面的涟漪", "抛出第一竿，等鱼上钩"],
+      fish: [sprite("tool-rod"), "点水面的涟漪", "浮漂猛沉时，再点水面收线"],
       observe: [dockArt("aquarium"), "去看看新住客", "点养鱼舱查看产肥进度"]
     }[step];
     return `<div class="first-focus" data-step="${step}" hidden>
@@ -189,7 +189,7 @@ const GardenGuide = (() => {
     switch (tab) {
       case "plant":
         return page("种下第一株作物",
-          row(FarmArt.packet("radish"),"点空地，选种子","每块地用一包种子。也可以在背包里先选好，再连续点空地播种。") +
+          row(FarmArt.packet("radish"),"点空地，选种子","每块地用一包种子。选种时点「连续播种」，先种下这块，再点其他空地。也可以从背包开始选地。") +
           row(toolSprite("water"),"浇水后开始生长","选种时能看到首浇用水量。浇过水就可以放心离开，作物不会枯萎。") +
           row(FarmArt.icon("radish"),"成熟后收进背包","单收作物收完就能换种。复收作物会继续生长，花卉采剪完还能留作观赏。"),
           `从第二轮起，复收作物每轮可补水一次。用 ${R.regrowthWater} 滴水提前 ${R.regrowthWaterShare*100}%，最多提前 ${R.regrowthWaterMaxHours} 小时。`,
@@ -197,9 +197,9 @@ const GardenGuide = (() => {
       case "fish":
         return page("在码头抛出一竿",
           row(sprite("tool-rod"),"点码头旁的水面",`每天免费 ${M.dailyCastLimit(state)} 竿，用完后每竿消耗 1 份鱼饵。普通鱼饵每份 ${R.baitCost} 积分，也能用玉米换。`) +
-          row(fishArt("clown"),"鱼漂动了，点一下收钩",`也可以等自动收钩。第一竿会遇见珊瑚小丑鱼，之后基础上钩率为 ${R.success*100}%。`) +
+          row(fishArt("clown"),"浮漂猛地下沉时，点水面收线",`也可按空格。鱼挣扎时先等一等，停下后再收线。鱼线变红就快跑了。`) +
           row(dockArt("aquarium"),"给新伙伴安排住处","首钓的小丑鱼先入住养鱼舱。之后的鱼获也能先收着，或者卖出换积分。"),
-          `连续 ${R.pityCasts-1} 竿落空，第 ${R.pityCasts} 竿必上钩。跨天保留进度，钓到水族后重新累计。保底不保证稀有度。`,
+          `首钓后基础上钩率为 ${R.success*100}%。连续空 ${R.pityCasts-1} 竿，第 ${R.pityCasts} 竿必上钩。空竿次数跨天保留，超时不累计。鱼一旦上钩，即使逃走也会清零。`,
           action("查看养鱼玩法","help-tab","tank"));
       case "tank":
         return page("给水族找个家",

@@ -228,11 +228,6 @@ request.defaults.adapter = async (config) => {
     return apiResponse(config, { items, total: items.length, page: 1, pageSize: 10 });
   }
 
-  if (config.url === '/api/search/batchSelectionPreview') {
-    return apiResponse(config, {
-      unavailableItems: visualState === 'return-deleted' ? [{ type: 'bookmark', id: 'visual-bookmark' }] : [],
-    });
-  }
   if (config.url === '/api/support/catalog') {
     if (visualState === 'loading') await new Promise(() => {});
     if (visualState === 'error') {
@@ -327,21 +322,12 @@ user.setUserInfo({
 bookmarkStore(pinia).screenWidth = window.innerWidth;
 applyUiDensity(params.get('density'), !bookmarkStore(pinia).isDesktop);
 clearEntitlementJourney();
-if (visualState.startsWith('return-')) {
+if (visualState === 'from-ai') {
   saveEntitlementJourney({
     userId: user.id,
     source: 'bookmark',
     asset: 'ai',
     returnPath: '/bookmark-task',
-    task: {
-      title: '继续整理阅读材料',
-      skillId: 'bookmark.analyze',
-      surface: 'bookmark.dialog',
-      promptKey: 'question',
-      input: { question: '请保留我刚才输入的整理要求' },
-      resourceRefs: [{ type: 'bookmark', id: 'visual-bookmark' }],
-      showGrounding: false,
-    },
   });
 }
 globalDirect(app);

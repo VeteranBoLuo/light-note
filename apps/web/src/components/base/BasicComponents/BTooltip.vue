@@ -3,6 +3,9 @@
     ref="wrapRef"
     class="b-tooltip-wrap"
     @mouseenter="show"
+    @focusin="showOnFocus"
+    @focusout="keyboard && hide()"
+    @keydown.esc="keyboard && closeTooltip()"
     @mouseleave="hide"
     @mousemove="trackCursor"
     @pointerdown.capture="dismissCursorTooltip"
@@ -35,6 +38,7 @@
     disabled?: boolean;
     delay?: number;
     followCursor?: boolean;
+    keyboard?: boolean;
     zIndex?: number;
   }>();
 
@@ -106,8 +110,13 @@
     if (props.followCursor) dismissAfterActivation();
   }
 
-  function show(event: MouseEvent) {
-    trackCursor(event);
+  function showOnFocus(event: FocusEvent) {
+    if (!props.keyboard || props.followCursor || !(event.target instanceof HTMLElement)) return;
+    if (event.target.matches(':focus-visible')) show();
+  }
+
+  function show(event?: MouseEvent) {
+    if (event) trackCursor(event);
     if (suppressedUntilPointerLeaves || props.disabled || (!props.always && window.innerWidth < 1024)) return;
     clearTimer();
     // 在等待显示时就监听，避免滚动后延迟提示仍然弹出。

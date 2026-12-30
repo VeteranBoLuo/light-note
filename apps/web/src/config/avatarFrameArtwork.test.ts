@@ -33,10 +33,10 @@ describe('头像框成品素材目录', () => {
     ]);
     expect(variantsFor('advanced')).toEqual(['gold', 'sakura', 'sunset']);
     expect(variantsFor('ceiling')).toEqual(['celestial', 'streak-eternal']);
-    expect(Object.values(AVATAR_FRAME_ARTWORK).filter((item) => item.motion !== 'static')).toHaveLength(21);
+    expect(Object.values(AVATAR_FRAME_ARTWORK).filter((item) => item.motion !== 'static')).toHaveLength(22);
     expect(AVATAR_FRAME_ARTWORK['member-sail']).toMatchObject({ artSize: 114, outerSize: 118, foregroundShell: true, motion: 'legendary' });
-    expect(AVATAR_FRAME_ARTWORK['member-sail'].src).toContain('frame_member_sail_seat_v5.webp');
-    expect(AVATAR_FRAME_ARTWORK['member-sail'].motionSrc).toContain('frame_member_sail_moon_v5.webp');
+    expect(AVATAR_FRAME_ARTWORK['member-sail'].src).toContain('frame_member_sail_v6.webp');
+    expect(AVATAR_FRAME_ARTWORK['member-sail']).not.toHaveProperty('motionSrc');
     expect(Object.values(AVATAR_FRAME_ARTWORK).every(({ artSize }) => artSize >= 89 && artSize <= 140)).toBe(true);
     expect(Object.values(AVATAR_FRAME_ARTWORK).every((item) => item.outerSize >= 86 && item.outerSize <= 124)).toBe(
       true,
@@ -56,7 +56,7 @@ describe('头像框成品素材目录', () => {
     expect(AVATAR_FRAME_ARTWORK.gold.artSize).toBe(108);
     expect(AVATAR_FRAME_ARTWORK.gold.outerSize).toBe(98);
     expect(AVATAR_FRAME_ARTWORK.gold.outerSize).toBeGreaterThan(AVATAR_FRAME_ARTWORK.moonstone.outerSize);
-    for (const variant of ['streak-month', 'note-masterpiece', 'file-vault', 'bookmark-corridor'] as const) {
+    for (const variant of ['summit', 'streak-month', 'note-masterpiece', 'file-vault', 'bookmark-corridor'] as const) {
       expect(AVATAR_FRAME_ARTWORK[variant].outerSize).toBeGreaterThanOrEqual(AVATAR_FRAME_ARTWORK.gold.outerSize);
       expect(AVATAR_FRAME_ARTWORK[variant].outerSize).toBeLessThanOrEqual(AVATAR_FRAME_ARTWORK.sunset.outerSize);
     }
@@ -213,6 +213,7 @@ describe('头像框成品素材目录', () => {
       gold: 102,
       sakura: 83,
       sunset: 85,
+      summit: 112,
       'streak-month': 116,
       'note-masterpiece': 116,
       'file-vault': 116,

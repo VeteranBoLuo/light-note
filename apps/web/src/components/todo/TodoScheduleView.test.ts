@@ -28,6 +28,8 @@ const todo: TodoItem = {
 function mountSchedule(view: 'agenda' | 'calendar', item: TodoItem | TodoItem[] = todo) {
   const onPreview = vi.fn();
   const onDelete = vi.fn();
+  const onCreateDay = vi.fn();
+  const onToggleComplete = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({
@@ -39,9 +41,12 @@ function mountSchedule(view: 'agenda' | 'calendar', item: TodoItem | TodoItem[] 
           swipeEnabled: true,
           onPreview,
           onDelete,
+          onCreateDay,
+          onToggleComplete,
         });
     },
   });
+  app.directive('auto-scrollbar', {});
   app.use(createPinia());
   app.use(
     createI18n({
@@ -72,7 +77,7 @@ function mountSchedule(view: 'agenda' | 'calendar', item: TodoItem | TodoItem[] 
     app.unmount();
     host.remove();
   };
-  return { host, onPreview, onDelete };
+  return { host, onPreview, onDelete, onCreateDay, onToggleComplete };
 }
 
 afterEach(() => {
@@ -82,6 +87,37 @@ afterEach(() => {
 });
 
 describe('TodoScheduleView mobile swipe delete', () => {
+  it('点选空白日期后按所选本地日期新建', async () => {
+    const { host, onCreateDay } = mountSchedule('calendar', []);
+    const days = host.querySelectorAll<HTMLButtonElement>('.todo-calendar-day:not(.is-outside) .todo-calendar-daynum');
+    days[2].click();
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.todo-calendar-daylist header button')!.click();
+    expect(onCreateDay).toHaveBeenCalledExactlyOnceWith(dueAt.slice(0, 8) + '03');
+  });
+
+  it('手机勾选议程只完成当前任务，不打开预览', () => {
+    const { host, onToggleComplete, onPreview } = mountSchedule('agenda');
+    host.querySelector<HTMLElement>('[role=checkbox]')!.click();
+    expect(onToggleComplete).toHaveBeenCalledExactlyOnceWith(todo, true);
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
+
+  it('同日任务在月历只预览前两项，明细仍按时间展示全部并可独立勾选', () => {
+    const evening = { ...todo, id: 'evening', title: '晚上', dueAt: dueAt.replace('09:', '18:') };
+    const allDay = { ...todo, id: 'all-day', title: '全天', dueAt: null, occurrenceDate: dueAt.slice(0, 10) };
+    const { host, onToggleComplete, onPreview } = mountSchedule('calendar', [evening, todo, allDay]);
+    const day = host.querySelector('.todo-calendar-day.is-selected')!;
+    expect(day.querySelectorAll('.todo-calendar-item')).toHaveLength(2);
+    expect(day.querySelector('.calendar-more')?.textContent?.trim()).toBe('+1');
+    const rows = host.querySelectorAll('.todo-calendar-dayitem-swipe');
+    expect(Array.from(rows, (row) => row.querySelector('strong')?.textContent)).toEqual(['全天', todo.title, '晚上']);
+    rows[2].querySelector<HTMLElement>('[role=checkbox]')!.click();
+    expect(onToggleComplete).toHaveBeenCalledExactlyOnceWith(evening, true);
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
   it('跨月待办放在截止日期，格子与当天列表都明确展示截止时间', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-01T10:00:00'));
@@ -283,7 +319,7 @@ describe('TodoScheduleView mobile swipe delete', () => {
     expect(host.querySelector('.todo-agenda-item time')?.getAttribute('datetime')).toBe(startAt);
   });
 
-  it('跨日任务开始时间已过但截止时间仍在未来时保持未完成状态', async () => {
+  it('跨日任务已开始且尚未截止时显示进行中', async () => {
     const startedYesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 15, 35);
     const dueInThreeDays = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3, 15, 35);
     const local = (value: Date) =>
@@ -302,7 +338,7 @@ describe('TodoScheduleView mobile swipe delete', () => {
 
     const card = host.querySelector('.todo-agenda-card');
     expect(card?.classList.contains('is-overdue')).toBe(false);
-    expect(card?.textContent).toContain('未完成');
+    expect(card?.textContent).toContain('进行中');
     expect(card?.textContent).not.toContain('已逾期');
   });
 
@@ -341,7 +377,8 @@ describe('TodoScheduleView mobile swipe delete', () => {
           });
       },
     });
-    app.use(createPinia());
+    app.directive('auto-scrollbar', {});
+  app.use(createPinia());
     app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': { inbox: {} } } }));
     app.mount(host);
     cleanup = () => {
@@ -377,7 +414,8 @@ describe('日程加载与空状态互斥', () => {
     const onRangeChange = vi.fn();
     const host = document.createElement('div');
     const app = createApp({ render: () => h(TodoScheduleView, { items: [], view, busy: busy.value, onRangeChange }) });
-    app.use(createPinia());
+    app.directive('auto-scrollbar', {});
+  app.use(createPinia());
     app.use(createI18n({ legacy: false, locale: 'zh', missingWarn: false, fallbackWarn: false, messages: { zh: {} } }));
     app.mount(host);
     cleanup = () => app.unmount();

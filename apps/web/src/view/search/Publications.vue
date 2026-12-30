@@ -8,7 +8,7 @@
     compact-header
     show-back
     :show-header="!bookmark.isMobile"
-    @back="router.push('/search')"
+    @back="leavePublications()"
   >
     <template v-if="scope.eligible" #meta>
       <BTabs v-model:active-tab="view" class="publications-views" v-bind="viewTabs" @change="changeView" />
@@ -30,7 +30,7 @@
         :title="mobileTitle"
         :leading-label="canExitBatch ? t('publicResources.cancel') : undefined"
         :back-disabled="operationLocked"
-        @back="canExitBatch ? toggleBatch() : router.push('/search')"
+        @back="canExitBatch ? toggleBatch() : leavePublications()"
       >
         <BButton
           v-if="batch"
@@ -109,9 +109,21 @@
                 }}</span>
                 <template v-else-if="item.publication">
                   <span class="visually-hidden">{{ t('publicResources.' + item.kind) }}</span>
-                  <PublicationStatus :status="item.publication.status" class="publications-row-status" />{{
-                    rowDetail(item.publication)
-                  }}
+                  <span class="publications-row-meta">
+                    <PublicationStatus :status="item.publication.status" />
+                    <span class="publications-row-detail">{{ rowDetail(item.publication) }}</span>
+                    <span v-if="item.publication.saveCount" class="publications-row-saves">
+                      <span aria-hidden="true">·</span>
+                      {{
+                        t(
+                          item.kind === 'bookmark'
+                            ? 'publicResources.workspace.bookmarkSaves'
+                            : 'publicResources.workspace.noteSaves',
+                          item.publication.saveCount,
+                        )
+                      }}
+                    </span>
+                  </span>
                 </template>
                 <template v-else>{{ t('publicResources.' + item.kind) }} · {{ day(item.updatedAt) }}</template>
               </PublicationRow>
@@ -221,8 +233,16 @@
     </BDrawer>
   </ResourcePageShell>
 </template>
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  type WorkspacePage = PublicPage<PublicationWorkspaceItem> & { totals: Record<string, number> };
+  const openingPage = createRecentPageRead<WorkspacePage>();
+</script>
+
 <script setup lang="ts">
   import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { onBeforeRouteLeave, useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import {
@@ -262,7 +282,6 @@
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BVirtualList from '@/components/base/BasicComponents/BVirtualList.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
-  type WorkspacePage = PublicPage<PublicationWorkspaceItem> & { totals: Record<string, number> };
   const { t, locale } = useI18n(),
     router = useRouter(),
     bookmark = bookmarkStore(),
@@ -426,8 +445,14 @@
     appliedQuery.value ? 'noMatch' : view.value === 'submitted' ? 'noSubmitted' : 'noCandidate',
   );
   const day = (value: string | null) => publicResourceDay(value, locale.value);
-  function rowDetail(publication: PublicationRecord) {
+  function rowDetail(publication: NonNullable<PublicationWorkspaceItem['publication']>) {
+    const text = rowStatusDetail(publication);
+    return publication.oldVersionPublic ? [t('publicResources.stillLive'), text].filter(Boolean).join(' · ') : text;
+  }
+  function rowStatusDetail(publication: NonNullable<PublicationWorkspaceItem['publication']>) {
     if (['rejected', 'removed'].includes(publication.status) && publication.reason) return publication.reason;
+    if (publication.status === 'published' && publication.saveCount && bookmark.isMobile)
+      return day(publication.publishedAt);
     if (publication.status === 'published')
       return t('publicResources.publishedAt', { time: day(publication.publishedAt) });
     return ['ai_checking', 'pending_review'].includes(publication.status)
@@ -458,11 +483,14 @@
     /** Until the first answer arrives, the opening view depends on whether anything was submitted. */
     openingView = true;
   let failureAnchor: ResourceListScrollAnchor | null = null;
+  function leavePublications() {
+    returnToPreviousPage(router, '/search');
+  }
   useMobileTopBar(['publications'], {
     ownTopBar: true,
     title: () => t('publicResources.title'),
     onBack: () => {
-      void router.push('/search');
+      void leavePublications();
     },
   });
   async function afterOperation(rows: PublicBatchRow[], byPublication: boolean) {
@@ -490,7 +518,7 @@
   }
   let applied = currentFilters(),
     fromTop = false;
-  async function load(append = false) {
+  async function load(append = false, entry = false) {
     if (
       !scope.eligible ||
       (append &&
@@ -517,11 +545,11 @@
       const collected: PublicationWorkspaceItem[] = [];
       let latest: WorkspacePage | null = null;
       for (let nextPage = append ? lastPage : 1; nextPage <= lastPage; nextPage++) {
-        const data: WorkspacePage = await publicGet<WorkspacePage>('workspace', {
-          page: nextPage,
-          pageSize: PUBLIC_RESOURCE_LIMITS.workspace,
-          ...applied,
-        });
+        const params = { page: nextPage, pageSize: PUBLIC_RESOURCE_LIMITS.workspace, ...applied };
+        const read = () => publicGet<WorkspacePage>('workspace', params);
+        const data = nextPage === 1
+          ? await openingPage.read(resourceEntryKey({ id: identity }, params), read, !entry)
+          : await read();
         if (current !== generation || identity !== scope.identity) return;
         collected.push(...data.items);
         latest = data;
@@ -533,7 +561,7 @@
         openingView = false;
         if (newcomer.value) {
           view.value = 'unpublished';
-          return void (await load());
+          return void (await load(false, entry));
         }
       }
       const position =
@@ -833,21 +861,21 @@
       confirming.value = false;
       clearResult();
       range.reset();
-      const identity = scope.identity;
-      if (scope.eligible) {
-        await scope.ensure(true);
-        if (identity === scope.identity) await load();
-      }
+      if (scope.eligible) await loadAfterCapabilities(true);
     },
     { immediate: true, flush: 'sync' },
   );
+  async function loadAfterCapabilities(entry: boolean) {
+    const current = generation;
+    const identity = scope.identity;
+    await scope.ensure(true);
+    // 离开、切换身份或发起新查询后，不再为旧页面拉取公开列表。
+    if (current === generation && identity === scope.identity) await load(false, entry);
+  }
   useForegroundRefresh({
     staleMs: 0,
     canRefresh: () => scope.eligible && !operationLocked.value && !detailVisible.value,
-    refresh: async () => {
-      await scope.ensure(true);
-      await load();
-    },
+    refresh: () => loadAfterCapabilities(false),
   });
   onBeforeRouteLeave(() => !operationLocked.value);
   onBeforeUnmount(() => {
@@ -926,8 +954,19 @@
   .publications-panel.has-bar {
     --publication-reading-inset: .ui-space(96px) [];
   }
-  .publications-row-status {
-    margin-inline-end: .ui-space(8px) [];
+  .publications-row-meta {
+    display: flex;
+    align-items: baseline;
+    gap: .ui-space(8px) [];
+  }
+  .publications-row-detail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .publications-row-saves {
+    flex: none;
+    font-variant-numeric: tabular-nums;
   }
   .publications-row-error {
     color: var(--warning-color);

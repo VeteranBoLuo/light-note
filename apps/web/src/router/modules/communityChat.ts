@@ -49,7 +49,17 @@ export const communityRoutes: RouteRecordRaw[] = [
     path: '/community',
     name: 'communityEntry',
     meta: { title: '社区', roles: ALL_ROLES, mobileShell: 'community', mobileTopBar: false, mobileBottomNav: true },
-    component: () => import('@/view/community/CommunityEntry.vue'),
+    // 身份守卫完成后再决定入口。保留原查询和锚点，整个切换只显示一次路由等待态。
+    async beforeEnter(to) {
+      // 路由表初始化时用户 Store 的请求依赖仍在加载，进入社区后再读取身份。
+      const { default: useUserStore } = await import('@/store/useUser');
+      return {
+        name: useUserStore().adminContext ? 'communityFeed' : 'communityChat',
+        query: to.query,
+        hash: to.hash,
+      };
+    },
+    component: communityChatRouter.component,
   },
   {
     path: '/community/profile',

@@ -8,11 +8,17 @@
   >
     <div class="entitlement-acquire">
       <p class="entitlement-acquire__intro">{{ t('support.acquire.description') }}</p>
-      <p v-if="asset === 'ai' && status && !permanentOnly" class="entitlement-acquire__intro"
-        >{{ t('entitlementJourney.daily') }} {{ formatAiQuotaTokens(status.dailyRemaining) }} ·
-        {{ t('entitlementJourney.permanent') }} {{ formatAiQuotaTokens(status.bonusTokens) }}</p
-      >
-      <p v-if="asset === 'ai' && status && permanentOnly" class="entitlement-acquire__intro">{{ t('aiQuotaOneTime.balance') }} {{ formatAiQuotaTokens(status.bonusTokens) }} · {{ t('aiQuotaOneTime.available') }} {{ formatAiQuotaTokens(status.availableRemaining ?? status.remaining) }}</p>
+      <p v-if="asset === 'ai'" class="entitlement-acquire__intro" :aria-busy="!status && !unavailable">
+        <template v-if="status && permanentOnly">
+          {{ t('aiQuotaOneTime.balance') }} {{ formatAiQuotaTokens(status.bonusTokens) }} ·
+          {{ t('aiQuotaOneTime.available') }} {{ formatAiQuotaTokens(status.availableRemaining ?? status.remaining) }}
+        </template>
+        <template v-else-if="status">
+          {{ t('entitlementJourney.daily') }} {{ formatAiQuotaTokens(status.dailyRemaining) }} ·
+          {{ t('entitlementJourney.permanent') }} {{ formatAiQuotaTokens(status.bonusTokens) }}
+        </template>
+        <template v-else>{{ unavailable ? t('aiGuide.unknown') : '\u00a0' }}</template>
+      </p>
       <div class="entitlement-acquire__options">
         <BButton class="entitlement-acquire__option" @click="goToPoints">
           <span class="entitlement-acquire__icon is-points" aria-hidden="true">
@@ -67,7 +73,7 @@
   const router = useRouter();
 
   const user = useUserStore();
-  const { status, load, permanentOnly } = useAiQuotaStatus({ autoLoad: false });
+  const { status, load, permanentOnly, unavailable } = useAiQuotaStatus({ autoLoad: false });
   watch(
     visible,
     (open) => {

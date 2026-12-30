@@ -17,6 +17,7 @@ import {
   getSupportCatalog,
   getCampaignPresentation,
   createCheckoutIntent,
+  createDonationCheckout,
   queryCheckoutIntent,
   resumeCheckoutIntent,
   cancelCheckoutIntent,
@@ -25,6 +26,15 @@ import {
 describe('权益商店开发环境只读目录', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('手机创建商品、赞助和续付都传入 wap，爱发电不带支付宝参数', async () => {
+    mocks.apiBasePost.mockResolvedValue({ status: 200, data: { intentId: 'id', url: 'example' } });
+    await createCheckoutIntent('sku', 'version', undefined, 'alipay', 'wap');
+    await createDonationCheckout(3, 'wap');
+    await resumeCheckoutIntent('id', 'wap');
+    await createCheckoutIntent('sku', 'version', undefined, 'afdian', 'wap');
+    expect(mocks.apiBasePost.mock.calls.map(([, body]) => body.alipayMode)).toEqual(['wap', 'wap', 'wap', undefined]);
   });
 
   it('隐藏详情不回退为示例目录，创建与查询原单使用独立端点', async () => {

@@ -294,11 +294,14 @@ export async function pauseV2(db, { userId, id, reason = 'user' }) {
   });
 }
 export async function resumeV2(db, { userId, id }, dependencies = {}) {
-  const [runs] = await db.query('SELECT options_json FROM organize_suggestion_runs WHERE user_id=? AND id=?', [
+  const [runs] = await db.query('SELECT options_json,status,run_version FROM organize_suggestion_runs WHERE user_id=? AND id=?', [
     userId,
     id,
   ]);
   if (!runs.length) throw suggestionError('ORGANIZE_RUN_NOT_FOUND', '整理任务不存在', 404);
+  if (!isRunV2(runs[0]) || !resumable.includes(runs[0].status))
+    throw suggestionError('ORGANIZE_RUN_STATE', '此任务不能继续', 409);
+  if (runs[0].status !== 'paused') return { id, status: runs[0].status };
   const actorId = maintenanceActor(runs[0].options_json) || userId;
   const [users] = await db.query('SELECT id,role FROM user WHERE id=? AND del_flag=0', [actorId]);
   if (actorId !== userId && users[0]?.role !== 'root')
@@ -308,28 +311,36 @@ export async function resumeV2(db, { userId, id }, dependencies = {}) {
   const restrictions = await (dependencies.restrictions || getActiveSecurityRestrictions)(actorId);
   if (restrictions.some((r) => ['full_lock', 'login_lock', 'ai_lock'].includes(r.restriction_type)))
     throw suggestionError('AI_ACCESS_RESTRICTED', 'AI 权限暂不可用', 403);
-  const quota = await (dependencies.quota || getStatusForUser)(actorId, users[0].role);
-  if (quota.unavailable) throw suggestionError('AI_QUOTA_UNAVAILABLE', '暂时无法读取额度，请稍后再试', 503);
-  if (!quota.exempt && quota.enforcing !== false && Number(quota.availableRemaining ?? quota.remaining ?? 0) <= 0)
-    throw suggestionError('ORGANIZE_QUOTA_PAUSED', '额度仍不足，已有结果保留', 409);
-  const [remaining] = await db.query(
+  // 只探测队首。其余资料由 Worker 按原任务范围逐项重读，避免在请求中加载整批正文。
+  const [[next]] = await db.query(
     "SELECT * FROM organize_suggestion_items WHERE run_id=? AND user_id=? AND ai_status='queued' ORDER BY id LIMIT 1",
     [id, userId],
   );
-  if (remaining.length && !quota.exempt && quota.enforcing !== false) {
-    const next = remaining[0];
-    const sources = await readSuggestionSources(db, userId, next.resource_type, { ids: [next.resource_id], limit: 1 });
-    if (sources[0]?.type === 'tag' && json(next.ai_kinds_json).includes('tag_merge'))
-      sources[0].mergeCandidates = await readTagMergeCandidates(db, userId, id, sources[0].id);
-    const prepared =
-      sources[0]?.type === 'bookmark' ? await (dependencies.prepare || prepareResourceMetadata)(sources[0]) : null;
-    const [tags] = await db.query('SELECT id,name FROM tag WHERE user_id=? AND del_flag=0', [userId]);
-    if (
-      sources.length &&
-      Number(quota.availableRemaining ?? quota.remaining ?? 0) <
-        estimateResourceMetadataTokens(sources[0], json(next.ai_kinds_json), tags, prepared)
-    )
-      throw suggestionError('ORGANIZE_QUOTA_PAUSED', '额度不足以继续下一项，已有结果保留', 409);
+  const options = json(runs[0].options_json);
+  const [current] = next
+    ? await readSuggestionSources(db, userId, next.resource_type, { ids: [next.resource_id], limit: 1 })
+    : [];
+  const pending = next ? json(next.ai_kinds_json) : [];
+  const kinds = current ? buildRuleSuggestions([current], pending, options)[0].aiKinds : [];
+  // 单份快照无法判断重名笔记。交给持有本轮快照的执行端重算，不能因旧标题阻断恢复。
+  const needsEstimate = current && kinds.length > 0;
+  if (!next || needsEstimate) {
+    const quota = await (dependencies.quota || getStatusForUser)(actorId, users[0].role);
+    if (quota.unavailable) throw suggestionError('AI_QUOTA_UNAVAILABLE', '暂时无法读取额度，请稍后再试', 503);
+    if (!quota.exempt && quota.enforcing !== false) {
+      const available = Number(quota.availableRemaining ?? quota.remaining ?? 0);
+      if (available <= 0)
+        throw suggestionError('ORGANIZE_QUOTA_PAUSED', '额度仍不足，已有结果保留', 409);
+      if (needsEstimate) {
+        if (current.type === 'tag' && kinds.includes('tag_merge'))
+          current.mergeCandidates = await readTagMergeCandidates(db, userId, id, current.id);
+        const prepared =
+          current.type === 'bookmark' ? await (dependencies.prepare || prepareResourceMetadata)(current) : null;
+        const [tags] = await db.query('SELECT id,name FROM tag WHERE user_id=? AND del_flag=0', [userId]);
+        if (available < estimateResourceMetadataTokens(current, kinds, tags, prepared))
+          throw suggestionError('ORGANIZE_QUOTA_PAUSED', '额度不足以继续下一项，已有结果保留', 409);
+      }
+    }
   }
   return transaction(db, async (c) => {
     await lockOrganizeRunOwner(c, userId, id);

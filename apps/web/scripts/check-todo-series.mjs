@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
+const origin = process.env.LIGHTNOTE_WEB_ORIGIN || 'http://localhost:5173';
+assert(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
 const browser = await chromium.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
@@ -156,7 +158,7 @@ await context.route('**/*', async (route) => {
   });
 });
 await context.routeWebSocket('**/*', (ws) => ws.close());
-await page.goto('http://localhost:5173/inbox?tab=todo');
+await page.goto(origin + '/inbox?tab=todo');
 await page.waitForTimeout(2000);
 await fs.mkdir('/tmp/ln-todo-visual', { recursive: true });
 
@@ -171,12 +173,9 @@ const border = await page
 assert.equal(border, '0px', 'series body and metadata are one item');
 assert((await page.locator('.todo-group__items .todo-item').count()) < 25, 'only nearby rows are rendered');
 
-await page
-  .locator('.todo-series-group .todo-subitems')
-  .first()
-  .click({ position: { x: 200, y: 10 } });
-await page.locator('.todo-preview__edit').waitFor();
-await page.locator('.todo-preview__edit').click();
+await page.locator('.todo-series-group .todo-item__title').first().click();
+await page.getByRole('button', { name: '编辑待办', exact: true }).waitFor();
+await page.getByRole('button', { name: '编辑待办', exact: true }).click();
 await page.locator('.todo-simple-editor .todo-checklist-editor').waitFor();
 await page.waitForTimeout(500);
 const previewContent = page.locator('.todo-simple-editor__preview');
@@ -191,7 +190,7 @@ await page.screenshot({ path: '/tmp/ln-todo-visual/editor-sticky.png' });
 await page.locator('.todo-simple-editor .todo-checklist-editor').scrollIntoViewIfNeeded();
 await page.screenshot({ path: '/tmp/ln-todo-visual/editor-checklist.png' });
 // Re-enter the route so the remaining fixture scenarios are independent of editor overlay history.
-await page.goto('http://localhost:5173/inbox?tab=todo');
+await page.goto(origin + '/inbox?tab=todo');
 await page.locator('.todo-series-group__view').first().waitFor();
 await page.waitForTimeout(300);
 
@@ -295,7 +294,7 @@ assert((await page.locator('.todo-series-group').innerText()).includes('选择�
 await page.screenshot({ path: '/tmp/ln-todo-visual/desktop-selected.png' });
 for (const width of [1440, 390, 320]) {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto('http://localhost:5173/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
+  await page.goto(origin + '/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
   await page.locator('.todo-series-group__view').first().waitFor();
   await page.waitForTimeout(300);
   for (const theme of ['day', 'night']) {
@@ -303,7 +302,7 @@ for (const width of [1440, 390, 320]) {
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('http://localhost:5173/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
+    await page.goto(origin + '/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
     await page.locator('.todo-series-group__view').first().waitFor();
     await page.waitForTimeout(350);
     await page.evaluate((theme) => document.documentElement.setAttribute('data-theme', theme), theme);
@@ -321,15 +320,15 @@ for (const width of [1440, 390, 320]) {
     await page.screenshot({ path: `/tmp/ln-todo-visual/drawer-${width}-${theme}.png` });
     await page.locator('.b-drawer-panel .b-drawer-close').last().click();
     await page.waitForTimeout(650);
-    await page.locator('.todo-series-group .todo-item__main-line').first().click();
-    await page.locator('.todo-preview__edit').waitFor();
-    await page.locator('.todo-preview__edit').click();
+    await page.locator('.todo-series-group .todo-item__title').first().click();
+    await page.getByRole('button', { name: '编辑待办', exact: true }).waitFor();
+    await page.getByRole('button', { name: '编辑待办', exact: true }).click();
     await page.locator('.todo-simple-editor .todo-checklist-editor').waitFor();
     await page.locator('.todo-simple-editor .todo-checklist-editor').scrollIntoViewIfNeeded();
     await page.waitForTimeout(350);
     await page.screenshot({ path: `/tmp/ln-todo-visual/editor-${width}-${theme}.png` });
     assert((await page.locator('.todo-simple-editor').count()) === 1, 'series editing uses the shared creation form');
-    await page.goto('http://localhost:5173/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
+    await page.goto(origin + '/inbox?tab=todo' + (width < 768 ? '&renderProfile=mobile' : ''));
     await page.locator('.todo-series-group__view').first().waitFor();
     await page.waitForTimeout(250);
   }

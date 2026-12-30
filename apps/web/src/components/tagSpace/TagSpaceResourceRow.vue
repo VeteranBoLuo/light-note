@@ -5,7 +5,7 @@
     interactive
     padding="0"
     class="tag-space-resource-row"
-    :class="`tag-space-resource-row--${item.type}`"
+    :class="[`tag-space-resource-row--${item.type}`, { stream }]"
     role="button"
     tabindex="0"
     :aria-label="
@@ -24,31 +24,41 @@
         :bookmark-id="item.id"
         :src="item.iconUrl"
         :size="20"
-        :tile-size="38"
+        :tile-size="stream ? 32 : 38"
       />
       <SvgIcon v-else :src="resourceIcon" size="20" />
     </span>
 
     <div class="resource-row-identity" :class="{ wide: !item.description }" :title="item.title">
-      <strong>{{ item.title || t('tagSpace.untitledResource') }}</strong>
-      <span>{{ resourceMeta }}</span>
+      <strong>
+        <template v-for="(part, index) in searchSegments(item.title || t('tagSpace.untitledResource'), keyword || '', false)" :key="index">
+          <mark v-if="part.highlight">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+        </template>
+      </strong>
+      <span v-if="resourceMeta" :title="resourceMeta">{{ resourceMeta }}</span>
     </div>
 
-    <p>{{ item.description }}</p>
+    <p v-if="item.description" :title="item.description">
+      <template v-for="(part, index) in searchSegments(item.description, keyword || '', false)" :key="index">
+        <mark v-if="part.highlight">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+      </template>
+    </p>
 
     <div class="resource-row-tags">
       <span v-for="resourceTag in visibleOtherTags" :key="resourceTag.id">#{{ resourceTag.name }}</span>
     </div>
 
     <time>{{ timeLabel }}</time>
-    <span class="resource-row-open" aria-hidden="true">→</span>
+    <SvgIcon class="resource-row-open" :src="icon.arrow_right" size="15" aria-hidden="true" />
   </BCard>
 </template>
 
 <script setup lang="ts">
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { searchSegments } from '@/utils/globalSearchHighlight';
   import { formatFileMeta } from '@/constants/cloudFileCategory';
+  import { getFileIcon } from '@/utils/fileIcon';
   import icon from '@/config/icon';
   import type { TagSpaceResourceItem, TagSpaceResourceSort } from '@/api/tagSpace';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
@@ -59,15 +69,16 @@
     item: TagSpaceResourceItem;
     currentTagId: string;
     sharedTagId?: string;
+    stream?: boolean;
+    keyword?: string;
     sort: TagSpaceResourceSort;
   }>();
   const emit = defineEmits<{ open: [item: TagSpaceResourceItem] }>();
   const { t, locale } = useI18n();
 
-  const isMarkdown = computed(() => props.item.fileType === 'text/markdown' || /\.md$/i.test(props.item.title));
   const resourceIcon = computed(() => {
     if (props.item.type === 'note') return icon.resource.note;
-    if (props.item.type === 'file') return isMarkdown.value ? icon.toolbox.markdown : icon.resource.file;
+    if (props.item.type === 'file') return getFileIcon({ fileName: props.item.title, fileType: props.item.fileType });
     return icon.resource.bookmark;
   });
   const resourceTypeLabel = computed(() => {
@@ -87,7 +98,7 @@
       }
     }
     if (props.item.type === 'file') return formatFileMeta(props.item, t);
-    return props.item.folderName || resourceTypeLabel.value;
+    return props.item.folderName || (props.stream ? '' : resourceTypeLabel.value);
   });
   const timeLabel = computed(() => {
     const raw = props.sort === 'added' ? props.item.addedTime : props.item.updateTime;
@@ -155,22 +166,9 @@
     background: var(--resource-row-tint);
   }
 
-  .tag-space-resource-row--file .resource-row-icon {
-    position: relative;
-    border-radius: 6px;
-    &::before {
-      content: '';
-      position: absolute;
-      inset: 0 0 auto auto;
-      width: var(--ui-space-10, 10px);
-      aspect-ratio: 1;
-      border-bottom-left-radius: 3px;
-      background: linear-gradient(45deg, var(--resource-row-accent) 50%, var(--workspace-content) 51%);
-    }
-  }
-
   @media (min-width: 768px) {
-    .tag-space-resource-row > p:empty { display: none; }
+    .tag-space-resource-row.stream .resource-row-open { opacity: 0; }
+    .tag-space-resource-row.stream:is(:hover, :focus-visible) .resource-row-open { opacity: 1; color: var(--workspace-purple-text); }
     .resource-row-identity.wide { grid-column: span 2; }
   }
 
@@ -229,13 +227,39 @@
     white-space: nowrap;
   }
 
+  mark {
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    border-radius: 3px;
+  }
   .resource-row-open {
     color: var(--desc-color);
     font-size: var(--ui-font-16, 16px);
   }
 
+  @media (min-width: 768px) {
+    .tag-space-resource-row.stream {
+      min-height: var(--ui-layout-46, 46px);
+      grid-template-columns: auto minmax(0, min(35%, var(--ui-layout-310, 310px))) minmax(0, 1fr) auto auto auto;
+      padding: var(--ui-space-6, 6px) var(--ui-space-5, 5px);
+      gap: var(--ui-space-12, 12px);
+      .resource-row-icon { width: var(--ui-layout-32, 32px); height: var(--ui-layout-32, 32px); border-radius: 9px; }
+      .resource-row-identity:not(.wide) {
+        flex-direction: row;
+        align-items: baseline;
+        gap: var(--ui-space-7, 7px);
+        span { max-width: 45%; }
+      }
+      .resource-row-identity.wide {
+        flex-direction: row;
+        align-items: baseline;
+        span { margin-inline-start: var(--ui-space-8, 8px); }
+      }
+      .resource-row-tags { max-width: var(--ui-layout-120, 120px); }
+    }
+  }
   @media (max-width: 1180px) {
-    .tag-space-resource-row {
+    .tag-space-resource-row, .tag-space-resource-row.stream {
       grid-template-columns: auto minmax(0, 0.9fr) minmax(0, 1.2fr) auto auto;
     }
 
@@ -244,13 +268,34 @@
     }
   }
 
+  @media (min-width: 768px) {
+    @container (max-width: 665px) {
+      .tag-space-resource-row.stream {
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        row-gap: var(--ui-space-3, 3px);
+        .resource-row-icon { grid-row: 1 / 3; }
+        .resource-row-tags { display: none; }
+        .resource-row-identity.wide { grid-column: 2; }
+        > p { grid-area: 2 / 2 / 3 / -1; }
+        > time { grid-column: 3; }
+      }
+    }
+  }
+
   @media (max-width: 767px) {
-    .tag-space-resource-row {
+    .tag-space-resource-row, .tag-space-resource-row.stream {
       min-height: 0;
       padding: var(--ui-space-10, 10px) 0;
       grid-template-columns: auto minmax(0, 1fr) auto;
       gap: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
     }
+    .tag-space-resource-row.stream .resource-row-identity:not(.wide) {
+      flex-direction: row;
+      align-items: baseline;
+      gap: var(--ui-space-6, 6px);
+      span { max-width: 42%; }
+    }
+    .tag-space-resource-row.stream .resource-row-icon { grid-row: 1 / 3; }
     .tag-space-resource-row > p {
       grid-column: 2 / -1;
       grid-row: 2;
@@ -260,7 +305,6 @@
       align-self: start;
       font-size: var(--ui-font-11, 11px);
     }
-    .tag-space-resource-row > p:empty,
     .resource-row-open,
     .resource-row-tags { display: none; }
     .resource-row-icon {

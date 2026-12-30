@@ -35,6 +35,46 @@ describe('useNotification.fetchList', () => {
     delete window.LightNoteAndroid;
   });
 
+  it('快速返回共享首页，切换账号、标记已读后不显示之前的通知快照', async () => {
+    const { fetchList, markAllRead } = useNotification();
+    const onRecent = vi.fn();
+    const load = () => fetchList({ currentPage: 1 }, { onRecent, syncUnread: false });
+    getNotificationList.mockResolvedValue({ status: 200, data: { items: [{ id: 'one' }], total: 1 } });
+    await Promise.all([load(), load(), load()]);
+    expect(getNotificationList).toHaveBeenCalledTimes(1);
+    const returning = load();
+    expect(onRecent).toHaveBeenCalledWith(expect.objectContaining({ items: [{ id: 'one' }] }));
+    await returning;
+    expect(getNotificationList).toHaveBeenCalledTimes(2);
+    onRecent.mockClear();
+    user.id = 'user-2';
+    await load();
+    markAllNotificationsRead.mockResolvedValue({ status: 200 });
+    await markAllRead();
+    await load();
+    expect(onRecent).not.toHaveBeenCalled();
+  });
+
+  it('预加载与打开共用请求，切换分类或仅未读后仍能回显各自首页', async () => {
+    const { fetchList } = useNotification();
+    const { fetchList: openPage } = useNotification();
+    const all = { type: 'all', currentPage: 1, unreadOnly: false };
+    const onRecent = vi.fn();
+    const open = (params = all) => openPage(params, { onRecent, syncUnread: false });
+    getNotificationList.mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'first' }] } });
+    getNotificationList.mockResolvedValue({ status: 200, data: { items: [] } });
+    await Promise.all([fetchList(all, { preload: true, syncUnread: false }), open()]);
+    await open();
+    expect(getNotificationList).toHaveBeenCalledTimes(1);
+    expect(getNotificationList).toHaveBeenCalledWith(expect.anything(), { activity: 'background' });
+    onRecent.mockClear();
+    await open({ ...all, type: 'growth' });
+    await open({ ...all, unreadOnly: true });
+    expect(onRecent).not.toHaveBeenCalled();
+    await open();
+    expect(onRecent).toHaveBeenCalledWith(expect.objectContaining({ items: [{ id: 'first' }] }));
+  });
+
   it('正常返回通知分页数据', async () => {
     getNotificationList.mockResolvedValue({
       status: 200,

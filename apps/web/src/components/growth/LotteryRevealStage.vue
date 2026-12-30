@@ -79,7 +79,7 @@
         <span class="lr-ground"></span>
       </div>
       <SvgIcon v-else-if="phase === 'uncertain'" class="lr-uncertain-icon" :src="icon.message.info" :size="40" aria-hidden="true" />
-      <h3 data-scene-clear>{{ title }}</h3>
+      <h3 v-if="title" data-scene-clear>{{ title }}</h3>
       <p v-if="hint" data-scene-clear>{{ hint }}</p>
       <BLoading v-if="phase === 'waiting'" inline loading />
       <div v-if="phase === 'uncertain'" class="lr-uncertain-actions" data-scene-clear>

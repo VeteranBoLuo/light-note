@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   pending: false,
   failed: false,
   run: vi.fn(),
+  schedule: vi.fn(),
   locate: vi.fn(),
   runFeature: vi.fn(),
   items: [] as any[],
@@ -46,7 +47,7 @@ vi.mock('@/composables/useGlobalSearchSuggestions', () => ({
     lastKeyword: ref(''),
     failed: ref(state.failed),
     publicFailed: ref(false),
-    schedule: vi.fn(),
+    schedule: state.schedule,
     run: state.run,
     reset: vi.fn(),
   }),
@@ -61,7 +62,9 @@ vi.mock('@/composables/useFeatureShortcuts', () => ({
   runFeatureShortcut: state.runFeature,
   useFeaturedFeatures: () => ({ state: state.featured, ensure: vi.fn(), save: vi.fn() }),
 }));
-vi.mock('@/components/search/FeaturedFeaturesManager.vue', () => ({ default: { template: '<div class="manager" />' } }));
+vi.mock('@/components/search/FeaturedFeaturesManager.vue', () => ({
+  default: { template: '<div class="manager" />' },
+}));
 vi.mock('@/components/base/BasicComponents/BTooltip.vue', () => ({ default: { template: '<span><slot /></span>' } }));
 
 let cleanup: (() => void) | undefined;
@@ -348,7 +351,12 @@ it('点击搜索用法后仍可输入，Escape 先收起示例，重新打开搜
   expect(document.activeElement).toBe(input);
   const details = document.getElementById(input.getAttribute('aria-describedby')!)!;
   expect(help().getAttribute('aria-controls')).toBe(details.id);
-  expect(Array.from(details.querySelectorAll('mark'), (mark) => mark.textContent)).toEqual(['会议', '会议', '会议记录']);
+  expect(Array.from(details.querySelectorAll('button'), (button) => button.textContent?.trim())).toEqual([
+    '会议',
+    'huiyi',
+    'hyjl',
+  ]);
+  expect(details.textContent).toContain('会议记录');
   expect(details.textContent).toContain('huiyi');
   expect(details.textContent).toContain('hyjl');
   key(input, 'Escape');
@@ -362,7 +370,7 @@ it('点击搜索用法后仍可输入，Escape 先收起示例，重新打开搜
   await nextTick();
   expect(input.hasAttribute('aria-describedby')).toBe(false);
   input.blur();
-  document.querySelector<HTMLElement>('.input-clear-btn')!.click();
+  document.querySelector<HTMLElement>('.quick-search-clear')!.click();
   await nextTick();
   expect(document.activeElement).toBe(input);
   expect(input.value).toBe('');
@@ -435,8 +443,8 @@ it('最近上线保留配置顺序和自定义说明，键盘能跨过两项进�
   const input = await openAndType(mountSearch(), '');
   const cards = document.querySelectorAll('.global-search-featured [data-gs-nav]');
   expect(cards).toHaveLength(2);
-  expect(cards[0].textContent).toContain('连接外部智能体');
-  expect(cards[1].textContent).toContain('查看本周排名');
+  expect(cards[0].querySelector('button')?.getAttribute('aria-description')).toContain('连接外部智能体');
+  expect(cards[1].querySelector('button')?.getAttribute('aria-description')).toContain('查看本周排名');
   for (let i = 0; i < 3; i++) key(input, 'ArrowDown');
   await nextTick();
   expect(document.querySelector('.global-search-result.is-active')?.textContent).toContain('书签一');
@@ -521,6 +529,7 @@ it('键盘移动时滚动跟随：移出可视区的项刚好露出，回到第�
   await nextTick();
   await nextTick();
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 78, behavior: 'auto' });
+  body.scrollTop = 78;
   scrollTo.mockClear();
   key(input, 'ArrowUp');
   key(input, 'ArrowUp');
@@ -537,5 +546,61 @@ it('切词期间按方向键和回车不打开上一轮资料', async () => {
   await nextTick();
   key(input, 'Enter');
   await nextTick();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('点选拼音示例填入关键词，只发起一次搜索并保留输入焦点', async () => {
+  const input = await openAndType(mountSearch(), '原词');
+  document.querySelector<HTMLButtonElement>('.quick-search-help')!.click();
+  await nextTick();
+  state.schedule.mockClear();
+  const example = [...document.querySelectorAll<HTMLButtonElement>('.quick-examples button')].find(
+    (button) => button.textContent?.trim() === 'hyjl',
+  )!;
+  example.focus();
+  example.click();
+  await nextTick();
+  expect(input.value).toBe('hyjl');
+  expect(document.activeElement).toBe(input);
+  expect(input.hasAttribute('aria-describedby')).toBe(false);
+  expect(state.schedule).toHaveBeenCalledExactlyOnceWith('hyjl');
+});
+
+it('资料异步补入并经过鼠标悬停后，回车仍执行键盘选中的功能', async () => {
+  state.items = reactive([]);
+  const input = await openAndType(mountSearch(), '导出');
+  key(input, 'ArrowDown');
+  key(input, 'ArrowDown');
+  await nextTick();
+  state.items.push({ id: 'n1', type: 'note', title: '周报导出', description: '' });
+  await nextTick();
+  document.querySelector('.global-search-result')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+  key(input, 'Enter');
+  expect(state.runFeature).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'data-backup' }),
+    expect.anything(),
+    expect.anything(),
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('手动滚出可视区会取消选择，换词时回到顶部，回车不误开旧结果', async () => {
+  state.items = [{ id: 'n1', type: 'note', title: '周会', description: '' }];
+  const input = await openAndType(mountSearch(), '周会');
+  const body = document.querySelector<HTMLElement>('.global-search-dialog__body')!;
+  const row = document.querySelector<HTMLElement>('.global-search-result')!;
+  key(input, 'ArrowDown');
+  await nextTick();
+  expect(row.classList.contains('is-active')).toBe(true);
+  row.getBoundingClientRect = () => ({ top: -60, bottom: -10 }) as DOMRect;
+  body.scrollTop = 120;
+  body.dispatchEvent(new Event('scroll'));
+  await nextTick();
+  expect(row.classList.contains('is-active')).toBe(false);
+  input.value = '周报';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  expect(body.scrollTop).toBe(0);
+  key(input, 'Enter');
   expect(state.navigate).not.toHaveBeenCalled();
 });

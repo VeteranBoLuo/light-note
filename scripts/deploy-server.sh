@@ -75,6 +75,11 @@ ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' util/security/migrate.js"
 echo "🔎  使用生产环境检查书签图标任务 Schema、favicon-api 与图标目录…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/checkBookmarkIconRuntime.js"
 
+# 图标是可选派生图。某张损坏或 OBS 暂时不可用时仍需保留原图交付，不阻断 API 发布。
+if ! ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/syncBookmarkIcons.js --missing"; then
+  echo '部分公开图标未补齐，保留原站读取，下次后端发布重试。' >&2
+fi
+
 echo "🔎  幂等初始化并检查资源治理 Schema、目录与清理开关…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/checkResourceGovernanceRuntime.js"
 

@@ -51,9 +51,12 @@ function requireConfig(env) {
   return config;
 }
 
-function requireCheckoutConfig(env, userId) {
+function requireCheckoutConfig(env, userId, alipayMode = 'pc') {
+  if (alipayMode !== 'pc' && alipayMode !== 'wap') {
+    throw afdianError('SUPPORT_ALIPAY_MODE_INVALID', '请选择有效的支付方式', 400);
+  }
   const config = requireConfig(env);
-  if (!userId || !canOpenAlipayCheckout(config, userId)) {
+  if (!userId || !canOpenAlipayCheckout(config, userId) || (alipayMode === 'wap' && !config.wapEnabled)) {
     throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
   }
   return config;
@@ -87,35 +90,40 @@ async function loadCheckout(db, intentId, userId) {
   return rows[0];
 }
 
-function checkoutLink(client, config, order) {
+function checkoutLink(client, config, order, alipayMode) {
   verifyApplication(order, config);
   if (order.intent_status !== 'issued' || order.first_used_at || !Number(order.active)) {
     throw afdianError('SUPPORT_CHECKOUT_NO_LONGER_PENDING', '订单已变更，请刷新状态', 409);
   }
-  return client.pageExecute('alipay.trade.page.pay', 'GET', {
+  // 回跳只用于打开本人订单，金额与到账状态始终由服务端验签核对。
+  const wap = alipayMode === 'wap';
+  const returnUrl = wap ? new URL('/store?paymentOrder=' + order.id, config.siteOrigin).href : undefined;
+  return client.pageExecute(wap ? 'alipay.trade.wap.pay' : 'alipay.trade.page.pay', 'GET', {
+    ...(wap ? { returnUrl } : {}),
     ...(config.notifyUrl ? { notifyUrl: config.notifyUrl } : {}),
     bizContent: {
       out_trade_no: merchantOrderNo(order.id),
-      product_code: 'FAST_INSTANT_TRADE_PAY',
+      ...(wap
+        ? { product_code: 'QUICK_WAP_WAY', quit_url: returnUrl }
+        : { product_code: 'FAST_INSTANT_TRADE_PAY', qr_pay_mode: '4', qrcode_width: 200 }),
       seller_id: config.sellerId,
       subject: order.intent_type === 'donation' ? '自愿支持轻笺' : '轻笺资源商店 ' + order.sku_id,
       total_amount: Number(order.quoted_amount).toFixed(2),
       time_expire: alipayTime(order.expires_at),
-      qr_pay_mode: '4',
-      qrcode_width: 200,
     },
   });
 }
 
 export async function createSupportAlipayCheckout({
   userId,
+  alipayMode,
   skuId,
   catalogVersion,
   db = pool,
   env = process.env,
   getClient = getSupportAlipayClient,
 }) {
-  const config = requireCheckoutConfig(env, userId);
+  const config = requireCheckoutConfig(env, userId, alipayMode);
   if (!getSupportPackageFeatureState(env).grantEnabled)
     throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
   if (catalogVersion !== SUPPORT_PACKAGE_CATALOG_VERSION) {
@@ -130,25 +138,25 @@ export async function createSupportAlipayCheckout({
   }
   return createQuotedCheckout({
     userId, skuId, catalogVersion, amount: sku.amount, base: sku.base,
-    intentType: 'permanent', db, config, getClient,
+    intentType: 'permanent', db, config, getClient, alipayMode,
   });
 }
 
 export async function createAlipayDonation({
-  userId, amount, db = pool, env = process.env, getClient = getSupportAlipayClient,
+  userId, amount, alipayMode, db = pool, env = process.env, getClient = getSupportAlipayClient,
 }) {
-  const config = requireCheckoutConfig(env, userId);
+  const config = requireCheckoutConfig(env, userId, alipayMode);
   const quotedAmount = parseDonationAmount(amount);
   if (quotedAmount === null) {
     throw afdianError('SUPPORT_DONATION_AMOUNT_INVALID', `请输入 1 至 ${ALIPAY_PC_MAX_AMOUNT} 元的金额，最多两位小数`, 400);
   }
   return createQuotedCheckout({
     userId, skuId: null, catalogVersion: null, amount: quotedAmount, base: { aiTokens: 0, storageMb: 0 },
-    intentType: 'donation', db, config, getClient,
+    intentType: 'donation', db, config, getClient, alipayMode,
   });
 }
 
-async function createQuotedCheckout({ userId, skuId, catalogVersion, amount, base, intentType, db, config, getClient }) {
+async function createQuotedCheckout({ userId, skuId, catalogVersion, amount, base, intentType, db, config, getClient, alipayMode }) {
   const client = getClient(config);
   const connection = await db.getConnection();
   try {
@@ -188,7 +196,7 @@ async function createQuotedCheckout({ userId, skuId, catalogVersion, amount, bas
       );
     }
     const order = await loadCheckout(connection, intentId, userId);
-    const url = checkoutLink(client, config, order);
+    const url = checkoutLink(client, config, order, alipayMode);
     await connection.commit();
     return { intentId, url, paymentProvider: 'alipay', reused: Boolean(pending) };
   } catch (error) {
@@ -201,16 +209,17 @@ async function createQuotedCheckout({ userId, skuId, catalogVersion, amount, bas
 
 export async function resumeSupportAlipayCheckout({
   userId,
+  alipayMode,
   intentId,
   db = pool,
   env = process.env,
   getClient = getSupportAlipayClient,
 }) {
-  const config = requireCheckoutConfig(env, userId);
+  const config = requireCheckoutConfig(env, userId, alipayMode);
   const order = await loadCheckout(db, intentId, userId);
   if (order.intent_type !== 'donation' && !getSupportPackageFeatureState(env).grantEnabled)
     throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
-  return { url: checkoutLink(getClient(config), config, order), paymentProvider: 'alipay' };
+  return { url: checkoutLink(getClient(config), config, order, alipayMode), paymentProvider: 'alipay' };
 }
 
 async function settlePayment(db, order, trade, env, fromNotification = false) {

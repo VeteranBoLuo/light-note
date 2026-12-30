@@ -9,7 +9,7 @@
     <template v-else-if="profile">
       <BButton
         v-if="profile.isOwn"
-        :type="cardLayout ? 'text' : undefined"
+        :type="cardLayout ? 'secondary' : undefined"
         class="community-profile-actions__manage"
         @click="$emit('navigate', '/community/manage')"
       >
@@ -166,7 +166,11 @@
   .community-profile-actions--card {
     min-width: 0;
     flex: 0 1 auto;
-    gap: var(--ui-space-16, 16px);
+    gap: var(--ui-space-10, 10px);
+  }
+
+  .community-profile-actions--card.is-own {
+    flex: 1 1 auto;
   }
 
   .community-profile-actions--card .community-profile-actions__home,
@@ -176,11 +180,23 @@
 
   .community-profile-actions--card .community-profile-actions__home {
     padding: 0;
-    color: var(--text-color);
+    color: var(--workspace-purple-text);
+  }
+
+  .community-profile-actions--card.is-own .community-profile-actions__home {
+    margin-inline-start: auto;
   }
 
   .community-profile-actions--card .community-profile-actions__manage {
-    padding: 0;
-    color: var(--text-color);
+    padding-inline: var(--ui-space-12, 12px);
+  }
+
+  @media (max-width: 767px) {
+    .community-profile-actions--card .b_btn {
+      min-height: var(--ui-control-44, 44px);
+    }
+    .community-profile-actions--card .community-profile-actions__manage {
+      padding-inline: var(--ui-space-8, 8px);
+    }
   }
 </style>

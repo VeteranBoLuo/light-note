@@ -2,6 +2,7 @@ import { createApp, h, nextTick, reactive, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import zh from '@/i18n/locales/zh-CN';
+import { LOGIN_HISTORY_STORAGE_KEYS } from '@/config/appEntryBootstrap';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), success: vi.fn(), user: null as any }));
 vi.mock('@/store', () => ({ useUserStore: () => mocks.user }));
 vi.mock('@/http/request', () => ({ apiBaseGet: mocks.get, apiBasePost: mocks.post }));
@@ -65,6 +66,8 @@ beforeEach(() => {
 afterEach(() => {
   app?.unmount();
   host?.remove();
+  localStorage.removeItem(LOGIN_HISTORY_STORAGE_KEYS.rememberedEmail);
+  sessionStorage.removeItem('manualLogout');
   vi.useRealTimers();
 });
 describe('更换邮箱弹框', () => {
@@ -103,7 +106,24 @@ describe('更换邮箱弹框', () => {
     expect(host.querySelector('section')).toBeNull();
     window.removeEventListener('light-note:auth-expired', expired);
   });
+  it.each([
+    ['Old@EXAMPLE.com', 'new@example.com'],
+    ['other@example.com', 'other@example.com'],
+    [null, null],
+  ])('更换成功时只更新当前账号已记住的邮箱，并按主动退出处理：%s', async (before, after) => {
+    const key = LOGIN_HISTORY_STORAGE_KEYS.rememberedEmail;
+    if (before) localStorage.setItem(key, before);
+    const onLogout = vi.fn(() => [localStorage.getItem(key), sessionStorage.getItem('manualLogout')]);
+    window.addEventListener('light-note:auth-expired', onLogout, { once: true });
+    await mount();
+    await send();
+    input('account-email-code', '123456');
+    await nextTick();
+    await submit();
+    expect(onLogout).toHaveReturnedWith([after, '1']);
+  });
   it('错误验证码保留输入与重试入口，失败不退出登录', async () => {
+    localStorage.setItem(LOGIN_HISTORY_STORAGE_KEYS.rememberedEmail, 'old@example.com');
     await mount();
     await send();
     mocks.post.mockResolvedValue({ status: 400, msg: '验证码错误或已过期' });
@@ -111,6 +131,8 @@ describe('更换邮箱弹框', () => {
     await nextTick();
     await submit();
     expect(host.textContent).toContain('验证码错误或已过期');
+    expect(localStorage.getItem(LOGIN_HISTORY_STORAGE_KEYS.rememberedEmail)).toBe('old@example.com');
+    expect(sessionStorage.getItem('manualLogout')).toBeNull();
     expect(host.querySelector('#account-email-code')).not.toBeNull();
     expect(mocks.success).not.toHaveBeenCalled();
   });

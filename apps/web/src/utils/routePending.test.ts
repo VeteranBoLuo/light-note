@@ -26,6 +26,7 @@ async function setup() {
     routes: [
       { path: '/', name: 'start', component: page('Start') },
       { path: '/loaded', name: 'loaded', component: page('Loaded') },
+      { path: '/entry', name: 'entry', component: () => slow.promise, beforeEnter: () => '/todo' },
       { path: '/todo', name: 'inbox', component: () => slow.promise },
       { path: '/broken', name: 'broken', component: () => failing.promise },
       { path: '/other', name: 'other', component: () => Promise.resolve(page('Other')) },
@@ -67,6 +68,26 @@ describe('导航等待状态', () => {
     expect(router.currentRoute.value.name).toBe('inbox');
     expect(pending.target.value).toBeNull();
     expect(pending.visible.value).toBe(false);
+  });
+
+  it('入口守卫重定向到懒加载详情时不露出来源页，慢提示仍从首次点击计时', async () => {
+    const { router, slow, pending } = await setup();
+    const gate = deferred<void>();
+    router.beforeEach((to) => to.name === 'entry' ? gate.promise : undefined);
+    const navigation = router.push('/entry');
+    await flush();
+    vi.advanceTimersByTime(ROUTE_PENDING_SHOW_DELAY);
+    expect(pending.visible.value).toBe(true);
+    gate.resolve();
+    await flush();
+    await flush();
+    expect(pending.target.value?.name).toBe('inbox');
+    expect(pending.visible.value).toBe(true);
+    vi.advanceTimersByTime(ROUTE_PENDING_SLOW_DELAY - ROUTE_PENDING_SHOW_DELAY);
+    expect(pending.slow.value).toBe(true);
+    slow.resolve(page('Todo'));
+    await navigation;
+    expect(pending.target.value).toBeNull();
   });
 
   it('等待中改去别的页面时以最新目标为准，被取消的导航不会清掉新状态', async () => {

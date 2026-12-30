@@ -210,6 +210,7 @@
   }
   function scopeCount(key: string) {
     if (!Object.keys(store.navigationCounts).length) return '—';
+    if (key === 'attention') return store.navigationCounts.pending?.attention ?? 0;
     return countForStatus(store.navigationCounts.pending?.[key], store.navigationCounts.completed?.[key]);
   }
   const scopes = computed(() =>

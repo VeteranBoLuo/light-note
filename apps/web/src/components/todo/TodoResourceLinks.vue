@@ -1,5 +1,10 @@
 <template>
-  <div class="todo-resource-links" role="list" :aria-label="ariaLabel || t('inbox.todoResourceRefsTitle')">
+  <div
+    class="todo-resource-links"
+    :class="{ detail }"
+    role="list"
+    :aria-label="ariaLabel || t('inbox.todoResourceRefsTitle')"
+  >
     <div
       v-for="ref in visibleItems"
       :key="`${ref.type}:${ref.id}`"
@@ -27,10 +32,13 @@
         "
         @click.stop="emit('open', ref)"
       >
-        <SvgIcon :src="resourceIcon(ref.type)" size="12" aria-hidden="true" />
-        <span class="todo-resource-link__type">{{ t(`ai.sourceTypes.${ref.type}`) }}</span>
+        <SvgIcon :src="resourceIcon(ref.type)" :size="detail ? 18 : 12" aria-hidden="true" />
+        <span v-if="!detail || (!ref.title && !ref.snapshotTitle)" class="todo-resource-link__type">{{
+          t(`ai.sourceTypes.${ref.type}`)
+        }}</span>
         <span v-if="ref.title || ref.snapshotTitle" class="todo-resource-link__title">{{ displayTitle(ref) }}</span>
         <span v-if="!ref.available" class="todo-resource-link__status">{{ t('inbox.todoResourceUnavailable') }}</span>
+        <SvgIcon v-if="detail && ref.available" class="arrow" :src="icon.arrow_right" size="15" />
       </BButton>
       <BButton
         v-if="removable"
@@ -65,6 +73,7 @@
     defineProps<{
       items: TodoResourceRefView[];
       maxVisible?: number;
+      detail?: boolean;
       removable?: boolean;
       disabled?: boolean;
       ariaLabel?: string;
@@ -211,6 +220,38 @@
     :deep(.b_btn.todo-resource-link__remove:not(.disabled):hover) {
       color: var(--danger-color, #d83c45);
       background: var(--hover-background) !important;
+    }
+  }
+  .todo-resource-links.detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-8, 8px);
+    .todo-resource-link {
+      width: 100%;
+      max-width: none;
+      height: auto;
+      border-radius: 10px;
+      background: var(--workspace-panel-bg-color);
+      border-color: transparent;
+    }
+    .todo-resource-link.is-focused {
+      border-color: var(--workspace-purple-text);
+    }
+    .todo-resource-link .todo-resource-link__open.b_btn {
+      width: 100%;
+      height: auto;
+      min-height: var(--ui-layout-44, 44px);
+      gap: var(--ui-space-9, 9px);
+      padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+      border-radius: 9px;
+      color: var(--workspace-purple-text);
+    }
+    .todo-resource-link__title {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .arrow {
+      margin-left: auto;
+      color: var(--desc-color);
     }
   }
 </style>

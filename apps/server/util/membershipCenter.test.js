@@ -39,6 +39,14 @@ describe('会员购买渠道', () => {
     expect((await read('anyone', open)).providers).toEqual(['alipay']);
   });
 
+  it('手机支付宝独立受签约开关、账号和商品资格限制，关闭时保留爱发电', async () => {
+    const env = { ...production, ...memberProduct, SUPPORT_ALIPAY_WAP_ENABLED: 'true' };
+    expect((await read('reviewer', production)).alipayWapAvailable).toBe(false);
+    expect(await read('reviewer', env)).toMatchObject({ alipayWapAvailable: true, providers: ['alipay', 'afdian'] });
+    expect(await read('other', env)).toMatchObject({ alipayWapAvailable: false, providers: ['afdian'] });
+    expect((await read('reviewer', env, true)).alipayWapAvailable).toBe(false);
+  });
+
   it('绑定爱发电会员商品后所有账号可付款，已开通的会员不再返回渠道', async () => {
     const env = { ...production, ...memberProduct };
     expect((await read('anyone', env)).providers).toEqual(['afdian']);

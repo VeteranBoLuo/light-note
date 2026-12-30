@@ -20,6 +20,26 @@ beforeEach(() => {
 });
 afterEach(() => scopes.splice(0).forEach((scope) => scope.stop()));
 
+it('工坊回访只共用尚未结束的读取，结算刷新跳过旧请求', async () => {
+  let finish!: (value: unknown) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const subscribeWorkshop = () => {
+    const scope = effectScope();
+    scopes.push(scope);
+    return scope.run(() => useMemberToolRemaining('workshop'))!;
+  };
+  subscribeWorkshop();
+  scopes[0].stop();
+  const panel = subscribeWorkshop();
+  expect(read).toHaveBeenCalledTimes(1);
+  read.mockResolvedValueOnce({ active: true, remaining: { workshop: 3 } });
+  await panel.refresh();
+  finish({ active: true, remaining: { workshop: 4 } });
+  await Promise.resolve();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(panel.remaining.value).toBe(3);
+});
+
 it.each([1, 2])('%i 个面板初始化和回答结算各读取一次，旧请求不能回写', async (count) => {
   let finish!: (result: ReturnType<typeof center>) => void;
   read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));

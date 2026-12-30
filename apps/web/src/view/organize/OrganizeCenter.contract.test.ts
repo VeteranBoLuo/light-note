@@ -18,7 +18,7 @@ describe('整理中心 2.0 页面契约', () => {
   it('桌面复用资源中心页头，移动端作为独立整理页面', () => {
     expect(source).toContain(':title="t(\'resourceCenter.title\')"');
     expect(source).toContain(':subtitle="t(\'resourceCenter.subtitle\')"');
-    expect(source).toContain('<ResourceCenterSectionNav v-if="!bookmark.isMobile" />');
+    expect(source).toContain('<ResourceCenterSectionNav v-if="!bookmark.isMobile"');
     expect(source).not.toContain('organize-resource-tabs');
     expect(source).toContain("t('organize.navigationLabel')");
   });
@@ -87,7 +87,7 @@ describe('整理中心 2.0 页面契约', () => {
 
   it('总览刷新使用同一摘要入口，待整理详情保留独立语义', () => {
     expect(dashboardSource).toContain("emit('refresh')");
-    expect(dashboardSource).toContain("t('organize.overview.governanceOverlapHint')");
+    expect(dashboardSource).toContain("t('organize.summaryView.overlap')");
     expect(source).toContain('@refresh="refreshSummary"');
   });
 
@@ -97,7 +97,6 @@ describe('整理中心 2.0 页面契约', () => {
     expect(source).not.toContain('knowledgeStructureSummary');
     expect(dashboardSource).toContain('class="governance-summary__ai-entry"');
     expect(dashboardSource).toContain("emit('select', 'ai_suggestions')");
-    expect(dashboardSource).toContain("t('organize.summaryView.aiAction')");
   });
 
   it('重复项弹窗关闭后把焦点还给触发点或主内容区', () => {

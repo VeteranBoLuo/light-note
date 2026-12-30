@@ -5,25 +5,30 @@
       <h2
         ><SvgIcon :src="icon.organize.spark" size="19" aria-hidden="true" />{{ t('organize.views.aiSuggestions') }}</h2
       >
-      <p
-        >{{ t('organize.summaryView.aiDescription') }}<span>{{ t('organize.summaryView.aiConfirmation') }}</span></p
+      <p class="description"
+        >{{ t('organize.summaryView.aiDescription') }}{{ t('organize.summaryView.aiConfirmation') }}</p
       >
+      <p class="short-description">{{ t('organize.summaryView.aiShort') }}</p>
       <div class="ai-actions">
         <BButton type="primary" class="ai-action" @click="emit('select', 'ai_suggestions')">
-          {{ activeRun ? t('organize.summaryView.aiContinue') : t('organize.summaryView.aiAction') }}
+          {{ actionLabel }}
           <span aria-hidden="true">→</span>
         </BButton>
-        <RouterLink v-if="autoCheck" class="auto-check" to="/membership">
+        <RouterLink v-if="autoCheck" class="auto-check" :to="autoCheck === 'member_only' ? '/membership?from=organize' : '/membership?from=organize&tab=overview'">
           <SvgIcon v-if="autoCheck === 'member_only'" :src="icon.growth.crown" size="14" aria-hidden="true" />
+          <SvgIcon v-if="autoCheck === 'on'" class="enabled" :src="icon.organize.check" size="14" aria-hidden="true" />
           {{ t('organize.summaryView.' + autoCheckLabels[autoCheck]) }}
-          <span aria-hidden="true">→</span>
+          <SvgIcon class="forward" :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
         </RouterLink>
       </div>
     </header>
     <p v-if="error" class="summary-warning" role="status">{{ t('organize.staleSummaryHint') }}</p>
     <section>
       <header class="summary-heading">
-        <h3>{{ t('organize.summaryView.tasks') }}</h3>
+        <h3>{{ t(done ? 'organize.summaryView.complete' : 'organize.summaryView.tasks') }}</h3>
+        <BChip v-if="count" class="total" tone="neutral" size="small">{{ count.toLocaleString(locale) }}</BChip>
+        <span class="overlap">{{ t('organize.summaryView.overlap') }}</span>
+        <span class="short-overlap">{{ t('organize.summaryView.shortOverlap') }}</span>
         <time v-if="updatedAt" :datetime="summary?.generatedAt" :title="updatedAt.toLocaleString(locale)">
           {{
             t('organize.overview.updatedAt', {
@@ -40,42 +45,54 @@
           v-for="metric in metrics"
           :key="metric.key"
           class="governance-summary__metric"
-          :class="metric.key"
+          :class="[metric.key, { 'needs-check': metric.warning, complete: metric.complete }]"
           @click="emit('select', metric.key)"
         >
           <span class="task-title">
             <span class="task-icon"><SvgIcon :src="metric.icon" size="17" aria-hidden="true" /></span>
-            {{ metric.label }}<span class="task-arrow" aria-hidden="true">↗</span>
+            {{ metric.label }}
           </span>
-          <span class="task-value"
-            ><strong>{{ metric.count }}</strong
-            >{{ metric.unit }}</span
-          >
-          <span>{{ metric.hint }}</span>
+          <span class="task-value">
+            <strong v-if="metric.notStarted" class="not-started">{{ t('organize.overview.healthUnchecked') }}</strong>
+            <template v-else
+              ><strong>{{ metric.count }}</strong
+              >{{ metric.unit }}</template
+            >
+          </span>
+          <span class="task-hint">
+            <SvgIcon v-if="metric.complete" :src="icon.organize.check" size="14" aria-hidden="true" />
+            {{ metric.hint }}
+            <SvgIcon
+              v-if="!metric.complete && metric.exact"
+              class="task-arrow forward"
+              :src="icon.noteTree.chevron"
+              size="14"
+              aria-hidden="true"
+            />
+          </span>
         </BButton>
       </div>
     </section>
     <section>
-      <header class="summary-heading">
-        <h3>{{ t('organize.overview.resourceGovernance') }}</h3>
-        <span>{{ t('organize.overview.governanceOverlapHint') }}</span>
-      </header>
       <div class="charts">
         <BCard class="panel" padding="0" radius="14px">
           <header class="panel-heading">
             <h4>{{ t('organize.summaryView.composition') }}</h4>
-            <span v-for="type in types" :key="type.key" class="legend"
-              ><i :style="{ background: type.color }" />{{ type.label }}</span
-            >
+            <div class="type-legend"
+              ><span v-for="type in types" :key="type.key" class="legend"
+                ><i :style="{ background: type.color }" />{{ type.label }}</span
+              >
+            </div>
           </header>
           <div v-for="row in composition" :key="row.label" class="composition">
             <span>{{ row.label }}</span>
             <template v-if="row.totals">
+              <strong>{{ row.total.toLocaleString(locale) }}</strong>
               <span class="track" aria-hidden="true">
                 <i
                   v-for="type in types"
                   :key="type.key"
-                  :style="{ background: type.color, flexGrow: row.totals[type.key] }"
+                  :style="{ background: type.color, width: (100 * row.totals[type.key]) / scale + '%' }"
                 />
               </span>
               <span class="breakdown">
@@ -86,7 +103,7 @@
                   :aria-label="type.label + ' ' + row.totals[type.key]"
                   :title="type.label + ' ' + row.totals[type.key]"
                 >
-                  <i :style="{ background: type.color }" />{{ row.totals[type.key].toLocaleString(locale) }}
+                  {{ row.totals[type.key].toLocaleString(locale) }}
                 </span>
               </span>
             </template>
@@ -95,7 +112,7 @@
         </BCard>
         <BCard class="panel" padding="0" radius="14px">
           <header class="panel-heading">
-            <h4>{{ t('organize.overview.healthCoverage') }}</h4>
+            <h4>{{ t('organize.summaryView.health') }}</h4>
             <span v-if="coverage">{{ t('organize.overview.healthCoverageValue', coverage) }}</span>
           </header>
           <div v-if="coverage" class="coverage">
@@ -104,10 +121,11 @@
               :items="coverageItems"
               :total="coverage.total"
               :center-value="coveragePercent"
+              :center-label="t('organize.summaryView.checked')"
               :aria-label="t('organize.overview.healthCoverageAria', coverage)"
             />
             <dl :aria-label="t('organize.overview.healthStatus')">
-              <div v-for="status in healthStatuses" :key="status.label">
+              <div v-for="status in healthStatuses" :key="status.label" :class="{ suspect: status.warning }">
                 <dt class="legend"><i :style="{ background: status.color }" />{{ status.label }}</dt>
                 <dd>{{ status.value?.toLocaleString(locale) ?? '—' }}</dd>
               </div>
@@ -122,6 +140,7 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -132,13 +151,33 @@
   const props = defineProps<{
     summary: OrganizeSummary | null;
     error?: boolean;
-    activeRun?: boolean;
+    runStatus?: string;
+    pendingReview?: boolean;
     autoCheck?: OrganizeSummary['bookmarkAutoCheck'];
   }>();
   const emit = defineEmits<{ select: [view: 'pending' | 'ai_suggestions' | OrganizeIssueType]; refresh: [] }>();
   const { t, locale } = useI18n();
   const autoCheckLabels = { on: 'autoCheckOn', off: 'autoCheckOff', member_only: 'autoCheckMember' };
   const metrics = useOrganizeTasks(() => props.summary);
+  const actionLabel = computed(() => {
+    if (props.runStatus === 'paused') return t('organize.summaryView.aiResume');
+    if (['running', 'preparing'].includes(props.runStatus || '')) return t('organize.summaryView.aiContinue');
+    if (props.pendingReview) return t('organize.summaryView.aiReview');
+    return t(props.runStatus ? 'organize.aiSuggestions.regenerate' : 'organize.summaryView.aiAction');
+  });
+  const count = computed(() => {
+    const summary = props.summary;
+    if (
+      props.error ||
+      !summary?.totals ||
+      !summary.totals.exact ||
+      summary.totals.hasMore ||
+      !metrics.value.every((item) => item.exact)
+    )
+      return null;
+    return (summary.pendingShortcut.count ?? 0) + summary.totals.findingTotal;
+  });
+  const done = computed(() => count.value === 0 && metrics.value.every((item) => item.complete));
   const updatedAt = computed(() => {
     const date = new Date(props.summary?.generatedAt || '');
     return Number.isNaN(date.getTime()) ? null : date;
@@ -157,11 +196,14 @@
     return [
       { label: t('organize.views.pending'), totals: pending?.state === 'ready' ? pending.typeTotals : null },
       { label: t('organize.summaryView.untagged'), totals: untagged?.state === 'ready' ? untagged.typeTotals : null },
-    ].map((row) => ({
-      ...row,
-      totals: types.value.every((type) => Number.isFinite(row.totals?.[type.key])) ? row.totals : null,
-    }));
+    ].map(({ label, totals }) => {
+      if (!totals || !types.value.every(({ key }) => Number.isFinite(totals[key]))) {
+        return { label, totals: null, total: 0 };
+      }
+      return { label, totals, total: types.value.reduce((sum, type) => sum + totals[type.key], 0) };
+    });
   });
+  const scale = computed(() => Math.max(1, ...composition.value.map((row) => row.total)));
   const coverage = computed(() => {
     const health = props.summary?.issues.bookmarkHealth;
     const data = health?.coverage;
@@ -189,7 +231,12 @@
     const health = props.summary?.issues.bookmarkHealth;
     return [
       { label: t('organize.overview.healthNormal'), value: health?.alive, color: 'var(--success-color)' },
-      { label: t('organize.views.bookmarkHealth'), value: health?.findingCount, color: 'var(--warning-color)' },
+      {
+        label: t('organize.views.bookmarkHealth'),
+        value: health?.findingCount,
+        warning: !!health?.findingCount,
+        color: 'var(--warning-color)',
+      },
       { label: t('organize.overview.healthUserNormal'), value: health?.userNormalCount, color: 'var(--primary-color)' },
       { label: t('organize.overview.healthUnknown'), value: health?.unknownCount, color: 'var(--desc-color)' },
       ...(health?.movedCount
@@ -238,7 +285,6 @@
     dd {
       color: var(--workspace-text);
     }
-    h3,
     h4 {
       margin-right: auto;
     }
@@ -307,7 +353,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-4, 4px);
-    color: var(--workspace-purple-text);
+    color: var(--workspace-muted);
     font-size: var(--ui-font-13, 13px);
     font-weight: 600;
     text-decoration: none;
@@ -325,6 +371,26 @@
   }
   .governance-summary .summary-warning {
     color: var(--warning-color);
+  }
+  .total.b-chip.b-chip--neutral {
+    --b-chip-fg: var(--workspace-purple-text);
+    --b-chip-bg: var(--workspace-purple-selected);
+    --b-chip-border: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .forward {
+    transform: rotate(-90deg);
+  }
+  .enabled {
+    color: var(--success-color);
+  }
+  .overlap,
+  .short-overlap {
+    margin-right: auto;
+  }
+  .short-description,
+  .short-overlap {
+    display: none;
   }
   .summary-heading,
   .panel-heading {
@@ -362,7 +428,8 @@
     width: 100%;
     min-width: 0;
     height: auto;
-    padding: var(--ui-space-17, 17px) var(--ui-space-22, 22px);
+    padding: var(--ui-space-18, 18px) var(--ui-space-20, 20px);
+    min-height: var(--ui-layout-150, 150px);
     line-height: 1.5;
     background: var(--workspace-content);
     color: var(--workspace-muted);
@@ -382,10 +449,22 @@
       &:not(:disabled):hover {
         border-color: var(--workspace-purple-text);
         background: color-mix(in srgb, var(--workspace-content) 72%, var(--workspace-purple-selected));
-        .task-arrow {
-          color: var(--workspace-purple-text);
-        }
       }
+    }
+  }
+  .governance-summary__metric.b_btn.needs-check {
+    border-color: color-mix(in srgb, var(--workspace-file-text) 32%, var(--workspace-border));
+    background: color-mix(in srgb, var(--workspace-file-selected) 50%, var(--workspace-content));
+    > span:last-child {
+      color: var(--workspace-file-text);
+      font-weight: 600;
+    }
+    .task-value strong {
+      color: var(--workspace-file-text);
+    }
+    .task-value .not-started {
+      color: var(--workspace-file-text);
+      font-size: var(--ui-font-18, 18px);
     }
   }
   .task-title {
@@ -420,8 +499,22 @@
   }
   .task-arrow {
     margin-left: auto;
-    color: var(--workspace-muted);
-    font-weight: 400;
+  }
+  .task-hint {
+    margin-top: auto;
+    color: var(--workspace-purple-text);
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    font-weight: 600;
+  }
+  .complete {
+    .task-hint {
+      color: var(--success-color);
+    }
+    .task-value strong {
+      color: var(--workspace-muted);
+    }
   }
   .task-value {
     display: flex;
@@ -448,6 +541,13 @@
   .panel-heading {
     margin-bottom: var(--ui-space-6, 6px);
   }
+  .type-legend {
+    margin-left: auto;
+    display: flex;
+    justify-content: space-around;
+    gap: var(--ui-space-4, 4px);
+    flex-wrap: wrap;
+  }
   .legend {
     display: inline-flex;
     align-items: center;
@@ -461,9 +561,12 @@
   }
   .composition {
     display: grid;
-    grid-template-columns: minmax(var(--ui-layout-70, 70px), auto) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(var(--ui-layout-48, 48px), max-content) minmax(2ch, auto) minmax(0, 1fr) 33%;
+    > strong {
+      text-align: right;
+    }
     align-items: center;
-    gap: var(--ui-space-14, 14px);
+    gap: var(--ui-space-12, 12px);
     min-height: var(--ui-layout-38, 38px);
     font-variant-numeric: tabular-nums;
     > :first-child {
@@ -483,11 +586,28 @@
       box-shadow: inset 1px 0 var(--workspace-content);
     }
   }
+  .panel:first-child .panel-heading {
+    gap: var(--ui-space-6, 6px);
+  }
+  .panel:first-child h4 {
+    width: 100%;
+  }
+  .type-legend {
+    width: 33%;
+  }
   .breakdown {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--ui-space-10, 10px);
-    min-width: var(--ui-layout-112, 112px);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    color: var(--workspace-text);
+    .legend {
+      justify-content: center;
+      overflow-wrap: anywhere;
+    }
+  }
+  .suspect,
+  .suspect dd {
+    color: var(--workspace-file-text);
+    font-weight: 600;
   }
   .coverage {
     display: flex;
@@ -512,16 +632,16 @@
   }
   @media (min-width: 921px) and (max-height: 760px) {
     .governance-summary {
-      gap: var(--ui-space-16, 16px);
+      gap: var(--ui-space-20, 20px);
     }
     .governance-summary__ai-entry {
-      padding-block: var(--ui-space-16, 16px);
+      padding-block: var(--ui-space-18, 18px);
       p {
         margin-bottom: var(--ui-space-12, 12px);
       }
     }
     .summary-heading {
-      margin-bottom: var(--ui-space-8, 8px);
+      margin-bottom: var(--ui-space-14, 14px);
     }
   }
   @media (max-width: 1199px) {
@@ -541,8 +661,11 @@
     .composition {
       gap: var(--ui-space-8, 8px);
     }
-    .breakdown {
-      min-width: var(--ui-layout-86, 86px);
+    .type-legend {
+      width: 42%;
+    }
+    .composition {
+      grid-template-columns: var(--ui-layout-48, 48px) minmax(2ch, auto) minmax(0, 1fr) 42%;
     }
     .coverage {
       gap: var(--ui-space-8, 8px);
@@ -561,7 +684,7 @@
   }
   @media (max-width: 767px) {
     .governance-summary {
-      gap: var(--ui-space-16, 16px);
+      gap: var(--ui-space-10, 10px);
       font-size: var(--ui-font-11, 11px);
       h3 {
         font-size: var(--ui-font-15, 15px);
@@ -571,7 +694,7 @@
       }
     }
     .governance-summary__ai-entry {
-      padding: var(--ui-space-16, 16px) 40% var(--ui-space-16, 16px) var(--ui-space-16, 16px);
+      padding: var(--ui-space-10, 10px) 40% var(--ui-space-10, 10px) var(--ui-space-16, 16px);
       border-radius: 14px;
       h2 {
         font-size: var(--ui-font-17, 17px);
@@ -581,9 +704,16 @@
         margin: var(--ui-space-6, 6px) 0 var(--ui-space-12, 12px);
         font-size: var(--ui-font-12, 12px);
         line-height: 1.6;
-        max-width: var(--ui-layout-120, 120px);
+        overflow-wrap: anywhere;
       }
-      p span,
+      .ai-action {
+        min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+      }
+      .short-description {
+        display: block;
+        margin-block: var(--ui-space-4, 4px);
+      }
+      .description,
       .auto-check {
         display: none;
       }
@@ -597,16 +727,27 @@
       object-position: 70% center;
       mask-image: linear-gradient(90deg, transparent, black 12%);
     }
+    .overlap,
+    .summary-heading time {
+      display: none;
+    }
+    .short-overlap {
+      display: inline;
+    }
+    .panel-heading {
+      gap: var(--ui-space-4, 4px);
+    }
     .summary-heading {
       gap: var(--ui-space-6, 6px);
-      margin-bottom: var(--ui-space-8, 8px);
+      margin-block: calc(-1 * var(--ui-space-5, 5px));
     }
     .refresh.b_btn {
       font-size: var(--ui-font-11, 11px);
-      height: var(--ui-control-32, 32px);
+      min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
     }
     .governance-summary__metric.b_btn {
-      padding: var(--ui-space-13, 13px) var(--ui-space-14, 14px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      min-height: var(--ui-layout-106, 106px);
       gap: var(--ui-space-2, 2px);
       font-size: var(--ui-font-11, 11px);
     }
@@ -615,18 +756,25 @@
       gap: var(--ui-space-8, 8px);
     }
     .task-icon {
-      width: var(--ui-layout-31, 31px);
-      height: var(--ui-layout-31, 31px);
+      width: var(--ui-layout-26, 26px);
+      height: var(--ui-layout-26, 26px);
       border-radius: 9px;
+    }
+    .task-value {
+      margin-top: 0;
     }
     .task-value strong {
       font-size: var(--ui-font-22, 22px);
     }
     .panel.card-container {
-      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px) var(--ui-space-10, 10px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px) var(--ui-space-8, 8px);
     }
     .composition {
-      min-height: var(--ui-layout-34, 34px);
+      min-height: var(--ui-layout-26, 26px);
+      gap: var(--ui-space-6, 6px);
+    }
+    .coverage {
+      margin-left: 0;
     }
     .coverage dl {
       grid-template-columns: repeat(auto-fit, minmax(var(--ui-layout-96, 96px), 1fr));
@@ -651,8 +799,16 @@
     .ai-art {
       width: 34%;
     }
-    .composition {
-      grid-template-columns: auto minmax(0, 1fr) auto;
+    .short-overlap {
+      display: none;
+    }
+    .type-legend {
+      width: 100%;
+      justify-content: flex-end;
+      gap: var(--ui-space-8, 8px);
+    }
+    .refresh {
+      margin-left: auto;
     }
   }
 </style>

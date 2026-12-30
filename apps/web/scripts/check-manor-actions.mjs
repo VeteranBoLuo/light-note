@@ -60,6 +60,9 @@ try {
         bait: 3,
         rainbowBait: 1,
         firstCompanionPending: null,
+        birdSeedDay: s.calendarDay ?? Math.floor(s.now / 24),
+        birdSeedPickedDay: null,
+        poopDay: null,
         crops: { lavender: 2, rosemary: 1, sunflower: 1 },
         composter: { purchasedAt: 0, level: 1, stock: 1, residue: 1, nextReady: s.now + 3 },
         beehive: { purchasedAt: 0, pollen: 0, lastPollinatedDay: null, pollinationsUsed: 0 },
@@ -78,6 +81,26 @@ try {
     const close = () => click('#dialog .dialog-close');
     await el('.farm-plot').waitFor();
     assert.equal(assets.length, 0, '不在首屏预取设施近景');
+    // 首次拾取、收获等操作只更新前景。同一视口下底图即使命中缓存，重新加载也可能闪空。
+    const backdrop = el('.garden-backdrop');
+    await backdrop.evaluate(async img => {
+      await img.decode();
+      window.backdropLoads = 0;
+      img.addEventListener('load', () => window.backdropLoads++);
+    });
+    const gifts = await read();
+    for (const id of ['#birdSeedSpot', '#poopSpot']) {
+      await el(id).waitFor();
+      await el(id + ' img').evaluate((img) => img.decode());
+      const hit = await el(id).boundingBox();
+      assert.ok(hit.width >= 43.9 && hit.height >= 43.9, id + ' 触控范围至少 44px');
+      await click(id);
+      await el(id).waitFor({ state: 'hidden' });
+      assert.ok(await el('#toast').isHidden(), '拾取后不弹出顶部提示');
+    }
+    const collected = await read();
+    assert.equal(collected.seeds.radish, (gifts.seeds.radish || 0) + 1);
+    assert.equal(collected.fertilizers.rabbit, (gifts.fertilizers.rabbit || 0) + 1);
     // 记录短时节点，避免断言依赖某一帧截图或固定帧率。
     const body = el('body');
     await body.evaluate((node) => {
@@ -87,7 +110,7 @@ try {
           for (const item of addedNodes) {
             if (
               !item.matches?.(
-                '.fly-item,.machine-before,.machine-flare,.sow-grain,.fx-harvest-crop,.fx-uproot,.fx-drops,.fx-leap',
+                '.fly-item,.machine-before,.machine-flare,.sow-grain,.fx-harvest-crop,.fx-uproot,.fx-drops,.fx-leap,.purifier-splash,.compost-lid',
               )
             )
               continue;
@@ -161,7 +184,7 @@ try {
     await a('machine-collect');
     await f.getByText('53 / 100 滴', { exact: true }).first().waitFor();
     assert.equal((await read()).water, 53);
-    await checkEffects('fly-item');
+    await checkEffects('purifier-splash', 'fly-item');
     await close();
     assert.ok(assets.every((url) => url.includes('facility-garden-')), '仅商店柜台可用花园背景');
     assert.ok(assets.length <= 1);
@@ -179,9 +202,11 @@ try {
     assert.equal((await read()).composter.level, 2);
     assert.equal((await read()).composter.nextReady, before.composter.nextReady);
     await checkEffects('machine-before', 'machine-flare');
+    const beforeCollect = await el('#toast').textContent();
     await a('compost-collect');
     await f.getByText('暂无可领肥料', { exact: true }).first().waitFor();
     assert.equal((await read()).fertilizers.eco, (before.fertilizers.eco || 0) + 1);
+    assert.equal(await el('#toast').textContent(), beforeCollect, '收肥不覆盖已有提示');
     assert.deepEqual(await size(), originalSize);
     await checkEffects('fly-item');
     await close();
@@ -224,14 +249,70 @@ try {
     assert.ok((await f.locator('.fly-item').count()) <= 9);
     await checkGrowth();
     await close();
+    // 实际命中的光标必须能解码，高清图和普通图占用相同的屏幕尺寸。
+    async function plotCursor(index) {
+      const plot = el(`.farm-plot[data-plot="${index}"]`);
+      await plot.hover();
+      return plot.evaluate(async plot => {
+        const r = plot.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const cursor = () => getComputedStyle(hit).cursor;
+        const deadline = performance.now() + 3000;
+        while (!cursor().includes('url(') && performance.now() < deadline)
+          await new Promise(requestAnimationFrame);
+        const style = cursor();
+        const sources = [...style.matchAll(/url\("([^"]+)"\)(?:\s+([\d.]+)(?:dppx|x))?/g)];
+        if (!sources.length) throw new Error(plot.dataset.state + ' 应使用浏览器原生光标');
+        const sizes = await Promise.all(sources.map(async ([, src, scale = '1']) => {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          return Math.max(image.naturalWidth, image.naturalHeight) / Number(scale);
+        }));
+        if (sizes.some(size => size > 48 || size !== sizes[0])) throw new Error('光标过大或不同倍率尺寸不一致');
+        if (plot.dataset.cursor && !sources.some(([, , scale]) => Number(scale) >= 2))
+          throw new Error('农具缺少高分屏光标');
+        return style;
+      });
+    }
+    let seedCursor;
+    if (!mobile) {
+      const empty = el('.farm-plot[data-plot="2"]');
+      const beforeHover = await empty.evaluate(plot => getComputedStyle(plot).cursor);
+      const hand = await plotCursor(0);
+      seedCursor = await plotCursor(2);
+      assert.ok(beforeHover === seedCursor, '指向空地前就应备好种子袋');
+      assert.equal(hand.slice(hand.lastIndexOf(')')), seedCursor.slice(seedCursor.lastIndexOf(')')), '手套与种子袋热点一致');
+      // 从土面向上一步移入背景，停在原先给高株作物留出的区域，不等下一次移动。
+      const soil = await empty.locator('.soil-hl polygon').boundingBox();
+      await page.mouse.move(soil.x + soil.width / 2, soil.y - 8);
+      const leftSoil = await empty.evaluate(plot => {
+        const r = plot.querySelector('.soil-hl polygon').getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top - 8);
+        return !plot.matches(':hover') && getComputedStyle(hit).cursor === getComputedStyle(document.body).cursor;
+      });
+      assert.ok(leftSoil, '移出土面应立即恢复庄园默认光标');
+      await empty.hover();
+      await el('.farm-plot[data-plot="0"]').hover();
+      assert.equal(await empty.locator('.plot-badge.empty').evaluate(b => getComputedStyle(b).opacity), '0', '进入采摘地时播种提示应已退场');
+      const growing = await plotCursor(1);
+      assert.equal(new Set([hand, seedCursor, growing]).size, 3, '收获、播种和生长中的光标应各自独立');
+      assert.ok(await plotCursor(0) === hand && await plotCursor(2) === seedCursor, '跨地块移动后应恢复同一光标');
+    }
     await click('.farm-plot[data-plot="0"]');
     await el('.farm-plot.harvest-settling').waitFor();
-    await checkEffects('fx-harvest-crop');
+    await checkEffects('fx-harvest-crop', 'compost-lid');
+    assert.equal((await read()).composter.residue, before.composter.residue + 1);
+    await el('.compost-lid').waitFor({ state: 'detached' });
+    assert.equal(await backdrop.evaluate(() => window.backdropLoads), 0, '拾取和收获不应重新加载场景底图');
     await click('.farm-plot[data-plot="2"]');
     await a('plant-seed', '[data-seed=radish]');
     await el('#modal').waitFor({ state: 'hidden' });
     assert.equal((await read()).plots[2].crop, 'radish');
+    assert.equal(await el('.farm-plot[data-plot="2"] .plot-badge.dry').textContent(), '浇水 5滴');
+    assert.equal(await f.locator('.float-text').filter({ hasText: '首浇' }).count(), 0);
     await checkEffects('sow-grain');
+    if (!mobile) assert.ok(await plotCursor(2) !== seedCursor, '播种后应切换到原生水壶光标');
     const dryWater = (await read()).water;
     const shovel = '.dry-shovel[data-plot="2"]';
     await click(shovel);
@@ -282,11 +363,12 @@ try {
       await el('[data-manor-area=bay]').waitFor();
       await el('.manor-area-veil').waitFor({ state: 'hidden' });
     }
-    // 鼠标从水域外移入后立即离开。采样实际绘制的浮漂，避免依赖某个固定帧率。
+    // 鼠标从水域外移入后立即离开。采样实际绘制的准星，避免依赖某个固定帧率。
     const aim = await el('.pond-hit').evaluate(async hit => {
       const pond = hit.closest('#pondSpot'), svg = pond.querySelector('.pond-art');
       const bob = svg.querySelector('.sea-float');
-      const position = () => bob.transform.baseVal.getItem(0).matrix.e;
+      const idle = bob.getAttribute('transform');
+      const position = () => Number(svg.querySelector('.aim-ring').getAttribute('cx'));
       const start = position();
       const [x, y] = FarmStage.pier().center;
       const target = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
@@ -298,13 +380,14 @@ try {
         await new Promise(requestAnimationFrame);
         steps.add(position());
       }
-      return { start, first, steps: steps.size, error: Math.abs(position() - x) };
+      return { still: idle === bob.getAttribute('transform'), start, first, steps: steps.size, error: Math.abs(position() - x) };
     });
-    assert.ok(aim.error < .01, '浮漂应停留在最后的水面落点');
+    assert.ok(aim.still, '瞄准时鱼漂应始终垂在竿尖下方');
+    assert.ok(aim.error < .01, '准星应停留在最后的水面落点');
     if (reduced) assert.equal(aim.steps, 1);
     else {
-      assert.equal(aim.first, aim.start, '移入水面时浮漂不应瞬移');
-      assert.ok(aim.steps > 2, '浮漂需要经过中间位置');
+      assert.equal(aim.first, aim.start, '移入水面时准星不应瞬移');
+      assert.ok(aim.steps > 2, '准星需要经过中间位置');
     }
     const beforeFishing = await read();
     await click('.bait-chest-hit');
@@ -333,17 +416,17 @@ try {
       await line.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.notEqual(await line.getAttribute('d'), start);
     }
-    const cue = el('#pondSpot[data-phase=bite] .reel-cue');
-    await cue.waitFor();
-    const bubble = await cue.boundingBox();
-    assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= width && bubble.y > 0 && bubble.y + bubble.height <= height);
-    if (reduced) assert.equal(await cue.evaluate((node) => node.getAnimations().length), 0);
+    await el('#pondSpot[data-phase=bite] .fishing-water').waitFor();
+    assert.equal(await el('.reel-cue').count(), 0);
     if (mobile) {
-      assert.ok(bubble.width >= 44 && bubble.height >= 44, '收钩提示应保留触控范围');
-      await cue.tap({ position: { x: bubble.width / 2, y: 4 } });
+      const water = await el('.pond-art').evaluate(svg => {
+        const p = new DOMPoint(...FarmStage.pier().center).matrixTransform(svg.getScreenCTM());
+        return [p.x, p.y];
+      });
+      await page.touchscreen.tap(...water);
     } else await page.keyboard.press('Space');
     await el('[data-choice=keep]').waitFor();
-    assert.equal(await el('.reel-cue').count(), 0);
+    assert.equal(await el('.fishing-water').count(), 0);
     assert.equal((await read()).rainbowBait, 1, '免费次数优先，不消耗已装备的彩虹鱼饵');
     assert.equal((await read()).freeUsed, beforeFishing.freeUsed + 1);
     await checkEffects('fx-leap');

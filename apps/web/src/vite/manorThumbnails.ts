@@ -67,10 +67,13 @@ export async function manorThumbnails(root: URL, sources: CatalogSources) {
     ctx.putImageData(pixels, 0, canvas.height / 2);
     sheets.push(save('fish-' + sheets.length, await canvas.encode('webp', 84)));
   }
-  for (const file of new Set(sources.items)) {
+  // The empty-bed cursor uses up to 72 source pixels at 2x. Keep its small source
+  // separate from the full-size gift bag used by inventory details.
+  const seedBag = base + 'farm/seed-basic-gift.webp';
+  for (const file of new Set([...sources.items, seedBag])) {
     const original = readFileSync(new URL(file, root));
     const image = await loadImage(original);
-    const ratio = 224 / Math.max(image.width, image.height);
+    const ratio = (file === seedBag ? 96 : 224) / Math.max(image.width, image.height);
     if (ratio >= 1) continue;
     const canvas = createCanvas(Math.round(image.width * ratio), Math.round(image.height * ratio));
     const ctx = canvas.getContext('2d');

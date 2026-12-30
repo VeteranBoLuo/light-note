@@ -53,7 +53,7 @@ export function notificationSourceQuery(input, connectedUserIds) {
       filter = `n.source_type IN ('community_feed_comment','community_feed_comment_like') AND JSON_UNQUOTE(JSON_EXTRACT(n.meta,'$.commentId')) IN (${source()})`;
       break;
     case 'publication':
-      filter = `n.source_type IN ('public_resource_review','public_resource_result') AND
+      filter = `n.source_type IN ('public_resource_review','public_resource_result','public_resource_save') AND
         (SUBSTRING_INDEX(n.source_id,':',1) IN (${source()}) OR JSON_UNQUOTE(JSON_EXTRACT(n.meta,'$.publicationId')) IN (${source()}))`;
       break;
     case 'todo':

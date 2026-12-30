@@ -129,7 +129,7 @@ describe('UpdateLogs 支持轻笺入口', () => {
   it.each([false, true])('当前设备或账号不支持支付宝时仍能前往爱发电（mobile=%s）', async (mobile) => {
     if (mobile) Object.assign(mocks.user, { id: 'donor', role: 'user' });
     const dialog = await openDonation(mobile);
-    expect(mocks.getSupportCatalog).not.toHaveBeenCalled();
+    expect(mocks.getSupportCatalog).toHaveBeenCalledTimes(mobile ? 1 : 0);
     expect(dialog.querySelector<HTMLButtonElement>('[role="radio"]')?.disabled).toBe(true);
     Array.from(dialog.querySelectorAll('button'))
       .find((button) => button.textContent?.trim() === '¥18')!
@@ -140,6 +140,16 @@ describe('UpdateLogs 支持轻笺入口', () => {
       .click();
     expect(mocks.openAfdianDonation).toHaveBeenCalledWith(18);
     expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it('手机可用支付宝时确认赞助订单，不显示扫码入口', async () => {
+    Object.assign(mocks.user, { id: 'donor', role: 'user' });
+    mocks.getSupportCatalog.mockResolvedValue({ donationAlipayAvailable: true, alipayWapAvailable: true });
+    const dialog = await openDonation(true);
+    await vi.waitFor(() => expect(dialog.textContent).toContain('确认下单'));
+    expect(dialog.textContent).not.toContain('扫码');
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent?.includes('确认下单'))!.click();
+    await vi.waitFor(() => expect(mocks.startDonation).toHaveBeenCalledWith(1));
   });
 
   it('电脑账号通过异步资格检查后默认选中支付宝，并打开同页扫码流程', async () => {

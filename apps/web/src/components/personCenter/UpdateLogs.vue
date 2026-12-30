@@ -97,6 +97,7 @@
           v-if="archiveOpen"
           class="update-logs__content"
           :items="groups.archive"
+          :target-id="isMobile ? target?.id : undefined"
           :keyword="highlight"
           :editable="isRoot"
           @edit="editLog"
@@ -106,6 +107,7 @@
           :key="rendered.item.id"
           class="update-logs__content"
           :log="rendered"
+          :mobile="isMobile"
           :latest="rendered.item.id === groups.entries[0]?.id"
         >
           <template #actions>
@@ -117,7 +119,7 @@
               :title="t('changelog.copyLink')"
               @click="copyLink(rendered.item)"
             >
-              <SvgIcon :src="icon.noteDetail.toolbar.link" size="16" aria-hidden="true" />
+              <SvgIcon :src="icon.noteDetail.toolbar.link" size="18" aria-hidden="true" />
             </BButton>
             <BButton
               v-if="isRoot"
@@ -171,6 +173,7 @@
       ref="donationProgress"
       hide-trigger
       :alipay-desktop="alipayDesktop"
+      :alipay-wap="donationWap"
       @view-orders="openPurchaseHistory"
     />
   </main>
@@ -389,10 +392,13 @@
   const donationProgress = ref<InstanceType<typeof EntitlementPurchaseProgress> | null>(null);
   const donationAlipayAccount = ref('');
   const alipayDesktop = computed(() => !bookmark.isMobile && !bookmark.isTablet && !bookmark.isMobileDevice);
+  const donationWap = ref(false);
   const canCheckAlipay = computed(
-    () => alipayDesktop.value && !!user.id && user.role !== 'visitor' && !user.adminContext,
+    () => !!user.id && user.role !== 'visitor' && !user.adminContext,
   );
-  const donationAlipayAvailable = computed(() => canCheckAlipay.value && donationAlipayAccount.value === user.id);
+  const donationAlipayAvailable = computed(() =>
+    canCheckAlipay.value && donationAlipayAccount.value === user.id && (alipayDesktop.value || donationWap.value),
+  );
 
   function openDonation() {
     donationOpened.value = true;
@@ -404,6 +410,7 @@
   watch([donationVisible, () => user.id, canCheckAlipay], async ([visible, owner, eligible], _, onCleanup) => {
     if (!visible) return;
     donationAlipayAccount.value = '';
+    donationWap.value = false;
     if (!eligible) return;
     let cancelled = false;
     onCleanup(() => {
@@ -411,7 +418,10 @@
     });
     try {
       const catalog = await getSupportCatalog({ allowLocalPreview: false });
-      if (!cancelled && catalog.donationAlipayAvailable) donationAlipayAccount.value = owner;
+      if (!cancelled && catalog.donationAlipayAvailable) {
+        donationWap.value = Boolean(catalog.alipayWapAvailable);
+        donationAlipayAccount.value = owner;
+      }
     } catch {
       // 支付宝资格检查失败时，仍可通过爱发电支持。
     }
@@ -609,6 +619,9 @@
     :deep(.update-article__title),
     :deep(.update-archive__title) {
       font-size: .ui-font(22px)[];
+      word-break: normal;
+      line-break: strict;
+      text-wrap: balance;
     }
     :deep(.update-article__summary),
     :deep(.update-article__body) {
@@ -624,6 +637,11 @@
     .update-logs__siblings {
       grid-template-columns: minmax(0, 1fr);
       gap: 0;
+    }
+    .update-logs__siblings span {
+      word-break: normal;
+      line-break: strict;
+      text-wrap: balance;
     }
     .update-logs__siblings .is-older {
       grid-column: 1;

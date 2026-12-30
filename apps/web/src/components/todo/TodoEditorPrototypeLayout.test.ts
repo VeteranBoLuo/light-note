@@ -22,13 +22,13 @@ const todoCreateRouteSource = readFileSync(resolve(process.cwd(), 'src/router/mo
 const quickCaptureSource = readFileSync(resolve(process.cwd(), 'src/components/inbox/QuickCaptureModal.vue'), 'utf8');
 
 describe('待办创建页原型布局', () => {
-  it('PC 使用宽幅编辑区，并将服务端计划预览固定为独立右栏', () => {
-    expect(modalSource).toContain('width="min(1280px, 94vw)"');
+  it('PC 新建与编辑共用宽幅抽屉和独立滚动的右栏', () => {
+    expect(modalSource).toContain('min(1060px, 94vw)');
     expect(simpleSource).toContain('class="todo-simple-editor__preview"');
-    expect(simpleSource).toMatch(/\.todo-simple-editor__body[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) 390px/);
+    expect(simpleSource).toMatch(/\.todo-simple-editor__body[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) min\(38%, 350px\)/);
     expect(simpleSource).toMatch(/\.todo-simple-editor__preview\s*\{[^}]*overflow-y:\s*auto/);
-    expect(simpleSource).toContain('todoSinglePreviewAdvancedHint');
-    expect(simpleSource).toMatch(/todo-simple-editor__preview-note[\s\S]*?workspace-panel-bg-color/);
+    expect(simpleSource).toContain('<TodoEditChanges');
+    expect(simpleSource).toMatch(/todo-simple-editor__preview[\s\S]*?workspace-panel-bg-color/);
   });
 
   it('PC 长表单仅滚动内容区，紧凑操作栏始终固定在抽屉底部', () => {
@@ -39,13 +39,12 @@ describe('待办创建页原型布局', () => {
       /\.todo-simple-editor\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0, 1fr\) auto[\s\S]*?overflow:\s*hidden/,
     );
     expect(simpleSource).toMatch(/\.todo-simple-editor__main\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/);
-    expect(simpleSource).toMatch(/\.todo-simple-editor__footer[\s\S]*?position:\s*relative[\s\S]*?min-height:\s*56px/);
+    expect(simpleSource).toMatch(/\.todo-simple-editor__footer[\s\S]*?position:\s*relative[\s\S]*?min-height:\s*70px/);
   });
 
-  it('计划方式、提醒方式和优先级均使用原型中的分段按钮而不是下拉框', () => {
-    expect(simpleSource).toMatch(/todo-simple-editor__priority[\s\S]*?v-for="option in priorityOptions"/);
+  it('修改范围和提醒模式用分段按钮，优先级收进选择器', () => {
+    expect(simpleSource).toMatch(/todo-simple-editor__priority[\s\S]*?:options="priorityOptions"/);
     expect(reminderSource).toMatch(/todo-reminder-editor-v3__mode[\s\S]*?v-for="option in modeOptions"/);
-    expect(simpleSource).toContain(':checked="draft.independentTasks.enabled"');
   });
 
   it('直接输入 @ 复用光标浮层，共用关联资料入口', () => {
@@ -115,17 +114,16 @@ describe('待办创建页原型布局', () => {
     expect(simpleSource).toContain("displayedPreview.value?.requiredChoices?.includes('pastPolicy')");
   });
 
-  it('高级计划改为重复、结束、提醒三步引导，并把低频时间项折叠', () => {
+  it('高级计划的重复与结束项相邻，提醒和时间可单独展开', () => {
     expect(independentTemplate.indexOf("t('inbox.todoGuidedRepeatTitle')")).toBeLessThan(
       independentTemplate.indexOf("t('inbox.todoGuidedEndTitle')"),
     );
-    expect(independentTemplate.indexOf("t('inbox.todoGuidedEndTitle')")).toBeLessThan(
-      independentTemplate.indexOf("t('inbox.todoGuidedReminderTitle')"),
-    );
+    expect(independentTemplate).toContain('v-show="showReminder"');
+    expect(independentTemplate).toContain('v-show="showTime"');
     expect(independentSource).toContain('todo-independent-plan__choices--two');
     expect(independentSource).toContain(':aria-pressed="planType === option.value"');
     expect(independentSource).toContain(':aria-pressed="endMode === option.value"');
-    expect(independentSource).toContain(':aria-pressed="reminderMode === option.value"');
+    expect(independentSource).toContain(':aria-pressed="!pendingChoice && reminderMode === option.value"');
     expect(independentSource).not.toContain('.b_btn.is-active::before');
     expect(independentSource).toContain('moreSettingsOpen');
     expect(independentSource).toContain('todo-independent-plan-more-fields');
@@ -134,36 +132,21 @@ describe('待办创建页原型布局', () => {
     );
   });
 
-  it('移动端高级模式在顶部提供明确的关闭入口', () => {
-    expect(simpleSource).toContain('class="todo-simple-editor__mode-exit"');
-    expect(simpleSource).toContain("t('inbox.todoDisableAdvanced')");
-    expect(simpleSource).toContain('@click="setAdvancedMode(false)"');
-    expect(simpleSource).toMatch(
-      /todo-simple-editor__mode-exit\.b_btn\)[\s\S]*?border:\s*0 !important[\s\S]*?background:\s*transparent !important/,
-    );
-    expect(simpleSource).toMatch(/todo-simple-editor__mode-exit\.b_btn\)[\s\S]*?min-height:\s*44px/);
-  });
-
   it('所有待办固定时刻入口都复用共享时间组件，不再回退旧输入框', () => {
     expect(independentSource).toContain('<BTimePicker v-model:value="fixedTime" block');
     expect(independentSource).not.toContain('type="time"');
   });
 
-  it('高级提醒默认每条一次，多次催办必须明确配置间隔、次数和停止条件', () => {
-    expect(simpleSource).toMatch(/draft\.reminder\.mode === 'none'[\s\S]*?mode: 'once_per_instance'/);
+  it('每条提醒保留催办间隔、次数和历史停止条件控件', () => {
     expect(independentSource).toContain('v-model:value="nudgeIntervalValue"');
     expect(independentSource).toContain('v-model:value="nudgeMaxCount"');
     expect(independentSource).toContain('v-model:value="nudgeStop"');
-    expect(independentSource).toContain("t('inbox.todoNudgeConfigHint')");
+    expect(independentSource).toContain("'inbox.todoNudgeConfigHint'");
   });
 
-  it('说明输入框使用主题边框，暗色主题不继承基础文本域的浅色硬编码', () => {
-    expect(simpleSource).toMatch(
-      /todo-simple-editor__content :deep\(\.b-textarea\)[\s\S]*?border:\s*1px solid var\(--surface-border-color\)/,
-    );
-    expect(simpleSource).toMatch(
-      /todo-simple-editor__content :deep\(\.b-textarea:focus\)[\s\S]*?border-color:\s*var\(--focus-ring-color\)/,
-    );
+  it('标题和说明共享内容区焦点边框，两端保留主题色', () => {
+    expect(simpleSource).toMatch(/todo-simple-editor__content[\s\S]*?focus-within[\s\S]*?var\(--workspace-purple-text\)/);
+    expect(simpleSource).toContain('todoEditor.description');
   });
 
   it('开始和截止按结束方式与提醒时机防呆，并就近解释每个时间字段', () => {

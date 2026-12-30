@@ -97,6 +97,7 @@ export interface WorkspaceItem {
   suggestions: WorkspaceSuggestion[];
 }
 export interface SuggestionRun {
+  hasPendingReview?: boolean;
   resourceType?: ResourceType;
   kind?: string;
   pages?: Record<string, SuggestionPage>;

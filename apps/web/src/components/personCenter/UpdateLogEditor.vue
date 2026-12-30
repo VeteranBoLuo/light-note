@@ -201,7 +201,7 @@
   import { normalizeProductVersion } from '@lightnote/shared';
   import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
+  import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
   import { recordOperation } from '@/api/commonApi';
   import {
     cleanupUpdateLogImages,
@@ -646,24 +646,23 @@
   const goBack = () => returnToPreviousPage(router, '/updateLogs');
   const wouldLoseWork = () => Boolean(saving.value) || uploading.value || (dirty.value && stashFailed.value);
 
-  onBeforeRouteLeave((to: RouteLocationNormalized) => {
+  onBeforeRouteLeave(() => {
     if (allowLeave || !ready.value) return true;
     if (!wouldLoseWork()) {
       if (dirty.value) message.info(t('changelog.editor.stashed'));
       return true;
     }
-    Alert.alert({
-      title: t('changelog.editor.leaveTitle'),
-      content: t('changelog.editor.leaveContent'),
-      okText: t('changelog.editor.leave'),
-      okType: 'danger',
-      cancelText: t('changelog.editor.stay'),
-      onOk() {
-        allowLeave = true;
-        void router.push(to.fullPath);
-      },
-    });
-    return false;
+    return new Promise<boolean>((resolve) =>
+      Alert.alert({
+        title: t('changelog.editor.leaveTitle'),
+        content: t('changelog.editor.leaveContent'),
+        okText: t('changelog.editor.leave'),
+        okType: 'danger',
+        cancelText: t('changelog.editor.stay'),
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      }),
+    );
   });
   function handleBeforeUnload(event: BeforeUnloadEvent) {
     if (wouldLoseWork()) event.preventDefault();

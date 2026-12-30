@@ -16,6 +16,7 @@
       <div class="activity-drawer__toolbar">
         <div class="activity-drawer__date">
           <BDateTimePicker
+            filter-panel
             :value="selectedDate"
             :show-time="false"
             :aria-label="t('adminActivity.date')"

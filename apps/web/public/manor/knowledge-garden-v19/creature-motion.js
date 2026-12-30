@@ -53,7 +53,7 @@ const CreatureMotion = (() => {
       arc: p.arc, dorsal: p.dorsal, head: .68, roll: p.arc ? .28 : 0,
       cruise: p.pace / 86, turn: 2.8, hover: .35 };
   }
-  function deform(kind, u, v, time, activity = 1, bind = null) {
+  function deform(kind, u, v, time, activity = 1, bind = null, pulse = 0) {
     const p = PROFILES[kind];
     if (!p) return [0, 0, 0];
     // 局部动作以原画内的可见轮廓为准，排除透明留白，位移再换回贴图坐标。
@@ -99,7 +99,7 @@ const CreatureMotion = (() => {
       }
       case 'jelly': {
         const bell = 1 - smooth((v - p.rim + .04) / .1);
-        const stroke = Math.pow(Math.max(0, Math.sin(a)), 2);
+        const stroke = Math.max(1.5 * pulse, Math.pow(Math.max(0, Math.sin(a)), 2));
         const trail = smooth((v - p.rim) / (1 - p.rim));
         dx = -x * .18 * stroke * bell + .065 * trail * Math.sin(a - v * 5 + x * 2);
         dy = -.065 * stroke * bell + .05 * trail * Math.sin(a - v * 4);
@@ -128,7 +128,7 @@ const CreatureMotion = (() => {
       }
       case 'sanddollar': {
         // 沙钱是硬壳。按贴图的实际宽高在沙面上微旋，中心花纹与边缘一起转。
-        const angle = .105 * breath, c = Math.cos(angle), s = Math.sin(angle);
+        const angle = .105 * breath + .15 * pulse, c = Math.cos(angle), s = Math.sin(angle);
         const aspect = w / (.6 * h);
         dx = x * (c - 1) - y * s / aspect;
         dy = y * (c - 1) + x * s * aspect;
@@ -159,14 +159,15 @@ const CreatureMotion = (() => {
         const stem = smooth((.85 - v) / .7);
         const crown = p.body === 'anemone';
         dx = stem * ((crown ? .042 : .105) * Math.sin(a - v * 3) + .024 * Math.sin(a * 2 + u * 14));
-        dy = stem * (crown ? .06 : .03) * Math.sin(a + u * 12 - v * 3);
+        dy = stem * ((crown ? .06 : .03) * Math.sin(a + u * 12 - v * 3) + .09 * pulse);
+        dx -= .08 * stem * pulse;
         dz = .025 * stem * Math.sin(a - v * 4 + u * 8); break;
       }
       case 'bivalve': {
         // 扇贝开合时略作停顿，砗磲的外套膜沿波浪边缘依次舒展。
         const scallop = kind === 'scallop';
         const open = scallop ? smooth(.5 + .6 * breath) : .5 + .5 * Math.sin(a - u * 4);
-        const valve = smooth((.67 - v) / .44);
+        const valve = smooth((.67 - v) / .44) * (1 - pulse);
         dy = -(scallop ? .12 : .075) * open * valve;
         dz = .09 * open * valve; break;
       }
@@ -192,7 +193,7 @@ const CreatureMotion = (() => {
         dx += .013 * edge * top * Math.sin(a - v * 8);
         dy += .028 * edge * top * Math.sin(a + u * 10);
         if (p.body === 'shrimp') {
-          const flick = smooth((.35 - u) / .3) * Math.max(0, Math.sin(a));
+          const flick = smooth((.35 - u) / .3) * Math.max(1.8 * pulse, Math.sin(a));
           dy -= .065 * flick; dz += .04 * flick;
         } else if (p.body === 'crayfish' || p.body === 'mantis') {
           dx += .023 * edge * Math.sign(x) * Math.sin(a + v * 3);
@@ -247,8 +248,23 @@ const CreatureMotion = (() => {
       vx: 0, vy: 0, dir, yaw: p.anchored || p.radial || p.lean ? 0 : dir > 0 ? 0 : Math.PI, pitch: 0, goal: f.cx, rest: rng() * 3, t0: rng() * 30,
       bounds: f.bounds, time: 0, phase: 0, drift: i, amp: 1, vary: 1, BL: 86 * f.scale, zdir: 1, mode: 'hover' };
   }
+  // 只改变原有肢体动作的节奏。位移按栖息方式处理，固着生物和硬壳不随水流平移。
+  function respond(s, side) {
+    s.brush = { elapsed: 0, side };
+  }
   function step(s, dt, time, rng = Math.random) {
     const p = PROFILES[s.kind], b = s.bounds;
+    const brush = s.brush;
+    if (brush) {
+      brush.elapsed += dt;
+      const age = brush.elapsed;
+      const jump = p.body === 'shrimp';
+      s.pulse = jump ? smooth(age / .08) * (1 - smooth((age - .08) / .22))
+        : smooth(age / .22) * (1 - smooth((age - .26) / .65));
+      // 累加相位，结束时不跳回原来的姿势。
+      s.t0 += dt * (1 - smooth(age / 1.1)) * Math.min(3, p.cycle * .7);
+      if (age >= 1.1) s.brush = null;
+    }
     const t = time + s.t0, a = t * TAU / p.cycle;
     s.homeY ??= s.y; s.drift ??= 0; s.yaw ??= s.dir < 0 ? Math.PI : 0;
     let wantX = 0, wantY = 0;
@@ -294,11 +310,30 @@ const CreatureMotion = (() => {
     if (p.lean) s.pitch += (sway + p.lean * s.vx / (p.pace * s.scale) - s.pitch) * blend;
     else s.pitch = p.habitat === 'bottom' ? 0 : sway;
     s.amp = .65 + Math.min(1, Math.abs(s.vx) / Math.max(1, p.pace * s.scale)) * .5;
+    if (brush) {
+      const dx = s.pulse * dt;
+      if (p.body === 'shrimp') {
+        // 沿头部反方向弹开。抬升仅用于显示，不改变底栖路线和落点。
+        const u = clamp(brush.elapsed / .83);
+        s.lift = (u < .29 ? 1 - (1 - u / .29) ** 2 : 1 - smooth((u - .29) / .71)) * .28;
+        s.x = clamp(s.x - Math.cos(s.yaw) * dx * 1250, b.minX, b.maxX);
+        s.goal = s.x; s.rest = 2;
+        s.pitch += s.lift * .65 * (1 - 1.25 * u);
+      } else if (p.habitat === 'drift') {
+        s.y = clamp(s.y - dx * (p.body === 'jelly' ? 480 : 260), b.minY, b.maxY);
+        s.x = clamp(s.x + dx * 95 * brush.side, b.minX, b.maxX);
+      } else if (p.habitat === 'glide') {
+        s.x = clamp(s.x + dx * 300 * Math.cos(s.yaw), b.minX, b.maxX);
+      } else if (p.body === 'crab') {
+        s.x = clamp(s.x + dx * 225 * brush.side, b.minX, b.maxX);
+        s.goal = s.x; s.rest = 1.5;
+      }
+    }
     s.phase = a; s.drift += dt * .13;
     const turning = p.arc || p.dorsal ? s.turnT < 1 : Math.abs(delta) > .2;
     s.mode = turning ? 'turn' : Math.abs(s.vx) < .5 ? 'hover' : 'cruise';
     return s;
   }
-  return { PROFILES, gait, deform, create, step };
+  return { PROFILES, gait, deform, create, respond, step };
 })();
 if (typeof module !== 'undefined') module.exports = CreatureMotion;

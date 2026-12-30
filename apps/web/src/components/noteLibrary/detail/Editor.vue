@@ -277,6 +277,7 @@
               <span>{{ t('noteDetail.editor.mediaTextPosition') }}</span>
               <BSelect
                 v-model:value="richMediaTextPosition"
+                standard-panel
                 :options="richMediaTextPositionOptions"
                 :aria-label="t('noteDetail.editor.mediaTextPosition')"
                 @change="applyRichMediaTextPosition"
@@ -286,6 +287,7 @@
               <span>{{ t('noteDetail.editor.mediaTextImageWidth') }}</span>
               <BSelect
                 v-model:value="richMediaTextWidth"
+                standard-panel
                 :options="richMediaTextWidthOptions"
                 :aria-label="t('noteDetail.editor.mediaTextImageWidth')"
                 @change="applyRichMediaTextWidth"
@@ -600,6 +602,7 @@
           <label id="note-rich-gradient-direction-label">{{ t('noteDetail.editor.gradientDirection') }}</label>
           <BSelect
             v-model:value="richTextGradientAngle"
+            standard-panel
             :options="richTextGradientDirectionOptions"
             :aria-label="t('noteDetail.editor.gradientDirection')"
           />

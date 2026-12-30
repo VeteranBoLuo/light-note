@@ -83,6 +83,14 @@ if [ -d "$STAGE_PATH/manor" ] && [ -d dist/manor ]; then
   done < <(find "$STAGE_PATH/manor" -type f -print0)
 fi
 
+# 确认原站回退素材无冲突后再同步。仅在后端目录加载 SDK 与密钥，失败时保留现网。
+if [ -f "$STAGE_PATH/manor/index.html" ]; then
+  sync_script="$STAGE_PATH/.lightnote-static-sync.mjs"
+  [ -f "$sync_script" ] && [ ! -L "$sync_script" ] || { echo '缺少公共素材 OBS 同步工具' >&2; exit 1; }
+  (cd "$REMOTE_ROOT/light-note-back" && node --input-type=module - --sync "$STAGE_PATH" < "$sync_script")
+  rm -- "$sync_script"
+fi
+
 # 保留“上一版自身”的哈希资源,让发布前已打开的页面仍能完成懒加载。
 # 清单只记录每版自己的 assets,因此线上始终最多是当前版 + 上一版,不会代际累积。
 if [ -d dist/assets ]; then

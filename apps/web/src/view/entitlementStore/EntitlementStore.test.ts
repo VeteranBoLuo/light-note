@@ -7,6 +7,9 @@ import zhCN from '@/i18n/locales/zh-CN';
 const routeState = vi.hoisted(() => ({ name: 'entitlementStore', fullPath: '/store?category=combo', query: {} as Record<string, string> }));
 const mocks = vi.hoisted(() => ({
   getCatalog: vi.fn(),
+  getUsedSpace: vi.fn(),
+  getMembership: vi.fn(),
+  quota: { billingMode: 'permanent_only', availableRemaining: 125000, remaining: 135000 },
   beforeHandoff: vi.fn(),
   device: { isMobile: false, openAuthModal: vi.fn() },
   adminContext: false,
@@ -41,6 +44,7 @@ vi.mock('@/config/support', async (importOriginal) => ({
   openAfdianPackageCheckout: mocks.openCheckout,
 }));
 vi.mock('@/utils/mobileOverlayHistory', () => ({
+  installMobileOverlayHistory: vi.fn(),
   closeCurrentMobileOverlayThen: async (close: () => void, next: () => void) => {
     close();
     await nextTick();
@@ -59,10 +63,15 @@ vi.mock('@/api/supportApi', () => ({
 }));
 vi.mock('@/components/mobile/MobileTopBar.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/api/membershipApi', () => ({
-  getMembershipCenter: vi.fn(async () => ({ active: false, amount: 49.9 })),
+  getMembershipCenter: mocks.getMembership,
 }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: mocks.recordOperation }));
+vi.mock('@/composables/useAiQuotaStatus', async (original) => ({
+  ...(await original<typeof import('@/composables/useAiQuotaStatus')>()),
+  useAiQuotaStatus: () => ({ status: { value: mocks.quota }, load: vi.fn() }),
+}));
 vi.mock('@/store', () => ({
+  cloudSpaceStore: () => ({ usedSpace: 512, maxSpace: 2048, getUsedSpace: mocks.getUsedSpace }),
   bookmarkStore: () => mocks.device,
   useUserStore: () => ({ adminContext: mocks.adminContext, id: 'light-note-user-1', alias: '菠萝', userName: 'root' }),
 }));
@@ -179,6 +188,9 @@ describe('独立资源商店', () => {
     vi.clearAllMocks();
     mocks.device.isMobile = false;
     mocks.adminContext = false;
+    mocks.getUsedSpace.mockResolvedValue(true);
+    mocks.getMembership.mockResolvedValue({ active: false, amount: 49.9 });
+    mocks.quota.billingMode = 'permanent_only';
     routeState.query = { category: 'combo' };
     mocks.getState.mockResolvedValue(state);
     mocks.getOrders.mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 });
@@ -232,7 +244,10 @@ describe('独立资源商店', () => {
     }
   });
 
-  it.each(['alipay', 'afdian'] as const)('可切换支付方式并提交所选渠道 %s', async (paymentProvider) => {
+  it.each([
+    [false, 'alipay'], [true, 'alipay'], [false, 'afdian'], [true, 'afdian'],
+  ] as const)('手机 %s 可切换支付方式并提交所选渠道 %s', async (mobile, paymentProvider) => {
+    mocks.device.isMobile = mobile;
     routeState.query = { category: 'ai' };
     mocks.getCatalog.mockResolvedValue({
       catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
@@ -240,6 +255,7 @@ describe('独立资源商店', () => {
       checkoutEnabled: true,
       grantEnabled: true,
       campaignsEnabled: false,
+      alipayWapAvailable: true,
       packages: SUPPORT_PACKAGE_CATALOG.map((item) => ({
         ...item,
         checkoutAvailable: true,
@@ -253,7 +269,7 @@ describe('独立资源商店', () => {
     host.querySelector<HTMLButtonElement>('.store-buy')?.click();
     await nextTick();
     const options = [...document.body.querySelectorAll<HTMLButtonElement>('.checkout-modal [role="radio"]')];
-    expect(options.map((option) => option.textContent?.trim())).toEqual(['支付宝', '爱发电']);
+    expect(options.map((option) => option.querySelector('strong')?.textContent)).toEqual(['支付宝', '爱发电']);
     const selected = paymentProvider === 'alipay' ? options[0] : options[1];
     selected.click();
     await nextTick();
@@ -263,6 +279,7 @@ describe('独立资源商店', () => {
       const [skuId, , , provider] = mocks.createIntent.mock.calls[0] ?? [];
       expect(skuId).toBe('ai-6');
       expect(provider ?? 'afdian').toBe(paymentProvider);
+      expect(mocks.createIntent.mock.calls[0][4]).toBe(mobile && provider === 'alipay' ? 'wap' : undefined);
     });
   });
 
@@ -273,7 +290,7 @@ describe('独立资源商店', () => {
     const action = host.querySelector<HTMLButtonElement>('.store-buy');
     action?.click();
     await nextTick();
-    expect(document.body.textContent).toContain('到账账号 · 菠萝');
+    expect(document.querySelector('.pay-user')?.textContent?.replace(/\s/g, '')).toBe('到账账号菠萝');
     expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('72万 AI 额度 + 256 MB 云空间');
     expect(mocks.createIntent).not.toHaveBeenCalled();
     document.body.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
@@ -335,7 +352,8 @@ describe('独立资源商店', () => {
     const host = await mountStore();
     await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('.store-buy')?.disabled).toBe(false));
     expect(host.querySelector('.tier-value')?.textContent?.trim()).toBe('256 MB');
-    expect(host.querySelector('.store-permanence')?.textContent).toBe('永久有效，无需续费');
+    await vi.waitFor(() => expect(host.querySelector('.store-balance')?.textContent).toContain('512 MB / 2 GB'));
+    expect(host.querySelector('.store-summary')?.textContent).toContain('一次购买，永久扩容');
     expect(host.querySelector('#store-quota-help')).toBeNull();
     host.querySelector<HTMLButtonElement>('.store-buy')?.click();
     await nextTick();
@@ -344,8 +362,8 @@ describe('独立资源商店', () => {
     expect(modal.textContent).not.toContain('首购');
     expect(modal.textContent).not.toContain('基础到账');
     expect(modal.textContent?.match(/256 MB 云空间/g)).toHaveLength(1);
-    expect(modal.textContent?.replace(/\s/g, '').split('¥6')).toHaveLength(2);
-    expect(modal.querySelector('.checkout-modal__confirm')?.textContent?.trim()).toBe('前往爱发电付款');
+    expect(modal.querySelector('.checkout-modal__amount')?.textContent).toBe('¥6.00');
+    expect(modal.querySelector('.checkout-modal__confirm')?.textContent?.trim()).toBe('前往爱发电付款 · ¥6.00');
     expect(modal.textContent).not.toContain('1 个月');
     modal.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
     await vi.waitFor(() =>
@@ -425,6 +443,8 @@ describe('独立资源商店', () => {
     });
     const host = await mountStore();
     await vi.waitFor(() => expect(host.querySelectorAll('.tier')).toHaveLength(12));
+    expect(host.querySelector('.store-balance')?.textContent).toContain('12.5万');
+    expect(host.querySelector('.store-summary')?.textContent).not.toContain('每日免费');
     const originalCards = [...host.querySelectorAll('.tier')];
     const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
     for (const [index, label] of ['AI 额度', '云空间', '组合套餐'].entries()) {
@@ -443,6 +463,13 @@ describe('独立资源商店', () => {
     const secondTier = host.querySelectorAll<HTMLButtonElement>('[role="tabpanel"][aria-hidden="false"] .tier')[1]!;
     secondTier.click();
     await nextTick();
+    tabs[0]!.click();
+    await nextTick();
+    host.querySelectorAll<HTMLButtonElement>('[aria-hidden="false"] .tier')[2]!.click();
+    await nextTick();
+    expect(host.querySelector('.store-buy')?.textContent).toContain('¥50');
+    tabs[2]!.click();
+    await nextTick();
     expect(secondTier.getAttribute('aria-pressed')).toBe('true');
     expect(host.querySelector('.store-summary [aria-hidden="false"]')?.textContent).toContain('90万 AI 额度 + 768 MB 云空间');
     expect(host.querySelector('.store-buy')?.textContent).toContain('¥30');
@@ -452,6 +479,49 @@ describe('独立资源商店', () => {
     expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('90万 AI 额度 + 768 MB 云空间');
     expect(mocks.getCatalog).toHaveBeenCalledTimes(1);
     expect(mocks.createIntent).not.toHaveBeenCalled();
+  });
+
+  it('只在需要时读取空间，失败不显示默认容量，会员零次与每日计费按实际状态展示', async () => {
+    routeState.query = { category: 'ai' };
+    mocks.getCatalog.mockResolvedValueOnce({
+      catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION, catalogEnabled: true, checkoutEnabled: true,
+      packages: SUPPORT_PACKAGE_CATALOG.map((item) => ({ ...item, checkoutAvailable: true })), campaigns: [],
+    });
+    mocks.quota.billingMode = 'daily_and_permanent';
+    mocks.getMembership.mockResolvedValue({ active: true, aiClaimed: true, remaining: { bookmark: 0 } });
+    mocks.getUsedSpace.mockResolvedValue(false);
+    const host = await mountStore();
+    await vi.waitFor(() => expect(host.textContent).toContain('剩余 0 / 20 次'));
+    expect(host.textContent).toContain('已领取 5,000');
+    expect(host.querySelector('.store-summary [aria-hidden="false"]')?.textContent).toContain('每日免费');
+    expect(mocks.getUsedSpace).not.toHaveBeenCalled();
+    host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click();
+    await vi.waitFor(() => expect(mocks.getUsedSpace).toHaveBeenCalledTimes(1));
+    expect(host.querySelector('.store-balance')?.textContent).toContain('—');
+    expect(host.querySelector<HTMLButtonElement>('.store-buy')?.disabled).toBe(false);
+  });
+
+  it('订单按渠道展示，已关闭的订单不显示预计到账，关闭后恢复焦点', async () => {
+    mocks.getOrders.mockResolvedValue({
+      items: [
+        { ...state.recentOrders[0], paymentProvider: 'afdian' },
+        { ...state.recentOrders[0], id: 'closed', paymentProvider: 'alipay', closedStatus: 'cancelled' },
+      ],
+      page: 1, pageSize: 10, total: 2,
+    });
+    const host = await mountStore();
+    const entry = host.querySelector<HTMLButtonElement>('.store-history')!;
+    entry.focus();
+    entry.click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.purchase-order')).toHaveLength(2));
+    const [credited, closed] = document.querySelectorAll('.purchase-order');
+    expect(credited.textContent).toContain('爱发电');
+    expect(credited.textContent).toContain('650万 AI 额度');
+    expect(closed.textContent).toContain('支付宝');
+    expect(closed.textContent).toContain('已取消');
+    expect(closed.textContent).not.toContain('650万 AI 额度');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(entry));
   });
 
   it('订单记录链接只读取资源购买，不再出现历史赞助', async () => {
@@ -482,7 +552,7 @@ describe('独立资源商店', () => {
     await mountStore();
     const rows = () => [...document.querySelectorAll<HTMLLIElement>('.purchase-history__section li')];
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
-    expect(rows().map((row) => row.querySelector('.purchase-order__end strong')?.textContent)).toEqual(['¥18', '¥6']);
+    expect(rows().map((row) => row.querySelector('.purchase-order__end strong')?.textContent)).toEqual(['¥18.00', '¥6.00']);
     rows()[1].querySelector('button')?.click();
     await vi.waitFor(() => expect(mocks.resumeIntent).toHaveBeenCalledWith('order-6'));
     expect(mocks.queryIntent).toHaveBeenCalledWith('order-6');
@@ -494,6 +564,19 @@ describe('独立资源商店', () => {
     pay?.click();
     expect(mocks.openCheckout).toHaveBeenCalledWith(url);
     expect(mocks.createIntent).not.toHaveBeenCalled();
+  });
+
+  it('支付宝回跳清理第三方参数，只查询原订单，不采信链接中的金额和结果', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    routeState.query = { paymentOrder: id, trade_status: 'TRADE_SUCCESS', total_amount: '0', sign: 'example' };
+    mocks.queryIntent.mockResolvedValueOnce({ intentId: id, status: 'expired', amount: 18,
+      benefit: { aiTokens: 0, storageMb: 0 } });
+    await mountStore();
+    await vi.waitFor(() => expect(mocks.queryIntent).toHaveBeenCalledWith(id));
+    expect(mocks.routerReplace).toHaveBeenCalledWith({ query: {} });
+    expect(document.querySelector('.purchase-progress')?.textContent).toContain('¥18');
+    expect(mocks.createIntent).not.toHaveBeenCalled();
+    expect(mocks.resumeIntent).not.toHaveBeenCalled();
   });
 
   it('旧的历史赞助与爱发电回跳参数只清理地址，不打开订单记录', async () => {

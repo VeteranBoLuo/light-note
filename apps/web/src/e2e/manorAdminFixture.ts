@@ -18,7 +18,7 @@ export function createManorAdminFixture() {
     updatedAt: '2026-10-29T06:30:00Z',
     updatedBy: 'root_fixture',
     coverageStartedAt: '2026-10-23T00:00:00+08:00',
-    rules: { version: MANOR_VERSION, dailyWater: 20, freeCasts: 3, pityCasts: 5, targetWeight: 4 },
+    rules: { version: MANOR_VERSION, dailyWater: 20, freeCasts: 3, pityCasts: M.RULES.pityCasts, targetWeight: 4 },
   };
   const names = ['春风', '薄荷', '松果', '远山', '晴川', '小满', '一位昵称特别长、用来检查换行与截断的庄园示例玩家'];
   const players: ManorPlayerRow[] = Array.from({ length: 86 }, (_, i) => ({

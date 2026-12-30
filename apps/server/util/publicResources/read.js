@@ -7,11 +7,14 @@ import { access, date, fail, fields, first, ready, uuid } from './core.js';
 export const legacyKey = (column) => `CONVERT(${column} USING utf8) COLLATE utf8_general_ci`;
 
 // The single public visibility predicate: snapshots never grant access by possession of an ID.
-export function visibleSql(alias = 'p') {
+export function livePublicationSql(alias = 'p') {
   return `${alias}.withdrawn=0 AND ${alias}.removed=0 AND ${alias}.published_revision_id IS NOT NULL
     AND EXISTS(SELECT 1 FROM public_resource_revisions vr WHERE vr.id=${alias}.published_revision_id AND vr.publication_id=${alias}.id AND vr.status='approved')
     AND EXISTS(SELECT 1 FROM user au WHERE au.id=${legacyKey(`${alias}.owner_id`)} AND au.del_flag='0' AND au.role IN ('root','user','test'))
-    AND ((${alias}.kind='note' AND EXISTS(SELECT 1 FROM note ns WHERE ns.id=${alias}.source_id AND ns.create_by=${alias}.owner_id AND ns.del_flag=0)) OR (${alias}.kind='bookmark' AND EXISTS(SELECT 1 FROM bookmark bs WHERE bs.id=${legacyKey(`${alias}.source_id`)} AND bs.user_id=${legacyKey(`${alias}.owner_id`)} AND bs.del_flag=0)))
+    AND ((${alias}.kind='note' AND EXISTS(SELECT 1 FROM note ns WHERE ns.id=${alias}.source_id AND ns.create_by=${alias}.owner_id AND ns.del_flag=0)) OR (${alias}.kind='bookmark' AND EXISTS(SELECT 1 FROM bookmark bs WHERE bs.id=${legacyKey(`${alias}.source_id`)} AND bs.user_id=${legacyKey(`${alias}.owner_id`)} AND bs.del_flag=0)))`;
+}
+export function visibleSql(alias = 'p') {
+  return `${livePublicationSql(alias)}
     AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b WHERE (b.user_id=? AND b.blocked_user_id=${legacyKey(`${alias}.owner_id`)}) OR (b.blocked_user_id=? AND b.user_id=${legacyKey(`${alias}.owner_id`)}))`;
 }
 export const readJoins = `FROM public_resource_publications p JOIN public_resource_revisions r ON r.id=p.published_revision_id JOIN user a ON a.id=${legacyKey('p.owner_id')} JOIN community_chat_user_identities i ON i.user_id=${legacyKey('p.owner_id')}`;
@@ -48,13 +51,13 @@ export async function detail({ user, id, db = pool, env = process.env }) {
   await access(db, user);
   await ready(db, env);
   uuid(id);
-  const row = await first(db, `SELECT ${readColumns} ${readJoins} WHERE p.public_id=? AND ${visibleSql()}`, [
+  const row = await first(db, `SELECT p.owner_id,${readColumns} ${readJoins} WHERE p.public_id=? AND ${visibleSql()}`, [
     id,
     user.id,
     user.id,
   ]);
   if (!row) fail('UNAVAILABLE', 404);
-  return dto(row, { detail: true });
+  return { ...dto(row, { detail: true }), isOwn: row.owner_id === user.id };
 }
 export async function search({ user, input = {}, db = pool, env = process.env, suggest = false }) {
   await access(db, user);

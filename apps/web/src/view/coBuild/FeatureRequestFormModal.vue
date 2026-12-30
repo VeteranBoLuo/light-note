@@ -118,6 +118,7 @@
     /** 用户提建议、开发者发布规划，或开发者编辑已有内容。 */
     mode: 'user' | 'plan' | 'edit';
     source?: FeatureRequestItem;
+    initialTitle?: string;
   }>();
   const emit = defineEmits<{ saved: [] }>();
   const visible = defineModel<boolean>('visible', { required: true });
@@ -151,6 +152,9 @@
       if (!open) return;
       if (draftOwner !== user.id) Object.assign(draft, emptyDraft());
       draftOwner = user.id;
+      if (!isEdit.value && props.initialTitle && !draft.title.trim() && !draft.content.trim()) {
+        draft.title = props.initialTitle;
+      }
       if (props.source) {
         const { title: sourceTitle, content, category } = props.source;
         Object.assign(editing, { title: sourceTitle, content, category });
@@ -161,7 +165,11 @@
 
   function close() {
     visible.value = false;
-    if (!isEdit.value && (draft.title.trim() || draft.content.trim())) message.info(t('coBuild.form.draftKept'));
+    if (!isEdit.value && (draft.title.trim() || draft.content.trim())) {
+      const content = t('coBuild.form.draftKept');
+      if (bookmark.isMobile) message.open({ type: 'info', content, placement: 'top' });
+      else message.info(content);
+    }
   }
   const openFeedback = () => closeCurrentMobileOverlayThen(close, () => router.push('/opinions'));
 
@@ -180,9 +188,11 @@
       if (res?.status !== 200 || user.id !== account) return;
       if (isEdit.value) logCoBuild('编辑建议公开内容');
       else logCoBuild(props.mode === 'plan' ? '发布官方规划' : '提交产品建议', payload.title);
-      message.success(
-        t(isEdit.value ? 'coBuild.admin.saved' : `coBuild.form.${props.mode === 'plan' ? 'published' : 'submitted'}`),
+      const feedback = t(
+        isEdit.value ? 'coBuild.admin.saved' : `coBuild.form.${props.mode === 'plan' ? 'published' : 'submitted'}`,
       );
+      if (bookmark.isMobile) message.open({ type: 'success', content: feedback, placement: 'top' });
+      else message.success(feedback);
       if (!isEdit.value) Object.assign(draft, emptyDraft());
       await closeCurrentMobileOverlayThen(
         () => (visible.value = false),

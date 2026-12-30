@@ -33,7 +33,7 @@
   .inventory-points-summary,
   .inventory-points-ledger {
     padding: .ui-space(20px) [];
-    border: 1px solid var(--workspace-border);
+    border: 1px solid var(--workspace-divider);
     border-radius: 14px;
     background: var(--workspace-content);
   }

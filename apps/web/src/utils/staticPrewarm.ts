@@ -38,8 +38,11 @@ export function prewarmNetworkMode(
   nativeUnmetered?: boolean,
 ) {
   if (connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType || '')) return 'paused';
-  if (nativeUnmetered !== undefined) return nativeUnmetered ? 'full' : 'core';
-  return !mobile && connection?.type !== 'cellular' ? 'full' : 'core';
+  // 4g describes latency/throughput, not billing. No speculative traffic until mobile Wi-Fi is known.
+  if (connection?.type === 'cellular' || nativeUnmetered === false) return 'paused';
+  if (nativeUnmetered === true) return 'full';
+  if (mobile) return connection?.type === 'wifi' ? 'core' : 'paused';
+  return 'full';
 }
 
 export function validatePrewarmManifest(value: unknown, entryUrl: string): PrewarmManifest {

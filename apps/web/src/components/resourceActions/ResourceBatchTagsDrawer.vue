@@ -63,12 +63,12 @@
           <p class="panel-hint">{{
             t(mode === 'remove' ? 'resourceCenter.batch.removeTagHint' : 'resourceCenter.batch.tagHint')
           }}</p>
-          <div v-if="workspaceLoading" class="workspace-status"
+          <div v-if="workspaceLoading && !returning" class="workspace-status"
             ><BLoading inline :loading="true" :title="t('resourceCenter.batch.loadingWorkspace')"
           /></div>
           <div v-else-if="workspaceError" class="workspace-status" role="alert">
             <p>{{ workspaceError }}</p
-            ><BButton @click="loadWorkspaceData">{{ t('common.retry') }}</BButton>
+            ><BButton @click="loadWorkspaceData()">{{ t('common.retry') }}</BButton>
           </div>
           <template v-else>
             <div class="tag-search">
@@ -193,6 +193,13 @@
     </div>
   </BDrawer>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  type WorkspaceResponse = Awaited<ReturnType<typeof apiBasePost>>;
+  const tagWorkspace = createRecentPageRead<WorkspaceResponse>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
@@ -260,6 +267,7 @@
   const selectedTagIds = ref<string[]>([]);
   const submitLoading = ref(false);
   const workspaceLoading = ref(false);
+  const returning = ref(false);
   const workspaceError = ref('');
   const submitError = ref('');
   const tagRelationCounts = ref<Record<string, number>>({});
@@ -358,17 +366,48 @@
       .filter((item: TagItem) => item.id && item.name);
   }
 
-  async function loadWorkspaceData() {
+  function applyWorkspace(res: WorkspaceResponse) {
+    selectedResourceTags.value = mapTagItems(res.data.selectedResourceTags || []);
+    tagList.value = mapTagItems(res.data.allTags || []);
+    tagRelationCounts.value = res.data.tagRelationCounts;
+    resourceTagsMap.value = res.data.resourceTagsMap || {};
+    selectedResourceCount.value = Number(res.data.selectionSummary?.editableCount || 0);
+    selectionTypeCounts.value = {
+      bookmark: Number(res.data.selectionSummary?.typeCounts?.bookmark || 0),
+      note: Number(res.data.selectionSummary?.typeCounts?.note || 0),
+      file: Number(res.data.selectionSummary?.typeCounts?.file || 0),
+      tag: 0,
+    };
+    itemsTruncated.value = Boolean(res.data.itemsTruncated);
+    const previous = new Map(items.value.map((item) => [`${item.type}:${item.id}`, item]));
+    items.value = Array.isArray(res.data.items)
+      ? res.data.items.map((item: any) => ({
+          id: String(item.id),
+          type: item.type,
+          title: previous.get(`${item.type}:${item.id}`)?.title || item.title || String(item.id),
+        }))
+      : items.value;
+    selectedTagIds.value = selectedTagIds.value.filter(
+      (id) => displayTagList.value.some((tag) => tag.id === id) && tagImpact(id) > 0,
+    );
+  }
+
+  async function loadWorkspaceData(entry = false) {
     if (!selection.value || workspaceLoading.value || submitLoading.value) return;
     const generation = ++workspaceGeneration;
     const identity = buildNoteDetailRequestScope(user);
     workspaceLoading.value = true;
     workspaceError.value = '';
     try {
-      const res = await apiBasePost(
-        '/api/search/batchResourceTagWorkspace',
-        { selection: selection.value },
-        { silent: true },
+      const key = resourceEntryKey(user, selection.value);
+      // 全选查询的实际命中范围会变。仅明确勾选的同一组资源可预览，校验完成前仍禁用操作。
+      const recent = entry && selection.value.mode === 'explicit' ? tagWorkspace.peek(key) : undefined;
+      returning.value = !!(recent?.status === 200 && recent.data?.tagRelationCounts);
+      if (recent && returning.value) applyWorkspace(recent);
+      const res = await tagWorkspace.read(
+        key,
+        () => apiBasePost('/api/search/batchResourceTagWorkspace', { selection: selection.value }, { silent: true }),
+        !entry,
       );
       if (
         disposed ||
@@ -387,29 +426,7 @@
         workspaceError.value = t('resourceCenter.batch.workspaceFailed');
         return;
       }
-      selectedResourceTags.value = mapTagItems(res.data.selectedResourceTags || []);
-      tagList.value = mapTagItems(res.data.allTags || []);
-      tagRelationCounts.value = res.data.tagRelationCounts;
-      resourceTagsMap.value = res.data.resourceTagsMap || {};
-      selectedResourceCount.value = Number(res.data.selectionSummary?.editableCount || 0);
-      selectionTypeCounts.value = {
-        bookmark: Number(res.data.selectionSummary?.typeCounts?.bookmark || 0),
-        note: Number(res.data.selectionSummary?.typeCounts?.note || 0),
-        file: Number(res.data.selectionSummary?.typeCounts?.file || 0),
-        tag: 0,
-      };
-      itemsTruncated.value = Boolean(res.data.itemsTruncated);
-      const previous = new Map(items.value.map((item) => [`${item.type}:${item.id}`, item]));
-      items.value = Array.isArray(res.data.items)
-        ? res.data.items.map((item: any) => ({
-            id: String(item.id),
-            type: item.type,
-            title: previous.get(`${item.type}:${item.id}`)?.title || item.title || String(item.id),
-          }))
-        : items.value;
-      selectedTagIds.value = selectedTagIds.value.filter(
-        (id) => displayTagList.value.some((tag) => tag.id === id) && tagImpact(id) > 0,
-      );
+      applyWorkspace(res);
     } catch {
       if (!disposed && generation === workspaceGeneration && identity === buildNoteDetailRequestScope(user))
         workspaceError.value = t('resourceCenter.batch.workspaceFailed');
@@ -474,6 +491,7 @@
             ? `批量加标签成功【资源${selectedResourceCount.value}个，关系新增${affected}条】`
             : `批量移除标签成功【资源${selectedResourceCount.value}个，关系移除${affected}条】`,
       });
+      tagWorkspace.clear();
       clearGlobalSearchCache();
       emit('updated', operationKey, {
         text: t('resourceCenter.batch.submitSuccess', { affected, skipped }),
@@ -505,7 +523,7 @@
       },
       { bookmark: 0, note: 0, file: 0, tag: 0 },
     );
-    await loadWorkspaceData();
+    await loadWorkspaceData(true);
   });
 
   onBeforeUnmount(() => {

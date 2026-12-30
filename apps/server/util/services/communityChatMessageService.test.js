@@ -560,6 +560,7 @@ describe('communityChatMessageService', () => {
             [],
           ];
         }
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) {
           expect(params).toEqual(['user-2']);
           return [[{ ref: 'streak_7', latestId: 2 }], []];

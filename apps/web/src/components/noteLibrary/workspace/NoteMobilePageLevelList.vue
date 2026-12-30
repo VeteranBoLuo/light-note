@@ -2,6 +2,8 @@
   <section v-bind="$attrs" class="note-mobile-page-level-list">
     <BInput
       v-model:value="searchValue"
+      variant="search"
+      height="40px"
       class="note-mobile-page-level-list__search"
       :placeholder="t('note.searchAllPages')"
       clearable
@@ -280,11 +282,6 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-  }
-
-  .note-mobile-page-level-list__search :deep(.b-input) {
-    height: 40px;
-    border-radius: 10px;
   }
 
   .note-mobile-page-level-list__breadcrumb {

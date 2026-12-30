@@ -69,6 +69,32 @@ afterEach(() => {
 });
 
 describe('BSelect keyboard interaction', () => {
+  it('专用触发器使用标准面板时保留数值类型，切换后只标记当前选项', async () => {
+    const { host, value } = mountSelect(false, {}, 'single', {
+      standardPanel: true,
+      options: [{ label: '20 条/页', value: 20 }, { label: '50 条/页', value: 50 }],
+    });
+    const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+    trigger.focus();
+    for (const size of [20, 50]) {
+      trigger.click();
+      await nextTick();
+      pressKey(trigger, size === 20 ? 'Home' : 'End');
+      pressKey(trigger, 'Enter');
+      await nextTick();
+      expect(value.value).toBe(size);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      trigger.click();
+      await nextTick();
+      const ticks = document.querySelectorAll('[role="option"] .select-tick');
+      expect(ticks).toHaveLength(1);
+      expect(ticks[0].closest('[aria-selected="true"]')?.textContent).toContain(String(size));
+      pressKey(trigger, 'Escape');
+      await nextTick();
+      expect(document.activeElement).toBe(trigger);
+    }
+  });
+
   it('整行选择时点击字段名也能打开，选中后仍保留原始值和无障碍名称', async () => {
     const { host, value } = mountSelect(false, {}, 'single', { variant: 'row', rowLabel: '保存位置' });
     const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
@@ -105,6 +131,53 @@ describe('BSelect keyboard interaction', () => {
     pressKey(search, 'Escape');
     await nextTick();
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it.each([
+    { showSearch: true, searchInDropdown: true },
+    { showSearch: true, searchInDropdown: false },
+    { showSearch: false, searchInDropdown: false },
+  ])('多选点击后首次 Escape 只收起选项，再次按键交给外层 $showSearch/$searchInDropdown', async ({ showSearch, searchInDropdown }) => {
+    const { host, value } = mountSelect(showSearch, {}, 'multiple', { searchInDropdown });
+    const trigger = host.querySelector<HTMLElement>('.select-trigger')!;
+    trigger.focus();
+    trigger.click();
+    await nextTick();
+    const search = document.querySelector<HTMLInputElement>('.select-search-input');
+    search?.focus();
+    const option = document.querySelector<HTMLElement>('[role="option"]:not(.is-disabled)')!;
+    const down = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+    // jsdom 不会自动执行浏览器 mousedown 的默认失焦行为。
+    if (option.dispatchEvent(down)) (document.activeElement as HTMLElement).blur();
+    option.click();
+    await nextTick();
+    expect(document.activeElement).toBe(search || trigger);
+    expect(value.value).toEqual(['first']);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    try {
+      pressKey(document.activeElement as HTMLElement, 'Escape');
+      await nextTick();
+      expect(outer).not.toHaveBeenCalled();
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger);
+      expect(value.value).toEqual(['first']);
+      pressKey(trigger, 'Escape');
+      expect(outer).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', outer);
+    }
+  });
+
+  it('没有焦点的多选点击会把焦点交回触发器，不主动打开搜索输入法', async () => {
+    const { host } = mountSelect(true, {}, 'multiple', { searchInDropdown: true });
+    const trigger = host.querySelector<HTMLElement>('.select-trigger')!;
+    trigger.click();
+    await nextTick();
+    document.querySelector<HTMLElement>('[role="option"]:not(.is-disabled)')!.click();
+    await nextTick();
     expect(document.activeElement).toBe(trigger);
   });
 

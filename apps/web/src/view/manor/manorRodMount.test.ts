@@ -50,7 +50,8 @@ it.each([
     const aimedX = g.center[0] + g.radius[0] / 2;
     pond.dataset.landing = `${aimedX},${g.center[1]}`;
     module.exports.refreshAim();
-    expect(coords().at(-2)).toBeCloseTo(aimedX);
+    expect(coords().at(-2)).toBeCloseTo(tipX);
+    expect(Number(svg.querySelector('.aim-ring')!.getAttribute('cx'))).toBeCloseTo(aimedX);
     expect(mount.getAttribute('transform')).toBe(pose);
   }
 });

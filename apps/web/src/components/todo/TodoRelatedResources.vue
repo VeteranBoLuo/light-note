@@ -282,6 +282,7 @@
   }
   const TodoMaterialPreview = defineAsyncComponent(() => import('./TodoMaterialPreview.vue'));
   const preview = shallowRef<ResourcePickerItem | null>(null);
+  defineExpose({ openItem });
   function openItem(item: ResourcePickerItem) {
     if (['file', 'bookmark', 'note'].includes(item.type)) {
       preview.value = item;

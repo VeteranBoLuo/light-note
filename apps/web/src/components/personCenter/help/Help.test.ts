@@ -132,6 +132,35 @@ afterEach(() => {
 });
 
 describe('电脑首页', () => {
+  it('首页推荐按栏目补齐，短标题打开原文，阅读目录仍按原始顺序显示完整标题', async () => {
+    const title = '如何把浏览器书签导入轻笺，并做好备份？';
+    mocks.getHelpConfig.mockResolvedValueOnce({
+      status: 200,
+      data: [
+        ARTICLES[0],
+        ...['标签管理', '书签管理', '网页快照', '标签图谱', title, '书签首页使用指南'].map((name, i) =>
+          article(String(i), name, '收集与整理'),
+        ),
+      ],
+    });
+    await open();
+    await see('.help-topic', 3);
+    expect(texts('.help-topic:last-child li')).toEqual(['书签首页使用指南', '导入浏览器书签', '标签管理', '书签管理']);
+    const link = byText('.help-topic li a', '导入浏览器书签');
+    expect(link.title).toBe(title);
+    link.click();
+    await see('.help-article');
+    expect(text('.help-article__title')).toBe(title);
+    expect(texts('.help-directory__row')).toEqual([
+      '标签管理',
+      '书签管理',
+      '网页快照',
+      '标签图谱',
+      title,
+      '书签首页使用指南',
+    ]);
+  });
+
   it('第一个正式栏目与 AI 指南排在最前，其余栏目沿用服务端顺序', async () => {
     await open();
     await see('.help-topic', 4);
@@ -218,6 +247,29 @@ describe('打开链接', () => {
 });
 
 describe('搜索', () => {
+  it('键盘展开本次全部命中，接着打开第七篇，左侧保留完整结果', async () => {
+    const entries = Array.from({ length: 8 }, (_, i) => article(String(i), '文章' + i, '快速上手'));
+    mocks.getHelpConfig.mockResolvedValueOnce({ status: 200, data: entries });
+    mocks.searchHelp.mockResolvedValueOnce(found(['文章'], ...entries.map((item): [string] => [item.id])));
+    await open();
+    await see('.help-topic', 2);
+    type('文章');
+    await see('a.help-ask__row', 6);
+    press('ArrowUp');
+    press('ArrowUp');
+    await nextTick();
+    expect(text('[aria-selected="true"]')).toBe('查看全部 8 条结果');
+    press('Enter');
+    await see('a.help-ask__row', 8);
+    expect(text('[aria-selected="true"] strong')).toBe('文章6');
+    press('Enter');
+    await see('.help-article');
+    expect(query()).toEqual({ article: '6' });
+    expect(text('.help-directory [role="status"]')).toBe('找到 8 篇');
+    expect(mocks.searchHelp).toHaveBeenCalledTimes(1);
+    expect(mocks.ask).not.toHaveBeenCalled();
+  });
+
   it('回车打开第一条，左侧保留结果；清空后回到所在栏目', async () => {
     await open();
     await see('.help-topic', 4);
@@ -324,6 +376,18 @@ describe('搜索', () => {
 });
 
 describe('手机', () => {
+  it('未命中时注明额度，进入问答只带入问题', async () => {
+    mocks.searchHelp.mockResolvedValueOnce(found(['未知操作']));
+    await open('/help', 'mobile');
+    await see('.help-mobile__row', 4);
+    type('未知操作');
+    await see('.help-search-notice');
+    expect(text('.help-mobile__foot')).toContain(zhCN.help.askCost);
+    expect(mocks.ask).not.toHaveBeenCalled();
+    byText('.help-mobile__foot button', zhCN.help.askAssistant).click();
+    expect(mocks.ask).toHaveBeenCalledExactlyOnceWith('未知操作');
+  });
+
   it('从结果打开文章后返回，关键词和结果都还在', async () => {
     await open('/help', 'mobile');
     await see('.help-mobile__row', 4);

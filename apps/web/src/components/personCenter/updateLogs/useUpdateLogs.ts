@@ -1,12 +1,20 @@
 import { computed, shallowRef, ref, watch } from 'vue';
 import { listManagedUpdateLogs, listUpdateLogs, type UpdateLogItem } from '@/api/updateLogApi';
 import { useUserStore } from '@/store';
+import { createPublicListReader } from '../publicList';
 import { noteContentToHtml } from '@/utils/common';
 import { groupUpdateLogs, prepareUpdateLogHtml } from '@/utils/updateLogReading';
+
+const usePublishedLogs = createPublicListReader<UpdateLogItem>(async () => {
+  const response = await listUpdateLogs();
+  if (response.status !== 200 || !Array.isArray(response.data?.items)) throw new Error('CHANGELOG_LIST_FAILED');
+  return response.data.items.filter((item: UpdateLogItem) => item.status !== 'draft');
+});
 
 /** 更新日志列表。公开内容与登录身份无关，只有 Root 身份变化时才需要重新读取。 */
 export function useUpdateLogs() {
   const user = useUserStore();
+  const published = usePublishedLogs();
   const isRoot = computed(() => user.role === 'root');
   const items = shallowRef<UpdateLogItem[]>([]);
   const loading = ref(false);
@@ -16,14 +24,24 @@ export function useUpdateLogs() {
 
   async function load() {
     const current = ++sequence;
-    loading.value = true;
     failed.value = false;
+    const cached = !isRoot.value && published.peek();
+    if (cached) {
+      items.value = cached;
+      loaded.value = true;
+      loading.value = false;
+      return;
+    }
+    // 仅普通用户可复用公开版本。管理目录可能有草稿，每次单独读取。
+    const previous = !isRoot.value && published.preview();
+    if (previous) items.value = previous;
+    loading.value = true;
     try {
-      let response = isRoot.value ? await listManagedUpdateLogs() : await listUpdateLogs();
-      if (isRoot.value && response.status !== 200) response = await listUpdateLogs();
+      const managed = isRoot.value ? await listManagedUpdateLogs() : null;
       if (current !== sequence) return;
-      if (response.status !== 200) throw new Error(response.msg || 'CHANGELOG_LIST_FAILED');
-      items.value = Array.isArray(response.data?.items) ? response.data.items : [];
+      const result = managed?.status === 200 ? managed.data?.items : await published.load();
+      if (current !== sequence) return;
+      items.value = Array.isArray(result) ? result : [];
       loaded.value = true;
     } catch (error) {
       if (current !== sequence) return;

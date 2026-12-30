@@ -65,6 +65,45 @@
 
 /* The composter uses single-frame art; existing machines retain their native sprites. */
 .r18-sprite.composter-art > img {position:static;width:100%;height:100%;object-fit:contain;transform:none;}
+.scene-facility .composter-art > img.compost-lid {position:absolute;inset:0;clip-path:inset(0 0 60%);}
+.purifier-splash {
+  position:absolute;translate:-50% -50%;pointer-events:none;
+  width:clamp(calc(28px * var(--d)),42%,calc(64px * var(--d)));aspect-ratio:1;
+  background:radial-gradient(circle at 50% 54%,#fff 3%,#7deaff 10%,#12bfff88 25%,transparent 49%),
+    radial-gradient(circle at 17% 34%,#fff 2%,#4edaff 5%,transparent 7%),
+    radial-gradient(circle at 37% 12%,#eaffff 2%,#4edaff 4%,transparent 6%),
+    radial-gradient(circle at 79% 30%,#fff 3%,#40d6ff 6%,transparent 8%),
+    radial-gradient(circle at 70% 76%,#fff 2%,#33cdff 5%,transparent 7%);
+}
+
+/* 成品按桌面定位，抵消桌面斜切，保持罐身直立。 */
+.workshop-fixture .fixture-art > .bait-jar {
+  position:absolute;left:32%;top:36%;width:16%;height:auto;aspect-ratio:1;
+  transform:matrix(1,calc(-1 * var(--fixture-shear,0)),0,1,0,0);
+  filter:drop-shadow(0 .08em .08em #60290888);
+}
+.workshop-fixture.native-click .fixture-art > .bait-jar {left:24%;top:1%;width:22%;}
+@media (prefers-reduced-motion:no-preference) {
+  .workshop-fixture:where([data-state="crafting"]:not(.hide-caption)) .fixture-art::before,
+  .workshop-fixture:where([data-state="crafting"]:not(.hide-caption)) .fixture-art::after {
+    content:"";position:absolute;z-index:1;left:60%;top:30%;width:12%;aspect-ratio:1;
+    background:radial-gradient(ellipse,#fff 16%,#fff9eed9 40%,#9babb133 58%,transparent 71%);opacity:0;
+    animation:workshop-steam 8s ease-out infinite;
+  }
+  .workshop-fixture.native-click .fixture-art::before,
+  .workshop-fixture.native-click .fixture-art::after {left:68%;top:5%;width:15%;rotate:-36deg;}
+  .workshop-fixture .fixture-art::after {animation-delay:.42s;}
+  .ambient-layer.paused ~ .workshop-fixture .fixture-art::before,
+  .ambient-layer.paused ~ .workshop-fixture .fixture-art::after {animation-play-state:paused;}
+  body:has(#modal:not([hidden])) .workshop-fixture .fixture-art::before,
+  body:has(#modal:not([hidden])) .workshop-fixture .fixture-art::after {animation-play-state:paused;}
+}
+@keyframes workshop-steam {
+  0% {transform:translate(0,0) scale(.4);opacity:0;}
+  5% {transform:translate(-34%,-53%) scale(.78);opacity:.9;}
+  12% {transform:translate(-65%,-126%) scale(1.05);opacity:.64;}
+  21%,100% {transform:translate(-138%,-214%) scale(1.52);opacity:0;}
+}
 
 /* Keep the bay visible behind facility panels. Older engines retain the manor backdrop. */
 #modal.modal-backdrop:has(> :is(.workshop-dialog,.facility-panel,.atlas-dialog,.atlas-page,.growth-dialog,.journal-dialog,.farm-dialog,.farm-shop-dialog,.inventory-dialog,.care-dialog,.help-dialog,.supply-dialog)) {

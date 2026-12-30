@@ -194,11 +194,19 @@
   .loader-container.both-center {
     position: absolute;
   }
-  // 已有列表上的独立提示也要盖在定位行之上，避免文字与下方内容重叠。
-  .loader-container.is-standalone.is-refreshing {
+  // 同范围更新时保留已有内容，交互保护仍由列表自身的 inert 控制。
+  .b-loading-inline.is-refreshing {
+    position: absolute;
+    left: 50%;
+    bottom: var(--ui-space-16, 16px);
+    transform: translateX(-50%);
     z-index: 2;
-    background: color-mix(in srgb, var(--menu-body-bg-color) 76%, transparent);
+    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+    border-radius: var(--ui-space-10, 10px);
+    background: var(--menu-body-bg-color);
+    box-shadow: var(--surface-card-shadow);
     pointer-events: none;
+    white-space: nowrap;
   }
   .b-loading-content {
     height: 100%;

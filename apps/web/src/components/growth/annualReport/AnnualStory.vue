@@ -1,30 +1,38 @@
 <template>
   <article
     class="ar-story"
-    :class="[`theme-${chapter}`, `is-${variant}`, { enter: animate, 'with-details': hasDetails }]"
+    v-auto-scrollbar
+    :class="[
+      `theme-${chapter}`,
+      `is-${variant}`,
+      {
+        enter: animate,
+        largeCount: overview.total >= 1000,
+        monthly,
+        many: chapter === 'overview' && typeBars.length > 3,
+      },
+    ]"
   >
     <template v-if="chapter === 'cover'">
-      <div class="cover-id rise">
-        <span class="cover-avatar"><SvgIcon :src="avatarSrc" size="36" /></span>
-        <strong>{{ displayName }}</strong
-        ><span>Lv.{{ report.profile?.level || 1 }}</span>
-      </div>
-      <div v-if="variant === 'card'" class="cover-year rise" style="--i: 1">{{ report.year }}</div>
+      <div class="ribbon rise">{{ t('annualReport.album.ribbon') }}</div>
+      <div class="cover-year rise" style="--i: 1">{{ report.year }}</div>
       <h2 class="cover-title rise" style="--i: 2">{{ t('annualReport.cover.title', { name: displayName }) }}</h2>
-      <p class="s-lead rise" style="--i: 3">
-        <i18n-t v-if="report.profile?.joinDays" keypath="annualReport.cover.days" tag="span">
-          <template #days
-            ><b>{{ number(report.profile.joinDays) }}</b></template
-          >
-        </i18n-t>
-        <i18n-t keypath="annualReport.cover.total" tag="span">
-          <template #total
-            ><b>{{ number(overview.total) }}</b></template
-          >
-        </i18n-t>
+      <div class="letter" aria-hidden="true"></div>
+      <p class="cover-copy rise" style="--i: 3">
+        <span v-if="overview.first?.date">{{
+          t('annualReport.album.beginning', {
+            date: formatAnnualDate(overview.first.date, locale),
+            type: t('annualReport.types.' + overview.first.type),
+          })
+        }}</span>
+        {{
+          report.profile?.joinDays
+            ? t('annualReport.album.days', { days: number(report.profile.joinDays), total: number(overview.total) })
+            : t('annualReport.cover.total', { total: number(overview.total) })
+        }}
       </p>
       <div class="cover-cta rise" style="--i: 4">
-        <BButton class="pill" size="large" trailing-chevron @click.stop="emit('next')">{{
+        <BButton type="primary" class="pill" size="large" trailing-chevron @click.stop="emit('next')">{{
           t('annualReport.cover.start')
         }}</BButton>
         <BButton
@@ -36,14 +44,10 @@
           >{{ t('annualReport.directPoster') }}</BButton
         >
       </div>
-      <div v-if="variant === 'immersive'" class="s-foot rise" style="--i: 5">
-        <span>{{ t('annualReport.dataEnd', { date: dataEndLabel }) }} · {{ t('annualReport.aboutMinute') }}</span>
-        <span>{{ t('annualReport.privateOnly') }}</span>
-      </div>
     </template>
 
     <template v-else-if="chapter === 'overview'">
-      <Kicker :icon="icon.growth.create" :label="t('annualReport.overview.kicker')" />
+      <Kicker :icon="icon.organize.spark" :label="t('annualReport.overview.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big">
           {{ count(overview.total) }}<small>{{ t('annualReport.overview.unit') }}</small>
@@ -66,33 +70,7 @@
             <span class="bar-value">{{ count(item.value) }}</span>
           </div>
         </div>
-        <div v-if="variant === 'immersive' && light && lightItems.length" class="glass rise" style="--i: 8">
-          <div class="gl">{{ t('annualReport.overview.lightItems') }}</div>
-          <div v-for="item in lightItems" :key="`${item.type}:${item.id}`" class="light-item">
-            <SvgIcon
-              :density-aware="false"
-              :src="ANNUAL_TYPE_META[item.type].icon"
-              size="15"
-              :style="{ color: ANNUAL_TYPE_META[item.type].story }"
-            />
-            <span class="light-title">{{ item.title || t('annualReport.details.untitled') }}</span>
-            <span class="light-date">{{ formatAnnualDate(item.date, locale) }}</span>
-          </div>
-        </div>
-        <div v-if="variant === 'immersive' && overview.first && !light" class="glass push rise" style="--i: 9">
-          <div class="gl">{{
-            t('annualReport.overview.first', { date: formatAnnualDate(overview.first.date, locale) })
-          }}</div>
-          <div class="gv">
-            <SvgIcon
-              :density-aware="false"
-              :src="ANNUAL_TYPE_META[overview.first.type].icon"
-              size="15"
-              :style="{ color: ANNUAL_TYPE_META[overview.first.type].story }"
-            />
-            {{ overview.first.title || t('annualReport.details.untitled') }}
-          </div>
-        </div>
+        <AnnualMoments :rows="moments" :immersive="variant === 'immersive'" class="rise" style="--i: 5" />
       </div>
       <StoryFoot
         :text="
@@ -113,6 +91,7 @@
         >
       </div>
       <i18n-t
+        scope="global"
         v-if="rhythm.longestStreak.days >= 2"
         keypath="annualReport.rhythm.streak"
         tag="p"
@@ -158,35 +137,29 @@
     </template>
 
     <template v-else-if="chapter === 'notes' && notes">
-      <Kicker :icon="icon.resource.note" :label="t('annualReport.notes.kicker')" />
+      <Kicker :icon="icon.organize.spark" :label="t('annualReport.notes.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big"
           >{{ count(notes.count) }}<small>{{ t('annualReport.notes.unit') }}</small></div
         >
       </div>
-      <i18n-t v-if="notes.chars >= 500" keypath="annualReport.notes.lead" tag="p" class="s-lead rise" style="--i: 2">
-        <template #chars
-          ><b>{{ compact(notes.chars) }}</b></template
-        >
-        <template #avg>{{ number(notes.avgChars) }}</template>
-      </i18n-t>
-      <p v-else class="s-lead rise" style="--i: 2">{{ t('annualReport.notes.leadShort') }}</p>
+      <p v-if="notes.chars && singleDay" class="s-lead rise" style="--i: 2">
+        <i18n-t scope="global" keypath="annualReport.album.written" tag="span">
+          <template #date>{{ singleDay }}</template>
+          <template #chars
+            ><b>{{ number(notes.chars) }}</b></template
+          >
+        </i18n-t>
+        <br />{{ t('annualReport.album.average', { avg: number(notes.avgChars) }) }}
+      </p>
+      <p v-else class="s-lead rise" style="--i: 2">{{
+        notes.chars
+          ? t('annualReport.notes.lead', { chars: compact(notes.chars), avg: number(notes.avgChars) })
+          : t('annualReport.notes.leadShort')
+      }}</p>
       <div class="s-body">
-        <div v-if="!hasDetails && notes.mostRevised" class="glass rise" style="--i: 3">
-          <div class="gl">{{ t('annualReport.notes.mostRevised') }}</div>
-          <div class="gv">
-            <span class="gv-title">{{ notes.mostRevised.title || t('annualReport.details.untitled') }}</span>
-            <small>· {{ t('annualReport.notes.versions', { n: notes.mostRevised.versions }) }}</small>
-          </div>
-        </div>
-        <div v-if="!hasDetails && notes.longest" class="glass rise" style="--i: 4">
-          <div class="gl">{{ t('annualReport.notes.longest') }}</div>
-          <div class="gv">
-            <span class="gv-title">{{ notes.longest.title || t('annualReport.details.untitled') }}</span>
-            <small>· {{ t('annualReport.notes.chars', { n: compact(notes.longest.chars) }) }}</small>
-          </div>
-        </div>
-        <div class="push rise" style="--i: 5">
+        <AnnualMoments :rows="moments" :immersive="variant === 'immersive'" class="rise" style="--i: 5" />
+        <div v-if="monthly" class="rise" style="--i: 5">
           <div class="mini-label">{{ notesMonthlyLabel }}</div>
           <div class="months">
             <i
@@ -210,16 +183,22 @@
     </template>
 
     <template v-else-if="chapter === 'bookmarks' && bookmarks">
-      <Kicker :icon="icon.resource.bookmark" :label="t('annualReport.bookmarks.kicker')" />
+      <Kicker :icon="icon.organize.spark" :label="t('annualReport.bookmarks.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big"
           >{{ count(bookmarks.count) }}<small>{{ t('annualReport.bookmarks.unit') }}</small></div
         >
       </div>
-      <p class="s-lead rise" style="--i: 2">{{ t('annualReport.bookmarks.lead', { n: bookmarks.domains.length }) }}</p>
+      <p class="s-lead rise" style="--i: 2">{{
+        singleDay && bookmarks.domains.length
+          ? t('annualReport.album.saved', { date: singleDay })
+          : bookmarks.domains.length
+            ? t('annualReport.bookmarks.lead', { n: bookmarks.domains.length })
+            : t('annualReport.bookmarks.busiest')
+      }}</p>
       <div class="s-body domains">
         <div
-          v-for="(item, index) in hasDetails ? [] : bookmarks.domains"
+          v-for="(item, index) in bookmarks.domains"
           :key="item.domain"
           class="domain rise"
           :style="{ '--i': index + 3 }"
@@ -233,7 +212,11 @@
           </span>
           <span class="domain-value">{{ count(item.count) }}</span>
         </div>
-        <div v-if="bookmarks.busiestDay" class="glass push rise" style="--i: 8">
+        <div
+          v-if="bookmarks.busiestDay && (!singleDay || !bookmarks.domains.length)"
+          class="glass push rise"
+          style="--i: 8"
+        >
           <div class="gl">{{ t('annualReport.bookmarks.busiest') }}</div>
           <div class="gv">
             {{ formatAnnualDate(bookmarks.busiestDay.date, locale) }}
@@ -241,7 +224,15 @@
           </div>
         </div>
       </div>
-      <StoryFoot :text="t('annualReport.bookmarks.foot')" :detail="detailLabel" @detail="emit('details')" />
+      <StoryFoot
+        :text="
+          bookmarks.domains.length
+            ? t('annualReport.album.top', { n: bookmarks.domains.length })
+            : t('annualReport.bookmarks.foot')
+        "
+        :detail="detailLabel"
+        @detail="emit('details')"
+      />
     </template>
 
     <template v-else-if="chapter === 'keywords' && keywords && keywords.top.length">
@@ -252,7 +243,7 @@
           <small>{{ t('annualReport.keywords.count', { n: keywords.top[0].count }) }}</small>
         </span>
       </div>
-      <i18n-t keypath="annualReport.keywords.lead" tag="p" class="s-lead rise" style="--i: 2">
+      <i18n-t scope="global" keypath="annualReport.keywords.lead" tag="p" class="s-lead rise" style="--i: 2">
         <template #tag>{{ keywords.top[0].name }}</template>
         <template #n
           ><b>{{ t('annualReport.keywords.count', { n: keywords.top[0].count }) }}</b></template
@@ -286,7 +277,7 @@
       <div class="s-head rise" style="--i: 1">
         <div class="s-big time-big">{{ t(`annualReport.time.segments.${time.peakSegment.key}`) }}</div>
       </div>
-      <i18n-t keypath="annualReport.time.lead" tag="p" class="s-lead rise" style="--i: 2">
+      <i18n-t scope="global" keypath="annualReport.time.lead" tag="p" class="s-lead rise" style="--i: 2">
         <template #share
           ><b>{{ time.peakSegment.share }}%</b></template
         >
@@ -336,6 +327,7 @@
         >
       </div>
       <i18n-t
+        scope="global"
         :keypath="action.level > action.startLevel ? 'annualReport.action.levelUp' : 'annualReport.action.levelKeep'"
         tag="p"
         class="s-lead rise"
@@ -384,7 +376,6 @@
         "
       />
     </template>
-    <div v-if="hasDetails" class="story-details"><slot /></div>
   </article>
 </template>
 
@@ -392,6 +383,7 @@
   import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { AnnualReportChapter, AnnualReportRecordType } from '@lightnote/shared/annual-report';
+  import AnnualMoments from './AnnualMoments.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
@@ -405,6 +397,7 @@
     formatAnnualDate,
     formatAnnualNumber,
     type AnnualReport,
+    type AnnualResourceItem,
   } from '@/utils/annualReport';
 
   const props = withDefaults(
@@ -413,7 +406,6 @@
       chapter: AnnualReportChapter;
       variant?: 'card' | 'immersive';
       displayName: string;
-      avatarSrc: string;
     }>(),
     { variant: 'card' },
   );
@@ -424,7 +416,7 @@
     props: { icon: { type: String, required: true }, label: String },
     setup: (kicker) => () =>
       h('div', { class: 'kicker rise', style: '--i: 0' }, [
-        h(SvgIcon, { densityAware: false, src: kicker.icon, size: '16' }),
+        h(SvgIcon, { src: kicker.icon, size: '17' }),
         h('span', kicker.label),
       ]),
   });
@@ -442,6 +434,7 @@
                 {
                   type: 'text',
                   class: 's-detail',
+                  trailingChevron: true,
                   onClick: (event: Event) => (event.stopPropagation(), emitFoot('detail')),
                 },
                 () => String(foot.detail),
@@ -475,7 +468,6 @@
   const compact = (value: number | null | undefined) => formatAnnualCompact(value, locale.value);
   const count = (value: number | null | undefined) => number(Math.round(Number(value || 0) * progress.value));
 
-  const light = computed(() => props.report.tier !== 'full');
   const overview = computed(() => props.report.overview!);
   const rhythm = computed(() => props.report.rhythm);
   const notes = computed(() => props.report.notes);
@@ -483,8 +475,6 @@
   const keywords = computed(() => props.report.keywords);
   const time = computed(() => props.report.time);
   const action = computed(() => props.report.action);
-  const hasDetails = computed(() => props.variant === 'card' && annualChapterHasDetails(props.report, props.chapter));
-  const dataEndLabel = computed(() => formatAnnualDate(props.report.dataEnd, locale.value));
   const detailLabel = computed(() =>
     props.variant === 'immersive' && annualChapterHasDetails(props.report, props.chapter)
       ? t('annualReport.viewDetails')
@@ -494,14 +484,10 @@
   const overviewLead = computed(() => {
     const byType = overview.value.byType;
     const separator = t('annualReport.overview.separator');
-    if (light.value) {
-      const parts = [
-        byType.bookmark && t('annualReport.overview.lightBookmarks', { n: byType.bookmark }),
-        byType.note && t('annualReport.overview.lightNotes', { n: byType.note }),
-        byType.file && t('annualReport.overview.lightFiles', { n: byType.file }),
-        byType.todo && t('annualReport.overview.lightTodos', { n: byType.todo }),
-      ].filter(Boolean);
-      return `${parts.join(separator)}${parts.length ? t('annualReport.overview.end') : ''}${t('annualReport.overview.lightOutro')}`;
+    if (singleDay.value) {
+      return t(overview.value.total === 1 ? 'annualReport.album.firstRecord' : 'annualReport.album.firstDay', {
+        date: singleDay.value,
+      });
     }
     const parts = [
       overview.value.resources && t('annualReport.overview.resources', { n: number(overview.value.resources) }),
@@ -514,15 +500,47 @@
   const typeBars = computed(() => {
     const byType = overview.value.byType;
     const peak = Math.max(1, ...ANNUAL_RECORD_TYPES.map((type) => byType[type] || 0));
-    return ANNUAL_RECORD_TYPES.filter((type) => !light.value || byType[type] > 0).map(
-      (type: AnnualReportRecordType) => ({
-        type,
-        value: byType[type] || 0,
-        ratio: ((byType[type] || 0) / peak) * 100,
-      }),
-    );
+    return ANNUAL_RECORD_TYPES.filter((type) => byType[type] > 0).map((type: AnnualReportRecordType) => ({
+      type,
+      value: byType[type] || 0,
+      ratio: ((byType[type] || 0) / peak) * 100,
+    }));
   });
-  const lightItems = computed(() => [...(props.report.light?.items || [])].slice(-5).reverse());
+  const singleDay = computed(() =>
+    rhythm.value?.activeDays === 1 ? formatAnnualDate(rhythm.value.busiestDay?.date, locale.value) : '',
+  );
+  const moments = computed(() => {
+    const rows: (Omit<AnnualResourceItem, 'id'> & { label: string })[] = [];
+    if (props.chapter === 'overview') {
+      const { first, last } = overview.value;
+      if (first) rows.push({ ...first, label: t('annualReport.album.first') });
+      if (last && (last.id !== first?.id || last.type !== first?.type))
+        rows.push({ ...last, label: t('annualReport.album.latest') });
+    } else if (props.chapter === 'notes' && notes.value) {
+      const { longest, mostRevised } = notes.value;
+      const date = singleDay.value ? (rhythm.value?.busiestDay?.date ?? null) : null;
+      if (longest)
+        rows.push({
+          type: 'note',
+          date,
+          title: longest.title,
+          label: t('annualReport.notes.longest') + ' · ' + t('annualReport.notes.chars', { n: compact(longest.chars) }),
+        });
+      if (mostRevised)
+        rows.push({
+          type: 'note',
+          // 修改次数可能来自往年的笔记，不能用今年唯一的记录日推断创建时间。
+          date:
+            (overview.value.recent ?? props.report.light?.items)?.find(
+              (item) => item.type === 'note' && item.id === mostRevised.id,
+            )?.date ?? null,
+          title: mostRevised.title,
+          label:
+            t('annualReport.notes.mostRevised') + ' · ' + t('annualReport.notes.versions', { n: mostRevised.versions }),
+        });
+    }
+    return rows;
+  });
 
   const streakRange = computed(() => {
     const streak = rhythm.value?.longestStreak;
@@ -546,6 +564,7 @@
     });
   });
 
+  const monthly = computed(() => props.chapter === 'notes' && (notes.value?.perMonth.filter(Boolean).length || 0) > 1);
   const notesPeak = computed(() => Math.max(1, ...(notes.value?.perMonth || [0])));
   const notesMonthlyLabel = computed(() => {
     const perMonth = notes.value?.perMonth || [];
@@ -565,7 +584,7 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    overflow: hidden;
+    overflow-x: hidden;
     isolation: isolate;
     color: #fff;
     background:
@@ -573,102 +592,101 @@
       radial-gradient(90% 40% at 0% 100%, rgba(69, 217, 255, 0.12) 0%, transparent 70%),
       linear-gradient(180deg, #13163a 0%, #0d1022 64%);
   }
+  .ar-story > * {
+    flex-shrink: 0;
+    min-width: 0;
+  }
   .ar-story.is-card {
-    display: grid;
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-    grid-template-rows: auto auto auto auto;
-    align-content: center;
-    column-gap: var(--ui-space-44, 44px);
-    padding: clamp(var(--ui-space-24, 24px), 4vw, var(--ui-space-56, 56px));
-    min-height: clamp(
-      var(--ui-layout-500, 500px),
-      calc(100vh - var(--ui-layout-220, 220px)),
-      var(--ui-layout-620, 620px)
-    );
-    border-radius: 22px;
-    box-shadow: 0 12px 28px #1c215311;
-    > * {
-      min-width: 0;
-      grid-column: 1;
-    }
-    .s-body,
-    .story-details {
-      grid-column: 2;
-      grid-row: 1/6;
-      justify-content: center;
-      align-self: center;
-      width: 100%;
-      margin: 0;
-    }
-    .push {
-      margin-top: var(--ui-space-18, 18px);
-    }
-    :deep(.s-foot) {
-      margin-top: var(--ui-space-26, 26px);
-      line-height: 1.6;
-    }
-    :deep(.kicker) {
-      color: var(--a1);
-      font-size: var(--ui-font-15, 15px);
-    }
-    .s-big {
-      font-size: clamp(var(--ui-font-44, 44px), 5.6vw, calc(2 * var(--ui-font-40, 40px)));
-      overflow-wrap: anywhere;
-    }
-    .time-big {
-      font-size: var(--ui-font-44, 44px);
-      white-space: normal;
-    }
-    .tile {
-      overflow-wrap: anywhere;
-    }
-    .months {
-      height: var(--ui-layout-108, 108px);
-    }
-    &.with-details {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      .s-body {
-        grid-column: 1;
-        grid-row: 4;
-        margin-top: var(--ui-space-18, 18px);
-      }
-      .story-details {
-        grid-column: 2;
-        grid-row: 1/6;
-      }
-    }
-    &.theme-notes {
-      background:
-        radial-gradient(ellipse at 14% 0, #114450, transparent 65%), linear-gradient(122deg, #0b242e, #09162d);
-    }
-    &.theme-action {
-      --a1: #ffdf99;
-      background: radial-gradient(ellipse at top right, #6a4432, transparent 70%), #17162f;
-    }
+    width: 100%;
+    max-width: var(--ui-layout-400, 400px);
+    height: 100%;
+    border-radius: 21px;
+    padding: var(--ui-space-28, 28px) var(--ui-space-27, 27px) var(--ui-space-18, 18px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 16px 28px -12px #0c153b54;
   }
   .ar-story.is-immersive {
+    padding: calc(env(safe-area-inset-top, 0px) + var(--ui-space-110, 110px)) var(--ui-space-24, 24px)
+      var(--ui-space-16, 16px);
     width: 100%;
-    height: auto;
-    padding: calc(env(safe-area-inset-top, 0px) + var(--ui-space-86, 86px)) var(--ui-space-24, 24px)
-      calc(env(safe-area-inset-bottom, 0px) + var(--ui-space-24, 24px));
+  }
+  .theme-overview,
+  .theme-notes,
+  .theme-bookmarks {
+    background: radial-gradient(ellipse at bottom left, #152544, transparent 55%), #0c1432;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      z-index: -1;
+      height: var(--ui-layout-248, 248px);
+      background:
+        linear-gradient(to top, #0c1432, transparent 34%),
+        linear-gradient(90deg, #0c1432b8 2%, transparent 65%),
+        url('@/assets/annualReport/night.webp') center/cover;
+    }
+    &.is-immersive::before {
+      top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-64, 64px));
+      height: clamp(var(--ui-layout-230, 230px), 35vh, var(--ui-layout-310, 310px));
+      mask-image: linear-gradient(transparent, black 22%, black 75%, transparent);
+    }
+    .s-head {
+      margin: var(--ui-space-14, 14px) 0 var(--ui-space-32, 32px);
+    }
+    .s-lead {
+      margin-top: auto;
+      line-height: 1.75;
+      text-shadow: 0 1px 4px #0c1432;
+    }
     .s-body {
-      flex: 1 0 auto;
-      min-height: auto;
-      margin-bottom: var(--ui-space-20, 20px);
+      flex: none;
+      margin-block: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
+      gap: var(--ui-space-22, 22px);
     }
-    .s-body > * {
-      flex-shrink: 0;
+    &.is-immersive .s-body {
+      margin-top: var(--ui-space-25, 25px);
+      gap: var(--ui-space-28, 28px);
     }
-    .s-big {
-      overflow-wrap: anywhere;
-    }
-    .s-foot {
-      flex-wrap: wrap;
+    :deep(.s-foot) {
+      padding-top: 0;
+      border: 0;
     }
   }
-  .theme-overview {
-    --a1: #8b7cff;
-    --a2: #45d9ff;
+  .is-card.theme-rhythm .s-lead {
+    margin-top: var(--ui-space-4, 4px);
+  }
+  .is-card.many,
+  .is-card.theme-rhythm,
+  .is-card.theme-notes.monthly {
+    .s-head {
+      margin: var(--ui-space-10, 10px) 0 var(--ui-space-12, 12px);
+    }
+    .s-big {
+      font-size: calc(2 * var(--ui-font-34, 34px));
+    }
+    .s-body {
+      gap: var(--ui-space-12, 12px);
+      margin-block: var(--ui-space-14, 14px);
+    }
+    .s-lead {
+      font-size: var(--ui-font-15, 15px);
+    }
+    .bars {
+      gap: var(--ui-space-8, 8px);
+    }
+    &::before {
+      height: var(--ui-layout-200, 200px);
+    }
+    .cal-month {
+      line-height: 1;
+    }
+    .cal i {
+      height: var(--ui-space-10, 10px);
+    }
+    .cal {
+      gap: var(--ui-space-2, 2px);
+    }
   }
   .theme-rhythm {
     --a1: #34d399;
@@ -676,14 +694,42 @@
     --glow: rgba(52, 211, 153, 0.26);
   }
   .theme-notes {
-    --a1: #2dd4aa;
-    --a2: #a3e635;
-    --glow: rgba(0, 168, 132, 0.32);
+    background: linear-gradient(145deg, #10112a, #21183b);
+    &::before {
+      background:
+        linear-gradient(100deg, #110f25 2%, #110f25b3 25%, transparent 70%),
+        url('@/assets/profile-backgrounds/fountain.webp') 69% center/auto 100%;
+      mask-image: linear-gradient(black 55%, transparent);
+    }
+    &.is-immersive::before {
+      height: clamp(var(--ui-layout-230, 230px), 41vh, var(--ui-layout-380, 380px));
+    }
+    .s-lead b {
+      font:
+        600 var(--ui-font-28, 28px) Baskerville,
+        Georgia,
+        serif;
+      color: #ffe1a1;
+    }
   }
   .theme-bookmarks {
-    --a1: #8b7cff;
-    --a2: #c4b5fd;
-    --glow: rgba(97, 92, 237, 0.38);
+    --a1: #c8b0ff;
+    background: linear-gradient(#181c37, #1c1b33);
+    &::before {
+      background:
+        linear-gradient(100deg, #181c37 1%, #181c37b8 33%, transparent 80%),
+        url('@/assets/profile-backgrounds/coast.webp') 73% center/auto 100%;
+      mask-image: linear-gradient(black 58%, transparent);
+    }
+    &.is-immersive::before {
+      height: clamp(var(--ui-layout-230, 230px), 38vh, var(--ui-layout-350, 350px));
+    }
+    .s-body.domains {
+      gap: var(--ui-space-12, 12px);
+    }
+    &.is-immersive .s-body.domains {
+      gap: var(--ui-space-21, 21px);
+    }
   }
   .theme-keywords {
     --a1: #f472b6;
@@ -700,59 +746,56 @@
     --a2: #34d399;
     --glow: rgba(14, 165, 233, 0.3);
   }
-  .theme-cover {
-    --a1: #c4b5fd;
-    --a2: #45d9ff;
-    --glow: rgba(139, 124, 255, 0.4);
-  }
 
   :deep(.kicker) {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    color: rgba(255, 255, 255, 0.7);
+    gap: var(--ui-space-9, 9px);
+    color: #ffe1a1;
+    font:
+      700 var(--ui-font-19, 19px) 'Songti SC',
+      'Noto Serif CJK SC',
+      serif;
+    letter-spacing: 0.05em;
   }
-  :deep(.kicker) > :first-child {
-    color: var(--a1);
-    font-variant-numeric: tabular-nums;
+  .is-immersive :deep(.kicker) {
+    font-size: var(--ui-font-23, 23px);
   }
   .s-head {
-    margin-top: var(--ui-space-26, 26px);
+    margin-top: var(--ui-space-20, 20px);
   }
   .s-big {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     gap: var(--ui-space-10, 10px);
-    font-size: calc(2 * var(--ui-font-36, 36px));
-    line-height: 1;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-    color: #fff;
+    flex-wrap: wrap;
+    color: #fff9eb;
+    font:
+      500 calc(2 * var(--ui-font-42, 42px))/1 Baskerville,
+      Georgia,
+      serif;
+    font-variant-numeric: lining-nums;
+    letter-spacing: -0.04em;
+    overflow-wrap: anywhere;
   }
   .is-immersive .s-big {
-    /* ui-density-fixed: 移动沉浸页专用尺寸 */
-    font-size: 64px;
+    font-size: calc(2 * var(--ui-font-46, 46px));
   }
   .s-big small {
-    font-size: var(--ui-font-20, 20px);
-    font-weight: 650;
-    letter-spacing: 0;
-    color: rgba(255, 255, 255, 0.86);
+    font:
+      580 var(--ui-font-17, 17px)/1.4 -apple-system,
+      'PingFang SC',
+      sans-serif;
+    letter-spacing: normal;
   }
-  .time-big {
-    white-space: nowrap;
+  .ar-story.largeCount .s-big:not(.time-big) {
+    font-size: var(--ui-font-48, 48px);
   }
-
-  .is-immersive .time-big {
-    /* ui-density-fixed: 移动沉浸页专用尺寸，按屏宽收缩避免折行 */
-    font-size: min(56px, calc((100vw - 48px) / 5.6));
+  .s-big.time-big {
+    font-size: var(--ui-font-44, 44px);
   }
   .s-lead {
+    overflow-wrap: anywhere;
     margin: var(--ui-space-14, 14px) 0 0;
     font-size: var(--ui-font-16, 16px);
     line-height: 1.6;
@@ -763,10 +806,10 @@
   }
   .s-body {
     display: flex;
-    flex: 1;
+    flex: 1 0 auto;
     flex-direction: column;
     gap: var(--ui-space-14, 14px);
-    min-height: 0;
+    margin-bottom: var(--ui-space-16, 16px);
     margin-top: var(--ui-space-24, 24px);
   }
   .push {
@@ -792,8 +835,8 @@
     padding: var(--ui-space-6, 6px) 0;
     border: 0;
     background: transparent;
-    color: var(--a1);
-    font-size: var(--ui-font-13, 13px);
+    color: #c1bbff;
+    font-size: var(--ui-font-14, 14px);
     cursor: pointer;
   }
   .glass {
@@ -835,113 +878,84 @@
     gap: var(--ui-space-4, 4px) var(--ui-space-14, 14px);
   }
 
-  .cover-id,
-  .cover-cta {
-    display: flex;
+  .ar-story.theme-cover {
+    background: linear-gradient(158deg, #f3f6fd, #f6f4ee 32%, #fffbf2 72%, #fff7e6);
+    color: #25344d;
+    text-align: center;
     align-items: center;
-    gap: var(--ui-space-12, 12px);
-    flex-wrap: wrap;
+    &.is-immersive {
+      padding-top: calc(
+        env(safe-area-inset-top, 0px) + clamp(var(--ui-space-84, 84px), 15.5vh, var(--ui-layout-140, 140px))
+      );
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--ui-space-36, 36px));
+    }
   }
-  .cover-id {
-    font-size: var(--ui-font-16, 16px);
-  }
-  .cover-id strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 58%;
-  }
-  .cover-id > span:last-child {
+  .ribbon {
+    color: #735630;
+    letter-spacing: 0.25em;
     font-size: var(--ui-font-13, 13px);
-    color: #d8def5;
-  }
-  .cover-avatar {
-    border-radius: 50%;
-    overflow: hidden;
-    display: inline-flex;
-    box-shadow: 0 0 0 2px #ffffff50;
   }
   .cover-year {
     font:
-      normal calc(2.8 * var(--ui-font-40, 40px))/1.14 Georgia,
+      500 calc(2 * var(--ui-font-38, 38px))/1 Baskerville,
+      Georgia,
       serif;
-    letter-spacing: -0.045em;
-    color: #fff3d2;
-    margin: var(--ui-space-20, 20px) 0 var(--ui-space-6, 6px);
+    letter-spacing: -0.05em;
+    margin: var(--ui-space-6, 6px) 0;
+  }
+  .is-immersive .cover-year {
+    font-size: calc(2 * var(--ui-font-48, 48px));
   }
   .cover-title {
+    font:
+      700 var(--ui-font-26, 26px)/1.4 'Songti SC',
+      serif;
+    letter-spacing: 0.05em;
     margin: 0;
-    font-size: var(--ui-font-36, 36px);
-    line-height: 1.4;
-    overflow-wrap: anywhere;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  .theme-cover .s-lead span {
+  .letter {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: var(--ui-layout-140, 140px);
+    flex: 1 0 auto;
+    mask-image: linear-gradient(transparent, black 23%, black 74%, transparent);
+    background: url('@/assets/profile-backgrounds/sky.webp') 89% center/cover;
+  }
+  .ar-story.theme-cover {
+    padding-inline: 0;
+    > :not(.letter) {
+      max-width: calc(100% - var(--ui-space-48, 48px));
+    }
+  }
+  .cover-copy {
+    line-height: 1.9;
+    margin: var(--ui-space-12, 12px) 0 var(--ui-space-22, 22px);
+    font-size: var(--ui-font-15, 15px);
+  }
+  .cover-copy span {
     display: block;
-    line-height: 1.95;
-  }
-  .theme-cover .s-lead b {
-    color: #ffe5a8;
-    font-size: var(--ui-font-20, 20px);
-  }
-  .ar-story.theme-cover.is-card {
-    display: flex;
-    justify-content: center;
-    padding-inline: var(--ui-space-64, 64px);
-    background:
-      linear-gradient(90deg, #0e1944 1%, #0e194480 28%, transparent 58%),
-      url('@/assets/annualReport/night.webp') right top/cover #0d1738;
-    > * {
-      max-width: 46%;
-    }
-  }
-  .ar-story.theme-cover.is-immersive {
-    background: #0d1738;
-    &::before {
-      content: '';
-      display: block;
-      flex: 1 0 auto;
-      min-height: clamp(var(--ui-layout-180, 180px), 47vh, var(--ui-layout-500, 500px));
-      margin: calc(-1 * var(--ui-space-40, 40px)) calc(-1 * var(--ui-space-24, 24px)) 0;
-      background:
-        linear-gradient(0deg, #0d1738, transparent 25%),
-        linear-gradient(180deg, #0d1738, transparent 15%),
-        url('@/assets/annualReport/night.webp') right center/cover;
-    }
-    .cover-title {
-      font-size: var(--ui-font-29, 29px);
-      color: #fff0ce;
-      margin-top: var(--ui-space-20, 20px);
-    }
-    .s-foot {
-      margin-top: var(--ui-space-36, 36px);
-    }
   }
   .cover-cta {
-    margin-top: var(--ui-space-30, 30px);
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-9, 9px);
   }
   .pill.b_btn {
-    background: #fff0cd;
-    color: #261e32;
-    border-radius: 24px;
-    min-height: var(--ui-control-46, 46px);
-    padding-inline: var(--ui-space-24, 24px);
-    font-size: var(--ui-font-16, 16px);
-    font-weight: 600;
-  }
-  .pill.b_btn:hover {
-    background: #ffe2a1;
+    width: var(--ui-layout-205, 205px);
+    height: var(--ui-control-48, 48px);
+    border-radius: 14px;
   }
   .ghost.b_btn {
-    color: #fff;
+    color: #25344d;
     min-height: var(--ui-control-44, 44px);
   }
-  .pill.b_btn:focus-visible,
-  .ghost.b_btn:focus-visible,
-  :deep(.s-detail:focus-visible) {
-    outline: 2px solid #fff;
-    outline-offset: 2px;
+  .is-immersive .bars {
+    gap: var(--ui-space-17, 17px);
   }
-
   .bars {
     display: flex;
     flex-direction: column;
@@ -949,7 +963,7 @@
   }
   .bar-row {
     display: grid;
-    grid-template-columns: var(--ui-space-22, 22px) var(--ui-layout-78, 78px) minmax(0, 1fr) var(--ui-space-44, 44px);
+    grid-template-columns: var(--ui-space-18, 18px) auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--ui-space-8, 8px);
     font-size: var(--ui-font-14, 14px);
@@ -957,14 +971,21 @@
   .bar-icon {
     display: inline-flex;
   }
+  .bar-value {
+    min-width: 2.5ch;
+  }
   .bar-label {
+    width: var(--ui-space-42, 42px);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     color: rgba(255, 255, 255, 0.82);
   }
+  :lang(en) .bar-label {
+    width: var(--ui-space-82, 82px);
+  }
   .bar-track {
-    height: var(--ui-space-10, 10px);
+    height: var(--ui-space-7, 7px);
     overflow: hidden;
     border-radius: 5px;
     background: rgba(255, 255, 255, 0.08);
@@ -982,26 +1003,6 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  .light-item {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-7, 7px) 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    font-size: var(--ui-font-14, 14px);
-  }
-  .light-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .light-date {
-    font-size: var(--ui-font-12, 12px);
-    color: rgba(255, 255, 255, 0.55);
-  }
-
   .cal {
     display: grid;
     grid-template-columns: var(--ui-space-22, 22px) repeat(31, minmax(0, 1fr));
@@ -1187,6 +1188,8 @@
     gap: var(--ui-space-10, 10px);
   }
   .kw {
+    overflow-wrap: anywhere;
+    max-width: 100%;
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);

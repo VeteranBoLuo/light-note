@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
+import { getSupportCatalog } from './afdianSupportPackageCatalog.js';
 import { canOpenAlipayCheckout, getSupportAlipayConfig } from './supportAlipayConfig.js';
 import {
   closeSupportAlipayTrade,
@@ -121,6 +122,76 @@ describe('轻笺支付宝收款', () => {
         env: sandbox,
       }),
     ).rejects.toMatchObject({ code: 'SUPPORT_ALIPAY_SKU_UNAVAILABLE' });
+    expect(db.getConnection).not.toHaveBeenCalled();
+  });
+
+  it('手机端与桌面端共享常驻商品限额，未登录不开放手机支付', async () => {
+    const env = { ...sandbox, SUPPORT_PACKAGES_CATALOG_ENABLED: 'true' };
+    const catalog = await getSupportCatalog({ userId: 'buyer', authenticated: true, env });
+    expect(catalog.alipayWapAvailable).toBe(true);
+    expect(catalog.donationAlipayAvailable).toBe(true);
+    expect(catalog.packages.filter(p => p.alipayPcAvailable).map(p => p.skuId).sort()).toEqual([
+      'ai-18', 'ai-50', 'ai-6', 'combo-10', 'combo-30', 'storage-18', 'storage-50', 'storage-6',
+    ]);
+    expect((await getSupportCatalog({ env })).alipayWapAvailable).toBe(false);
+    const disabled = await getSupportCatalog({ userId: 'buyer', authenticated: true,
+      env: { ...env, SUPPORT_ALIPAY_WAP_ENABLED: 'false' } });
+    expect(disabled.alipayWapAvailable).toBe(false);
+    expect(disabled.packages).toEqual(catalog.packages);
+  });
+
+  it.each(['lifetime-member', 'ai-6', 'donation'])('移动端复用原支付意图和服务端报价 %s', async (sku) => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const amount = sku === 'donation' ? 2.35 : sku === 'ai-6' ? 6 : 49.9;
+    const env = { ...sandbox, LIGHTNOTE_RUNTIME_ENV: 'production', SUPPORT_ALIPAY_MODE: 'production',
+      SUPPORT_ALIPAY_SITE_ORIGIN: 'https://boluo66.top', SUPPORT_ALIPAY_VERIFICATION_USER_ID: 'buyer',
+      SUPPORT_ALIPAY_WAP_ENABLED: 'true' };
+    const order = { id, environment: 'production', app_id: env.SUPPORT_ALIPAY_APP_ID,
+      seller_id: env.SUPPORT_ALIPAY_SELLER_ID, sku_id: sku === 'donation' ? null : sku,
+      intent_type: sku === 'donation' ? 'donation' : 'permanent', quoted_amount: amount,
+      expires_at: new Date(Date.now() + 60000), intent_status: 'issued', active: 1 };
+    const connection = {
+      query: vi.fn(async (sql) => {
+        if (sql.includes('FROM support_alipay_checkouts')) return [[order]];
+        if (sql.includes('FROM user')) return [[{ id: 'buyer' }]];
+        if (sql.includes('SELECT i.id FROM support_checkout_intents')) return [[{ id }]];
+        throw new Error('Unexpected write');
+      }),
+      beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+    };
+    const db = { getConnection: async () => connection,
+      query: vi.fn(async (sql) => [sql.includes('lifetime_memberships') ? [] : [order]]) };
+    const pageExecute = vi.fn().mockReturnValue('signed');
+    const options = { userId: 'buyer', env, alipayMode: 'wap', db, getClient: () => ({ pageExecute }) };
+    const result = sku === 'donation' ? await createAlipayDonation({ ...options, amount })
+      : await createSupportAlipayCheckout({ ...options, skuId: sku, catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION });
+    expect(result).toMatchObject({ intentId: id, reused: true, paymentProvider: 'alipay' });
+    await resumeSupportAlipayCheckout({ ...options, intentId: id });
+    expect(pageExecute).toHaveBeenCalledTimes(2);
+    const target = 'https://boluo66.top/store?paymentOrder=' + id;
+    for (const [method, verb, request] of pageExecute.mock.calls) {
+      expect([method, verb]).toEqual(['alipay.trade.wap.pay', 'GET']);
+      expect(request).toMatchObject({
+        returnUrl: target, notifyUrl: 'https://boluo66.top/api/support/alipay/notify',
+        bizContent: { quit_url: target, product_code: 'QUICK_WAP_WAY',
+          out_trade_no: 'LN_' + id.replaceAll('-', ''), total_amount: amount.toFixed(2) },
+      });
+      expect(request.bizContent).not.toHaveProperty('qr_pay_mode');
+    }
+    order.intent_status = 'cancelled';
+    await expect(resumeSupportAlipayCheckout({ ...options, intentId: id }))
+      .rejects.toMatchObject({ code: 'SUPPORT_CHECKOUT_NO_LONGER_PENDING' });
+  });
+
+  it.each(['wap', 'other', null])('未开放或非法模式不可创建或续付 %s', async (alipayMode) => {
+    const db = { query: vi.fn(), getConnection: vi.fn() };
+    const env = { ...sandbox, LIGHTNOTE_RUNTIME_ENV: 'production', SUPPORT_ALIPAY_MODE: 'production',
+      SUPPORT_ALIPAY_SITE_ORIGIN: 'https://boluo66.top', SUPPORT_ALIPAY_PRODUCTION_ENABLED: 'true' };
+    const request = { userId: 'buyer', db, env, alipayMode };
+    const code = alipayMode === 'wap' ? 'SUPPORT_ALIPAY_DISABLED' : 'SUPPORT_ALIPAY_MODE_INVALID';
+    for (const call of [createSupportAlipayCheckout, createAlipayDonation, resumeSupportAlipayCheckout])
+      await expect(call(request)).rejects.toMatchObject({ code });
+    expect(db.query).not.toHaveBeenCalled();
     expect(db.getConnection).not.toHaveBeenCalled();
   });
 

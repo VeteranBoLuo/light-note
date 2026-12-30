@@ -554,7 +554,7 @@ describe('CommunityChatWorkspace', () => {
     expect(socket.url).toContain('/realtime/chat');
     socket.open();
     socket.message('room.subscribed', { roomSlug: 'general', onlineCount: 6 });
-    await flushAsync();
+    await vi.waitFor(() => expect(host.querySelector('.community-message-skeleton')).toBeNull());
 
     mocks.getMessages.mockClear();
     mocks.getMessages.mockResolvedValueOnce({
@@ -800,6 +800,7 @@ describe('CommunityChatWorkspace', () => {
   });
 
   it('Root 打开投票名单时合并在途实时刷新，并在请求结束后补读最新成员', async () => {
+    vi.useFakeTimers();
     WorkspaceRealtimeSocket.instances = [];
     vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
     mocks.user.id = 'root-1';
@@ -852,6 +853,7 @@ describe('CommunityChatWorkspace', () => {
     const host = await mountWorkspace({
       access: { ...access, pollsEnabled: true, realtimeEnabled: true, canManage: true, memberRole: 'admin' },
     });
+    await vi.advanceTimersByTimeAsync(120);
     const detailsButton = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
       (button) => button.textContent?.trim() === zhCN.communityChat.poll.voters.action,
     );
@@ -1531,7 +1533,27 @@ describe('CommunityChatWorkspace', () => {
     expect(document.body.textContent).not.toContain('当前在线');
   });
 
+  it('首屏读取前订阅已就绪时只查一轮消息和公告，重新订阅仍会校准', async () => {
+    vi.useFakeTimers();
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    expect(mocks.getMessages).not.toHaveBeenCalled();
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(mocks.getMessages).toHaveBeenCalledTimes(1);
+    expect(mocks.getPinnedMessage).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.community-message-skeleton')).toBeNull();
+    socket.message('room.subscribed', { roomSlug: 'general' }, 'subscription-2');
+    await flushAsync();
+    expect(mocks.getMessages).toHaveBeenCalledTimes(2);
+    expect(mocks.getPinnedMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('实际握手启动的后续布局请求完成前，不能撤下首屏骨架', async () => {
+    vi.useFakeTimers();
     WorkspaceRealtimeSocket.instances = [];
     vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
     const firstPage = deferred<any>();
@@ -1539,6 +1561,8 @@ describe('CommunityChatWorkspace', () => {
     mocks.getMessages.mockReturnValueOnce(firstPage.promise);
     mocks.getPinnedMessage.mockResolvedValueOnce({ data: { message: null } }).mockReturnValueOnce(laterLayout.promise);
     const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    await vi.advanceTimersByTimeAsync(120);
+    expect(mocks.getMessages).toHaveBeenCalledTimes(1);
     const socket = WorkspaceRealtimeSocket.instances[0];
     socket.open();
     socket.message('room.subscribed', { roomSlug: 'general' });
@@ -1557,6 +1581,7 @@ describe('CommunityChatWorkspace', () => {
   });
 
   it('首屏历史仍在加载时完成实时订阅，会在首屏落定后再补一次权威窗口', async () => {
+    vi.useFakeTimers();
     WorkspaceRealtimeSocket.instances = [];
     vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
     const firstPage = deferred<any>();
@@ -1573,6 +1598,8 @@ describe('CommunityChatWorkspace', () => {
 
     const mounting = mountWorkspace({ access: { ...access, realtimeEnabled: true } });
     await flushAsync();
+    await vi.advanceTimersByTimeAsync(120);
+    expect(mocks.getMessages).toHaveBeenCalledTimes(1);
     const socket = WorkspaceRealtimeSocket.instances[0];
     socket.open();
     socket.message('room.subscribed', { roomSlug: 'general' });
@@ -1587,9 +1614,7 @@ describe('CommunityChatWorkspace', () => {
       },
     });
     const host = await mounting;
-    await flushAsync();
-
-    await flushAsync();
+    await vi.advanceTimersByTimeAsync(0);
     expect(mocks.getMessages).toHaveBeenCalledTimes(2);
     expect(host.textContent).toContain('订阅缝隙内的新消息');
   });
@@ -1856,9 +1881,16 @@ describe('CommunityChatWorkspace', () => {
     expect(ownMessage?.querySelector('.avatar-frame--mint')).toBeNull();
     expect(otherMessage?.querySelector('.avatar-frame--mint')).not.toBeNull();
 
+    sharedGrowth.value = { equippedFrame: 'frame_member_sail' };
+    await flushAsync();
+    expect(ownMessage?.classList.contains('has-sail-frame')).toBe(true);
+    expect(otherMessage?.classList.contains('has-sail-frame')).toBe(false);
+    expect(ownMessage?.querySelector('.avatar-frame--member-sail .avatar-frame__art')).not.toBeNull();
+
     sharedGrowth.value = { equippedFrame: null };
     await flushAsync();
 
+    expect(ownMessage?.classList.contains('has-sail-frame')).toBe(false);
     expect(ownMessage?.querySelector('[class*="avatar-frame--"]')).toBeNull();
     expect(otherMessage?.querySelector('.avatar-frame--mint')).not.toBeNull();
   });
@@ -3217,7 +3249,7 @@ describe('CommunityChatWorkspace', () => {
     expect(sentBubble?.textContent).toContain('请看一下');
   });
 
-  it('发送请求未返回时先显示本地气泡，加载圈替换发送箭头并在响应后对账', async () => {
+  it('发送请求未返回时先显示本地气泡，加载圈替换发送图标并在响应后对账', async () => {
     const request = deferred<any>();
     mocks.sendMessage.mockReturnValueOnce(request.promise);
     const host = await mountWorkspace();
@@ -3233,7 +3265,8 @@ describe('CommunityChatWorkspace', () => {
     const optimistic = host.querySelector('.community-message.is-sending');
     expect(optimistic?.textContent).toContain('网络慢时也立即出现');
     expect(host.querySelector('.community-composer__send .btn-spinner')).not.toBeNull();
-    expect(host.querySelector('.community-composer__send .btn-icon-content')?.getAttribute('aria-hidden')).toBe('true');
+    expect(host.querySelector('.community-composer__send .btn-leading-hidden')).not.toBeNull();
+    expect(host.querySelector('.community-composer__send')?.textContent?.trim()).toBe(zhCN.communityChat.sendAction);
 
     request.resolve({
       data: {
@@ -5002,7 +5035,7 @@ describe('CommunityChatWorkspace', () => {
     );
     expect(host.querySelector('.community-composer__image img')).not.toBeNull();
     const sendButton = host.querySelector<HTMLButtonElement>('.community-composer__send');
-    expect(sendButton?.textContent?.trim()).toBe('');
+    expect(sendButton?.textContent?.trim()).toBe(zhCN.communityChat.sendAction);
     expect(sendButton?.getAttribute('aria-label')).toBe(zhCN.communityChat.sendAction);
     expect(sendButton?.disabled).toBe(false);
     sendButton?.click();
@@ -5226,7 +5259,8 @@ describe('CommunityChatWorkspace', () => {
     );
 
     const memberHost = await mountWorkspace({ access: { ...access, filesEnabled: false } });
-    expect(memberHost.textContent).toContain('最多 4 张');
+    const uploadSelector = `.community-composer__attach[aria-label="${zhCN.communityChat.image.add}"]`;
+    expect(memberHost.querySelector(uploadSelector)?.getAttribute('aria-description')).toContain('最多 4 张');
     const memberFileInput = Array.from(document.body.querySelectorAll<HTMLInputElement>('.b-upload-native-input')).find(
       (item) => item.multiple,
     );
@@ -5249,7 +5283,8 @@ describe('CommunityChatWorkspace', () => {
     const rootHost = await mountWorkspace({
       access: { ...access, filesEnabled: false, canManage: true, memberRole: 'admin', imageAttachmentLimit: null },
     });
-    expect(rootHost.textContent).toContain('张数不限');
+    const rootUpload = rootHost.querySelector<HTMLButtonElement>(uploadSelector);
+    expect(rootUpload?.getAttribute('aria-description')).toContain('张数不限');
     const rootFileInput = Array.from(document.body.querySelectorAll<HTMLInputElement>('.b-upload-native-input')).find(
       (item) => item.multiple,
     );
@@ -5260,9 +5295,7 @@ describe('CommunityChatWorkspace', () => {
     await flushAsync();
 
     expect(rootHost.querySelectorAll('.chat-pending-attachment')).toHaveLength(5);
-    expect(
-      rootHost.querySelector<HTMLButtonElement>('.community-composer__attach[aria-label="添加图片"]')?.disabled,
-    ).toBe(false);
+    expect(rootUpload?.disabled).toBe(false);
   });
 
   it.each(['', '一起看看'])('移动端点图片预览，按是否有文字选择消息操作入口（%s）', async (content) => {

@@ -40,12 +40,12 @@
           </a>
           <h2 v-else>{{ block.name }}</h2>
           <ul v-if="block.group">
-            <li v-for="article in block.articles" :key="article.id">
+            <li v-for="{ article, label } in block.articles" :key="article.id">
               <a
                 :href="hrefFor(article)"
                 :title="article.title"
                 @click="followHelpLink($event, () => emit('open', article))"
-                >{{ article.title }}</a
+                >{{ label }}</a
               >
             </li>
           </ul>
@@ -69,7 +69,7 @@
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import HelpSearchBox from './HelpSearchBox.vue';
   import HelpTopicIcon from './HelpTopicIcon.vue';
-  import { HELP_QUICK_QUESTIONS, type HelpArticle, type HelpSectionGroup } from './helpCatalog';
+  import { HELP_QUICK_QUESTIONS, homeArticles, type HelpArticle, type HelpSectionGroup } from './helpCatalog';
   import { followHelpLink } from './helpReading';
   import type { HelpSearchView } from './useHelpSearch';
 
@@ -100,7 +100,7 @@
   interface TopicBlock {
     name: string;
     group?: HelpSectionGroup;
-    articles: HelpArticle[];
+    articles: ReturnType<typeof homeArticles>;
     classes: Record<string, boolean>;
   }
   /** 第一个正式栏目与 AI 指南并排放大，其余主题各列几篇，数量让两侧高度接近、末行不留空格。 */
@@ -111,7 +111,7 @@
     const lead = (name: string, group: HelpSectionGroup | undefined, columns: number, count: number): TopicBlock => ({
       name,
       group,
-      articles: group?.items.slice(0, count) || [],
+      articles: group ? homeArticles(group, count) : [],
       classes: { 'is-lead': true, 'is-wide': !paired, 'has-three': columns === 3 },
     });
     const wideCount = props.tablet ? 10 : 9;
@@ -120,7 +120,7 @@
     if (guides || (first && props.guidePending)) list.push(lead(props.guideName, guides, 3, Infinity));
     return [
       ...list,
-      ...rest.map((group) => ({ name: group.name, group, articles: group.items.slice(0, 4), classes: {} })),
+      ...rest.map((group) => ({ name: group.name, group, articles: homeArticles(group, 4), classes: {} })),
     ];
   });
 

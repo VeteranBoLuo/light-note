@@ -26,7 +26,7 @@
         v-if="!bookmark.isMobile || mobilePane === 'list'"
         :templates="templates"
         :active-id="activeId"
-        :loading="listLoading"
+        :loading="listLoading && !returning"
         :error="listError"
         :disabled="saving"
         :mobile="bookmark.isMobile"
@@ -149,9 +149,16 @@
   </ResourcePageShell>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const templateList = createRecentPageRead<NoteTemplateSummary[]>(RESOURCE_ENTRY_MAX_AGE_MS);
+  const templateDetail = createRecentPageRead<Awaited<ReturnType<typeof getNoteTemplateDetail>>>();
+</script>
+
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-  import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
+  import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -178,7 +185,7 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import icon from '@/config/icon';
-  import { bookmarkStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import {
     NOTE_TEMPLATE_LIMIT,
     type NoteTemplateDetail,
@@ -191,6 +198,8 @@
   const route = useRoute();
   const router = useRouter();
   const bookmark = bookmarkStore();
+  const user = useUserStore();
+  const returning = ref(false);
   const templates = ref<NoteTemplateSummary[]>([]);
   const listLoading = ref(false);
   const listError = ref(false);
@@ -252,24 +261,30 @@
     else delete nextQuery.template;
     void router.replace({ path: route.path, query: nextQuery });
   }
-  async function loadTemplates(preferredId = '') {
+  async function loadTemplates(preferredId = '', entry = false) {
     const request = ++listRequest;
     listLoading.value = true;
     listError.value = false;
     try {
-      const result = await queryNoteTemplates();
-      if (request !== listRequest) return;
-      if (result.status !== 200 || !Array.isArray(result.data)) {
-        listError.value = true;
-        return;
-      }
-      templates.value = result.data;
+      const key = resourceEntryKey(user);
+      const recent = entry ? templateList.peek(key) : undefined;
+      returning.value = Boolean(recent);
+      if (recent) templates.value = recent;
+      const selected = activeId.value;
+      const data = await templateList.read(key, async () => {
+        const result = await queryNoteTemplates();
+        if (result.status !== 200 || !Array.isArray(result.data)) throw new Error('TEMPLATE_LIST_FAILED');
+        return result.data;
+      }, !entry);
+      if (request !== listRequest || key !== resourceEntryKey(user)) return;
+      templates.value = data;
+      if (entry && (editing.value || activeId.value !== selected)) return;
       const routeId = queryTemplateId();
-      const nextId = [preferredId, routeId, activeId.value, !bookmark.isMobile ? result.data[0]?.id : ''].find(
-        (id) => id && result.data.some((item) => item.id === id),
+      const nextId = [preferredId, routeId, activeId.value, !bookmark.isMobile ? data[0]?.id : ''].find(
+        (id) => id && data.some((item) => item.id === id),
       );
       if (nextId) await selectTemplate(String(nextId), false);
-      else if (activeId.value && !result.data.some((item) => item.id === activeId.value)) clearSelection();
+      else if (activeId.value && !data.some((item) => item.id === activeId.value)) clearSelection();
     } catch {
       if (request === listRequest) listError.value = true;
     } finally {
@@ -283,7 +298,7 @@
     detailError.value = false;
     activeTemplate.value = null;
     try {
-      const result = await getNoteTemplateDetail(id);
+      const result = await templateDetail.read(resourceEntryKey(user, id, templates.value.find((item) => item.id === id)?.revision), () => getNoteTemplateDetail(id));
       if (request !== detailRequest) return;
       if (result.status !== 200 || !result.data) {
         detailError.value = true;
@@ -397,6 +412,7 @@
       }
       if (result.status !== 200 || !result.data) return void message.error(result.msg || t('common.requestFailed'));
       activeTemplate.value = { ...activeTemplate.value, ...result.data };
+      templateList.clear();
       templates.value = templates.value.map((item) =>
         item.id === result.data.id ? { ...item, ...result.data } : item,
       );
@@ -444,6 +460,7 @@
       if (result.status !== 200) return void message.error(result.msg || t('common.requestFailed'));
       message.success(t('note.templateManager.deleted'));
       const nextId = templates.value[index + 1]?.id || templates.value[index - 1]?.id || '';
+      templateList.clear();
       templates.value = templates.value.filter((item) => item.id !== id);
       if (nextId && !bookmark.isMobile) await selectTemplate(nextId);
       else clearSelection();
@@ -485,13 +502,14 @@
       savingCopy.value = false;
     }
   }
-  function confirmDiscard(action: () => void) {
+  function confirmDiscard(action: () => void, onCancel?: () => void) {
     Alert.alert({
       title: t('note.templateManager.discardTitle'),
       okText: t('note.templateManager.discard'),
       okType: 'danger',
       content: t('note.templateManager.discardDescription'),
       onOk: action,
+      onCancel,
     });
   }
   function goBack() {
@@ -522,10 +540,6 @@
     event.preventDefault();
     event.returnValue = '';
   }
-  function resumeNavigation(to: RouteLocationNormalized) {
-    allowRouteLeave = true;
-    void router.push(to.fullPath);
-  }
 
   useMobileTopBar(['noteTemplateManage'], {
     title: () => t('note.templateManager.title'),
@@ -535,10 +549,9 @@
     addLabel: () => t('note.templateManager.create'),
     showNotification: false,
   });
-  onBeforeRouteLeave((to) => {
+  onBeforeRouteLeave(() => {
     if (allowRouteLeave || !editing.value || !editDirty.value) return true;
-    confirmDiscard(() => resumeNavigation(to));
-    return false;
+    return new Promise<boolean>((resolve) => confirmDiscard(() => resolve(true), () => resolve(false)));
   });
   watch(
     () => route.query.template,
@@ -549,9 +562,13 @@
   );
   onMounted(() => {
     window.addEventListener('beforeunload', beforeUnload);
-    void loadTemplates(queryTemplateId());
+    void loadTemplates(queryTemplateId(), true);
   });
-  onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
+  onBeforeUnmount(() => {
+    listRequest++;
+    detailRequest++;
+    window.removeEventListener('beforeunload', beforeUnload);
+  });
 </script>
 
 <style scoped lang="less">

@@ -29,7 +29,7 @@ import {
 
 // 正文按批读取与解析，每批之间回到事件循环，单批解析时间保持在百毫秒级。
 const NOTE_CONTENT_BATCH = 50;
-const LIGHT_ITEM_LIMIT = 20;
+const RECENT_ITEM_LIMIT = 20;
 const RESOURCE_TYPES = new Set(['bookmark', 'note', 'file']);
 const LOCAL_TIME = (column) => `DATE_FORMAT(DATE_ADD(${column}, INTERVAL ? MINUTE), '%Y-%m-%d %H:%i:%s')`;
 
@@ -286,20 +286,34 @@ export async function buildAnnualReport(
     summarizeGrowth(db, userId, range, userRole),
   ]);
   const full = tier === 'full';
-  const notes = full
+  const keywords =
+    resources.length >= ANNUAL_THRESHOLDS.keywordMinUses
+      ? await summarizeKeywords(db, userId, range, counted)
+      : { top: [], newTags: [], usable: 0 };
+  const chapters = selectAnnualChapters(tier, {
+    activeDays: summary.activeDays,
+    notes: summary.byType.note,
+    bookmarks: summary.byType.bookmark,
+    keywordTags: keywords.usable,
+    total: summary.total,
+    todos: summary.byType.todo,
+    checkinDays: growth.checkinDays,
+  });
+
+  // 先选章节，避免为不展示的笔记页读取和解析正文。
+  const notes = chapters.includes('notes')
     ? await summarizeNotes(
         db,
         userId,
         range,
-        counted.filter((r) => r.type === 'note'),
+        counted.filter((record) => record.type === 'note'),
       )
     : null;
-  const keywords = full ? await summarizeKeywords(db, userId, range, counted) : { top: [], newTags: [], usable: 0 };
 
   const firstResource = resources[0] || null;
   const lastResource = resources.at(-1) || null;
-  const lightItems = full ? [] : resources.slice(-LIGHT_ITEM_LIMIT);
-  const titleRefs = [firstResource, lastResource, ...lightItems];
+  const recent = resources.slice(-RECENT_ITEM_LIMIT);
+  const titleRefs = [firstResource, lastResource, ...recent];
   if (notes) {
     titleRefs.push(...notes.versionCandidates.map((row) => ({ type: 'note', id: row.id })));
     if (notes.longest) titleRefs.push({ type: 'note', id: notes.longest.id });
@@ -338,16 +352,6 @@ export async function buildAnnualReport(
     }
   }
 
-  const chapters = selectAnnualChapters(tier, {
-    activeDays: summary.activeDays,
-    notes: summary.byType.note,
-    bookmarks: summary.byType.bookmark,
-    keywordTags: keywords.usable,
-    total: summary.total,
-    todos: summary.byType.todo,
-    checkinDays: growth.checkinDays,
-  });
-
   return {
     ...base,
     tier,
@@ -359,6 +363,7 @@ export async function buildAnnualReport(
       byType: summary.byType,
       resources: summary.byType.bookmark + summary.byType.note + summary.byType.file,
       batchExcluded: summary.batchExcluded,
+      ...(full ? { recent: recent.map((record) => resourceItem(record, titles)).filter(Boolean) } : {}),
       first: resourceItem(firstResource, titles),
       last: resourceItem(lastResource, titles),
     },
@@ -386,7 +391,7 @@ export async function buildAnnualReport(
           highlights: noteHighlights,
         }
       : null,
-    bookmarks: full
+    bookmarks: chapters.includes('bookmarks')
       ? {
           count: summary.byType.bookmark,
           domains: [...domainCounts.entries()]
@@ -396,8 +401,8 @@ export async function buildAnnualReport(
           busiestDay: busiestBookmarkDay,
         }
       : null,
-    keywords: full ? { top: keywords.top, newTags: keywords.newTags } : null,
-    time: full
+    keywords: chapters.includes('keywords') ? { top: keywords.top, newTags: keywords.newTags } : null,
+    time: chapters.includes('time')
       ? {
           hours: summary.hours,
           peakHour: summary.peakHour,
@@ -420,7 +425,7 @@ export async function buildAnnualReport(
     light: full
       ? null
       : {
-          items: lightItems.map((record) => resourceItem(record, titles)).filter(Boolean),
+          items: recent.map((record) => resourceItem(record, titles)).filter(Boolean),
           ...weeklyBuckets(records, range, profile.joinedDay),
         },
   };

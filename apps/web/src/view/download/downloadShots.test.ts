@@ -46,6 +46,20 @@ describe('Android 下载页的手机画面', () => {
     }
   });
 
+  it('发布页使用已校验的截图，单图失败时回退同源', async () => {
+    const map = document.head.appendChild(document.createElement('script'));
+    map.id = 'lightnote-media';
+    map.type = 'application/json';
+    cleanups.push(() => map.remove());
+    const path = '/screenshots/landing/zh-day-library-600.webp';
+    map.textContent = JSON.stringify({ [path]: 'screenshots/v1/' + 'a'.repeat(43) + '.webp' });
+    const hero = await mount(DownloadHero);
+    const image = hero.querySelector<HTMLImageElement>('.landing-phone img')!;
+    expect(image.src).toContain('light-note-static-cn.obs.cn-south-1.myhuaweicloud.com/screenshots/v1/');
+    image.dispatchEvent(new Event('error'));
+    expect(image.getAttribute('src')).toBe(path);
+  });
+
   it('「怎么安装」跳到安装步骤', async () => {
     const hero = await mount(DownloadHero);
     const steps = await mount(DownloadSteps);

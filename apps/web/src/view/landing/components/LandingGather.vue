@@ -22,10 +22,10 @@
           </h3>
           <figure>
             <LandingLakeMap v-if="active === 'lake'" />
-            <ul v-else-if="active === 'travel'" class="landing-gather__pack">
+            <ul v-else-if="active === 'project'" class="landing-gather__pack">
               <li v-for="[key, packed] in PACK" :key="key" :class="{ 'is-packed': packed }">
                 <span><SvgIcon v-if="packed" :src="icon.pwa.check" size="15" aria-hidden="true" /></span>
-                {{ t(`landing.gather.travel.pack.${key}`) }}
+                {{ t(`landing.gather.project.pack.${key}`) }}
               </li>
             </ul>
             <img v-else loading="lazy" src="/brand-scenes/autumn-vista.webp" alt="" draggable="false" />
@@ -97,7 +97,7 @@
 
   const { t } = useI18n();
 
-  /** 与首屏截图同一组示例；这里只放不随语言变化的部分，文字在语言包 landing.gather 下。 */
+  /** 这里只放不随语言变化的部分，文字在语言包 landing.gather 下。 */
   const SAMPLES: Record<string, { sites: { host: string; color: string }[]; fileSizes: string[] }> = {
     lake: {
       sites: [
@@ -107,33 +107,33 @@
       ],
       fileSizes: ['396 KB', '720 B'],
     },
-    travel: {
+    project: {
       sites: [
-        { host: 'hzmetro.com', color: '#c2410c' },
-        { host: 'weather.com.cn', color: '#2f7fd6' },
-        { host: 'openstreetmap.org', color: '#2f9e6e' },
+        { host: 'behance.net', color: '#c2410c' },
+        { host: 'unsplash.com', color: '#2f7fd6' },
+        { host: 'fonts.google.com', color: '#2f9e6e' },
       ],
       fileSizes: ['14 KB', '128 KB'],
     },
-    photo: {
+    study: {
       sites: [
-        { host: 'unsplash.com', color: '#4b5563' },
-        { host: 'pexels.com', color: '#0f8f7e' },
-        { host: 'colorbrewer2.org', color: '#8b5cf6' },
+        { host: 'icourse163.org', color: '#4b5563' },
+        { host: 'cma.gov.cn', color: '#0f8f7e' },
+        { host: 'openstreetmap.org', color: '#8b5cf6' },
       ],
       fileSizes: ['690 B', '2.4 MB'],
     },
   };
   const PACK: [string, boolean][] = [
-    ['jacket', true],
-    ['power', false],
-    ['water', true],
-    ['map', false],
-    ['umbrella', true],
-    ['card', false],
+    ['topic', true],
+    ['proof', false],
+    ['images', true],
+    ['preview', false],
+    ['links', true],
+    ['publish', false],
   ];
 
-  const active = ref('lake');
+  const active = ref('project');
   const switched = ref(false);
   const sample = computed(() => SAMPLES[active.value]);
   const tags = computed(() => Object.keys(SAMPLES).map((key) => ({ key, label: t(`landing.gather.${key}.name`) })));

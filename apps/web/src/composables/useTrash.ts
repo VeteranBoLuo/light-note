@@ -1,3 +1,5 @@
+import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+import { buildResourceReadScope, resourceEntryKey } from '@/utils/resourceReadScope';
 import type { Receipt } from '@/components/base/InlineReceipt.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -28,6 +30,8 @@ export function getTrashStorageWarnLevel(percent: number): 'danger' | 'warning' 
 }
 
 const PAGE_SIZE = 100;
+const trashPage = createRecentPageRead<Awaited<ReturnType<typeof apiBasePost>>['data']>(RESOURCE_ENTRY_MAX_AGE_MS);
+const trashSize = createRecentPageRead<Awaited<ReturnType<typeof apiBasePost>>>();
 /** 服务端到期清理对达到这个天数的账号不生效，与接口返回的 retainDays 为空一致。 */
 const KEEP_FOREVER_DAYS = 3650;
 type MutationMode = 'restore' | 'permanentDelete';
@@ -136,7 +140,7 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
     return response.data || {};
   }
 
-  async function fetchList(options: { preserveRange?: boolean; preserveSelection?: boolean } = {}) {
+  async function fetchList(options: { entry?: boolean; preserveRange?: boolean; preserveSelection?: boolean } = {}) {
     if (keywordTimer) clearTimeout(keywordTimer);
     const snapshot = filters();
     const seq = ++requestSeq;
@@ -148,7 +152,15 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
     failed.value = false;
     loadMoreFailed.value = false;
     hasMore.value = false;
-    const sizeRequest = apiBasePost('/api/trash/fileSize', {}, { silent: true, activity: 'background' })
+    const key = resourceEntryKey(user, snapshot);
+    const recent = options.entry && trashPage.peek(key);
+    if (recent) {
+      items.value = normalize(recent.items || []);
+      applyTotals(recent);
+      initialized.value = true;
+    }
+    const sizeRequest = trashSize.read(resourceEntryKey(user),
+      () => apiBasePost('/api/trash/fileSize', {}, { silent: true, activity: 'background' }), !options.entry)
       .then((response) => {
         if (seq === requestSeq && response.status === 200) {
           trashFileSize.value = Number(response.data?.totalSize || 0);
@@ -157,7 +169,7 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
       })
       .catch(() => {});
     try {
-      let page = await requestPage(snapshot, null);
+      let page = await trashPage.read(key, () => requestPage(snapshot, null), !options.entry);
       if (seq !== requestSeq) return false;
       const first = page;
       const loaded = new Map(normalize(page.items || []).map((item) => [item.key, item]));
@@ -169,10 +181,7 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
         for (const item of normalize(page.items || [])) loaded.set(item.key, item);
       }
       items.value = [...loaded.values()];
-      total.value = Number(first.total || 0);
-      trashTotal.value = Number(first.trashTotal ?? first.total ?? 0);
-      shareTotal.value = Number(first.shareTotal || 0);
-      if (first.retainDays !== undefined) serverRetainDays.value = first.retainDays;
+      applyTotals(first);
       now.value = Date.now();
       nextCursor = page.nextCursor || null;
       hasMore.value = Boolean(page.hasMore && nextCursor);
@@ -193,6 +202,13 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
       }
       void sizeRequest;
     }
+  }
+
+  function applyTotals(first: Awaited<ReturnType<typeof requestPage>>) {
+    total.value = Number(first.total || 0);
+    trashTotal.value = Number(first.trashTotal ?? first.total ?? 0);
+    shareTotal.value = Number(first.shareTotal || 0);
+    if (first.retainDays !== undefined) serverRetainDays.value = first.retainDays;
   }
 
   async function requestMore() {
@@ -336,9 +352,7 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
       }
       complete = true;
       if (!success) message.warning(t(mode === 'restore' ? 'trash.restoreFailed' : 'common.deleteFailed'));
-      else if (mode === 'permanentDelete')
-        receipt.value = { text: t('trash.receipt.deleted', { count: success }, success) };
-      else {
+      else if (mode === 'restore') {
         const [entry] = entries;
         const open = options.openRestored;
         receipt.value = {
@@ -383,7 +397,12 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
         if (operation === mutationSeq) {
           actionPending.value = false;
           pendingEntry.value = null;
-          if (complete && success) batchMode.value = false;
+          if (complete && success) {
+            batchMode.value = false;
+            if (mode === 'permanentDelete' && trashTotal.value > 0) {
+              receipt.value = { text: t('trash.receipt.deleted', { count: success }, success) };
+            }
+          }
         }
       }
     }
@@ -516,14 +535,11 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
       if (operation !== mutationSeq || response.status !== 200) return;
       const affected = Number(response.data?.[mode === 'restoreAll' ? 'restored' : 'deleted'] || 0);
       const shown = Math.min(affected, count);
-      const outcome = emptyOutcome();
-      addOutcome(outcome, response.data);
-      receipt.value = {
-        text:
-          mode === 'restoreAll'
-            ? restoredManyParts(shown, outcome, shares).filter(Boolean).join('')
-            : t('trash.receipt.deleted', { count: shown }, shown),
-      };
+      if (mode === 'restoreAll') {
+        const outcome = emptyOutcome();
+        addOutcome(outcome, response.data);
+        receipt.value = { text: restoredManyParts(shown, outcome, shares).filter(Boolean).join('') };
+      }
       if (affected)
         recordOperation({
           ...OPERATION_LOG_MAP.trash[mode],
@@ -568,7 +584,7 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
   );
 
   watch(
-    () => user.id,
+    () => buildResourceReadScope(user),
     () => {
       requestSeq += 1;
       mutationSeq += 1;
@@ -593,9 +609,9 @@ export function useTrash(options: { openRestored?: (item: TrashItem, name: strin
   );
 
   onMounted(() => {
-    void fetchList();
+    void fetchList({ entry: true });
     void loadGrowth();
-    void cloud.getUsedSpace();
+    void cloud.getUsedSpace(resourceEntryKey(user));
   });
   onBeforeUnmount(() => {
     requestSeq += 1;

@@ -31,6 +31,7 @@
   .b-collapse {
     display: grid;
     min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     transition: grid-template-rows 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
   }

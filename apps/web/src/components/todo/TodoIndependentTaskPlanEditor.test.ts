@@ -34,7 +34,10 @@ it('提醒引用唯一任务时刻，切换提醒不改写时刻；次日截止�
   expect(host.querySelectorAll('.b-time-picker')).toHaveLength(2);
   expect(host.textContent).toContain('使用每次开始时刻：22:00');
   const button = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === text)!;
-  button('截止前').click();
+  host.querySelector<HTMLElement>('.trigger [role="combobox"]')!.click();
+  await nextTick();
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el=>el.textContent?.trim()==='截止前');
+  option!.click();
   await nextTick();
   expect(host.querySelectorAll('.b-time-picker')).toHaveLength(2);
   expect(host.textContent).toContain('使用每次截止时刻：06:00');

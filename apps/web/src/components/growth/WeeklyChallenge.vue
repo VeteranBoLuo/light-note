@@ -3,12 +3,12 @@
     <div class="wc-head">
       <div class="wc-title-row">
         <div class="wc-title"><GrowthTaskIcon v-if="bookmark.isMobile" task-key="weekly" compact />{{ t(bookmark.isMobile ? 'growth.weeklyTitle' : 'growth.taskRoute.week') }}</div>
-        <strong v-if="weekly" class="wc-total">{{
+        <strong v-if="bookmark.isMobile && weekly" class="wc-total">{{
           t('growth.weeklyPointsProgress', { current: weekly?.earnedPoints || 0, total: weekly?.totalPoints || 0 })
         }}</strong>
       </div>
       <div v-if="bookmark.isMobile" class="wc-sub">{{ t('growth.weeklySubtitle') }}</div>
-      <div class="wc-reset">{{ t('growth.weeklyResetTime') }}</div>
+      <div v-else class="wc-reset">{{ t('growth.weeklyResetTime') }}</div>
     </div>
     <div v-if="loading && !weekly" class="wc-loading"><BLoading :delayed="bookmark.isMobile" inline loading /></div>
     <div v-else-if="loadError && !weekly" class="wc-error">
@@ -54,6 +54,8 @@
             v-else-if="!c.done && !readOnly && !(c.metric === 'activeDays' && todayActive)"
             size="small"
             class="wc-go"
+            :type="bookmark.isMobile ? 'soft' : 'text'"
+            :trailing-chevron="!bookmark.isMobile"
             v-click-log="{ module: '成长', operation: `前往每周挑战-${c.key}` }"
             @click="goToChallenge(c)"
           >
@@ -245,9 +247,9 @@
     line-height: 1.4;
   }
   .wc-bar {
-    height: 5px;
+    height: var(--ui-layout-5, 5px);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--card-border-color) 45%, transparent);
+    background: var(--surface-divider-color);
     overflow: hidden;
   }
   .wc-fill {
@@ -318,7 +320,8 @@
 
   html.light-note-mobile-rendering {
     .wc-go {
-      min-height: var(--ui-control-32, 32px);
+      padding-inline: var(--ui-space-10, 10px);
+      min-height: var(--ui-control-34, 34px);
     }
     .wc-go,
     .wc-total,
@@ -327,6 +330,13 @@
     }
   }
   .wc--desktop {
+    .wc-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--ui-space-8, 8px);
+    }
     .wc-title {
       font-size: var(--ui-font-18, 18px);
     }
@@ -355,14 +365,8 @@
     .wc-fill {
       background: linear-gradient(90deg, var(--primary-color), var(--workspace-purple-text));
     }
-    .wc-reward,
-    .wc-claimed,
-    .wc-total {
-      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-      border-radius: 6px;
-      font-size: var(--ui-font-12, 12px);
-      background: color-mix(in srgb, currentColor 9%, transparent);
-    }
+    .wc-item.done .wc-fill { background: var(--success-color); }
+    .wc-reward, .wc-claimed { font-size: var(--ui-font-13, 13px); }
     .wc-reward {
       color: var(--warning-color);
       white-space: nowrap;
@@ -372,7 +376,8 @@
       color: var(--success-color);
     }
     .wc-action {
-      min-width: var(--ui-layout-72, 72px);
+      min-width: var(--ui-layout-88, 88px);
+      justify-content: flex-end;
       text-align: right;
     }
     .wc-today-done {

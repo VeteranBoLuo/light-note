@@ -93,11 +93,16 @@ try {
         );
         assert.equal(await page.locator('.nt-badge').innerText(), '1');
         assert.deepEqual(await page.locator('.notification-popover').boundingBox(), before);
-        assert.equal(await item.locator('.nt-todo-action').count(), 1, 'Read state completed the todo');
+        assert.equal(await item.locator('.nt-todo-action').count(), 0);
+        await item.locator('.nt-item-more').click();
+        const completeLabel = locale === 'zh-CN' ? '标记为完成' : 'Mark as complete';
+        await page.getByRole('menuitem', { name: completeLabel, exact: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('menu').waitFor({ state: 'hidden' });
         const overlap = await item.evaluate((el) => {
-          const main = el.querySelector('.nt-item-main').getBoundingClientRect();
+          const title = el.querySelector('.nt-open').getBoundingClientRect();
           const actions = el.querySelector('.nt-item-actions').getBoundingClientRect();
-          return main.right > actions.left;
+          return title.right > actions.left;
         });
         assert.equal(overlap, false, 'Actions overlap notification text');
         if (screenshots && density === 'medium' && locale === 'zh-CN')
@@ -118,14 +123,14 @@ try {
       await openFixture(page, { theme, view: 'page', renderProfile: 'mobile' });
       const item = page.locator(itemSelector);
       assert.equal(await item.locator('.nt-read-state').count(), 0);
-      await item.getByRole('button', { name: '更多', exact: true }).click();
+      await item.getByRole('button', { name: '更多 · 整理今日笔记', exact: true }).click();
       if (screenshots && width === 390)
         await page.screenshot({ path: join(screenshots, `mobile-menu-${theme}.png`), animations: 'disabled' });
       await page.getByRole('menuitem', { name: '标记为已读', exact: true }).click();
       await page.waitForFunction(
         () => !document.querySelector('[data-notification-id="preview-todo"]')?.classList.contains('unread'),
       );
-      await item.getByRole('button', { name: '更多', exact: true }).click();
+      await item.getByRole('button', { name: '更多 · 整理今日笔记', exact: true }).click();
       await page.getByRole('menuitem', { name: '标记为未读', exact: true }).click();
       await page.waitForFunction(() =>
         document.querySelector('[data-notification-id="preview-todo"]')?.classList.contains('unread'),
@@ -133,6 +138,32 @@ try {
       results.push({ theme, width, mobileMenu: true });
       await page.close();
     }
+
+  for (const mode of ['bell', 'desktop', 'mobile']) {
+    const page = await browser.newPage({ viewport: { width: mode === 'mobile' ? 390 : 1470, height: 844 } });
+    page.setDefaultTimeout(5000);
+    await openFixture(page, mode === 'bell' ? {} : { view: 'page', ...(mode === 'mobile' ? { renderProfile: 'mobile' } : {}) });
+    const item = page.locator(itemSelector);
+    assert.equal(await item.locator('.nt-item-title').innerText(), '整理今日笔记');
+    if (mode === 'desktop') {
+      await item.locator('.nt-open').focus();
+      await page.keyboard.press('Tab');
+      await page.locator('.b-tooltip-popup:visible').getByText('标记为完成', { exact: true }).waitFor();
+      await page.keyboard.press('Enter');
+    } else {
+      assert.equal(await item.locator('.nt-todo-action').count(), 0);
+      await item.locator('.nt-item-more').click();
+      await page.getByRole('menuitem', { name: '标记为完成', exact: true }).click();
+    }
+    await item.getByText('已完成', { exact: true }).waitFor();
+    await page.waitForFunction(() => !document.querySelector('.nt-item.unread'));
+    assert.equal(await item.locator('.nt-todo-action').count(), 0);
+    assert.equal(await page.locator('.nt-detail').count(), 0);
+    await item.locator('.nt-item-more').click();
+    await page.getByRole('menuitem', { name: '标记为未读' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: '标记为完成' }).count(), 0);
+    await page.close();
+  }
 
   const failed = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await openFixture(failed, { failRead: '1' });

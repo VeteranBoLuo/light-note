@@ -2,7 +2,16 @@ import pool from '../db/index.js';
 import { recordServerOperation } from './operationLog.js';
 import { isSelfTraffic } from './logExclude.js';
 import { levelForExp } from './growth.js';
-const EVENTS = new Set(['quota_insufficient', 'enter_points', 'enter_store', 'select_item', 'return_task']);
+const EVENTS = new Set([
+  'quota_insufficient',
+  'enter_points',
+  'enter_store',
+  'select_item',
+  'return_task',
+  'membership_view',
+  'membership_details',
+  'membership_start',
+]);
 const SOURCES = new Set([
   'ai',
   'organize',
@@ -14,6 +23,9 @@ const SOURCES = new Set([
   'growth',
   'store',
   'other',
+  'membership',
+  'archive',
+  'tags',
 ]);
 export function normalizeEntitlementEvent(input = {}, server = false) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;

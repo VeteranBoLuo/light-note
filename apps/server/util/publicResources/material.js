@@ -12,18 +12,6 @@ export function sourceInput(input) {
   )
     fail('INVALID_INPUT');
 }
-function rejectUrlSecrets(value) {
-  const url = new URL(value);
-  const fragment = url.hash.slice(1);
-  const hashQuery = fragment.includes('?') ? fragment.slice(fragment.indexOf('?') + 1) : fragment;
-  const keys = [...url.searchParams.keys(), ...new URLSearchParams(hashQuery).keys()];
-  const sensitive =
-    /^(?:token|accessToken|refreshToken|idToken|shareToken|authToken|authorization|auth|ticket|accessTicket|shareTicket|shareKey|password|passcode|pwd|secret|apiKey|signature|xAmzSignature|xAmzCredential|xAmzSecurityToken|xGoogSignature|authKey|sessionId|sid|jwt)$/i;
-  if (keys.some((key) => sensitive.test(key.replace(/[^a-z0-9]/gi, '')))) fail('INVALID_URL');
-  // File-share tickets live in the path, including the legacy /share/:id/:token form.
-  if (/^\/share\/(?:[^/]+\/)?[a-z0-9_-]{32,128}(?:\/|$)/i.test(decodeURIComponent(url.pathname))) fail('INVALID_URL');
-  return value;
-}
 export function publicMaterial(kind, source) {
   const title = String(source.title || '').trim();
   if (!title || title.length > PUBLIC_RESOURCE_LIMITS.title) fail('INVALID_TITLE');
@@ -32,7 +20,7 @@ export function publicMaterial(kind, source) {
       kind === 'note' ? noteSnapshot({ ...source, type: source.type === 'md' ? 'markdown' : source.type }) : '';
     const url =
       kind === 'bookmark'
-        ? requireBookmarkUrl(rejectUrlSecrets(bookmarkSnapshot(source.url)), { allowTextExtraction: false })
+        ? requireBookmarkUrl(bookmarkSnapshot(source.url), { allowTextExtraction: false })
             .canonicalUrl
         : '';
     if (url.length > PUBLIC_RESOURCE_LIMITS.url) fail('INVALID_URL');

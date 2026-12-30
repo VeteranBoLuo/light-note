@@ -7,7 +7,11 @@ import { imagePreviewZh } from '@/i18n/locales/imagePreview';
 import { useImagePreview, refreshImagePreview } from '@/composables/useImagePreview';
 import { resolveImagePreviews, retryImagePreview } from '@/api/imagePreview';
 import type { ImagePreviewState } from '@/api/imagePreview';
-vi.mock('@/composables/useImagePreview', () => ({ useImagePreview: vi.fn(), refreshImagePreview: vi.fn() }));
+vi.mock('@/composables/useImagePreview', async (original) => ({
+  ...(await original<typeof import('@/composables/useImagePreview')>()),
+  useImagePreview: vi.fn(),
+  refreshImagePreview: vi.fn(),
+}));
 vi.mock('@/api/imagePreview', () => ({ resolveImagePreviews: vi.fn(), retryImagePreview: vi.fn() }));
 const cleanups: Array<() => void> = [];
 afterEach(() => {

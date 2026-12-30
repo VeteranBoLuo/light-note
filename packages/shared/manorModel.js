@@ -36,10 +36,12 @@ function createGardenModel(catalog) {
     fryPrice: 24,
     fryDaily: 2,
     dailyFree: 3,
-    // 新用户仅首次固定一尾基础产肥鱼；此后基础成功率 25%，连续空四竿后第五竿必得。
+    // 新用户仅首次固定一尾基础产肥鱼；此后基础成功率 25%，连续空五竿后第六竿必上钩，仍需及时收线。
     firstFish: "clown",
     success: 0.25,
-    pityCasts: 5,
+    pityCasts: 6,
+    castWaitMs: 2100,
+    reelWindowMs: 5000,
     // 产肥位 6 个，每尾 48 小时产 1 份，最多存 4 份
     farmSlots: 6,
     productionHours: 48,
@@ -811,32 +813,18 @@ function createGardenModel(catalog) {
     if (discovered) s.xp += RULES.firstFishXp;
     return { fish, discovered };
   }
-  // 庄园垂钓使用完整水族池；可选水域筛选仍供限定场景使用，不改变生物栖息地。
-  const poolOf = (catalog, spot) => Object.keys(catalog).filter((k) => !spot || (catalog[k].water || "sea") === spot);
-  function resolveCast(s, catalog, rng = Math.random, forced = null, spot = null) {
+  // 庄园垂钓使用完整水族池，不改变生物栖息地。
+  function drawCast(s, catalog, rng) {
     if (!s.casting || !s.castPending) return null;
-    const pool = poolOf(catalog, spot);
+    const pool = Object.keys(catalog);
     if (!pool.length) return null;
-    // 只认明确的新用户标记，不由当前背包或图鉴反推，卖出/放生/跨日不会重新触发。
-    // 强制结果仅用于原型实验室，优先于首钓；旧状态缺少标记时不补发。
-    const firstCatch = s.firstCastDone === false && !forced;
-    if (firstCatch && !pool.includes(RULES.firstFish)) return null;
-    s.castPending = false;
-    s.casting = false;
-    s.firstCastDone = true;
-    const forcedFish = forced && catalog[forced] ? forced : null;
+    const firstCatch = s.firstCastDone === false;
     const sure = s.castSource === "rainbow";
-    // The threshold is captured at cast time. Legacy pending casts have no pity,
-    // and do not count a historical miss towards the new guarantee.
     const pity = s.castPity || 0;
-    const misses = Number.isInteger(s.emptyCastStreak) ? Math.max(0, s.emptyCastStreak) : 0;
-    const success = firstCatch || forcedFish || (forced !== "empty" && (sure || (pity > 0 && misses >= pity - 1) || rng() < RULES.success));
-    s.emptyCastStreak = success || !pity ? 0 : Math.min(pity - 1, misses + 1);
-    delete s.castPity;
-    if (!success) {
-      return { fish: null };
-    }
-    let kind = firstCatch ? RULES.firstFish : forcedFish;
+    if (firstCatch && !catalog[RULES.firstFish]) return null;
+    const success = firstCatch || sure || (pity > 0 && s.emptyCastStreak >= pity - 1) || rng() < RULES.success;
+    if (!success) return { kind: null, firstCatch: false };
+    let kind = firstCatch ? RULES.firstFish : null;
     if (!kind) {
       const roll = rng();
       let acc = 0,
@@ -859,6 +847,44 @@ function createGardenModel(catalog) {
       kind=picks[picks.length-1];
       for(let n=0;n<picks.length;n++){pick-=weights[n];if(pick<0){kind=picks[n];break;}}
     }
+    return { kind, firstCatch };
+  }
+  // 在开竿事务中抽取一次。中间轮只换收线凭据，不写鱼获、经验、图鉴或保底。
+  function prepareCast(s, catalog, rng, now) {
+    const draw = drawCast(s, catalog, rng);
+    if (!draw) return false;
+    s.castDraw = draw;
+    const quality = catalog[draw.kind]?.quality || "常见";
+    const count = quality === "传说" ? 3 : quality === "常见" ? 1 : 2;
+    s.castRound = { quality, count, index: 1, opensAt: now + RULES.castWaitMs };
+    return true;
+  }
+  function resolveCast(s, catalog, rng, now) {
+    if (!s.casting || !s.castPending) return null;
+    const round = s.castRound;
+    // 版本切换前已扣饵的存量一竿没有轮次，沿用原有结算。新竿不得重抽。
+    const draw = round ? s.castDraw : drawCast(s, catalog, rng);
+    if (!draw || (round && now < round.opensAt)) return null;
+    const escaped = !!round && now >= round.opensAt + RULES.reelWindowMs;
+    if (!escaped && round && round.index < round.count) {
+      const runMs = round.count === 2 ? 1120 : round.index === 1 ? 1320 : 1030;
+      round.index++;
+      round.opensAt = now + runMs;
+      return { running: true, runMs };
+    }
+    const { kind, firstCatch } = draw;
+    s.castPending = false;
+    s.casting = false;
+    const pity = s.castPity || 0;
+    // 仅自然空竿累计保底。超时不能刷进度，已上钩则消耗该次保底。
+    if (kind) s.emptyCastStreak = 0;
+    else if (!escaped && pity) s.emptyCastStreak = Math.min(pity - 1, (s.emptyCastStreak || 0) + 1);
+    delete s.castPity;
+    delete s.castDraw;
+    delete s.castRound;
+    if (escaped) return { fish: null, escaped: true };
+    s.firstCastDone = true;
+    if (!kind) return { fish: null };
     const discovered = s.discoveries[kind] === undefined;
     const fish = addFish(s, kind);
     if (discovered) s.xp += RULES.firstFishXp;
@@ -1128,6 +1154,7 @@ function createGardenModel(catalog) {
     baitPrice,
     release,
     beginCast,
+    prepareCast,
     resolveCast,
     addFish,
     farmFish,

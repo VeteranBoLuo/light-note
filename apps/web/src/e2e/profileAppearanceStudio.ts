@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router';
 import { MEMBER_PROFILE_BACKGROUND_ID } from '@/config/profileBackgrounds';
+import { SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { PROFILE_BACKGROUND_IDS } from '@lightnote/shared/profile-backgrounds';
 import request from '@/http/request';
 import { useUserStore } from '@/store';
@@ -15,11 +16,12 @@ import Harness from './ProfileAppearanceHarness.vue';
 import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
 
 // 资料编辑与个人装扮的本地验收页：真实组件 + 内存数据，所有请求都在本页应答，不连接后端、不扣真实积分。
-// 参数：state=newbie|visitor|loading|error|maintenance|long|profile-loading|profile-error|avatar-error|avatar-saving，appearance=none，identity=official，vip=1，theme=night，renderProfile=mobile，density，locale=en-US。
+// 参数：state=newbie|visitor|loading|error|maintenance|long|profile-loading|profile-error|avatar-error|avatar-saving|equip-error|conflict，tab=frame|background|bubble（手机页），appearance=none，identity=official，vip=1，theme=night，renderProfile=mobile，density，locale=en-US。
 const params = new URLSearchParams(location.search);
 const state = params.get('state');
 const mobile = params.get('renderProfile') === 'mobile' || innerWidth < 768;
 document.documentElement.dataset.theme = params.get('theme') === 'night' ? 'night' : 'day';
+document.documentElement.lang = params.get('locale') || 'zh-CN';
 document.documentElement.classList.toggle('light-note-mobile-rendering', mobile);
 applyUiDensity(
   params.get('density') === 'compact' ? 'small' : params.get('density') === 'comfortable' ? 'large' : 'standard',
@@ -91,6 +93,9 @@ const fixture: Shop = {
   protectCards: 0,
   purchaseEnabled: state !== 'maintenance',
   isVisitor: state === 'visitor',
+  memberActive: vip,
+  summitOwned: false,
+  equippedChatBubble: null,
   items: PROFILE_BACKGROUND_IDS.map((id, index) => ({
     id,
     type: 'cosmetic',
@@ -184,6 +189,7 @@ function growthSnapshot() {
     memberActive: vip,
     equippedFrame: fixture.equippedFrame,
     equippedBackground: fixture.equippedBackground,
+    equippedChatBubble: fixture.equippedChatBubble,
   };
 }
 
@@ -213,6 +219,16 @@ const ownProfile = {
     hasMoreAchievements: false,
   },
 };
+const summit = {
+  key: 'rank_streak',
+  group: 'leaderboard',
+  target: 4,
+  cur: 1,
+  unlocked: false,
+  claimed: false,
+  claimable: false,
+  bubbleId: SUMMIT_CHAT_BUBBLE_ID,
+};
 const account = {
   id: 'appearance-qa',
   role: 'user',
@@ -234,13 +250,20 @@ request.defaults.adapter = async (config) => {
       return { config, status: 200, statusText: 'OK', headers: {}, data: { status: 500, data: null } };
     data = structuredClone(fixture);
   } else if (path.endsWith('/api/growth/me')) data = growthSnapshot();
-  else if (path.endsWith('/api/growth/dashboard')) data = { achievements: structuredClone(achievements), quests: [] };
+  else if (path.endsWith('/api/growth/dashboard')) data = { achievements: structuredClone([...achievements, summit]), quests: [] };
   else if (path.endsWith('/api/growth/inventory')) data = { items: [], assets: { points: fixture.points } };
   else if (path.endsWith('/api/community-chat/profile/me')) {
     if (state === 'profile-loading') await new Promise(() => {});
     if (state === 'profile-error')
       return { config, status: 200, statusText: 'OK', headers: {}, data: { status: 500, data: null } };
     if (method !== 'get') {
+      if (state === 'conflict' && ownProfile.revision === 1) {
+        ownProfile.bio = '在另一台设备上刚写的简介。';
+        ownProfile.revision += 1;
+        throw Object.assign(new Error('conflict'), {
+          response: { status: 409, data: { data: { code: 'COMMUNITY_PROFILE_CONFLICT' } } },
+        });
+      }
       ownProfile.bio = body.bio;
       ownProfile.revision += 1;
     }
@@ -261,9 +284,14 @@ request.defaults.adapter = async (config) => {
       owned.add(item.id);
       data = { ok: true, points: fixture.points, itemId: item.id, effect: { type: item.effect } };
     }
+  } else if (path.endsWith('/api/growth/equipChatBubble')) {
+    await wait(300);
+    fixture.equippedChatBubble = body.bubbleId;
+    data = { ok: true, equipped: body.bubbleId };
   } else if (path.endsWith('/api/growth/equipFrame')) {
     await wait(300);
-    if (body.frameId && !owned.has(body.frameId)) data = { ok: false };
+    if (state === 'equip-error') data = { ok: false };
+    else if (body.frameId && !owned.has(body.frameId)) data = { ok: false };
     else {
       fixture.equippedFrame = body.frameId;
       data = { ok: true, equipped: body.frameId };
@@ -299,11 +327,14 @@ const i18n = createI18n({
   fallbackLocale: 'zh-CN',
   messages: { 'zh-CN': zhCN, 'en-US': enUS },
 });
+const history = createMemoryHistory();
+if (params.get('tab')) history.replace(`/?tab=${params.get('tab')}`);
 const router = createRouter({
-  history: createMemoryHistory(),
+  history,
   routes: [
     { path: '/', component: Harness },
-    { path: '/growth', component: Harness },
+    // 离开编辑页后停在一张只写地址的空白页，便于核对去向。
+    { path: '/:rest(.*)', component: { template: '<p id="left">{{ $route.fullPath }}</p>' } },
   ],
 });
 createApp({ render: () => h(RouterView) })

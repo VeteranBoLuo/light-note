@@ -1,11 +1,11 @@
 <template>
   <aside class="tag-graph-panel">
     <template v-if="node">
-      <div class="panel-kicker">
+      <div v-if="!sheet || node.type !== 'tag'" class="panel-kicker">
         <span class="node-dot" :style="{ backgroundColor: nodeColor }"></span>
         {{ node.meta?.isAggregate ? t('tagGraph.panel.resourceOverview') : t(nodeTypeKey) }}
       </div>
-      <div class="panel-heading">
+      <div v-if="!sheet || node.type !== 'tag'" class="panel-heading">
         <div class="panel-title" :title="node.label">{{ node.label }}</div>
         <b-button v-if="node.type !== 'tag' && !node.meta?.isAggregate" size="small" @click="emit('open-resource', node)">
           {{ t('tagGraph.panel.open') }}
@@ -69,25 +69,27 @@
           </b-button>
         </div>
         <b-input
+          variant="search"
           v-model:value="keyword"
           clearable
           height="34px"
           :placeholder="t('tagGraph.panel.searchPlaceholder')"
         />
         <div v-if="filteredResources.length" class="resource-list">
-          <div
+          <b-button
             v-for="item in filteredResources"
+            type="ghost"
             :key="item.id"
             class="resource-item dom-hover"
             @click="emit('open-resource', item)"
           >
             <span class="resource-item-dot" :style="{ background: resourceGroupColors[item.type] }"></span>
-            <div class="resource-item-body">
-              <div class="resource-item-label text-hidden" :title="item.label">{{ item.label }}</div>
-              <div class="resource-item-type">{{ t('tagGraph.nodeType.' + item.type) }}</div>
-            </div>
+            <span class="resource-item-body">
+              <span class="resource-item-label text-hidden" :title="item.label">{{ item.label }}</span>
+              <span class="resource-item-type">{{ t('tagGraph.nodeType.' + item.type) }}</span>
+            </span>
             <span class="resource-item-open">{{ t('tagGraph.panel.open') }}</span>
-          </div>
+          </b-button>
         </div>
         <div v-else class="resource-empty">{{ t('tagGraph.panel.noResources') }}</div>
       </template>
@@ -111,6 +113,7 @@
   const props = defineProps<{
     node: TagGraphNode | null;
     connectedResources?: TagGraphNode[];
+    sheet?: boolean;
   }>();
 
   const emit = defineEmits<{
@@ -137,7 +140,7 @@
 
   const availableTypes = computed(() => new Set((props.connectedResources || []).map((item) => item.type)));
   const showResourceBrowser = computed(
-    () => !!props.node && (props.node.type === 'tag' || !!props.node.meta?.isAggregate),
+    () => !!props.connectedResources?.length && !!props.node && (props.node.type === 'tag' || !!props.node.meta?.isAggregate),
   );
   const filteredResources = computed(() => {
     const normalizedKeyword = keyword.value.trim().toLocaleLowerCase();
@@ -271,8 +274,11 @@
     margin-top: var(--ui-space-10, 10px);
   }
 
-  .resource-item {
+  .resource-item.b_btn {
     display: flex;
+    text-align: start;
+    height: auto;
+    min-width: 0;
     align-items: center;
     gap: var(--ui-space-9, 9px);
     padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
@@ -282,10 +288,10 @@
     &:hover { background: color-mix(in srgb, var(--card-hover-color) 45%, transparent); }
   }
 
-  .resource-item-body { min-width: 0; flex: 1; }
+  .resource-item-body { display: grid; min-width: 0; flex: 1; }
   .resource-item-label { color: var(--text-color); font-size: var(--ui-font-13, 13px); font-weight: 600; }
   .resource-item-open { color: var(--primary-color); font-size: var(--ui-font-11, 11px); opacity: 0; transition: opacity 0.15s; }
-  .resource-item:hover .resource-item-open { opacity: 1; }
+  .resource-item:is(:hover, :focus-visible) .resource-item-open { opacity: 1; }
 
   .resource-empty,
   .panel-empty {
@@ -317,7 +323,24 @@
   }
 
   @media (max-width: 900px) {
-    .tag-graph-panel { border-top: 0; border-left: 0; padding: 16px; }
+    .tag-graph-panel { border-top: 0; border-left: 0; padding: var(--ui-space-16, 16px); }
     .panel-empty { min-height: 140px; }
+    .panel-tag-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 0;
+      background: var(--workspace-canvas);
+      border-radius: 10px;
+    }
+    .panel-desc + .panel-tag-meta { margin-top: var(--ui-space-12, 12px); }
+    .panel-stat {
+      display: flex;
+      align-items: baseline;
+      gap: var(--ui-space-4, 4px);
+      background: transparent;
+      span { font-size: var(--ui-font-12, 12px); }
+    }
+    .panel-actions .b_btn, .resource-item.b_btn { min-height: var(--ui-control-44, 44px); }
+    .resource-item-open { opacity: 1; }
   }
 </style>

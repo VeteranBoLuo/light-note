@@ -3,7 +3,8 @@
     <a
       class="landing-btn is-primary landing-cta__main landing-only-mobile landing-only-android"
       href="/download/android"
-      @click="actions.leaveByLink"
+      target="_blank"
+      rel="noopener noreferrer"
     >
       <SvgIcon :src="icon.cloudSpace.download" size="18" aria-hidden="true" />{{ t('landing.cta.android') }}
     </a>

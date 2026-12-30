@@ -119,7 +119,7 @@ describe('todo organization', () => {
   });
   it('全局未完成统计不带关键词，状态计数不带所选状态或分页', async () => {
     const db = dbReturning(
-      [{ status: 'pending', allTotal: '100', overdue: null }, { status: 'completed', allTotal: '40', overdue: '2' }],
+      [{ status: 'pending', allTotal: '100', overdue: '3', todayOverdue: '1' }, { status: 'completed', allTotal: '40', overdue: '2' }],
       [
         { status: 'pending', total: '26' },
         { status: 'completed', total: '7' },
@@ -132,8 +132,8 @@ describe('todo organization', () => {
       listId: 'list',
     });
     expect(counts).toEqual({
-      overview: { allTotal: 100, overdue: 0 },
-      navigationCounts: { pending: { allTotal: 100, overdue: 0 }, completed: { allTotal: 40, overdue: 2 } },
+      overview: { allTotal: 100, overdue: 3, todayOverdue: 1 },
+      navigationCounts: { pending: { allTotal: 100, overdue: 3, todayOverdue: 1 }, completed: { allTotal: 40, overdue: 2 } },
       statusTotals: { pending: 26, completed: 7, all: 33 },
       groupCounts: { all: 7 },
     });
@@ -149,7 +149,7 @@ it('清单同时提供两种状态数量，空清单为零', async () => {
 
 it('全部已完成时未完成概览仍返回零而非未知', async () => {
   const counts = await todoWorkspaceCounts(dbReturning([{ status: 'completed', allTotal: '4' }], []), 'owner');
-  expect(counts.overview).toMatchObject({ allTotal: 0, overdue: 0, today: 0, week: 0, scheduled: 0 });
+  expect(counts.overview).toMatchObject({ allTotal: 0, overdue: 0, todayOverdue: 0, today: 0, week: 0, scheduled: 0 });
   expect(counts.navigationCounts.completed.allTotal).toBe(4);
 });
 

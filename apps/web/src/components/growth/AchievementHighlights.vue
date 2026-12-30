@@ -2,27 +2,18 @@
   <section v-if="item" class="showcase">
     <div class="copy">
       <span class="caption">{{
-        t(
-          item.claimable
-            ? 'growth.achFilterClaimable'
-            : item.unlocked
-              ? 'growth.recentUnlockedTitle'
-              : 'growth.nearestAchievementTitle',
-        )
+        t(item.unlocked ? 'growth.recentUnlockedTitle' : 'growth.nearestAchievementTitle')
       }}</span>
       <h2>{{ t('growth.achName.' + item.key) }}</h2>
       <p>{{ achievementCondition(item, t) }}</p>
-      <p v-if="!item.unlocked">{{ Math.min(item.cur, item.target) }} / {{ item.target }}</p>
+      <p v-if="!item.unlocked && item.bestStreaks">
+        <template v-for="({ period, label, target }, index) in LEADERBOARD_STREAKS" :key="period">
+          {{ index ? ' · ' : '' }}{{ t(label) }} {{ item.bestStreaks[period] }} / {{ target }}
+        </template>
+      </p>
+      <p v-else-if="!item.unlocked">{{ achievementMeter(item, t).label }}</p>
       <p v-else-if="item.unlockedAt">{{ formatDate(item.unlockedAt) }}</p>
       <footer>
-        <BButton
-          size="small"
-          v-if="item.claimable && item.unlocked"
-          :loading="claimingKey === item.key"
-          :disabled="readOnly || !!claimingKey"
-          @click="emit('claim', item.key)"
-          >{{ t(item.frameId ? 'growth.achClaimWithFrame' : 'growth.achClaim', { n: item.reward }) }}</BButton
-        >
         <BButton size="small" type="text" trailing-chevron @click="emit('select', item)">{{
           t('growth.guide.details')
         }}</BButton>
@@ -58,24 +49,22 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { LEADERBOARD_STREAKS } from '@/config/achievements';
   import { useUiDensity } from '@/composables/useUiDensity';
-  import { achievementCondition, rankAchievements } from '@/utils/growthOverview';
+  import { achievementCondition, achievementMeter, rankAchievements } from '@/utils/growthOverview';
   import type { Achievement } from '@/composables/useGrowth';
   import AchievementEmblem from './AchievementEmblem.vue';
   const props = defineProps<{
     achievements: Achievement[];
     animated?: boolean;
-    readOnly?: boolean;
-    claimingKey?: string | null;
   }>();
-  const emit = defineEmits<{ select: [achievement: Achievement]; claim: [key: string] }>();
+  const emit = defineEmits<{ select: [achievement: Achievement] }>();
   const { t, locale } = useI18n();
   const { dimension } = useUiDensity();
   const selectedKey = ref('');
   const selection = computed(() => {
     const { recent, near } = rankAchievements(props.achievements);
-    const candidates = [...props.achievements.filter((a) => a.claimable && a.unlocked), ...recent, ...near];
-    return [...new Map(candidates.map((item) => [item.key, item])).values()];
+    return [...recent, ...near];
   });
   const item = computed(() => selection.value.find((a) => a.key === selectedKey.value) || selection.value[0]);
   function move(delta: number) {
@@ -130,11 +119,6 @@
       gap: var(--ui-space-12, 12px);
       flex-wrap: wrap;
       margin-top: var(--ui-space-8, 8px);
-    }
-    footer .b_btn {
-      background: #ffdc99;
-      border-color: transparent;
-      color: #422c24;
     }
     footer .b_btn.text_btn {
       background: transparent;

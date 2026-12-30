@@ -30,7 +30,7 @@ describe('书签管理标签目录契约', () => {
     expect(source).toContain('const allTags = computed(() => {');
     expect(source).toContain('<TagDirectoryBranch');
     expect(source).toContain('useTagDirectoryTree({');
-    expect(source).toContain("bookmark.loadTagList(String(user.id || ''), { showLoading: false })");
+    expect(source).toMatch(/bookmark\.loadTagList\(String\(user\.id \|\| ''\), \{\s*showLoading: false\b/);
     expect(source).toContain(':icon-src="directoryTag.iconUrl || icon.manage_categoryBtn_tag"');
     expect(source).toContain('const untaggedBookmarkCount = computed(');
     expect(source).not.toContain('fetchTagSpaces');

@@ -8,6 +8,12 @@ import {
   type TodoCreateDraftV3,
 } from './todoDraftNormalizer';
 
+it('单条待办保留早于开始的截止日期供校验，不自动挪到开始当天', () => {
+  const draft = scheduledDraft('2026-08-08 09:00', '2026-08-07 15:00');
+  draft.independentTasks.enabled = false;
+  expect(normalizeTodoCreateDraft(draft).timing.dueDayOffset).toBe(-1);
+});
+
 function scheduledDraft(startAt: string, dueAt: string): TodoCreateDraftV3 {
   return {
     task: {

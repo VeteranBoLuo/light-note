@@ -91,8 +91,13 @@ export interface UpdateLogSearchResult {
   snippet: string;
 }
 
+// 仅在整段查询是版本号时兼容 v 前缀，目录和正文使用同一个命中词。
+function searchTerm(keyword: string): string {
+  return keyword.trim().toLowerCase().replace(/^v(?=\d+\.\d+\.\d+$)/, '');
+}
+
 export function searchUpdateLogs(published: UpdateLogItem[], keyword: string): UpdateLogSearchResult[] {
-  const needle = keyword.trim().toLowerCase();
+  const needle = searchTerm(keyword);
   if (!needle) return [];
   return published.flatMap((item) => {
     const text = searchableText(item);
@@ -110,7 +115,7 @@ export interface TextPart {
 
 /** 按关键词切成命中与未命中的片段，供模板逐段渲染。 */
 export function splitHits(text: string, keyword: string): TextPart[] {
-  const needle = keyword.trim().toLowerCase();
+  const needle = searchTerm(keyword);
   if (!needle) return [{ text, hit: false }];
   const source = text.toLowerCase();
   const parts: TextPart[] = [];

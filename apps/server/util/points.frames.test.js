@@ -71,9 +71,9 @@ describe('头像框商店目录', () => {
   it('完整目录额外提供 19 款成就专属框，且不会混入积分购买目录', () => {
     const achievementKeys = achievementFrames.map((item) => item.achievementKey);
 
-    expect(FRAME_CATALOG).toHaveLength(32);
+    expect(FRAME_CATALOG).toHaveLength(33);
     expect(new Set(FRAME_CATALOG.map((item) => item.id)).size).toBe(FRAME_CATALOG.length);
-    expect(achievementFrames).toHaveLength(19);
+    expect(achievementFrames).toHaveLength(20);
     expect(new Set(achievementKeys).size).toBe(achievementKeys.length);
     expect(new Set(achievementKeys)).toEqual(
       new Set([
@@ -81,6 +81,7 @@ describe('头像框商店目录', () => {
         'streak_1',
         'streak_7',
         'streak_30',
+        'rank_podium_streak',
         'bookmark_10',
         'bookmark_50',
         'bookmark_200',
@@ -101,7 +102,7 @@ describe('头像框商店目录', () => {
         result[item.rarity] = (result[item.rarity] || 0) + 1;
         return result;
       }, {}),
-    ).toEqual({ basic: 4, rare: 5, epic: 5, legendary: 5 });
+    ).toEqual({ basic: 4, rare: 5, epic: 6, legendary: 5 });
     expect(achievementFrames.every((item) => item.cost === undefined && item.achievementKey)).toBe(true);
     expect(achievementFrames.find((item) => item.id === 'frame_first_light')).toMatchObject({
       rarity: 'basic',
@@ -111,6 +112,10 @@ describe('头像框商店目录', () => {
     expect(achievementFrames.find((item) => item.id === 'frame_streak_seed')).toMatchObject({
       rarity: 'rare',
       achievementKey: 'streak_7',
+    });
+    expect(achievementFrames.find((item) => item.id === 'frame_summit')).toMatchObject({
+      rarity: 'epic',
+      achievementKey: 'rank_podium_streak',
     });
     expect(achievementFrames.find((item) => item.id === 'frame_streak_month')).toMatchObject({
       rarity: 'epic',
@@ -130,7 +135,7 @@ describe('头像框商店目录', () => {
       return result;
     }, {});
 
-    expect(counts).toEqual({ basic: 7, rare: 8, epic: 8, legendary: 9 });
+    expect(counts).toEqual({ basic: 7, rare: 8, epic: 9, legendary: 9 });
     expect(frames.reduce((result, item) => ({ ...result, [item.rarity]: (result[item.rarity] || 0) + 1 }), {})).toEqual(
       { basic: 3, rare: 3, epic: 3, legendary: 4 },
     );

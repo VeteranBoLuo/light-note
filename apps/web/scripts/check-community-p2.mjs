@@ -69,18 +69,18 @@ try {
   await b.getByRole('textbox', { name: '搜索帖子', exact: true }).press('Enter');
   await b.getByRole('link', { name: title, exact: true }).click();
   await b.locator('.discussion-open-comments').click();
-  await b.locator('.comment-composer textarea').fill('可以先按项目分组，再每周整理。');
-  await b.getByRole('button', { name: '发表评论', exact: true }).click();
-  await b.getByText('可以先按项目分组，再每周整理。', { exact: true }).waitFor();
+  await b.locator('.community-comments-panel .comment-composer textarea').fill('可以先按项目分组，再每周整理。');
+  await b.locator('.community-comments-panel').getByRole('button', { name: '发表评论', exact: true }).click();
+  await b.locator('.community-comments-panel').getByText('可以先按项目分组，再每周整理。', { exact: true }).waitFor();
   const an = await notifications('a');
   const n = an.find((x) => JSON.parse(typeof x.meta === 'string' ? x.meta : JSON.stringify(x.meta)).kind === 'comment');
   assert.ok(n, 'author receives comment notification');
   await go(a, n.link);
   await waitForComment(a, n.link);
-  await a.locator('.feed-comment').first().getByRole('button', { name: '回复', exact: true }).click();
+  await a.locator('.community-comments-panel .feed-comment').first().getByRole('button', { name: '回复', exact: true }).click();
   await a.locator('.community-comments-panel > .comment-composer textarea').fill('谢谢，这个方法很实用。');
   await a.locator('.community-comments-panel > .comment-composer').getByRole('button', { name: '回复', exact: true }).click();
-  await a.getByText('谢谢，这个方法很实用。', { exact: true }).waitFor();
+  await a.locator('.community-comments-panel').getByText('谢谢，这个方法很实用。', { exact: true }).waitFor();
   const bn = await notifications('b');
   const replyNotification = bn.find(
     (x) => x.source_type === 'community_feed_comment' && x.link.split('?')[0] === n.link.split('?')[0],
@@ -91,8 +91,8 @@ try {
   await b.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
   const beforeLike = (await notifications('a')).filter((item) => item.source_type === 'community_feed_post_like');
   const beforeModerator = (await notifications('root')).length;
-  await b.getByRole('button', { name: '点赞', exact: true }).click();
-  await b.getByRole('button', { name: '已赞', exact: true }).waitFor();
+  await b.locator('.discussion-actions').getByRole('button', { name: '点赞', exact: true }).click();
+  await b.locator('.discussion-actions').getByRole('button', { name: '已赞', exact: true }).waitFor();
   const afterLike = (await notifications('a')).filter((item) => item.source_type === 'community_feed_post_like');
   assert.equal(afterLike.length, beforeLike.length + 1, 'a post like notifies its author');
   assert.equal((await notifications('root')).length, beforeModerator, 'likes do not notify moderators');
@@ -103,17 +103,17 @@ try {
     for (const theme of ['day', 'night']) {
       const p = await page('b', width, theme);
       assert.ok((await p.locator('.feed-post').count()) < 20);
-      await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((el) => {
+      await p.locator(width < 768 ? '.community-feed' : '.feed-stream-scroll').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       await p.waitForFunction(() => window.communityFixture.calls.some((call) => call.params?.before));
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((el) => (el.scrollTop = 0));
+      await p.locator(width < 768 ? '.community-feed' : '.feed-stream-scroll').evaluate((el) => (el.scrollTop = 0));
       await p.waitForTimeout(600);
       await p.screenshot({ path: `/tmp/lightnote-community-p2-qa/${width}-${theme}-feed.png` });
       await p.getByRole('link', { name: title, exact: true }).click();
       await p.locator('.discussion-open-comments').click();
-      await p.locator('.comment-composer textarea').waitFor();
+      await p.locator('.community-comments-panel .comment-composer textarea').waitFor();
       await p.waitForTimeout(600);
       await p.screenshot({ path: `/tmp/lightnote-community-p2-qa/${width}-${theme}-detail.png` });
       await p.close();

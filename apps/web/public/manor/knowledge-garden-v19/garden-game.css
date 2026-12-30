@@ -577,6 +577,7 @@
 .care-preview p {
   color: var(--muted);
 }
+.care-preview p span { white-space: nowrap; }
 .dialog .growth-strip {
   padding: var(--space) 0;
   grid-template-columns: 1fr;

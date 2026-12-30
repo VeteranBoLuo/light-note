@@ -242,6 +242,8 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         }
       }
     }
+    // 仅免费调用方必须成功预占会员次数。自动整理若获独立额度授权，由任务专用适配器校验并预占。
+    if (dependencies.requireMemberUse && !reserved) throw aiSkillError('MEMBERSHIP_REQUIRED', '会员次数不可用', 403);
     const result = await runExecution(
       createAiSkillExecutionConfig(skill, request, {
         requestId: request.requestId,

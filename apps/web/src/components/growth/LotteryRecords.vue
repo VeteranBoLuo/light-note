@@ -11,11 +11,8 @@
       </div>
     </template>
     <header v-else class="lr-head">
-      <div
-        ><h3>{{ t(inventory ? 'growth.inventoryRecent' : 'growth.lotteryRecent') }}</h3>
-        <p v-if="inventory && !bookmark.isMobile">{{ t('growth.inventoryRecentScope') }}</p></div
-      >
-      <BButton type="text" @click="openRecords()"
+      <h3>{{ t(inventory ? 'growth.inventoryRecent' : 'growth.lotteryRecent') }}</h3>
+      <BButton type="text" tone="muted" @click="openRecords()"
         >{{ t(bookmark.isMobile ? 'growth.mobileGrowth.records' : inventory ? 'growth.inventoryHistoryTitle' : 'growth.lotteryAllRecords') }} <SvgIcon :src="icon.arrow_right" :size="15"
       /></BButton>
     </header>
@@ -36,7 +33,9 @@
           <SvgIcon :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="18" />
         </span>
         <div class="lr-reward" :title="recordStatus(row)">
-          <SvgIcon v-if="!bookmark.isMobile" :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="20" />
+          <span v-if="!bookmark.isMobile" class="lr-icon" :class="{ 'is-ai': row.results[0]?.kind === 'ai_pack' }">
+            <SvgIcon :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="16" />
+          </span>
           <strong v-if="row.results.length === 1">{{ label(row.results[0]) }}</strong>
           <BButton v-else type="text" @click="openRecords(row.id)">{{
             t('growth.lotteryRewardCount', { n: row.results.length })
@@ -69,7 +68,6 @@
     <div v-if="recentError && recent.length" class="lr-state" role="alert">
       {{ historyText('Failed') }} <BButton @click="loadRecent">{{ t('common.retry') }}</BButton>
     </div>
-    <p v-if="inventory && !bookmark.isMobile" class="lr-note">{{ t('growth.inventoryAutoCreditNote') }}</p>
 
     <BDrawer
       :open="opened"
@@ -264,7 +262,7 @@
     recentError.value = false;
     try {
       const response = await (props.inventory
-        ? getInventoryAcquisitions({ limit: 3 })
+        ? getInventoryAcquisitions({ limit: bookmark.isMobile ? 3 : 4 })
         : getLotteryHistory({ limit: 3 }));
       if (generation !== recentGeneration) return;
       if (response?.status !== 200 || !Array.isArray(response.data?.rows)) throw new Error('HISTORY_FAILED');
@@ -381,7 +379,7 @@
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
   .lr {
-    border: 1px solid var(--workspace-border);
+    border: 1px solid var(--workspace-divider);
     border-radius: 14px;
     background: var(--workspace-content);
     padding: .ui-space(18px) [];
@@ -398,11 +396,6 @@
     margin: 0;
     font-size: .ui-font(16px) [];
   }
-  .lr-head p {
-    margin: .ui-space(4px) [] 0 0;
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-  }
   .lr-head .b_btn {
     gap: .ui-space(6px) [];
     flex-shrink: 0;
@@ -412,7 +405,7 @@
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
     gap: .ui-space(14px) [];
-    padding: .ui-space(14px) [] 0;
+    padding: .ui-space(8px)[] .ui-space(12px)[];
     border-top: 1px solid var(--workspace-divider);
     font-size: .ui-font(13px) [];
   }
@@ -430,8 +423,22 @@
   .lr-columns {
     color: var(--desc-color);
     border-top: 0;
-    padding-top: 0;
-    font-size: .ui-font(12px) [];
+    padding-block: .ui-space(9px)[];
+    border-radius: 8px;
+    background: var(--surface-panel-bg);
+    font-size: .ui-font(12px)[];
+  }
+  .lr-columns + .lr-row { border-top: 0; }
+  .lr-meta time { color: var(--desc-color); font-variant-numeric: tabular-nums; }
+  .lr-reward .lr-icon:first-child {
+    display: grid;
+    place-items: center;
+    width: .ui-layout(28px)[];
+    height: .ui-layout(28px)[];
+    color: var(--warning-color);
+    background: var(--chip-pending-bg);
+    border-radius: 8px;
+    &.is-ai { color: var(--workspace-purple-text); background: var(--workspace-purple-selected); }
   }
   .lr-reward {
     display: flex;
@@ -462,10 +469,6 @@
     color: var(--desc-color);
     font-size: .ui-font(12px) [];
     line-height: 1.6;
-  }
-  .lr > .lr-note {
-    padding-top: .ui-space(12px) [];
-    border-top: 1px solid var(--workspace-divider);
   }
   .lr-state {
     display: flex;
@@ -612,25 +615,13 @@
     padding: 0;
     list-style: none;
     li {
-      --lr-tint: 240, 170, 50;
-      --lr-tint-alpha: 0.09;
       position: relative;
       display: flex;
       align-items: center;
       gap: .ui-space(12px) [];
       min-width: 0;
-      padding: .ui-space(11px) [] .ui-space(14px) [] .ui-space(11px) [] .ui-space(11px) [];
-      border-radius: 14px;
-      background: rgba(var(--lr-tint), var(--lr-tint-alpha));
-      &.is-ai_pack {
-        --lr-tint: 124, 104, 245;
-      }
-      &.is-storage {
-        --lr-tint: 24, 176, 164;
-      }
-      &.is-card {
-        --lr-tint: 255, 140, 30;
-      }
+      padding: .ui-space(4px)[] .ui-space(12px)[];
+      & + li { border-inline-start: 1px solid var(--workspace-divider); }
     }
     img {
       flex: none;
@@ -675,10 +666,8 @@
       }
     }
   }
-  html[data-theme='night'] .lr-draws li {
-    --lr-tint-alpha: 0.15;
-  }
   @media (max-width: 1000px) {
+    .lr-draws li + li { border-inline-start: 0; border-top: 1px solid var(--workspace-divider); padding-top: .ui-space(12px)[]; }
     .lr-draws {
       grid-template-columns: minmax(0, 1fr);
       gap: .ui-space(8px) [];
@@ -690,7 +679,21 @@
     padding-block: .ui-space(8px)[];
     .lr-head { margin-bottom: .ui-space(4px)[]; }
     .lr-head .b_btn { .mobile-link(); }
+    .lr-draws li, .lr-row { padding-inline: 0; }
     &.is-lottery { padding-bottom: .ui-space(16px)[]; }
+  }
+  .lr.is-inventory:not(.is-mobile, .is-empty) {
+    padding: .ui-space(17px)[] .ui-space(24px)[] .ui-space(10px)[];
+    border-radius: 18px;
+    background: var(--surface-card-bg);
+    border-color: var(--surface-divider-color);
+    box-shadow: var(--surface-card-shadow);
+    .lr-head { margin-bottom: .ui-space(7px)[]; }
+    .lr-head h3 { font-size: .ui-font(17px)[]; }
+    .lr-row { padding: .ui-space(11px)[] 0; }
+    .lr-columns { padding-block: .ui-space(8px)[]; border-radius: 0; background: transparent; }
+    .lr-columns + .lr-row { border-top: 1px solid var(--surface-divider-color); }
+    .lr-meta, .lr-mode { color: var(--desc-color); }
   }
   .is-mobile.is-inventory {
     .lr-symbol {

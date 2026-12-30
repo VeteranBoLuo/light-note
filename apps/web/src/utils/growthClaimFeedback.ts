@@ -66,13 +66,14 @@ export function growthClaimBreakdownTotal(breakdown: GrowthClaimBreakdown): numb
 /** 签到与领取只展示实际到账的奖励，保留各语言自己的名称和数量顺序。 */
 export function growthRewardItems(
   t: Composer['t'],
-  result: { exp?: number; points?: number; water?: number; frames?: unknown[] },
+  result: { exp?: number; points?: number; water?: number; frames?: unknown[]; bubbleId?: string | null },
 ) {
   return (
     [
       ['exp', Number(result.exp || 0)],
       ['points', Number(result.points || 0)],
       ['water', Number(result.water || 0)],
+      ['bubble', result.bubbleId ? 1 : 0],
       ['frames', Array.isArray(result.frames) ? result.frames.length : 0],
     ] as const
   )

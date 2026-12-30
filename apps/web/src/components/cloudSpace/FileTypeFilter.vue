@@ -28,16 +28,16 @@
       v-model:open="open"
       trigger="click"
       placement="bottom-right"
-      overlay-class-name="cloud-file-type-filter-popover"
+      overlay-class-name="b-popover-panel--dropdown"
     >
       <BButton
         class="filter-button"
-        :class="{ 'filter-button--active': open || filtered }"
+        :class="{ 'is-active': filtered }"
         :aria-expanded="open"
         :aria-label="label"
         v-click-log="{ module: '云空间', operation: '切换文件类型筛选' }"
       >
-        <SvgIcon :src="icon.cloudSpace.filter" size="15" />
+        <SvgIcon :src="icon.cloudSpace.filter" size="16" />
         <span>{{ label }}</span>
         <SvgIcon :src="icon.pagination.chevron" size="10" />
       </BButton>
@@ -84,6 +84,7 @@
   }
 </script>
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
   .filter-container {
     flex: none;
   }
@@ -91,20 +92,13 @@
     display: flex;
     align-items: center;
     height: var(--ui-control-36, 36px);
-    padding: 0 var(--ui-space-12, 12px);
-    gap: var(--ui-space-7, 7px);
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background: var(--bl-input-noBorder-bg-color);
-    color: var(--catalog-color);
-    font-size: var(--ui-font-14, 14px);
-    &:hover {
-      background: var(--primary-btn-h-bg-color);
-    }
+    padding: 0 var(--ui-space-11, 11px);
+    gap: var(--ui-space-6, 6px);
+    .workspace-filter-trigger();
   }
   .filter-button--mobile.b_btn {
     position: relative;
-    width: var(--ui-control-40, 40px);
+    width: var(--ui-control-44, 44px);
     min-width: 0;
     height: var(--ui-control-44, 44px);
     padding: 0;

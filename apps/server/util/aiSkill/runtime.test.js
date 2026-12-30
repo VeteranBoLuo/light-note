@@ -46,6 +46,20 @@ function resolvedContext(scopeDigest) {
 }
 
 describe('executeAiSkill', () => {
+  it('自动识别必须取得会员次数，次数不可用时不启动收费执行', async () => {
+    const payload = { ...request(), skillId: 'bookmark.parse_url', input: { url: 'https://example.com/' } };
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const runExecution = vi.fn();
+    const reserveMemberSkill = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(
+      Object.assign(new Error(), { code: 'MEMBERSHIP_DAILY_LIMIT' }),
+    );
+    const deps = { assertDomainEnabled: vi.fn(), runExecution, reserveMemberSkill, requireMemberUse: true };
+    for (const code of ['MEMBERSHIP_REQUIRED', 'MEMBERSHIP_DAILY_LIMIT']) {
+      await expect(executeAiSkill(payload, { user }, deps)).rejects.toMatchObject({ code });
+    }
+    expect(reserveMemberSkill).toHaveBeenCalledWith('u-1', 'bookmark', payload.requestId);
+    expect(runExecution).not.toHaveBeenCalled();
+  });
   it('页面 Skill 不接受助手模式、助手批准或 MCP 授权，执行和计费前拒绝', async () => {
     const user = { id: 'u-1', role: 'user', isAuthenticated: true };
     const runExecution = vi.fn();

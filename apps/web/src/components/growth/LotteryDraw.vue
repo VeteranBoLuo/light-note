@@ -32,8 +32,8 @@
           />
           <div class="lt-wallet" data-scene-clear>
             <img src="@/assets/growth/coin.svg" alt="" />
+            <span>{{ t('growth.mobileGrowth.balance') }}</span>
             <strong>{{ displayedPoints.toLocaleString(locale) }}</strong>
-            <span>{{ t('growth.lotteryPrizeKinds.points') }}</span>
           </div>
         </template>
       </header>
@@ -76,10 +76,10 @@
             @backpack="goBackpack"
           />
         </div>
-        <h3 v-if="embedded && activePoolMode === 'free' && visiblePhase !== 'idle'" class="lt-paid-heading">
-          {{ t('growth.lotteryPaidPoolTitle') }}
-        </h3>
         <div class="lt-console">
+          <h3 v-if="embedded && activePoolMode === 'free' && visiblePhase !== 'idle'" class="lt-paid-heading">
+            {{ t('growth.lotteryPaidPoolTitle') }}
+          </h3>
           <div
             v-if="embedded || activePoolCountsPity"
             class="lt-pity-panel"
@@ -95,7 +95,7 @@
                   <em>{{ pityRemaining }}</em>
                 </template>
               </i18n-t>
-              <span>{{ pityCurrent }}/{{ pityEvery }}</span>
+              <span>{{ t('growth.lotteryPityLabel') }} {{ pityCurrent }} / {{ pityEvery }}</span>
             </p>
             <div
               class="lt-progress"
@@ -106,7 +106,7 @@
               aria-valuemin="0"
             >
               <span v-for="i in pityEvery" :key="i" :class="{ 'is-on': i <= pityCurrent }">
-                <SvgIcon v-if="i === pityEvery" :src="icon.growth.guarantee" :size="15" />
+                <SvgIcon v-if="i === pityEvery && pityRemaining === 1" :src="icon.growth.guarantee" :size="15" />
               </span>
             </div>
           </div>
@@ -152,9 +152,7 @@
               >
                 <span>{{ option.label }}</span>
                 <span class="lt-cost">
-                  <img src="@/assets/growth/coin.svg" alt="" />{{
-                    embedded ? t('growth.lotteryCostLabel', { n: option.cost }) : option.cost
-                  }}
+                  <img src="@/assets/growth/coin.svg" alt="" />{{ option.cost }}
                 </span>
                 <span v-if="option.save" class="lt-save">{{ t('growth.lotteryTenSave', { n: option.save }) }}</span>
               </BButton>
@@ -179,7 +177,7 @@
           :key="activePoolMode"
           class="lt-pool"
           v-bind="poolProps(activePoolMode)"
-          :title="t('growth.lotteryPoolTitle')"
+          :title="t('growth.lotteryPrizeOdds')"
           :steps="freeSelected ? freeSteps : undefined"
           :level="lottery.level"
           data-scene-clear
@@ -321,7 +319,7 @@
     pityEvery: pityEvery.value,
   });
   const idleTitle = computed(() => {
-    if (activePoolMode.value === 'paid') return t('growth.lotteryPaidIdle');
+    if (activePoolMode.value === 'paid') return '';
     if (!freeDaily.value) return unlockHint.value;
     return t(freeRemaining.value ? 'growth.lotteryStageIdleTitle' : 'growth.lotteryFreeOpened');
   });
@@ -449,8 +447,8 @@
     }
   }
   onMounted(() => {
-    void loadLottery();
-    void loadRanks();
+    void loadLottery('entry');
+    void loadRanks('entry');
   });
 </script>
 
@@ -480,9 +478,9 @@
     isolation: isolate;
     overflow: hidden;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) .ui-layout(344px) [];
+    grid-template-columns: minmax(0, 1fr) .ui-layout(368px) [];
     grid-template-rows: .ui-layout(64px) [] 1fr auto;
-    min-height: .ui-layout(570px) [];
+    min-height: .ui-layout(540px) [];
     padding: 0 .ui-space(16px) [] .ui-space(16px) [] 0;
     border-radius: 20px;
     background: var(--workspace-content);
@@ -538,10 +536,7 @@
     gap: .ui-space(7px) [];
     height: .ui-control(38px) [];
     margin-left: auto;
-    padding: 0 .ui-space(14px) [] 0 .ui-space(10px) [];
-    border-radius: 999px;
-    background: var(--lt-glass);
-    box-shadow: inset 0 0 0 1px var(--lt-line);
+    padding-right: .ui-space(12px) [];
     white-space: nowrap;
     img {
       width: .ui-layout(22px) [];
@@ -588,7 +583,8 @@
     flex-direction: column;
     align-items: center;
     gap: .ui-space(14px) [];
-    padding: 0 .ui-space(24px) [] .ui-space(4px) [];
+    padding: 0 .ui-space(24px) [] .ui-space(12px) [];
+    .lt-pity-panel { margin-bottom: .ui-space(12px) []; }
     > * {
       max-width: 100%;
     }
@@ -598,6 +594,7 @@
     p {
       display: flex;
       align-items: baseline;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: .ui-space(8px) [];
       margin: 0 0 .ui-space(8px) [];
@@ -625,25 +622,18 @@
       height: .ui-layout(8px) [];
       border-radius: 4px;
       background: var(--lt-glass-strong);
-      box-shadow: inset 0 0 0 1px var(--lt-line);
       &.is-on {
-        background: linear-gradient(90deg, #7e6cff, #74d6ff);
-        box-shadow: 0 0 9px rgba(120, 150, 255, 0.55);
-      }
-      &:last-child {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: .ui-layout(26px) [];
-        height: .ui-layout(26px) [];
-        border-radius: 50%;
-        color: var(--lt-gold);
-        background: var(--lt-glass-strong);
-        box-shadow: inset 0 0 0 1.5px currentColor;
+        background: var(--lt-progress, var(--workspace-purple-text));
       }
     }
   }
   .is-next .lt-progress > span:last-child {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: .ui-layout(26px) [];
+    height: .ui-layout(26px) [];
+    border-radius: 50%;
     color: #7a4300;
     background: radial-gradient(circle, #fff3c4, #ffc650);
     box-shadow: 0 0 18px rgba(255, 205, 100, 0.75);
@@ -675,6 +665,8 @@
     width: .ui-layout(460px) [];
   }
   .lt-draw-button.b_btn {
+    --button-disabled-stripe: transparent;
+    --button-disabled-bg: var(--lt-glass-strong);
     width: 100%;
     height: auto;
     min-height: .ui-control(52px) [];
@@ -689,11 +681,16 @@
     max-width: 100%;
     margin-inline: auto;
   }
-  .lt-show .lt-draw-button.b_btn:where(:not(:disabled), .loading) {
+  .lt-draw-button.b_btn:where(:not(:disabled), .loading) {
     border: 0;
     color: var(--text-color);
     background: var(--lt-glass-strong);
     box-shadow: inset 0 0 0 1px var(--lt-line);
+    &.lt-draw-button--paid {
+      color: var(--lt-button-fg);
+      background: var(--lt-button-bg);
+      box-shadow: none;
+    }
     &.primary_btn {
       color: #fff;
       background: linear-gradient(180deg, #8070fa, #5948e0);
@@ -719,8 +716,7 @@
     }
   }
   .lt-draw-button.b_btn:disabled:not(.loading) .lt-cost img {
-    filter: grayscale(1);
-    opacity: 0.6;
+    opacity: 0.65;
   }
   .lt-save {
     padding: 0 .ui-space(7px) [];
@@ -754,6 +750,9 @@
       color: var(--lt-danger, var(--danger-color));
     }
   }
+  .lt-show.is-paid .lt-pool :deep(.lp-tiles) {
+    flex-grow: 1;
+  }
   .lt-show .lt-pool {
     grid-column: 2;
     grid-row: 2 / 4;
@@ -786,21 +785,33 @@
     }
   }
 
+  // 双层导航占用首屏时，让插画让出高度，奖池的内容高度不再向下挤压操作和提示。
+  @media (max-width: 1399px) and (max-height: 890px) {
+    .lt-show {
+      --stage-height: clamp(.ui-layout(168px) [], calc(100vh - .ui-layout(470px) []), .ui-layout(320px) []);
+      min-height: 0;
+      grid-template-rows: .ui-layout(64px) [] minmax(var(--stage-height), auto) 1fr;
+      @media (max-width: 1199px) {
+        grid-template-rows: .ui-layout(60px) [] minmax(var(--stage-height), auto) auto auto;
+      }
+    }
+    .lt-show .lt-console {
+      align-self: start;
+      gap: .ui-space(8px) [];
+      .lt-pity-panel { margin-bottom: .ui-space(4px) []; }
+    }
+  }
+
   // 手机：每日惊喜在页头，积分奖池独立成卡。
   .lt-assets.lt {
-    --lt-gold: #a85f00;
-    --lt-glass-strong: var(--surface-divider-color);
-    --lt-line: transparent;
     gap: .ui-space(12px) [];
     .lt-header {
       .mobile-card();
-      display: grid;
-      gap: .ui-space(8px) [];
-      padding-top: .ui-space(8px) [];
     }
     .lt-header h2 {
-      .mobile-heading();
-      font-size: .ui-font(16px) [];
+      position: absolute;
+      clip-path: inset(50%);
+      margin: 0;
     }
     .lt-daily {
       display: flex;
@@ -850,9 +861,10 @@
       }
     }
     .lt-pool-art {
-      min-height: .ui-layout(216px) [];
+      .lottery-tone-paid();
+      min-height: .ui-layout(190px) [];
       padding-block: .ui-space(8px) [];
-      background: linear-gradient(0deg, #171445cc, transparent 22%), url('@/assets/growth/pool.svg') center / auto 100% no-repeat, #191740;
+      background: linear-gradient(0deg, var(--lt-console-bg), transparent 22%), url('@/assets/growth/pool.svg') center / auto 100% no-repeat, var(--lt-console-bg);
       color: #fff;
       .b_btn {
         color: inherit;
@@ -868,16 +880,15 @@
     }
     .lt-paid-heading {
       .mobile-heading();
-      border-top: 1px solid var(--surface-divider-color);
-      padding: .ui-space(14px) [] .ui-space(16px) [] 0;
-    }
-    .lt-paid-heading + .lt-console {
-      padding-top: .ui-space(8px) [];
+      color: inherit;
+      padding-top: .ui-space(4px) [];
     }
     .lt-console {
+      .lottery-tone-paid();
+      background: var(--lt-console-bg);
       display: grid;
-      gap: .ui-space(12px) [];
-      padding: .ui-space(18px) [] .ui-space(16px) [];
+      gap: .ui-space(16px) [];
+      padding: .ui-space(10px) [] .ui-space(16px) [] .ui-space(14px) [];
     }
     .lt-pity-panel {
       width: 100%;
@@ -886,17 +897,13 @@
       gap: .ui-space(10px) [];
     }
     .lt-draw-button.b_btn {
-      flex-direction: column;
-      gap: .ui-space(4px) [];
-      min-height: .ui-control(68px) [];
+      min-width: 0;
+      gap: .ui-space(6px) [];
+      min-height: .ui-control(46px) [];
+      padding-inline: .ui-space(4px) [];
       border-radius: 12px;
-      position: relative;
-      // 两行文字的按钮把转圈放在左侧，避免抽取时被顶高。
-      :deep(.btn-spinner) {
-        position: absolute;
-        left: .ui-space(12px) [];
-        margin: 0;
-      }
+      font-size: .ui-font(15px) [];
+      &.loading .lt-cost { display: none; }
     }
     .lt-cost {
       font-size: .ui-font(13px) [];
@@ -904,9 +911,6 @@
     .lt-foot .b_btn {
       min-height: .ui-control(32px) [];
     }
-  }
-  html[data-theme='night'] .lt-assets.lt {
-    --lt-gold: #ffcf7a;
   }
   .lt-odds {
     padding: .ui-space(16px) [];

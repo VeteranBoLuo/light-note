@@ -8,23 +8,23 @@
   >
     <template #content>
       <div ref="menuCard" class="user-card">
-        <div class="user-top" :class="{ 'has-cover': cover, 'dark-cover': cover?.dark }">
-          <ProfileBackgroundArt v-if="cover" :background-id="identityProfile.backgroundId" />
-          <ProfileCoverAction v-if="signedIn" @change="editBackground" />
+        <div class="user-top" :class="{ 'is-default': !cover, 'dark-cover': cover?.dark }">
+          <ProfileBackgroundArt :background-id="identityProfile.backgroundId" />
+          <ProfileCoverAction v-if="signedIn" @change="editProfile('background')" />
           <BButton
             class="avatar-ring"
             :class="{ 'avatar-ring--framed': equippedFrameId }"
-            :aria-label="t('personCenter.viewAvatar')"
-            @click="zoomImage"
+            :aria-label="t(avatarPreviewSrc ? 'personCenter.viewAvatar' : 'myInfo.title')"
+            @click="openAvatar"
           >
             <AvatarFramePreview
               v-if="equippedFrameId"
               :frame-id="equippedFrameId"
-              :src="user.headPicture || icon.navigation.user"
+              :src="avatarSrc"
               :size="dimension(40, 'icon')"
               :decorative="false"
             />
-            <SvgIcon v-else img-id="viewUserImg" size="58" :src="user.headPicture || icon.navigation.user" />
+            <SvgIcon v-else img-id="viewUserImg" size="58" :src="avatarSrc" />
           </BButton>
           <div class="user-meta">
             <div class="user-name-row">
@@ -46,7 +46,7 @@
                 {{ t(PERSON_CENTER_ENTRIES.communityProfile.labelKey) }}
                 <SvgIcon :src="icon.arrow_right" size="12" />
               </BButton>
-              <BButton :aria-label="t('myInfo.title')" @click="editUser">
+              <BButton :aria-label="t('myInfo.title')" @click="editProfile('avatar')">
                 <SvgIcon :src="icon.card_edit" size="14" />
                 {{ t('personCenter.menu.edit') }}
               </BButton>
@@ -132,7 +132,7 @@
       <AvatarFramePreview
         v-if="equippedFrameId"
         :frame-id="equippedFrameId"
-        :src="user.headPicture || icon.navigation.user"
+        :src="avatarSrc"
         :size="dimension(32, 'icon')"
         layout-mode="slot"
       />
@@ -142,22 +142,14 @@
       <span v-if="growthInfo?.hasUnreadLevelUp" class="nav-avatar-dot"></span>
     </BButton>
   </BPopover>
-  <ProfileAppearanceStudio
-    v-if="appearanceOpen !== null && signedIn"
-    v-model:open="appearanceOpen"
-    :profile="identityProfile"
-    initial-tab="background"
-    @navigate="
-      (destination) => navigateFromProfile(destination === 'growth' ? '/growth' : '/growth?section=' + destination)
-    "
-    @avatar-saved="loadGrowthTasks(true)"
-  />
-  <my-info v-if="userVisible" v-model:visible="userVisible" />
+  <!-- 首次打开才加载，之后保留外壳，让抽屉能播完收起动画。 -->
+  <my-info v-if="editorTab" v-model:visible="userVisible" :initial-tab="editorTab" />
 </template>
 
 <script setup lang="ts">
   import { useOwnRelations } from '@/composables/useOwnRelations';
-  import { useProfileCoverStudio } from '@/composables/useOwnAppearanceProfile';
+  import { useOwnAppearanceProfile } from '@/composables/useOwnAppearanceProfile';
+  import type { ProfileEditorTab } from '@/composables/useProfileAppearance';
   import ProfileBackgroundArt from '@/components/growth/ProfileBackgroundArt.vue';
   import ProfileCoverAction from '@/components/personCenter/ProfileCoverAction.vue';
   import type { RouteLocationRaw } from 'vue-router';
@@ -179,13 +171,13 @@
   import userApi from '@/api/userApi.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import {
+    DESKTOP_PERSON_CENTER_GUEST_ENTRIES,
     DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES,
     PERSON_CENTER_ENTRIES,
     type PersonCenterEntry,
   } from '@/config/personCenterEntries';
   import { useI18n } from 'vue-i18n';
 
-  const ProfileAppearanceStudio = defineAsyncComponent(() => import('@/components/growth/ProfileAppearanceStudio.vue'));
   const MyInfo = defineAsyncComponent(() => import('@/components/personCenter/myInfo/MyInfo.vue'));
 
   const { t } = useI18n();
@@ -197,19 +189,14 @@
   const menuCard = ref<HTMLElement | null>(null);
   const menuVisible = ref(false);
   const userVisible = ref(false);
+  const editorTab = ref<ProfileEditorTab>();
 
   const user = useUserStore();
   // 公开主页沿用社区的访问限制，桌面菜单不展示关系计数。
   const { showSocial } = useOwnRelations(menuVisible);
-  const { isGuest, cover, equippedFrameId, identityProfile, appearanceOpen, openBackground } =
-    useProfileCoverStudio();
+  const { isGuest, cover, equippedFrameId, avatarSrc, avatarPreviewSrc, identityProfile } = useOwnAppearanceProfile();
   const signedIn = computed(() => !isGuest.value);
-  const { growth: growthInfo, loading: growthLoading, load: loadGrowth, loadGrowthTasks } = useGrowth();
-
-  function editBackground() {
-    dismissProfilePopover();
-    openBackground();
-  }
+  const { growth: growthInfo, loading: growthLoading, load: loadGrowth } = useGrowth();
 
   onMounted(() => {
     loadGrowth(); // 游客也拉取(后端返回 Lv.1),让游客也看到等级 → 点击去成长页是转化钩子
@@ -257,9 +244,7 @@
   }
 
   const desktopPrimaryMenuOptions = computed(() =>
-    signedIn.value
-      ? DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES
-      : DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES.map((entry) => (entry.name === 'membership' ? trashMenuEntry : entry)),
+    signedIn.value ? DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES : DESKTOP_PERSON_CENTER_GUEST_ENTRIES,
   );
 
   const userStats = computed(() => [
@@ -316,15 +301,18 @@
     }
   }
 
-  function zoomImage() {
-    bookmark.refreshViewer(user.headPicture || icon.navigation.user);
+  function openAvatar() {
+    if (!avatarPreviewSrc.value) return editProfile('avatar');
+    bookmark.refreshViewer(avatarPreviewSrc.value);
     dismissProfilePopover();
   }
 
-  function editUser() {
+  function editProfile(tab: ProfileEditorTab) {
+    editorTab.value = tab;
     userVisible.value = true;
     dismissProfilePopover();
   }
+  const editUser = () => editProfile('avatar');
 
   onBeforeUnmount(() => {
     window.removeEventListener('light-note:open-profile', editUser);
@@ -401,47 +389,51 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: var(--ui-space-10, 10px) var(--ui-space-8, 8px);
+    gap: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     margin: 0 calc(-1 * var(--ui-space-18, 18px));
     padding: var(--ui-space-26, 26px) var(--ui-space-16, 16px) var(--ui-space-4, 4px);
-    background:
-      linear-gradient(95deg, #f2f3ff 6%, #f6f6ff66 64%, transparent),
-      linear-gradient(153deg, transparent 66%, #ffffff84 66.5% 79%, #ffffff2a 79.5%),
-      linear-gradient(19deg, #dfe0ff 40%, #ecebff 40.3%, #e3e2ff 82%, #d5d5fe 82.3%);
+    isolation: isolate;
+    --cover-base: #faf9f4;
+    --cover-shade: linear-gradient(90deg, #faf9f4, #faf9f4ed 45%, #faf9f4c9 62%, transparent 82%);
+    background: var(--cover-base);
     --profile-fg: #22253c;
     color: var(--profile-fg);
     --badge-color: #5248d4;
     --badge-bg: #6e67da20;
+    --cover-hover: color-mix(in srgb, var(--badge-color) 12%, transparent);
 
-    &.has-cover {
-      .user-name {
-        max-width: var(--ui-layout-110, 110px);
-      }
-      isolation: isolate;
-      --cover-base: #faf9f4;
-      --cover-shade: linear-gradient(90deg, #faf9f4, #faf9f4ed 45%, #faf9f4c9 62%, transparent 82%);
-      background: var(--cover-base);
-      .profile-background-art {
-        z-index: -1;
-      }
-      // 船和笔尖避开资料操作，背景组件仍按原图比例计算水线和落水点。
-      :deep(.profile-background-art__boat) {
-        left: 80%;
-        width: 12%;
-        height: 40%;
-      }
-      .profile-background-art.is-fountain {
-        left: 38%;
-        -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%);
-        mask-image: linear-gradient(90deg, transparent, #000 38%);
-      }
-      &::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background:
-          linear-gradient(0deg, var(--cover-base), transparent 48%),
-          var(--cover-shade);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(0deg, var(--cover-base), transparent 48%),
+        var(--cover-shade);
+    }
+    .profile-background-art {
+      z-index: -1;
+    }
+    // 船和笔尖避开资料操作，背景组件仍按原图比例计算水线和落水点。
+    :deep(.profile-background-art__boat) {
+      left: 80%;
+      width: 12%;
+      height: 40%;
+    }
+    .profile-background-art.is-fountain {
+      left: 38%;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%);
+      mask-image: linear-gradient(90deg, transparent, #000 38%);
+    }
+    &:not(.is-default) .user-name {
+      max-width: var(--ui-layout-110, 110px);
+    }
+    &.is-default {
+      --cover-base: #f2f0fb;
+      --cover-shade: linear-gradient(90deg, #f2f0fb, #f2f0fbe0 56%, transparent 70%);
+      --badge-bg: #e1defa;
+      // 纸飞机右移，给昵称后的等级标签让出位置。
+      :deep(.profile-background-art__scene) {
+        background-position-x: 0;
       }
     }
     &.dark-cover {
@@ -450,12 +442,11 @@
     }
   }
 
-  [data-theme='night'] .user-top:not(.has-cover) {
-    background:
-      linear-gradient(153deg, transparent 66%, #ffffff09 66.5% 79%, transparent 79.5%),
-      linear-gradient(19deg, #292a40 40%, #30304b 40.3%, #343455 82%, #3c3964 82.3%);
+  [data-theme='night'] .user-top.is-default {
+    --cover-base: #201f2b;
+    --cover-shade: linear-gradient(90deg, #201f2b, #201f2be0 56%, transparent 70%);
   }
-  [data-theme='night'] .user-top:not(.has-cover),
+  [data-theme='night'] .user-top.is-default,
   .user-top.dark-cover {
     --profile-fg: #fff;
     --badge-color: #f6f3ff;
@@ -518,27 +509,35 @@
     font-weight: 650;
     color: var(--badge-color);
     background: var(--badge-bg);
+    &:hover {
+      background: color-mix(in srgb, var(--badge-color) 24%, var(--badge-bg));
+    }
   }
   .profile-actions {
-    margin-top: var(--ui-space-6, 6px);
-    gap: var(--ui-space-12, 12px);
+    // 悬停底色两侧留白，外边距抵消后文字仍与昵称左对齐。
+    margin: var(--ui-space-6, 6px) 0 0 calc(-1 * var(--ui-space-8, 8px));
+    gap: var(--ui-space-9, 9px);
     .b_btn {
+      position: relative;
       color: inherit;
       background: transparent;
       gap: var(--ui-space-4, 4px);
-      padding: 0;
+      padding: 0 var(--ui-space-8, 8px);
       height: var(--ui-control-26, 26px);
+      border-radius: 8px;
       font-size: inherit;
       font-weight: 500;
       white-space: nowrap;
       &:hover {
-        background: color-mix(in srgb, currentColor 9%, transparent);
+        background: var(--cover-hover);
       }
     }
+    // 分隔线画在两个按钮之间，不进入悬停底色。
     .b_btn + .b_btn::before {
       content: '';
+      position: absolute;
+      left: calc(-1 * var(--ui-space-5, 5px));
       height: var(--ui-layout-12, 12px);
-      margin-right: var(--ui-space-8, 8px);
       border-left: 1px solid currentColor;
       opacity: 0.3;
     }
@@ -596,22 +595,27 @@
     --desc-color: color-mix(in srgb, var(--profile-fg) 72%, transparent);
     --surface-border-color: color-mix(in srgb, var(--profile-fg) 18%, transparent);
     :deep(.is-inline.b_btn) {
-      min-height: var(--ui-control-40, 40px);
+      width: auto;
+      min-height: var(--ui-control-32, 32px);
+      margin: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      padding-block: 0;
+      border-radius: 8px;
       justify-content: center;
       --focus-ring-color: var(--workspace-purple-text);
       @media (hover: hover) and (pointer: fine) {
         &:hover {
-          background: color-mix(in srgb, var(--profile-fg) 8%, transparent);
+          background: var(--cover-hover);
         }
       }
     }
   }
   // 自定义封面的明暗独立于系统主题。
-  .has-cover .profile-asset-grid {
+  .profile-asset-grid {
     --person-center-menu-store-fg: #915900;
     --workspace-purple-text: var(--badge-color);
     --warning-color: var(--person-center-menu-store-fg);
   }
+  [data-theme='night'] .is-default .profile-asset-grid,
   .dark-cover .profile-asset-grid {
     --person-center-menu-store-fg: #ffc36a;
     --workspace-purple-text: #c4c1ff;
@@ -634,7 +638,7 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: var(--ui-space-16, 16px);
-    margin: var(--ui-space-17, 17px) calc(-1 * var(--ui-space-6, 6px)) var(--ui-space-24, 24px);
+    margin: var(--ui-space-18, 18px) calc(-1 * var(--ui-space-6, 6px)) var(--ui-space-16, 16px);
     .menu-entry {
       flex-direction: column;
       justify-content: flex-start;

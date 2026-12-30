@@ -157,6 +157,40 @@ try {
       await el('#farmToolMode').waitFor({ state: 'hidden' });
       assert.equal((await read()).seeds.radish, 4);
       if (width === 320 || width === 1440) {
+        // 从空地选种应先落在该地，再逐块点选；缺水不拦播种，也不自动消耗水。
+        await page.evaluate((k) => {
+          const save = JSON.parse(sessionStorage.getItem(k));
+          // 固定后三块为空地，其他地块已有作物。
+          const plots = save.state.plots;
+          save.state.plots = plots.map((p, i) => (i >= 5 ? plots[5] : p.crop ? p : plots[4]));
+          Object.assign(save.state, { seeds: { radish: 2, carrot: 1, tomato: 3 }, water: 0 });
+          sessionStorage.setItem(k, JSON.stringify(save));
+        }, key);
+        await page.reload();
+        await plot(6);
+        const repeat = '[data-action=plant-repeat]';
+        await pick('carrot');
+        assert.ok(await el(repeat).isDisabled(), '只剩一包不能连播');
+        await pick('radish');
+        await check('repeat');
+        await click(repeat);
+        await el('#farmToolMode').waitFor({ state: 'visible' });
+        const first = await read();
+        assert.equal(first.plots[6].crop, 'radish');
+        assert.equal(first.plots[6].watered, null);
+        assert.equal(first.seeds.radish, 1);
+        await plot(6);
+        assert.equal((await read()).seeds.radish, 1, '重复点已种地块不扣种子');
+        await plot(7);
+        await el('#farmToolMode').waitFor({ state: 'hidden' });
+        const second = await read();
+        assert.equal(second.plots[7].crop, 'radish');
+        assert.equal(second.seeds.radish || 0, 0);
+        assert.equal(second.water, 0);
+        await plot(5);
+        await pick('tomato');
+        assert.ok(await el(repeat).isDisabled(), '只剩一块空地不能连播');
+        assert.ok(await el('[data-action=plant-seed]').isEnabled());
         await page.evaluate((k) => {
           const save = JSON.parse(sessionStorage.getItem(k));
           Object.assign(save.state, { seeds: {}, crops: {}, fertilizers: {}, water: 0 });
@@ -177,6 +211,7 @@ try {
         await click('[data-action=guide-adopt]');
         await plot(0);
         await el('[data-action=plant-seed][data-seed=radish]').waitFor();
+        assert.equal(await f.locator('[data-action=plant-repeat]').count(), 0, '新手引导只教单块播种');
         const regularBox = box;
         box = await size();
         assert.ok(box[0] <= regularBox[0] && box[1] < regularBox[1], '首次选种使用紧凑弹框');

@@ -326,25 +326,6 @@ const GardenFX = (() => {
     setTimeout(() => banner.remove(), reduced() ? 2100 : 3100);
   }
 
-  // 咬钩：只在浮漂落点溅起两圈水花（鱼竿抽动、浮漂下沉由鱼池里的鱼竿自己演）
-  function bite(pondEl) {
-    if (!pondEl || !enabled()) return;
-    const bob = pondEl.querySelector(".bobber")?.getBoundingClientRect();
-    const r = bob && bob.width ? bob : pondEl.getBoundingClientRect();
-    const x = r.left + r.width * 0.5,
-      y = bob && bob.width ? r.bottom : r.top + r.height * 0.5;
-    const rings = [0, 180].map((delay) => {
-      const ring = document.createElement("div");
-      ring.className = "fx-splash";
-      ring.style.left = x + "px";
-      ring.style.top = y + "px";
-      ring.style.animationDelay = delay + "ms";
-      fxLayer().append(ring);
-      return ring;
-    });
-    setTimeout(() => rings.forEach((x) => x.remove()), 1300);
-  }
-
   // 在收线开始前读取实际落点。出水与提竿同时播放，避免鱼漂回到岸边后鱼才起跳。
   function leapFrom(pondEl, art) {
     if (!pondEl || !enabled()) return;
@@ -459,15 +440,7 @@ const GardenFX = (() => {
     node.style.left = r.left + r.width * 0.5 + "px";
     node.style.top = r.top + r.height * 0.42 + "px";
     fxLayer().append(node);
-    const ring = document.createElement("div");
-    ring.className = "fx-splash soft";
-    ring.style.left = r.left + r.width * 0.5 + "px";
-    ring.style.top = r.top + r.height * 0.52 + "px";
-    fxLayer().append(ring);
-    setTimeout(() => {
-      node.remove();
-      ring.remove();
-    }, reduced() ? 1200 : 1700);
+    setTimeout(() => node.remove(), reduced() ? 1200 : 1700);
   }
 
   // 环境氛围：云、蝴蝶、落叶、蜻蜓
@@ -572,6 +545,6 @@ const GardenFX = (() => {
     ambient = null;
   }
 
-  return { enabled, clearPanel, pop, receive, receiveFertilizers, sow, bump, countTo, flyTo, floatText, harvestPlot, uproot, catchLaunch, burst, pour, sprinkle, stageUp, bite, leapFrom, revealCatch, miss, mountAmbient, unmountAmbient };
+  return { enabled, clearPanel, pop, receive, receiveFertilizers, sow, bump, countTo, flyTo, floatText, harvestPlot, uproot, catchLaunch, burst, pour, sprinkle, stageUp, leapFrom, revealCatch, miss, mountAmbient, unmountAmbient };
 })();
 if(typeof module!=="undefined")module.exports=GardenFX;

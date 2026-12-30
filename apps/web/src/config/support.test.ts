@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeAfdianPackageCheckoutUrl, openAfdianDonation, openAfdianPackageCheckout } from './support';
+import { normalizeAlipayQrCheckoutUrl, normalizeAlipayWapCheckoutUrl, normalizeAfdianPackageCheckoutUrl, openAfdianDonation, openAfdianPackageCheckout } from './support';
 
 const PLAN = 'a'.repeat(32);
 const SKU = 'b'.repeat(32);
@@ -65,4 +65,20 @@ describe('爱发电自愿赞助', () => {
     expect(openAfdianDonation(amount, open)).toBe(false);
     expect(open).not.toHaveBeenCalled();
   });
+});
+
+it('手机收银页只接受当前订单，拒绝二维码、错单和跨站回跳', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const target = 'http://localhost:15173/store?paymentOrder=' + id;
+  const params = new URLSearchParams({
+    method: 'alipay.trade.wap.pay', sign: 'example', return_url: target,
+    biz_content: JSON.stringify({ product_code: 'QUICK_WAP_WAY', out_trade_no: 'LN_' + id.replaceAll('-', ''), quit_url: target }),
+  });
+  const url = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do?' + params;
+  expect(normalizeAlipayWapCheckoutUrl(url, id)).toBe(url);
+  expect(normalizeAlipayQrCheckoutUrl(url)).toBe('');
+  for (const bad of [url.replace('wap.pay', 'page.pay'), url.replace('alipaydev.com', 'example.com'),
+    url.replaceAll('localhost', 'example.com'), url.replace('LN_1', 'LN_2'), url + '&method=other']) {
+    expect(normalizeAlipayWapCheckoutUrl(bad, id)).toBe('');
+  }
 });

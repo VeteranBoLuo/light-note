@@ -263,7 +263,7 @@ export async function todoWorkspaceCounts(db, userId, input = {}) {
   const base = `user_id = ? AND del_flag = 0 AND COALESCE(instance_state, 'normal') = 'normal'`;
   const [[global], [status]] = await Promise.all([
     db.query(
-      `SELECT status, COUNT(*) AS allTotal, SUM(list_id IS NULL) AS unassigned, SUM(priority = 2) AS important, SUM(${todoDueSql().attention}) AS attention, SUM(due_at < NOW()) AS overdue, SUM(due_at >= CURDATE() AND due_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS today, SUM(due_at >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) AND due_at < DATE_ADD(CURDATE(), INTERVAL (7 - WEEKDAY(CURDATE())) DAY)) AS week, SUM(start_at IS NOT NULL OR due_at IS NOT NULL OR occurrence_date IS NOT NULL) AS scheduled FROM todo_items WHERE ${base} AND status IN ('pending', 'completed') GROUP BY status`,
+      `SELECT status, COUNT(*) AS allTotal, SUM(list_id IS NULL) AS unassigned, SUM(priority = 2) AS important, SUM(${todoDueSql().attention}) AS attention, SUM(due_at < NOW()) AS overdue, SUM(due_at >= CURDATE() AND due_at < NOW()) AS todayOverdue, SUM(due_at >= CURDATE() AND due_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS today, SUM(due_at >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) AND due_at < DATE_ADD(CURDATE(), INTERVAL (7 - WEEKDAY(CURDATE())) DAY)) AS week, SUM(start_at IS NOT NULL OR due_at IS NOT NULL OR occurrence_date IS NOT NULL) AS scheduled FROM todo_items WHERE ${base} AND status IN ('pending', 'completed') GROUP BY status`,
       [userId],
     ),
     db.query(
@@ -280,7 +280,7 @@ export async function todoWorkspaceCounts(db, userId, input = {}) {
   }
   totals.all = totals.pending + totals.completed;
   const numericCounts = (row = {}) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'status').map(([key, value]) => [key, Number(value || 0)]));
-  const emptyCounts = { allTotal: 0, unassigned: 0, important: 0, attention: 0, overdue: 0, today: 0, week: 0, scheduled: 0 };
+  const emptyCounts = { allTotal: 0, unassigned: 0, important: 0, attention: 0, overdue: 0, todayOverdue: 0, today: 0, week: 0, scheduled: 0 };
   const pending = numericCounts(global.find(row => !row.status || row.status === 'pending') || emptyCounts);
   const completed = numericCounts(global.find(row => row.status === 'completed') || emptyCounts);
   return {
@@ -289,4 +289,48 @@ export async function todoWorkspaceCounts(db, userId, input = {}) {
     statusTotals: totals,
     groupCounts: { ...groupCounts, all: totals[input.status || 'all'] || 0 },
   };
+}
+
+// 标签编辑器只改本次明确增删的关联。调用方在同一事务中已创建或锁定当前标签。
+export async function applyTodoTagChanges(db, userId, tagId, changes) {
+  if (changes === undefined) return;
+  const invalid = () => organizationError('TODO_IDS_INVALID', '待办选择无效');
+  if (!changes || !Array.isArray(changes.add) || !Array.isArray(changes.remove)) throw invalid();
+  const { add, remove } = changes;
+  const ids = [...add, ...remove];
+  if (ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 64) || new Set(ids).size !== ids.length)
+    throw invalid();
+  if (!ids.length) return;
+  const [items] = await db.query(
+    `SELECT id, status FROM todo_items WHERE user_id=? AND id IN (?) AND del_flag=0
+      AND COALESCE(instance_state,'normal')='normal' ORDER BY id FOR UPDATE`,
+    [userId, ids],
+  );
+  const owned = new Set(items.map((row) => String(row.id)));
+  if (ids.some((id) => !owned.has(id))) throw organizationError('TODO_NOT_FOUND', '待办不存在或无权操作', 404);
+  if (items.some((item) => item.status !== 'pending'))
+    throw organizationError('TODO_COMPLETED_READ_ONLY', '已完成的待办不能编辑', 409);
+  if (add.length) {
+    const [tags] = await db.query(
+      `SELECT r.target_id AS todoId, r.tag_id AS tagId FROM todo_tag_relations r
+        JOIN tag t ON t.id=r.tag_id AND t.user_id=r.user_id AND t.del_flag=0
+        WHERE r.user_id=? AND r.target_type='todo' AND r.target_id IN (?) FOR UPDATE`,
+      [userId, add],
+    );
+    const byTodo = new Map(add.map((id) => [id, new Set()]));
+    for (const row of tags) byTodo.get(String(row.todoId)).add(String(row.tagId));
+    const insert = [];
+    for (const [id, current] of byTodo) {
+      if (current.has(tagId)) continue;
+      normalizeTodoOrganization({ tagIds: [...current, tagId] });
+      insert.push([userId, 'todo', id, tagId]);
+    }
+    if (insert.length)
+      await db.query('INSERT INTO todo_tag_relations (user_id,target_type,target_id,tag_id) VALUES ?', [insert]);
+  }
+  if (remove.length)
+    await db.query(
+      "DELETE FROM todo_tag_relations WHERE user_id=? AND target_type='todo' AND tag_id=? AND target_id IN (?)",
+      [userId, tagId, remove],
+    );
 }

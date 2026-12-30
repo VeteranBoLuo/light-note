@@ -27,7 +27,7 @@
       }"
     >
       <div class="todo-item__body" :class="{ 'is-editable': cardPreviewable }">
-        <!-- 标题始终独立于勾选框:完成/恢复只能点方框,点名字不触发状态切换 -->
+        <!-- 标题始终独立于勾选框:完成/恢复只能点勾选控件,点名字不触发状态切换 -->
         <div :class="selectable ? 'todo-item__selection-line' : 'todo-item__main-line'">
           <BCheckbox
             v-if="!selectable"
@@ -35,7 +35,11 @@
             class="todo-item__main-check"
             :model-value="item.status === 'completed'"
             :disabled="writeDisabled"
-            :aria-label="t('inbox.todoSelect', { title: item.title })"
+            :aria-label="
+              t(item.status === 'completed' ? 'todoWorkspace.reopenItem' : 'todoWorkspace.completeItem', {
+                title: item.title,
+              })
+            "
             @click.stop
             @update:model-value="$emit('toggle-complete', $event)"
           />
@@ -70,6 +74,7 @@
                 type="text"
                 size="small"
                 :class="'level-' + item.priority"
+                :title="priorityLabel"
                 :aria-label="t('inbox.todoPriority') + ' · ' + priorityLabel"
                 :aria-expanded="priorityOpen"
               >
@@ -82,7 +87,7 @@
                         : icon.todo.priorityNormal
                   "
                   size="14"
-                />{{ priorityLabel }}
+                /><span v-if="item.priority !== 1">{{ priorityLabel }}</span>
               </BButton>
               <template #content
                 ><TodoPriorityMenu
@@ -96,139 +101,152 @@
                   "
               /></template>
             </BPopover>
-            <span v-else-if="listRow" class="todo-item__priority" :class="'level-' + item.priority">{{
+            <span
+              v-else-if="listRow && item.priority !== 1"
+              class="todo-item__priority"
+              :class="'level-' + item.priority"
+              >{{ priorityLabel }}</span
+            >
+          </div>
+        </div>
+        <div class="todo-item__details">
+          <div class="todo-item__timing" :class="{ 'is-empty': !hasSchedule && reminderState.kind === 'none' }">
+            <div
+              v-if="workspace || hasSchedule"
+              class="todo-item__meta"
+              :class="{
+                'is-empty': !hasSchedule,
+                'is-today': workspace && (attentionState === 'dueToday' || attentionState === 'scheduledToday'),
+              }"
+            >
+              <template v-if="workspace">
+                <template v-if="workspaceTime.text"
+                  ><SvgIcon
+                    v-if="listRow"
+                    :src="
+                      overdue || attentionState === 'dueToday' ? icon.todoWorkspace.clock : icon.todoWorkspace.calendar
+                    "
+                    size="14"
+                    aria-hidden="true"
+                  />
+                  <TodoTimeText class="todo-item__time-value" :class="{ overdue }" :text="workspaceTime.text" />
+                  <span class="todo-item__time-kind" :class="{ overdue }">{{ t(`todoWorkspace.timeKind.${workspaceTime.kind}`) }}</span>
+                </template>
+                <span v-else-if="listRow">—</span>
+              </template>
+              <template v-else>
+                <TodoTimeText v-if="startLabel" class="todo-start-label" :text="startLabel" />
+                <TodoTimeText v-if="item.dueAt" class="todo-item__due-labeled" :class="{ overdue }" :text="dueLabel" />
+                <TodoTimeText v-if="occurrenceLabel" class="todo-start-label" :text="occurrenceLabel" />
+              </template>
+            </div>
+            <div
+              v-if="workspace"
+              class="todo-item__next-reminder"
+              :class="{ 'is-empty': reminderState.kind === 'none', 'is-past': reminderState.kind === 'past' }"
+            >
+              <SvgIcon
+                v-if="listRow && reminderState.kind === 'next'"
+                :src="icon.settings.notification"
+                size="16"
+                color="var(--workspace-purple-text)"
+                aria-hidden="true"
+              />
+              <TodoTimeText v-if="pausedUntilLabel" class="todo-item__reminder-time" :text="pausedUntilLabel" />
+              <template v-else-if="reminderState.kind !== 'none'">
+                <span class="todo-item__reminder-prefix">{{ t('todoWorkspace.reminderLabel') }}{{ ' ' }}</span>
+                <TodoTimeText
+                  v-if="workspaceReminderTime"
+                  class="todo-item__reminder-time"
+                  :text="workspaceReminderTime"
+                />
+                <span v-if="reminderState.kind !== 'next'" class="todo-item__reminder-state"
+                  >{{ workspaceReminderTime ? ' ' : ''
+                  }}{{ t(`todoWorkspace.reminderState.${reminderState.kind}`) }}</span
+                >
+              </template>
+            </div>
+          </div>
+          <div
+            v-if="!listRow || seriesLabel || seriesProgressLabel || item.series?.status === 'paused'"
+            class="todo-item__chips"
+          >
+            <span v-if="!listRow" class="todo-priority" :class="`is-priority-${item.priority}`">{{
               priorityLabel
             }}</span>
-          </div>
-        </div>
-        <div class="todo-item__timing" :class="{ 'is-empty': !hasSchedule && reminderState.kind === 'none' }">
-          <component
-            :is="inlineEditable ? BButton : 'div'"
-            v-if="workspace || hasSchedule"
-            :title="inlineEditable ? t('inbox.todoTime') : undefined"
-            @click="inlineEditable && emit('edit', 'time')"
-            class="todo-item__meta"
-            :class="{
-              'is-empty': !hasSchedule,
-              'is-today': workspace && (attentionState === 'dueToday' || attentionState === 'scheduledToday'),
-            }"
-          >
-            <template v-if="workspace">
-              <template v-if="workspaceTime"
-                ><SvgIcon
-                  v-if="listRow"
-                  :src="overdue ? icon.todoWorkspace.clock : icon.todoWorkspace.calendar"
-                  size="15"
-                  aria-hidden="true"
-                />
-                <TodoTimeText class="todo-item__time-value" :class="{ overdue }" :text="workspaceTime" />
-                <span class="todo-item__time-kind" :class="{ overdue }">{{ workspaceTimeKind }}</span>
-              </template>
-              <span v-else class="todo-item__no-deadline">—</span>
-            </template>
-            <template v-else>
-              <TodoTimeText v-if="startLabel" class="todo-start-label" :text="startLabel" />
-              <TodoTimeText v-if="item.dueAt" class="todo-item__due-labeled" :class="{ overdue }" :text="dueLabel" />
-              <TodoTimeText v-if="occurrenceLabel" class="todo-start-label" :text="occurrenceLabel" />
-            </template>
-          </component>
-          <component
-            :is="inlineEditable ? BButton : 'div'"
-            v-if="workspace"
-            :title="inlineEditable ? t('inbox.todoReminder') : undefined"
-            :aria-label="inlineEditable && reminderState.kind === 'none' ? t('inbox.todoReminder') : undefined"
-            @click="inlineEditable && emit('edit', 'reminder')"
-            class="todo-item__next-reminder"
-            :class="{ 'is-empty': reminderState.kind === 'none', 'is-past': reminderState.kind === 'past' }"
-          >
-            <SvgIcon v-if="listRow" :src="icon.settings.notification" size="16" aria-hidden="true" />
-            <TodoTimeText v-if="pausedUntilLabel" class="todo-item__reminder-time" :text="pausedUntilLabel" />
-            <template v-else-if="reminderState.kind !== 'none'">
-              <span class="todo-item__reminder-prefix">{{ t('todoWorkspace.reminderLabel') }}{{ ' ' }}</span>
-              <TodoTimeText
-                v-if="workspaceReminderTime"
-                class="todo-item__reminder-time"
-                :text="workspaceReminderTime"
-              />
-              <span v-if="reminderState.kind !== 'next'" class="todo-item__reminder-state"
-                >{{ workspaceReminderTime ? ' ' : ''
-                }}{{ t(`todoWorkspace.reminderState.${reminderState.kind}`) }}</span
-              >
-            </template>
-          </component>
-        </div>
-        <div
-          v-if="!listRow || seriesLabel || seriesProgressLabel || item.series?.status === 'paused'"
-          class="todo-item__chips"
-        >
-          <span v-if="!listRow" class="todo-priority" :class="`is-priority-${item.priority}`">{{ priorityLabel }}</span>
-          <span v-if="seriesLabel" class="todo-recurrence-label">{{ seriesLabel }}</span>
-          <span v-if="seriesProgressLabel" class="todo-series-progress">{{ seriesProgressLabel }}</span>
-          <span v-if="!workspace && reminderLabel" class="todo-reminder-label">{{ reminderLabel }}</span>
-          <TodoTimeText v-if="!workspace && pausedUntilLabel" class="todo-plan-state-label" :text="pausedUntilLabel" />
-          <span v-if="item.series?.status === 'paused'" class="todo-plan-state-label">{{
-            t('inbox.todoSeriesPausedBadge')
-          }}</span>
-        </div>
-        <p v-if="item.description && !listRow" class="todo-item__description">{{ item.description }}</p>
-        <div class="todo-item__summary">
-          <div v-if="item.list || item.tags?.length" class="todo-item__organization">
-            <span v-if="item.list" class="todo-item__list" :title="item.list.name"
-              ><i v-if="listRow" class="todo-item__list-dot" :style="{ background: item.list.color }"></i
-              ><SvgIcon v-else :src="icon.common.folderOutline" size="15" /><span>{{ item.list.name }}</span></span
-            >
-            <ResourceTagChip
-              v-for="tag in visibleTags"
-              :key="tag.id"
-              :tag="tag"
-              interactive
-              @click.stop="router.push({ name: 'tagDetail', params: { id: tag.id } })"
+            <span v-if="seriesLabel" class="todo-recurrence-label">{{ seriesLabel }}</span>
+            <span v-if="seriesProgressLabel" class="todo-series-progress">{{ seriesProgressLabel }}</span>
+            <span v-if="!workspace && reminderLabel" class="todo-reminder-label">{{ reminderLabel }}</span>
+            <TodoTimeText
+              v-if="!workspace && pausedUntilLabel"
+              class="todo-plan-state-label"
+              :text="pausedUntilLabel"
             />
-            <BPopover v-if="hiddenTags.length" trigger="click" placement="bottom-left">
-              <BButton
-                type="text"
-                class="todo-item__more-tags"
-                :aria-label="t('todoWorkspace.moreTags', { count: hiddenTags.length })"
-              >
-                +{{ hiddenTags.length }}
-              </BButton>
-              <template #content>
-                <div class="todo-item__hidden-tags">
-                  <ResourceTagChip
-                    v-for="tag in hiddenTags"
-                    :key="tag.id"
-                    :tag="tag"
-                    interactive
-                    @click.stop="router.push({ name: 'tagDetail', params: { id: tag.id } })"
-                  />
-                </div>
-              </template>
-            </BPopover>
+            <span v-if="item.series?.status === 'paused'" class="todo-plan-state-label">{{
+              t('inbox.todoSeriesPausedBadge')
+            }}</span>
           </div>
-          <TodoSubitems
-            :item="item"
-            :disabled="writeDisabled || selectable"
-            :editable="!seriesDetail"
-            @update-checklist="emit('update-checklist', $event)"
-            @edit="emit('edit', 'checklist')" />
-          <section v-if="item.resourceRefs?.length" class="todo-resource-refs" @click.stop>
-            <TodoResourceLinks :items="item.resourceRefs.slice(0, 1)" @open="openResourceRef" />
-            <BPopover v-if="item.resourceRefs.length > 1" trigger="click" placement="bottom-left">
-              <BButton
-                class="todo-resource-refs__more"
-                type="text"
-                :aria-label="t('inbox.todoMoreResources', { count: item.resourceRefs.length - 1 })"
-                >+{{ item.resourceRefs.length - 1 }}</BButton
+          <p v-if="item.description && !listRow" class="todo-item__description">{{ item.description }}</p>
+          <div class="todo-item__summary">
+            <div v-if="showList || item.tags?.length" class="todo-item__organization">
+              <span v-if="showList && item.list" class="todo-item__list" :title="item.list.name"
+                ><i v-if="listRow" class="todo-item__list-dot" :style="{ background: item.list.color }"></i
+                ><SvgIcon v-else :src="icon.common.folderOutline" size="15" /><span>{{ item.list.name }}</span></span
               >
-              <template #content>
-                <TodoResourceLinks
-                  class="todo-resource-refs__panel"
-                  :items="item.resourceRefs.slice(1)"
-                  @open="openResourceRef"
-                />
-              </template>
-            </BPopover> </section
-        ></div>
+              <ResourceTagChip
+                v-for="tag in visibleTags"
+                :key="tag.id"
+                :tag="tag"
+                interactive
+                @click.stop="router.push({ name: 'tagDetail', params: { id: tag.id } })"
+              />
+              <BPopover v-if="hiddenTags.length" trigger="click" placement="bottom-left">
+                <BButton
+                  type="text"
+                  class="todo-item__more-tags"
+                  :aria-label="t('todoWorkspace.moreTags', { count: hiddenTags.length })"
+                >
+                  +{{ hiddenTags.length }}
+                </BButton>
+                <template #content>
+                  <div class="todo-item__hidden-tags">
+                    <ResourceTagChip
+                      v-for="tag in hiddenTags"
+                      :key="tag.id"
+                      :tag="tag"
+                      interactive
+                      @click.stop="router.push({ name: 'tagDetail', params: { id: tag.id } })"
+                    />
+                  </div>
+                </template>
+              </BPopover>
+            </div>
+            <TodoSubitems
+              :compact="listRow"
+              :item="item"
+              :disabled="writeDisabled || selectable"
+              :editable="!seriesDetail"
+              @update-checklist="emit('update-checklist', $event)"
+              @edit="emit('edit', 'checklist')" />
+            <section v-if="item.resourceRefs?.length" class="todo-resource-refs" @click.stop>
+              <TodoResourceLinks :items="item.resourceRefs.slice(0, 1)" @open="openResourceRef" />
+              <BPopover v-if="item.resourceRefs.length > 1" trigger="click" placement="bottom-left">
+                <BButton
+                  class="todo-resource-refs__more"
+                  type="text"
+                  :aria-label="t('inbox.todoMoreResources', { count: item.resourceRefs.length - 1 })"
+                  >+{{ item.resourceRefs.length - 1 }}</BButton
+                >
+                <template #content>
+                  <TodoResourceLinks
+                    class="todo-resource-refs__panel"
+                    :items="item.resourceRefs.slice(1)"
+                    @open="openResourceRef"
+                  />
+                </template>
+              </BPopover> </section
+          ></div>
+        </div>
         <section
           v-if="!workspace && reminderLabel"
           class="todo-reminder-summary"
@@ -361,7 +379,7 @@
           >
         </template>
         <template v-else>
-          <template v-if="item.status === 'pending'">
+          <template v-if="!listRow && item.status === 'pending'">
             <BButton
               class="todo-mobile-action todo-mobile-action--priority"
               :aria-label="t('inbox.todoPriority') + ' · ' + priorityLabel"
@@ -371,14 +389,8 @@
             >
               {{ priorityLabel }}
             </BButton>
-            <BButton
-              class="todo-mobile-action"
-              :disabled="writeDisabled"
-              :aria-label="t('inbox.todoSnooze')"
-              @click="openMobileMenu('snooze')"
-            >
-              <SvgIcon v-if="listRow" :src="icon.todoWorkspace.clock" size="18" aria-hidden="true" />
-              <template v-else>{{ t('inbox.todoSnooze') }}</template>
+            <BButton class="todo-mobile-action" :disabled="writeDisabled" @click="openMobileMenu('snooze')">
+              {{ t('inbox.todoSnooze') }}
             </BButton>
           </template>
           <BButton
@@ -507,59 +519,36 @@
   const attentionState = computed(() => todoAttentionState(props.item, new Date(now.value)));
   const priorityLabel = computed(() => t(`inbox.todoPriority${props.item.priority}`));
   const completedChecklistCount = computed(() => props.item.checklist.filter((check) => check.done).length);
-  const dueTime = computed(() => {
-    if (!props.item.dueAt) return '';
-    const value = formatTodoDateTime(props.item.dueAt, locale.value, {
+  function formatTaskTime(value: string | null | undefined, includeTime = true) {
+    return formatTodoDateTime(value, locale.value, {
       relative: true,
       includeYear: false,
+      includeTime,
       includeWeekday: !props.workspace,
       now: today.value,
-      relativeLabels: {
-        today: t('inbox.todoToday'),
-        tomorrow: t('inbox.todoTomorrow'),
-      },
+      relativeLabels: { today: t('inbox.todoToday'), tomorrow: t('inbox.todoTomorrow') },
     });
-    return value;
-  });
+  }
+  const dueTime = computed(() => formatTaskTime(props.item.dueAt));
+  const startTime = computed(() => formatTaskTime(props.item.startAt));
   const dueLabel = computed(() =>
     dueTime.value ? t(overdue.value ? 'inbox.todoOverdue' : 'inbox.todoDue', { time: dueTime.value }) : '',
   );
-  const startLabel = computed(() => {
-    if (!props.item.startAt) return '';
-    const value = formatTodoDateTime(props.item.startAt, locale.value, {
-      relative: true,
-      includeYear: false,
-      now: today.value,
-      relativeLabels: { today: t('inbox.todoToday'), tomorrow: t('inbox.todoTomorrow') },
-    });
-    return value ? t('inbox.todoStarts', { time: value }) : '';
-  });
+  const startLabel = computed(() => (startTime.value ? t('inbox.todoStarts', { time: startTime.value }) : ''));
   const occurrenceTime = computed(() => {
     const date = normalizeTodoDateOnly(props.item.occurrenceDate);
-    if (!date) return '';
-    return formatTodoDateTime(`${date} 00:00:00`, locale.value, {
-      relative: true,
-      includeYear: false,
-      includeTime: false,
-      includeWeekday: !props.workspace,
-      now: today.value,
-      relativeLabels: { today: t('inbox.todoToday'), tomorrow: t('inbox.todoTomorrow') },
-    });
+    return date ? formatTaskTime(`${date} 00:00:00`, false) : '';
   });
   const occurrenceLabel = computed(() => {
     if (props.item.startAt || props.item.dueAt || !occurrenceTime.value) return '';
     return t('inbox.todoScheduledDate', { time: occurrenceTime.value });
   });
-  const workspaceTime = computed(() => (props.item.dueAt ? dueTime.value : occurrenceTime.value));
-  const workspaceTimeKind = computed(() => {
-    const kind = props.item.dueAt
-      ? overdue.value
-        ? 'overdue'
-        : 'due'
-      : overdue.value
-        ? 'scheduledOverdue'
-        : 'scheduled';
-    return t(`todoWorkspace.timeKind.${kind}`);
+  const workspaceTime = computed(() => {
+    if (dueTime.value) return { text: dueTime.value, kind: overdue.value ? 'overdue' : 'due' };
+    // 重复实例按计划日逾期，避免把开始时刻标成逾期。
+    if (overdue.value) return { text: occurrenceTime.value, kind: 'scheduledOverdue' };
+    if (startTime.value) return { text: startTime.value, kind: 'start' };
+    return { text: occurrenceTime.value, kind: 'scheduled' };
   });
   const reminderLabel = computed(() => {
     const reminder = props.item.reminder;
@@ -634,7 +623,7 @@
   });
   const hasSchedule = computed(() =>
     props.workspace
-      ? Boolean(workspaceTime.value)
+      ? Boolean(workspaceTime.value.text)
       : Boolean(startLabel.value || dueLabel.value || occurrenceLabel.value),
   );
   const visibleTags = computed(() => (props.workspace ? props.item.tags?.slice(0, 1) : props.item.tags) || []);
@@ -677,6 +666,7 @@
     () => props.listDragEnabled && !props.selectable && !writeDisabled.value && props.item.status === 'pending',
   );
   const listRow = computed(() => props.workspace && !props.seriesDetail);
+  const showList = computed(() => props.item.list && (!listRow.value || props.item.list.id !== props.rangeGroup));
   const inlineEditable = computed(
     () => listRow.value && !props.selectable && !writeDisabled.value && props.item.status === 'pending',
   );
@@ -781,6 +771,16 @@
     return [
       ...(props.item.status === 'pending'
         ? [
+            ...(listRow.value
+              ? [
+                  {
+                    key: 'snooze',
+                    label: t('inbox.todoSnooze'),
+                    icon: icon.todoWorkspace.clock,
+                    menuNavigation: 'forward' as const,
+                  },
+                ]
+              : []),
             ...(reminderPauseMenuItem.value ? [reminderPauseMenuItem.value] : []),
             { key: 'edit', label: t('inbox.editTodo'), icon: icon.table_edit },
             { key: 'calendar', label: t('inbox.addToCalendar'), icon: icon.common.calendar },
@@ -815,6 +815,7 @@
 
   function handleMobileMenuAction(action: MobilePageActionItem) {
     if (writeDisabled.value) return;
+    if (action.key === 'snooze') return openMobileMenu('snooze');
     if (action.key.startsWith('priority-')) changePriority(action.key.slice('priority-'.length));
     else handleMoreAction(action.key);
   }
@@ -860,6 +861,8 @@
 
   function openPreviewFromCard(event: MouseEvent) {
     if (props.disabled || (event.target instanceof Element && event.target.closest(interactiveTargetSelector))) return;
+    if (listRow.value && !props.selectable && event.target instanceof Element && event.target.closest('.todo-item__timing'))
+      return;
     if (props.selectable) emit('select', !props.selected);
     else if (!props.seriesDetail) emit('preview');
   }
@@ -920,6 +923,7 @@
     max-width: var(--ui-layout-240, 240px);
     padding: var(--ui-space-8, 8px);
   }
+  .todo-item__details,
   .todo-item__timing {
     display: contents;
   }
@@ -1133,7 +1137,7 @@
     flex: 0 1 auto;
     max-width: 100%;
   }
-  /* 方框与标题第一行共用 24px 行盒，换行后仍对齐首行。 */
+  /* 勾选控件与标题第一行共用 24px 行盒，换行后仍对齐首行。 */
   .todo-item__main-check,
   .todo-item__select {
     flex: 0 0 var(--ui-layout-24, 24px);
@@ -1151,6 +1155,9 @@
     width: var(--ui-layout-19, 19px);
     height: var(--ui-layout-19, 19px);
     border-radius: 6px;
+  }
+  .todo-item__main-check :deep(.b-checkbox__inner) {
+    border-radius: 50%;
   }
   .todo-item__title,
   .todo-item__selection-title {
@@ -1463,6 +1470,7 @@
   }
 
   .todo-item.is-list-row {
+    --todo-title-size: var(--ui-font-15, 15px);
     cursor: pointer;
     &::before {
       display: none;
@@ -1471,13 +1479,16 @@
     .todo-item__selection-line {
       margin-top: 0;
     }
+    .todo-item__main-check:not(.is-checked):not(:hover) :deep(.b-checkbox__inner) {
+      border: 1px solid var(--desc-color);
+    }
     .todo-item__title-content {
       column-gap: var(--ui-space-8, 8px);
       row-gap: var(--ui-space-4, 4px);
     }
     .todo-item__title,
     .todo-item__selection-title {
-      font-size: var(--ui-font-15, 15px);
+      font-size: var(--todo-title-size);
       font-weight: 600;
       line-height: var(--ui-layout-24, 24px);
     }
@@ -1487,14 +1498,24 @@
       align-items: center;
       border: 0;
       padding: 0 var(--ui-space-5, 5px);
-      min-height: var(--ui-layout-22, 22px);
-      height: var(--ui-layout-22, 22px);
+      position: relative;
+      min-height: var(--todo-title-size);
+      height: var(--todo-title-size);
       line-height: 1.2;
       border-radius: var(--ui-space-5, 5px);
       color: var(--desc-color);
       background: transparent;
       font-size: var(--ui-font-12, 12px);
       font-weight: 500;
+    }
+    .todo-item__priority.b_btn::after {
+      content: '';
+      position: absolute;
+      inset: calc(-1 * var(--ui-space-5, 5px)) 0;
+    }
+    .todo-item__priority.level-1 {
+      padding-inline: var(--ui-space-4, 4px);
+      background: var(--workspace-canvas);
     }
     .todo-item__priority.level-2 {
       color: var(--chip-danger-fg, #cf3550);
@@ -1543,7 +1564,10 @@
     .todo-item__chips {
       margin: var(--ui-space-4, 4px) 0 0 var(--ui-space-30, 30px);
     }
-    .todo-item__timing .b_btn {
+    .todo-item__timing {
+      cursor: default;
+    }
+    .todo-item__timing > div {
       min-width: 0;
       min-height: var(--ui-layout-30, 30px);
       height: auto;
@@ -1553,13 +1577,17 @@
       border: 0;
       background: transparent;
       white-space: normal;
-    }
-    .todo-item__timing > .b_btn:hover {
-      color: var(--workspace-purple-text);
-      background: var(--workspace-purple-selected);
+      line-height: 1.45;
     }
     .todo-item__timing .is-today {
       color: var(--warning-color, #a85800);
+      font-weight: 550;
+      .todo-item__time-kind {
+        color: inherit;
+      }
+    }
+    &.is-overdue .todo-item__timing .todo-item__meta {
+      color: var(--danger-color);
     }
     .todo-item__meta,
     .todo-item__next-reminder {
@@ -1582,9 +1610,9 @@
   }
   @media (min-width: 768px) {
     .todo-item.is-list-row {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--ui-space-8, 8px);
-      padding: var(--ui-space-11, 11px) var(--ui-space-16, 16px);
+      grid-template-columns: minmax(0, 1fr) var(--todo-actions-width, auto);
+      gap: var(--ui-space-10, 10px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
       align-items: start;
       &:hover,
       &:focus-within {
@@ -1592,7 +1620,7 @@
       }
       .todo-item__body {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) var(--ui-layout-168, 168px) var(--ui-layout-136, 136px);
+        grid-template-columns: minmax(0, 1fr) var(--todo-timing-columns, var(--ui-layout-176, 176px) var(--ui-layout-144, 144px));
         column-gap: var(--ui-space-10, 10px);
         align-items: center;
         min-height: var(--ui-layout-32, 32px);
@@ -1612,8 +1640,9 @@
         grid-row: 1 / span 2;
         display: flex;
         align-self: start;
-        margin-top: var(--ui-space-4, 4px);
-        justify-self: start;
+        margin-top: calc(-1 * var(--ui-space-3, 3px));
+        justify-self: stretch;
+        padding-inline: 0;
         align-items: center;
         flex-direction: row;
         gap: var(--ui-space-5, 5px);
@@ -1629,7 +1658,7 @@
       .todo-item__actions--desktop {
         grid-column: 2;
         grid-row: 1;
-        margin: var(--ui-space-4, 4px) 0 0;
+        margin: calc(-1 * var(--ui-space-3, 3px)) 0 0;
         gap: var(--ui-space-2, 2px);
       }
       .todo-item__actions :deep(.b_btn) {
@@ -1651,13 +1680,9 @@
       }
     }
   }
-  @media (min-width: 768px) and (max-width: 1120px) {
-    .todo-item.is-list-row .todo-item__body {
-      grid-template-columns: minmax(0, 1fr) var(--ui-layout-128, 128px) var(--ui-layout-96, 96px);
-    }
-  }
   @media (max-width: 767px) {
     .todo-item.is-list-row {
+      --todo-title-size: var(--ui-font-14, 14px);
       grid-template-columns: minmax(0, 1fr) auto;
       .todo-item__body {
         display: contents;
@@ -1667,16 +1692,34 @@
         grid-column: 1;
         align-self: center;
       }
-      .todo-item__summary,
-      .todo-item__chips,
-      .todo-item__timing {
+      padding: var(--ui-space-10, 10px);
+      gap: 0 var(--ui-space-4, 4px);
+      min-height: var(--ui-layout-50, 50px);
+      box-sizing: border-box;
+      .todo-item__details {
         grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0 var(--ui-space-10, 10px);
+        margin-left: var(--ui-space-30, 30px);
+        font-size: var(--ui-font-12, 12px);
+        color: var(--desc-color);
+        min-width: 0;
+      }
+      .todo-item__summary,
+      .todo-item__timing {
+        display: contents;
+      }
+      .todo-item__chips {
+        flex-basis: 100%;
+        margin-left: 0;
+        order: 1;
       }
       .todo-item__actions--mobile {
         grid-area: 1 / 2;
         flex-wrap: nowrap;
         margin: calc(-1 * var(--ui-space-8, 8px)) calc(-1 * var(--ui-space-8, 8px)) calc(-1 * var(--ui-space-8, 8px)) 0;
-        gap: 0;
         .todo-mobile-action {
           padding-inline: var(--ui-space-6, 6px);
           min-width: var(--ui-control-40, 40px);
@@ -1686,30 +1729,25 @@
             display: none;
           }
         }
-        .level-2 {
-          color: var(--chip-danger-fg);
-        }
-        .level-0 {
-          color: var(--success-color);
-        }
       }
-      .todo-item__timing {
-        margin-top: 0;
-        gap: var(--ui-space-4, 4px);
-        flex-direction: row;
-        flex-wrap: wrap;
-      }
-      .todo-item__timing .todo-item__meta {
+      .todo-item__timing .todo-item__meta,
+      .todo-item__timing .todo-item__next-reminder {
         flex-direction: row;
         align-items: center;
         gap: var(--ui-space-4, 4px);
+        padding: 0;
+        min-height: var(--ui-layout-24, 24px);
+        max-width: 100%;
       }
-      .todo-item__timing.is-empty,
+      .todo-item__timing .todo-item__next-reminder {
+        order: 1;
+      }
       .todo-item__timing > .is-empty {
         display: none;
       }
-      .todo-item__priority {
-        display: none;
+      .todo-item__time-value,
+      .todo-item__time-kind {
+        font-size: inherit;
       }
       .todo-resource-refs {
         flex-basis: auto;

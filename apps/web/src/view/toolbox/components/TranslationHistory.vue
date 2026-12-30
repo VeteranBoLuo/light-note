@@ -43,7 +43,7 @@
           ><BButton :loading="loading" @click="load(failedAppend)">{{ t('common.retry') }}</BButton></template
         >
       </ToolboxFeedback>
-      <ToolboxFeedback v-else-if="loading" state="loading" delayed compact :title="t('common.loading')" />
+      <ToolboxFeedback v-else-if="loading && !returning" state="loading" delayed compact :title="t('common.loading')" />
       <ToolboxFeedback v-else-if="!items.length" compact>{{
         t(keyword.trim() ? 'translation.historyNoMatches' : 'translation.historyEmpty')
       }}</ToolboxFeedback>
@@ -64,6 +64,12 @@
     <p class="history-retention">{{ t('translation.historyRetention') }}</p>
   </section>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const historyEntry = createRecentPageRead<Awaited<ReturnType<typeof fetchTranslationHistory>>>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import ToolboxFeedback from './ToolboxFeedback.vue';
   import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
@@ -111,6 +117,7 @@
         clearTimeout(timer);
         try {
           const result = all ? await deleteTranslationHistory([], true) : await deleteTranslationHistory(ids);
+          historyEntry.clear();
           if (!alive || owner !== buildNoteDetailRequestScope(user)) return;
           if (result.cleared) {
             items.value = items.value.filter((item) => !canDelete(item));
@@ -173,14 +180,20 @@
     if (!list || list.clientHeight <= 0 || loading.value || failed.value || !nextCursor.value) return;
     if (list.scrollHeight - list.scrollTop - list.clientHeight <= list.clientHeight / 3) void load(true);
   }
-  async function load(append = false) {
+  const returning = ref(false);
+  async function load(append = false, entry = false) {
     if (append && (loading.value || !nextCursor.value)) return;
     failedAppend = append;
     const version = ++generation;
     loading.value = true;
     failed.value = false;
     try {
-      const result = await fetchTranslationHistory(append ? nextCursor.value || '' : '', keyword.value);
+      const key = resourceEntryKey(user, keyword.value);
+      const previous = entry ? historyEntry.peek(key) : undefined;
+      returning.value = Boolean(previous);
+      if (previous) items.value = previous.items;
+      const read = () => fetchTranslationHistory(append ? nextCursor.value || '' : '', keyword.value);
+      const result = append ? await read() : await historyEntry.read(key, read, !entry);
       if (version !== generation || owner !== buildNoteDetailRequestScope(user)) return;
       items.value = append
         ? [...items.value, ...result.items.filter((item) => !items.value.some((old) => old.id === item.id))]
@@ -209,7 +222,7 @@
     () => void load(),
   );
   onMounted(() => {
-    void load();
+    void load(false, true);
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(loadNearBottom);
       if (listRef.value) resizeObserver.observe(listRef.value);

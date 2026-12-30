@@ -49,24 +49,33 @@ export function useOrganizeTasks(getSummary: () => OrganizeSummary | null | unde
         description: t('organize.summaryView.healthMetric'),
       },
     ] as const;
-    const unchecked = issues?.bookmarkHealth.unchecked;
+    const health = issues?.bookmarkHealth;
+    const unchecked = health?.unchecked;
     const clearHint = (key: string) => {
+      if (key === 'duplicate_bookmark') return t('organize.summaryView.noDuplicates');
       if (key === 'pending') return t('organize.overview.pendingEmpty');
       // 还有书签没检测时，不能说没有问题。
-      if (key === 'bookmark_health' && unchecked)
-        return t('organize.summaryView.uncheckedMetric', { count: unchecked.toLocaleString(locale.value) });
+      if (key === 'bookmark_health') {
+        if (unchecked == null) return t('organize.summaryView.unavailable');
+        if (unchecked > 0)
+          return t('organize.summaryView.uncheckedMetric', { count: unchecked.toLocaleString(locale.value) });
+      }
       return t('organize.summaryView.clear');
     };
     return tasks.map(({ source, value, ...task }) => {
       const ready = source?.state === 'ready' && value != null;
       const more = source && 'hasMore' in source && source.hasMore;
-      const count = ready ? value.toLocaleString(locale.value) + (more ? '+' : '') : '—';
       const hint = !ready
         ? t('organize.summaryView.unavailable')
         : value === 0 && !more
           ? clearHint(task.key)
           : task.description;
-      return { ...task, count, hint };
+      const needsCheck = task.key === 'bookmark_health' && ready && value === 0 && !more && (unchecked ?? 0) > 0;
+      const notStarted = needsCheck && health?.coverage?.checked === 0;
+      const count = ready && !notStarted ? value.toLocaleString(locale.value) + (more ? '+' : '') : '—';
+      const complete = ready && !more && value === 0 && (task.key !== 'bookmark_health' || unchecked === 0);
+      const warning = needsCheck || (task.key === 'bookmark_health' && ready && value > 0);
+      return { ...task, count, hint, needsCheck, notStarted, complete, warning, exact: ready && !more };
     });
   });
 }

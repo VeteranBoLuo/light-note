@@ -4,9 +4,12 @@ import { TagInterface } from '@/config/bookmarkCfg.ts';
 import type { ArchiveFilter } from '@/composables/useBookmarkArchives';
 import type { GlobalImageViewerOptions } from '@/types/imageViewer';
 import { trackConversion } from '@/utils/conversion';
-import { apiQueryPost } from '@/http/request.ts';
+import { apiQueryPost, type ApiResponse } from '@/http/request.ts';
+import { createRecentPageRead } from '@/utils/recentPageRead';
 import { resolveViewportDeviceType, VIEWPORT_BREAKPOINTS } from '@/config/responsive.ts';
 import { rememberAuthNavigationIntent } from '@/utils/authNavigationIntent.ts';
+
+const tagEntry = createRecentPageRead<ApiResponse>();
 
 // 接口定义
 interface BookmarkState {
@@ -14,7 +17,7 @@ interface BookmarkState {
   tagList: TagInterface[];
   bookmarkList: any[];
   // 目录和筛选项先响应操作，内容区只使用与已返回列表配套的查询条件。
-  resultScope: { tag?: TagInterface; keyword: string; archive: ArchiveFilter } | null;
+  resultScope: { key?: string; tag?: TagInterface; keyword: string; archive: ArchiveFilter } | null;
   noteList: any[];
   imgList: any[];
   refreshKey: boolean;
@@ -164,16 +167,18 @@ export default defineStore('bookmark', {
     /**
      * 统一加载标签，并用请求版本号阻止登录前的游客响应覆盖登录后的账号标签。
      */
-    async loadTagList(userId: string, options: { showLoading?: boolean } = {}): Promise<TagInterface[] | null> {
+    async loadTagList(userId: string, options: { showLoading?: boolean; entryKey?: string } = {}): Promise<TagInterface[] | null> {
       const normalizedUserId = String(userId || '').trim();
       const showLoading = options.showLoading !== false;
       const requestVersion = ++this.tagRequestVersion;
       if (showLoading) this.tagLoading = true;
 
       try {
-        const response = await apiQueryPost('/api/bookmark/queryTagList', {
-          filters: { userId: normalizedUserId },
-        });
+        const response = await tagEntry.read(
+          options.entryKey ?? normalizedUserId,
+          () => apiQueryPost('/api/bookmark/queryTagList', { filters: { userId: normalizedUserId } }),
+          !options.entryKey,
+        );
         if (requestVersion !== this.tagRequestVersion) return null;
         if (response.status !== 200) return null;
 

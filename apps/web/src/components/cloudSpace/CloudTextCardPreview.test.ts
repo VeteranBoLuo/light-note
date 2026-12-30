@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import CloudTextCardPreview from './CloudTextCardPreview.vue';
 
 vi.mock('vue-i18n', () => ({
@@ -8,6 +8,7 @@ vi.mock('vue-i18n', () => ({
 
 type MountedPreview = {
   host: HTMLElement;
+  replace: (file: Record<string, unknown>) => void;
   unmount: () => void;
 };
 
@@ -36,15 +37,17 @@ async function flushPreview() {
 async function mountPreview(fileInfo: Record<string, unknown>) {
   const host = document.createElement('div');
   document.body.append(host);
+  const current = ref(fileInfo);
   const app = createApp({
     setup() {
-      return () => h(CloudTextCardPreview, { fileInfo });
+      return () => h(CloudTextCardPreview, { fileInfo: current.value });
     },
   });
   app.directive('mermaid', {});
   app.mount(host);
   const result = {
     host,
+    replace: (file: Record<string, unknown>) => { current.value = file; },
     unmount: () => {
       app.unmount();
       host.remove();
@@ -83,6 +86,46 @@ describe('CloudTextCardPreview', () => {
     });
     expect(host.querySelector('pre')?.textContent).toBe('  第一行\n\n  <b>第二行</b>');
     expect(host.querySelector('b')).toBeNull();
+  });
+
+  it('HTML 在当前帧加载后才撤去占位，换签不重建，旧帧完成不能揭开新预览', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const paint = () => {
+      while (frames.length) frames.shift()!(0);
+    };
+    mockTextResponse('<h1>预览</h1>');
+    const file = { id: 'a', fileName: 'page.html', fileType: 'text/html', obsKey: 'docs/a', fileUrl: '/a?sig=1' };
+    const { host, replace } = await mountPreview(file);
+    const frame = await waitForSelector<HTMLIFrameElement>(host, 'iframe');
+    const placeholder = () => host.querySelector('.cloud-text-card-preview__skeleton');
+    expect(placeholder()).not.toBeNull();
+    frame!.dispatchEvent(new Event('load'));
+    paint();
+    await nextTick();
+    expect(placeholder()).toBeNull();
+
+    replace({ ...file, fileUrl: '/a?sig=2' });
+    await flushPreview();
+    expect(host.querySelector('iframe')).toBe(frame);
+    expect(placeholder()).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    frame!.dispatchEvent(new Event('load'));
+    frames.shift()!(0);
+    const finishOldPaint = frames.shift()!;
+    replace({ ...file, id: 'b', obsKey: 'docs/b', fileUrl: '/b' });
+    await flushPreview();
+    finishOldPaint(0);
+    await nextTick();
+    expect(host.querySelector('iframe')).not.toBe(frame);
+    expect(placeholder()).not.toBeNull();
+    host.querySelector('iframe')!.dispatchEvent(new Event('load'));
+    paint();
+    await nextTick();
+    expect(placeholder()).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('HTML 仅有样式和脚本时展示空内容提示', async () => {

@@ -144,6 +144,7 @@ async function pageFor(query = '', mobile = false) {
     performance.setResourceTimingBufferSize(3000);
     const connection = new EventTarget();
     connection.effectiveType = '4g';
+    connection.type = 'wifi';
     connection.saveData = false;
     Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
   });
@@ -165,6 +166,21 @@ async function pageFor(query = '', mobile = false) {
   return { page, context, errors };
 }
 try {
+  if (!baselineCode) {
+    const { page, context } = await pageFor('renderProfile=mobile', true);
+    const before = requests.length;
+    for (const type of [undefined, 'cellular']) {
+      await page.evaluate((type) => {
+        navigator.connection.type = type;
+        navigator.connection.dispatchEvent(new Event('change'));
+        window.__staticPrewarmHarness.start();
+      }, type);
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => window.__staticPrewarmHarness.snapshot().mode), 'paused');
+    }
+    assert(!requests.slice(before).some(({path}) => /static-prewarm.json|prewarm-payload.js/.test(path)));
+    await context.close();
+  }
   // Identical small-file workload, independent cold contexts, then native-cache reuse.
   for (const concurrency of baselineCode ? [1] : [1, 2, 4]) {
     const samples = [],

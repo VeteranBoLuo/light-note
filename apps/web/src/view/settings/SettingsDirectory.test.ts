@@ -22,7 +22,7 @@ describe('设置目录搜索', () => {
   it('访客、手机与代管账号只提供当前可见的入口', () => {
     const visitor = settingsEntries({ ...desktop, guest: true, mobile: true, desktop: false, manor: false });
     expect(visitor.some((e) => e.section === 'account' || e.section === 'export' || e.panel === 'browser')).toBe(false);
-    for (const key of ['density', 'browser', 'quiet-hours', 'chat', 'install', 'daily-brief', 'manor', 'authorize']) {
+    for (const key of ['density', 'browser', 'quiet-hours', 'chat', 'install', 'daily-brief', 'manor', 'manorEntryDot', 'authorize']) {
       expect(visitor.some((e) => e.focus === key)).toBe(false);
     }
     expect(settingsEntries({ ...desktop, admin: true }).some((e) => e.focus === 'daily-brief')).toBe(false);
@@ -48,6 +48,7 @@ describe('设置目录搜索', () => {
     const onSelect = vi.fn();
     const app = createApp({ render: () => h(SettingsDirectory, { sections, entries, mobile: false, onSelect }) });
     app.use(i18n);
+    app.directive('auto-scrollbar', {});
     const root = document.createElement('div');
     document.body.append(root);
     try {
@@ -71,6 +72,24 @@ describe('设置目录搜索', () => {
       expect(input.value).toBe('');
       await search(locale === 'zh-CN' ? '界面密度' : 'interface density');
       expect(root.querySelector('.result')?.textContent).toContain(i18n.global.t('settings.uiScale'));
+      const targets = [
+        ['深色', 'Dark mode', { focus: 'theme' }],
+        ['夜间', 'Night', { focus: 'theme' }],
+        ['快捷键', 'shortcuts', { focus: 'shortcuts' }],
+        ['登录密码', 'Login password', { focus: 'password' }],
+        ['GitHub', 'GitHub', { focus: 'binding' }],
+        ['插件', 'extension', { panel: 'browser' }],
+        ['随手收', 'bookmarklet', { panel: 'browser' }],
+        ['mcp', 'MCP', { section: 'agent' }],
+        ['红点', 'entry dot', { focus: 'manorEntryDot' }],
+      ] as const;
+      for (const [cn, en, target] of targets) {
+        await search(locale === 'zh-CN' ? cn : en);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining(target));
+        await nextTick();
+        expect(input.value).toBe('');
+      }
       await search('no match 123');
       expect(root.querySelector('[role=status]')).toBeTruthy();
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

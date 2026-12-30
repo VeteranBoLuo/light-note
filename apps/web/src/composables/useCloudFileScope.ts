@@ -3,6 +3,11 @@ import { useUserStore } from '@/store';
 import { applyPreferenceLocally } from '@/utils/savePreference';
 import { getCloudSpacePreference, saveCloudSpacePreference } from '@/api/cloudSpacePreferenceApi';
 
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+
+const scopeEntry = createRecentPageRead<Awaited<ReturnType<typeof getCloudSpacePreference>>>();
+
 /** A display preference only: file mutations continue to use their explicit targets. */
 export function useCloudFileScope() {
   const user = useUserStore();
@@ -55,7 +60,7 @@ export function useCloudFileScope() {
     loading.value = true;
     error.value = '';
     try {
-      const response = await getCloudSpacePreference();
+      const response = await scopeEntry.read(resourceEntryKey(user), getCloudSpacePreference);
       if (request !== generation) return;
       if (response?.status !== 200 || typeof response.data?.includeDescendants !== 'boolean')
         throw new Error('INVALID_PREFERENCE');

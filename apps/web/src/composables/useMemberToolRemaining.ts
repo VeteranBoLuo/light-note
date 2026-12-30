@@ -1,4 +1,6 @@
 import { watch } from 'vue';
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { toolboxTaskChange } from '@/utils/toolboxTaskState';
 import { useAccountToolRemaining } from './useAccountToolRemaining';
 import { getMembershipCenter, type MembershipCenterData, type MembershipTool } from '@/api/membershipApi';
 import { useUserStore } from '@/store';
@@ -9,6 +11,7 @@ interface ResourceReaders {
   pending?: Promise<MembershipCenterData>;
 }
 const readers = new Map<string, ResourceReaders>();
+const workshopRead = createRecentPageRead<MembershipCenterData>();
 
 export function useMemberToolRemaining(tool: MembershipTool, enabled = () => true) {
   const user = useUserStore();
@@ -16,6 +19,11 @@ export function useMemberToolRemaining(tool: MembershipTool, enabled = () => tru
     enabled() && !user.adminContext && !user.visitorWorkspace && user.role !== 'visitor' && user.id !== 'visitor'
       ? user.id
       : '';
+  if (tool === 'workshop') {
+    return useAccountToolRemaining(tool, account, (force) =>
+      workshopRead.read(JSON.stringify([account(), toolboxTaskChange.value?.revision]), getMembershipCenter, force),
+    );
+  }
   if (tool !== 'resource') return useAccountToolRemaining(tool, account, getMembershipCenter);
 
   function groupFor(id: string) {

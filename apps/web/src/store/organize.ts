@@ -1,3 +1,5 @@
+import type { SearchReturnSnapshot } from '@/utils/searchReturnNavigation';
+import type { UntaggedNoteReturn } from '@/utils/untaggedNoteReturn';
 import { defineStore } from 'pinia';
 import {
   getOrganizeIssueList,
@@ -40,8 +42,13 @@ function emptyListState(): IssueListState {
 export default defineStore('organize', {
   state: () => ({
     ownerKey: '',
+    // 只保留分区切换需要的定位信息，不持久化资源内容、勾选或一次性操作参数。
+    sectionPaths: { resources: '/search', organize: '/organize' },
+    searchPosition: null as SearchReturnSnapshot | null,
+    untaggedPosition: null as UntaggedNoteReturn | null,
     summary: null as OrganizeSummary | null,
     summaryLoading: false,
+    summaryPending: false,
     summaryError: false,
     summaryGeneration: 0,
     lists: {
@@ -56,6 +63,7 @@ export default defineStore('organize', {
      * 资源治理发现分别计数，同一资源命中多个问题时会计多项。
      */
     attentionCount(state): number | null {
+      if (state.summary?.totals?.hasMore || state.summary?.totals?.exact === false) return null;
       const pendingCount = state.summary?.pendingShortcut?.count;
       if (pendingCount === null || pendingCount === undefined) return null;
       return Math.max(0, Number(pendingCount) || 0) + Math.max(0, Number(state.summary?.totals?.findingTotal) || 0);
@@ -65,8 +73,12 @@ export default defineStore('organize', {
     resetForOwner(ownerKey: string) {
       if (this.ownerKey === ownerKey) return;
       this.ownerKey = ownerKey;
+      this.sectionPaths = { resources: '/search', organize: '/organize' };
+      this.searchPosition = null;
+      this.untaggedPosition = null;
       this.summary = null;
       this.summaryLoading = false;
+      this.summaryPending = false;
       this.summaryError = false;
       this.summaryGeneration += 1;
       this.lists = {
@@ -75,8 +87,10 @@ export default defineStore('organize', {
         bookmark_health: emptyListState(),
       };
     },
-    async loadSummary({ silent = false } = {}) {
-      if (this.summaryLoading) return false;
+    async loadSummary({ silent = false, entry = false } = {}) {
+      // 静默回访不会点亮 loading，角标和页面仍共用本次读取。写后刷新可取代旧快照。
+      if (this.summaryLoading || (entry && this.summaryPending)) return false;
+      this.summaryPending = true;
       const generation = ++this.summaryGeneration;
       if (!silent || !this.summary) this.summaryLoading = true;
       this.summaryError = false;
@@ -93,7 +107,10 @@ export default defineStore('organize', {
         if (generation === this.summaryGeneration) this.summaryError = true;
         return false;
       } finally {
-        if (generation === this.summaryGeneration) this.summaryLoading = false;
+        if (generation === this.summaryGeneration) {
+          this.summaryLoading = false;
+          this.summaryPending = false;
+        }
       }
     },
     async loadIssue(

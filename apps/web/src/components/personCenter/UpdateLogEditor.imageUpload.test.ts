@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   route: { name: 'updateLogEdit', params: {} as Record<string, string> },
   replace: vi.fn(),
   push: vi.fn(),
-  leaveGuard: null as null | ((to: { fullPath: string }) => boolean),
+  leaveGuard: null as null | ((to: { fullPath: string }) => boolean | Promise<boolean>),
 }));
 
 // 首次保存会给网址补上 id，参数变化必须像真实路由一样是响应式的。
@@ -454,11 +454,14 @@ describe('UpdateLogEditor 防丢稿', () => {
       throw new DOMException('quota', 'QuotaExceededError');
     });
     await type(textarea, '改了一半');
-    expect(leave()).toBe(false);
+    const first = leave();
     expect(host!.textContent).toContain(zhCN.changelog.editor.state.notStashed);
+    mocks.alert.mock.lastCall![0].onCancel();
+    expect(await first).toBe(false);
+    const retry = leave();
     mocks.alert.mock.lastCall![0].onOk();
-    expect(mocks.push).toHaveBeenCalledWith('/home');
-    expect(leave()).toBe(true);
+    expect(await retry).toBe(true);
+    expect(mocks.push).not.toHaveBeenCalledWith('/home');
     setItem.mockRestore();
   });
 

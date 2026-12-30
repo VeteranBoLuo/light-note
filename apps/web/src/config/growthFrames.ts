@@ -20,6 +20,7 @@ export const FRAME_VARIANTS = {
   frame_celestial: 'celestial',
   frame_first_light: 'first-light',
   frame_streak_seed: 'streak-seed',
+  frame_summit: 'summit',
   frame_streak_month: 'streak-month',
   frame_bookmark_intro: 'bookmark-intro',
   frame_file_intro: 'file-intro',

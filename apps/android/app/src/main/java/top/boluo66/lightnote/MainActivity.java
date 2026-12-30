@@ -1237,7 +1237,9 @@ public final class MainActivity extends Activity {
     }
 
     private void openPopupUrl(String url) {
-        if (WebViewSupport.isLightNoteUrl(url)) {
+        if (CheckoutLink.isPaymentPage(url)) {
+            WebViewSupport.openExternalWebUrl(this, url);
+        } else if (WebViewSupport.isLightNoteUrl(url)) {
             webView.loadUrl(url);
         } else if (WebViewSupport.isHttpUrl(url)) {
             WebViewSupport.openInAppBrowser(this, url);

@@ -47,7 +47,6 @@
       <AndroidDownloadProgress v-if="isAndroidApp && !publicStandaloneRoute" />
       <DisplayScaleSuggestion v-if="!publicStandaloneRoute" />
       <ResourceBatchTagsHost v-if="!publicStandaloneRoute" />
-      <EntitlementReturnHost v-if="!publicStandaloneRoute" />
       <ResourceProjectHost v-if="!publicStandaloneRoute" />
       <SaveAsNoteHost v-if="!publicStandaloneRoute" />
       <NoteImportHost v-if="!publicStandaloneRoute" />
@@ -70,7 +69,6 @@
   import { useAndroidIncomingShare } from '@/composables/useAndroidIncomingShare';
   import { openNotificationPanel } from '@/utils/notificationEntry';
   import { useNotification } from '@/composables/useNotification';
-  import EntitlementReturnHost from '@/components/support/EntitlementReturnHost.vue';
   import SaveAsNoteHost from '@/components/noteLibrary/save/SaveAsNoteHost.vue';
   import NoteImportHost from '@/components/noteLibrary/transfer/NoteImportHost.vue';
   import DataRestoreHost from '@/components/dataRestore/DataRestoreHost.vue';
@@ -122,7 +120,7 @@
   import { applyDocumentTheme, shouldFreezeAnimationsForThemeSync } from '@/utils/theme.ts';
   import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
   import { isLightNoteAndroidApp, postAndroidAppReady, postAndroidMessage } from '@/utils/androidBridge';
-  import { isDefinitiveAuthResultStatus, type ApplicationAuthStatus } from '@/utils/authBootstrap.ts';
+  import { ENTRY_IDENTITY, isDefinitiveAuthResultStatus, type ApplicationAuthStatus } from '@/utils/authBootstrap.ts';
   import { onSystemThemeChange } from '@/utils/systemTheme';
   import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
   import { communityChatWorkspaceActive } from '@/composables/useCommunityChatActivation';
@@ -135,7 +133,7 @@
   import { chatArtworkPrewarmSelections } from '@/utils/chatArtworkPrewarm';
   import { stopRouteArtworkPrewarm, trackNavigationActivity } from '@/utils/routePrefetch';
   import { scheduleAppStartupPrewarm } from '@/utils/appStartupPrewarm';
-  import { beginManorEntrance, endManorEntrance, scheduleManorPrewarm } from '@/utils/manorPrewarm';
+  import { beginManorEntrance, endManorEntrance, recentlyVisitedManor, scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { showManorEntry } from '@/utils/manorAccess';
   import { resolveRouteAuthDecision } from '@/utils/authNavigationIntent.ts';
   import { RESOURCE_LOGIN_REPORTER } from '@/composables/useResourceLoginPrompt';
@@ -271,7 +269,7 @@
   // `mobileShell` 表示该路由需要统一移动端顶栏；资源切换器与底部导航是两个独立开关。
   // 二级页（例如模板管理）只需要「返回 + 标题 + 页面动作」，不能因为两项导航都关闭就把顶栏一并卸载。
   const mobileShellEnabled = computed(() => isMobileShellRoute(bookmark.isMobile, router.currentRoute.value.meta));
-  // 聊天室页面已有负责消息列表的实时连接；其余页面由根层连接守护导航角标。
+  // 聊天室激活时接管实时事件，离开后归还导航角标，同房间沿用原连接。
   // 放在 App 而不是底部导航中，键盘弹出导致底栏卸载时也不会断开订阅。
   useCommunityChatUnreadRuntime({
     userId: computed(() => user.id),
@@ -397,6 +395,8 @@
   let userInfoLoaded = false;
   let disposeAppStartupPrewarm: (() => void) | null = null;
   const appStartupReady = ref(false);
+  // 独立入口与冷启动共享身份查询，站内再次进入时仍向服务端确认当前会话。
+  provide(ENTRY_IDENTITY, () => getUserInfo(appStartupReady.value));
   const identityOptionalRoutes = [
     'help',
     'updateLogs',
@@ -698,7 +698,12 @@
         await redirectLandingToApplicationIfNeeded();
         if (res.status === 200) {
           bookmark.isShowLogin = false;
-          await refreshOpinionNotice();
+          // 独立入口只依赖身份，不让提醒角标阻塞表单。
+          if (['quickSave', 'extensionAuthorize'].includes(String(router.currentRoute.value.name))) {
+            void refreshOpinionNotice();
+          } else {
+            await refreshOpinionNotice();
+          }
         } else {
           // 初始化确认当前是游客时保持资料页可浏览，不替用户打开登录/注册。
           bookmark.isShowLogin = false;
@@ -981,9 +986,8 @@
   function syncManorPrewarm() {
     stopManorPrewarm();
     const name = String(router.currentRoute.value.name || '');
-    // Prewarm for every account that can see the entry; the scheduler applies its network policy.
     if (!appStartupReady.value || !user.id || !showManorEntry(manorGrowth.growth.value, user.adminContext, locale.value)
-      || !name || startupPrewarmExcludedRoutes.has(name) || publicStandaloneRoute.value) return;
+      || !name || startupPrewarmExcludedRoutes.has(name) || publicStandaloneRoute.value || !recentlyVisitedManor(user.id)) return;
     disposeManorPrewarm = scheduleManorPrewarm(bookmark.isMobile);
   }
   // Stop at navigation intent, before an async guard or the next route starts loading.

@@ -1,7 +1,7 @@
 <template>
   <BModalSheet
     v-model:visible="visible"
-    :title="t('resourceTags.title')"
+    :title="t(type === 'bookmark' ? 'community.feed.addTags' : 'resourceTags.title')"
     width="min(var(--ui-layout-460, 460px), 92vw)"
     height="min(var(--ui-layout-560, 560px), 84vh)"
     :close-disabled="saving"
@@ -15,12 +15,12 @@
         :tag="tag"
         size="medium"
         interactive
-        :disabled="saving"
+        :disabled="saving || locked.has(tag.id)"
         :title="tag.path"
         :aria-label="t('resourceTags.remove', { name: tag.name })"
         @click="remove(tag.id)"
       >
-        <template #suffix><SvgIcon :src="icon.common.close" size="12" aria-hidden="true" /></template>
+        <template v-if="!locked.has(tag.id)" #suffix><SvgIcon :src="icon.common.close" size="12" aria-hidden="true" /></template>
       </ResourceTagChip>
       <span v-if="ready && !selectedTags.length">{{ t('resourceTags.empty') }}</span>
     </div>
@@ -80,7 +80,7 @@
       <BModalActions>
         <template v-if="full" #hint>{{ t('resourceTags.limit', { count: limit }) }}</template>
         <BButton type="secondary" :disabled="saving" @click="visible = false">{{ t('common.cancel') }}</BButton>
-        <BButton type="primary" :disabled="!ready || creating" :loading="saving" @click="save">
+        <BButton type="primary" :disabled="!ready || creating || (type === 'bookmark' && !additions.length)" :loading="saving" @click="save">
           {{ t('common.save') }}
         </BButton>
       </BModalActions>
@@ -89,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-  /** 笔记与文件共用的关联标签：搜索、勾选、就地新建和改名都在同一栏完成，保存后才生效。 */
+  /** 书签、笔记与文件共用的关联标签：搜索、勾选、就地新建和改名都在同一栏完成，保存后才生效。 */
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { recordOperation } from '@/api/commonApi';
@@ -104,13 +104,14 @@
   import TreePicker from '@/components/treePicker/TreePicker.vue';
   import { treePickerRows, type TreePickerNode } from '@/components/treePicker/treePicker';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
-  import type { TagInterface } from '@/config/bookmarkCfg';
+  import { BOOKMARK_TAG_LIMIT, type TagInterface } from '@/config/bookmarkCfg';
   import icon from '@/config/icon';
   import { apiBasePost, apiQueryPost } from '@/http/request';
   import { useUserStore } from '@/store';
   import { bookmarkTagPath, bookmarkTagTree } from '@/utils/bookmarkTagTree';
 
   const RESOURCES = {
+    bookmark: { load: '/api/bookmark/getRelatedTag', save: '/api/search/batchUpdateResourceTags', idKey: 'id', limit: BOOKMARK_TAG_LIMIT, module: '书签-添加标签' },
     note: { load: '/api/note/getNoteTags', save: '/api/note/updateNoteTags', idKey: 'noteId', limit: 3, module: '笔记-标签配置' },
     file: { load: '/api/file/getFileTags', save: '/api/file/updateFileTags', idKey: 'id', limit: 0, module: '云空间-文件标签配置' },
   } as const;
@@ -131,6 +132,9 @@
 
   const library = ref<TagInterface[]>([]);
   const selected = ref<string[]>([]);
+  // 收藏后的快捷整理只追加，完整编辑仍由书签编辑器负责。
+  const locked = ref(new Set<string>());
+  const additions = computed(() => selected.value.filter((id) => !locked.value.has(id)));
   const query = ref('');
   const renamingId = ref('');
   const ready = ref(false);
@@ -155,7 +159,7 @@
           depth,
           label: labelOf(tag),
           icon: tag.iconUrl || icon.manage_categoryBtn_tag,
-          disabled: full.value && !selected.value.includes(tag.id),
+          disabled: locked.value.has(tag.id) || (full.value && !selected.value.includes(tag.id)),
         });
         visit(tag.id, depth + 1);
       }
@@ -188,7 +192,9 @@
 
   async function fetchSelected() {
     if (!props.resourceId) return;
-    const res = await apiBasePost(resource.load, { id: props.resourceId }, { silent: true });
+    const res = props.type === 'bookmark'
+      ? await apiQueryPost(resource.load, { filters: { userId: user.id, id: props.resourceId, type: 'bookmark' } }, { silent: true })
+      : await apiBasePost(resource.load, { id: props.resourceId }, { silent: true });
     if (res.status !== 200) throw new Error(res.msg);
     selected.value = (res.data || []).map((tag: TagInterface) => String(tag.id));
   }
@@ -199,6 +205,7 @@
     try {
       await Promise.all([fetchLibrary(), fetchSelected()]);
       selected.value = selected.value.filter((id) => tree.value.byId.has(id));
+      if (props.type === 'bookmark') locked.value = new Set(selected.value);
       ready.value = true;
     } catch (reason) {
       console.error('标签加载失败:', reason);
@@ -255,8 +262,16 @@
     }
     saving.value = true;
     try {
-      const res = await apiBasePost(resource.save, { [resource.idKey]: props.resourceId, tags: selected.value });
+      const bookmark = props.type === 'bookmark';
+      const request = bookmark
+        ? { action: 'add', tagIds: additions.value, items: [{ type: 'bookmark', id: props.resourceId }] }
+        : { [resource.idKey]: props.resourceId, tags: selected.value };
+      const res = await apiBasePost(resource.save, request);
       if (res.status !== 200) return;
+      if (bookmark && (res.data?.validItemCount !== 1 || res.data?.validTagCount !== additions.value.length)) {
+        message.warning(t('resourceCenter.batch.submitFailed'));
+        return;
+      }
       recordOperation({ module: resource.module, operation: `保存标签成功【${selected.value.length}个】` });
       message.success(t('common.saveSuccess'));
       emit('saved', selectedTags.value.map(({ id, name }) => ({ id, name })));

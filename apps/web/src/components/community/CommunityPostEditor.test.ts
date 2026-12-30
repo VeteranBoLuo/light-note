@@ -294,6 +294,7 @@ it('preserves snapshot identifiers in the draft and submits them without private
   button(host, 'submit').click();
   await flush();
   expect(mocks.operation).toHaveBeenLastCalledWith('posts', expect.objectContaining({ resources: ['snapshot-id'] }));
+  expect(mocks.discard).not.toHaveBeenCalled();
   app.unmount();
 });
 
@@ -490,4 +491,30 @@ it('puts images dropped outside the body at the end of the body instead of a sep
   expect(host.querySelector('.writing-image')).toBeNull();
   app.unmount();
   vi.unstubAllGlobals();
+});
+
+it('releases only staged resources on explicit discard and leaves saved post attachments intact', async () => {
+  const host = document.createElement('div');
+  const post = {
+    publicId: 'existing', kind: 'share', body: 'Already published', revision: 2,
+    resources: [{ publicId: 'bound', postId: 'existing', kind: 'note', title: 'Published copy' }],
+  };
+  const app = createApp(Editor, { post, topics: [], profileEnabled: true, resourcesEnabled: true });
+  app.mount(host);
+  await flush();
+  button(host, 'addResources').click();
+  await flush();
+  host.querySelector<HTMLButtonElement>('[data-add-resource]')!.click();
+  await flush();
+  const leave = (choice: string) => {
+    host.querySelector<HTMLButtonElement>('[data-close]')!.click();
+    mocks.alert.mock.lastCall![0].onOk(choice);
+  };
+  leave('keep');
+  expect(mocks.discard).not.toHaveBeenCalled();
+  leave('clear');
+  expect(mocks.discard).toHaveBeenCalledExactlyOnceWith('snapshot-id');
+  expect(post.resources).toHaveLength(1);
+  expect(localStorage.getItem('community-post-draft:a|user|:existing')).toBeNull();
+  app.unmount();
 });

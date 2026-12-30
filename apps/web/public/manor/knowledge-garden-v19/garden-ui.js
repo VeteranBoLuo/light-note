@@ -31,7 +31,6 @@ let state = M.create("garden", FISH),
   atlasFilter = "all",
   catchResult = null,
   fishingPhase = "idle",
-  fishingSpot = "sea",
   productionTab = "farm",
   productionOpener = null;
 const atlasPositions = new Map();
@@ -216,7 +215,7 @@ function dockHTML() {
 // 播种、浇水后开放自由游玩；首钓与观察用可跳过的轻提示，安置沿用捕获弹框。
 function sceneHTML() {
   const cal = FarmStage.cal();
-  return `<section class="garden-scene seaside-courtyard farm-staged" data-manor-area="${cal.area || "all"}" aria-label="知识庄园${cal.area === "garden" ? "菜园" : cal.area === "bay" ? "海湾" : ""}"><div class="scene-stage">${cal.skyBleed ? `<img class="scene-sky-bleed" hidden data-sky-src="knowledge-garden-v19/${cal.skyBleed.asset}" style="left:${cal.skyBleed.rect[0]}px;top:${cal.skyBleed.rect[1]}px;width:${cal.skyBleed.rect[2]}px;height:${cal.skyBleed.rect[3]}px" alt="" draggable="false">` : ""}<img class="garden-backdrop" ${cal.assetSources ? `srcset="${FarmStage.sourceSet(cal)}" sizes="100vw" ` : ""}fetchpriority="high" decoding="async" src="knowledge-garden-v19/${cal.asset}" data-water="knowledge-garden-v19/${cal.water}"${cal.preparedWater ? ` data-prepared-water="true" data-smooth="knowledge-garden-v19/${cal.smooth}"` : ""} alt="" draggable="false">${FarmArt.sceneDetails(cal)}${cal.tankAsset ? `<img class="main-tank-scenery" src="knowledge-garden-v19/${cal.tankAsset.asset}" style="left:${cal.tankAsset.rect[0]}px;top:${cal.tankAsset.rect[1]}px;width:${cal.tankAsset.rect[2]}px;height:${cal.tankAsset.rect[3]}px" alt="" draggable="false">` : ""}${FarmUI.layerHTML()}</div><div class="garden-vignette" aria-hidden="true"></div><header class="game-hud${document.getElementById("manor-icon-assets") && GardenLive.canTest ? " has-test-control" : ""}" id="gameHud">${hudHTML()}</header><div class="scene-tank ${M.tankSize(state, FISH)}" id="tankSpot" style="${tankStyle()}" data-residents="${tankHash()}">${aquariumArt()}<button class="aquarium-hit" data-action="tank-manage" aria-label="展开养鱼舱管理" aria-expanded="false" aria-controls="tankProduction" aria-haspopup="dialog"></button><div id="tankLabel" class="tank-caption"></div></div><div class="scene-pond" id="pondSpot">${pondArt()}<button class="pond-hit" data-action="cast" aria-label="在海边垂钓区抛竿"></button><span class="pond-hint"></span><div class="garden-catch" id="pondLabel" aria-live="polite"></div></div>${FarmUI.purifierHTML()}${FarmFacilities.sceneHTML()}<div class="production-scrim" data-action="production-close" aria-hidden="true" hidden></div><aside id="tankProduction" class="tank-production" role="dialog" aria-labelledby="productionTitle" hidden><header class="production-header"><h2 class="production-title" id="productionTitle" tabindex="-1">${FarmArt.ui("leaves-left")}养鱼舱${FarmArt.ui("leaves-right")}</h2><button class="production-close" data-action="production-close" title="关闭管理" aria-label="关闭养鱼舱管理">×</button></header><div id="productionBody"></div></aside><div id="gardenGuide">${GardenGuide.markup()}</div><div class="tool-cursor" id="toolCursor" aria-hidden="true"></div><div class="farm-tool-mode" id="farmToolMode" role="status" hidden></div></section>`;
+  return `<section class="garden-scene seaside-courtyard farm-staged" data-manor-area="${cal.area || "all"}" aria-label="知识庄园${cal.area === "garden" ? "菜园" : cal.area === "bay" ? "海湾" : ""}"><div class="scene-stage">${cal.skyBleed ? `<img class="scene-sky-bleed" hidden data-sky-src="knowledge-garden-v19/${cal.skyBleed.asset}" style="left:${cal.skyBleed.rect[0]}px;top:${cal.skyBleed.rect[1]}px;width:${cal.skyBleed.rect[2]}px;height:${cal.skyBleed.rect[3]}px" alt="" draggable="false">` : ""}<img class="garden-backdrop" ${cal.assetSources ? `srcset="${FarmStage.sourceSet(cal)}" sizes="100vw" ` : ""}fetchpriority="high" decoding="async" src="knowledge-garden-v19/${cal.asset}" data-water="knowledge-garden-v19/${cal.water}"${cal.preparedWater ? ` data-prepared-water="true" data-smooth="knowledge-garden-v19/${cal.smooth}"` : ""} alt="" draggable="false">${FarmArt.sceneDetails(cal)}${cal.tankAsset ? `<img class="main-tank-scenery" src="knowledge-garden-v19/${cal.tankAsset.asset}" style="left:${cal.tankAsset.rect[0]}px;top:${cal.tankAsset.rect[1]}px;width:${cal.tankAsset.rect[2]}px;height:${cal.tankAsset.rect[3]}px" alt="" draggable="false">` : ""}${FarmUI.layerHTML()}</div><div class="garden-vignette" aria-hidden="true"></div><header class="game-hud${document.getElementById("manor-icon-assets") && GardenLive.canTest ? " has-test-control" : ""}" id="gameHud">${hudHTML()}</header><div class="scene-tank ${M.tankSize(state, FISH)}" id="tankSpot" style="${tankStyle()}" data-residents="${tankHash()}">${cal.area === "garden" ? "" : aquariumArt()}<button class="aquarium-hit" data-action="tank-manage" aria-label="展开养鱼舱管理" aria-expanded="false" aria-controls="tankProduction" aria-haspopup="dialog"></button><div id="tankLabel" class="tank-caption"></div></div><div class="scene-pond" id="pondSpot">${pondArt()}<button class="pond-hit" data-action="cast" aria-label="在海边垂钓区抛竿"></button><span class="pond-hint"></span><div class="garden-catch" id="pondLabel" aria-live="polite"></div></div>${FarmUI.purifierHTML()}${FarmFacilities.sceneHTML()}<div class="production-scrim" data-action="production-close" aria-hidden="true" hidden></div><aside id="tankProduction" class="tank-production" role="dialog" aria-labelledby="productionTitle" hidden><header class="production-header"><h2 class="production-title" id="productionTitle" tabindex="-1">${FarmArt.ui("leaves-left")}养鱼舱${FarmArt.ui("leaves-right")}</h2><button class="production-close" data-action="production-close" title="关闭管理" aria-label="关闭养鱼舱管理">×</button></header><div id="productionBody"></div></aside><div id="gardenGuide">${GardenGuide.markup()}</div><div class="farm-tool-mode" id="farmToolMode" role="status" hidden></div></section>`;
 }
 
 function treePage() {
@@ -244,6 +243,7 @@ function syncGuide() {
   const g = state.adopted ? state.guide : state.guide || "welcome";
   scene.classList.toggle("onboarding", !state.adopted || !!g);
   scene.dataset.guide = g || "";
+  scene.classList.toggle("fishing-busy", !!state.casting);
   const box = $("#gardenGuide");
   const step = g || (!state.casting ? `${state.discoveryGuide || ""}:${state.fish.length}:${FarmStage.cal().area || "all"}` : "casting");
   if (box && box.dataset.step !== step) {
@@ -304,15 +304,26 @@ function render({ keepAreaTravel = false, relayout = false } = {}) {
     };
     const wildlife=()=>{
       if(!sceneElement?.isConnected||sceneElement!==$(".garden-scene"))return;
-      if(sceneElement.dataset.manorArea==="bay")GardenCritters.unmount();
-      else GardenCritters.mount(sceneElement, { needsSeed: FarmUI.needsBirdSeed, giftPoint: FarmUI.birdGiftScenePoint, deliverSeed: FarmUI.deliverBirdSeed });
-      GardenCompanions.mount(sceneElement);
+      const sharedLayer=GardenCompanions.mount(sceneElement, FarmUI.wildlifePlots);
+      GardenCritters.mount(sceneElement, {
+        needsSeed: FarmUI.needsBirdSeed, seedReady: M.birdSeedReady(state),
+        giftPoint: FarmUI.birdGiftScenePoint, deliverSeed: FarmUI.deliverBirdSeed,
+      }, sharedLayer);
       // Let the first user interaction and the painted visitors come first.
       // If a panel was opened immediately, resume on its close.
       if(typeof GardenStartup!=="undefined"&&typeof GardenStartup.afterReady==="function"){
+        let yielded = false;
         const enhance=()=>{
           if(!sceneElement?.isConnected)return;
           if(!$("#modal").hidden){pendingWildlife=enhance;return;}
+          if(document.hidden){document.addEventListener("visibilitychange",enhance,{once:true});return;}
+          // Give the destination artwork one head start on a busy connection.
+          // Cached visits and desktops keep the usual timing.
+          if(!yielded && (window.GardenLive?.preparingBay || sceneElement.classList.contains("area-changing"))){
+            yielded = true;
+            setTimeout(enhance,1300);
+            return;
+          }
           GardenStartup.afterReady(enhanceWildlife);
         };
         setTimeout(enhance,600);
@@ -352,7 +363,8 @@ function update({ keepWallet = false } = {}) {
       tank.classList.remove("tank-growing");
     }, 900);
   }
-  if (tank.dataset.residents !== hash) {
+  // 菜园只保留舱位和入口。隐藏的 SVG 也会触发原画下载，切到海湾时再按最新存档绘制。
+  if (FarmStage.cal().area !== "garden" && tank.dataset.residents !== hash) {
     // 住客变了但舱体没变：只换舱里的住客，鱼缸不重画，已有的鱼接着游、新来的投放进去
     const old = tank.querySelector(".aquarium-art"),
       box = document.createElement("div");
@@ -725,7 +737,7 @@ function baitDialog(kind = state.preferredBait || "bait", quantity = 0) {
     const ordinary = kind === "bait";
     const supply = ordinary ? action("buy-bait","去购买 ›","bait-source") : workshop;
     top = `<span>${free ? "免费竿不触发鱼饵效果" : count ? "每竿消耗 1 份" : "已用完，不会自动换饵"}</span>${count || free ? supply : ""}`;
-    note = ordinary ? "适合日常垂钓" : kind === "rainbow" ? "使用后，下一竿必定上钩" : `更容易遇见${M.BAIT_RECIPES[kind].preference}`;
+    note = ordinary ? "适合日常垂钓" : kind === "rainbow" ? "必定上钩，仍需及时收线" : `更容易遇见${M.BAIT_RECIPES[kind].preference}`;
     preview = `<div class="bait-samples">可能钓到${(baitExamples[kind] || []).map(k => fishArt(k)).join("")}</div>`;
     const back = action("close","回海湾");
     buttons = !count && !free
@@ -751,25 +763,19 @@ function baitDialog(kind = state.preferredBait || "bait", quantity = 0) {
     (dialog.querySelector(selector) || dialog.querySelector(".bait-qty button:enabled"))?.focus({preventScroll:true});
   }
 }
-let finishReel = null;
 const castText = () => remainingCasts() ? `免费 ${remainingCasts()} 次` : state.preferredBait === "rainbow" ? `彩虹鱼饵 ${state.rainbowBait} 份` : M.BAIT_RECIPES[state.preferredBait] ? `${M.BAIT_RECIPES[state.preferredBait].name} ${state.craftedBait?.[state.preferredBait] || 0} 份` : `普通鱼饵 ${state.bait} 份`;
 function updatePond() {
   const pond = $("#pondSpot");
   if (!pond) return;
-  const seaPhase = fishingSpot === "sea" ? fishingPhase : "idle";
-  pond.dataset.phase = seaPhase;
-  pond.classList.toggle("casting", state.casting && fishingSpot === "sea");
+  pond.dataset.phase = fishingPhase;
+  pond.classList.toggle("casting", fishingPhase !== "idle");
   const hit = pond.querySelector(".pond-hit");
-  hit.disabled = state.casting && seaPhase !== "bite";
-  hit.setAttribute("aria-label", seaPhase === "bite" ? "鱼儿咬钩了，点击收钩" : state.casting ? "正在垂钓" : `在钓鱼区抛竿，可遇见淡水与海水伙伴，${castText()}`);
-  const sign = $(".pier-sign");
-  if (sign) {sign.disabled = hit.disabled;sign.setAttribute("aria-label", `钓鱼区，${castText()}`);}
+  const prompt = fishingPhase === "bite" || fishingPhase === "rest" ? "鱼漂下沉，点击收线" :
+    fishingPhase === "run" ? "鱼正在挣扎，等它停下" : state.casting ? "正在垂钓" : `在钓鱼区抛竿，可遇见淡水与海水伙伴，${castText()}`;
+  hit.setAttribute("aria-label", prompt);
+  $(".pier-sign")?.setAttribute("aria-label", state.casting ? prompt : `钓鱼区，${castText()}`);
   pond.querySelector(".pond-hint").textContent = "";
-  // 提示和水面共用收钩会话，随落点重排，收线时立即移除。
-  const cue = pond.querySelector(".reel-cue");
-  if (seaPhase !== "bite") cue?.remove();
-  else if (!cue) pond.insertAdjacentHTML("beforeend", '<button type="button" class="reel-cue" data-action="cast">收钩</button>');
-  GardenCourtyard.updateFishing(seaPhase);
+  GardenCourtyard.updateFishing(fishingPhase);
   const label = $("#pondLabel");
   label.innerHTML = "";
   label.hidden = true;
@@ -790,7 +796,7 @@ function focusFishing() {
 // 会弹框的操作等收竿后再做，避免挡住水面和钓获揭晓。
 const CAST_FREE_ACTIONS = new Set(["plot", "bird-seed", "poop", "purifier-collect", "tank-manage", "production-tab", "production-close", "collect"]);
 const fishingBusy = () => state.casting || fishingPhase !== "idle";
-// 动画结束前不让角标透露这一竿钓到了什么（服务端在抛竿时已结算并写进存档）。
+// 动画结束前不让角标透露这一竿钓到了什么。
 let revealPending = null;
 function castFreeAction(a, b) {
   if (!CAST_FREE_ACTIONS.has(a)) return false;
@@ -798,7 +804,7 @@ function castFreeAction(a, b) {
   return a !== "plot" || ["ripe", "dry"].includes(M.plotState(state, +b.dataset.plot));
 }
 async function cast(event, choice = null) {
-  if (fishingBusy()) {if (fishingPhase === "bite") finishReel?.();return;}
+  if (fishingBusy()) return;
   // 在 click 阶段再锁定一次落点，避免 focus 顺序、触控或悬停位置不同步。
   if (event?.detail > 0 && event.target.closest(".pond-hit")) GardenCourtyard.aimAtPointer(event);
   const selected = choice || state.preferredBait || "bait";
@@ -809,90 +815,117 @@ async function cast(event, choice = null) {
   const source = await M.beginCast(state, selected);
   if (!source) {baitDialog();toast("上次选用的鱼饵用完了，补充或换一种吧");return;}
   closeDialog();
-  const session = state,
-    forced = $("#castResult").value;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const pondEl = $("#pondSpot");
-  // 抛竿时就确定结果：只有真的上钩才播放咬钩，空竿只有轻轻一碰
-  const result = await M.resolveCast(state, FISH, Math.random, forced === "random" ? null : forced);
-  revealPending = result.fish ? { id: result.fish.id, kind: result.fish.kind } : null;
-  state.casting = true;
-  catchResult = null;
-  fishingPhase = "cast";
-  const inputSession = FishingInput.start({
-    target: $(".garden-scene"),
-    canReel: () => state === session && fishingPhase === "bite",
-    onReel: () => finishReel?.(),
-    // 点到可操作的东西就交给它处理（放行或提示稍后），只有空地、水面和空格算收竿。
-    passThrough: (el) => {const b = el.closest?.("[data-action]");return !!b && b.dataset.action !== "cast";}
-  });
-  updatePond();
-  lockToolbar(true);
-  syncGuide();
   announce(source === "member_free" ? "消耗一次会员垂钓机会，已抛竿" : source === "free" ? "消耗一次免费机会，已抛竿" : source === "rainbow" ? "用了一份彩虹鱼饵，已抛竿" : "消耗一份鱼饵，已抛竿");
-  let releaseReel = null,castAgain = false;
-  const step = (phase, ms) => {
+  await playCast();
+}
+// 抛竿与刷新共用服务端的轮次和时间。客户端只决定如何演出，不能延长窗口或补发收线。
+async function playCast() {
+  if (fishingPhase !== "idle" || !state.casting || !state.castRound) return;
+  if (FarmStage.cal().area === "garden") render({ relayout: true });
+  const session = state, pond = () => $("#pondSpot");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let result, finish = null;
+  const heavy = session.castRound.count > 1;
+  const motion = FishingMotion.create(pond(), session.castRound);
+  GardenCritters.act("cast");
+  const step = (phase, ms, elapsed = 0) => {
     fishingPhase = phase;
     updatePond();
-    return new Promise((r) => setTimeout(r, reduced ? 50 : ms));
+    motion.play(phase, ms, elapsed);
   };
+  const animate = (phase, ms) => { step(phase, ms); return sleep(ms); };
+  const input = FishingInput.start({
+    target: $("#app"),
+    canReel: () => state === session && (!!finish || fishingPhase === "run"),
+    onReel: () => fishingPhase === "run" ? motion.resist() : finish?.(true),
+    passThrough: el => {
+      const b = el.closest?.("[data-action]");
+      return !!b && b.dataset.action !== "cast";
+    }
+  });
+  catchResult = null;
+  lockToolbar(true);
+  syncGuide();
   try {
-    await new Promise((r) => setTimeout(r, reduced ? 50 : 900));
-    if (state !== session) return;
-    await step("wait", 1600);
-    if (state !== session) return;
-    if (result.fish) {
-      // 咬钩：浮漂被猛地拽下水、竿梢连抽几下，然后收线
-      fishingPhase = "bite";
-      updatePond();
-      GardenFX.bite(pondEl);
-      announce("鱼儿咬钩了，点击水面或按空格收钩，也可以等自动收钩");
-      await new Promise((resolve) => {
-        let timer;
-        const finish = () => {clearTimeout(timer);if (finishReel === finish) finishReel = null;resolve();};
-        releaseReel = finish;
-        finishReel = finish;
-        timer = setTimeout(finish, 2400);
-      });
+    while (session === state && session.castRound) {
+      const { opensAt, index } = session.castRound;
+      const id = session.castId;
+      const opens = performance.now() + opensAt - GardenLive.serverNow();
+      const remaining = () => opens - performance.now();
+      if (index === 1 && remaining() > 1600) {
+        step("cast", R.castWaitMs - 1600, Math.max(0, R.castWaitMs - remaining()));
+        await sleep(remaining() - 1600);
+      }
+      if (state !== session || session.castId !== id) return;
+      if (remaining() > 0) {
+        if (index === 1) step("wait", 1600, Math.max(0, 1600 - remaining()));
+        else {
+          announce("鱼在挣扎，等它停下再收线");
+          const runMs = result?.runMs || remaining();
+          step("run", runMs, Math.max(0, runMs - remaining()));
+        }
+        await sleep(remaining() + 5);
+      }
+      if (state !== session || session.castId !== id) return;
+      const left = R.reelWindowMs + remaining();
+      let pulled = false;
+      if (left > 0) {
+        step(index === 1 ? "bite" : "rest", R.reelWindowMs, R.reelWindowMs - left);
+        announce(index === 1 ? "鱼儿咬钩了，点击水面或按空格收线" : "鱼停下了，再收一次线");
+        pulled = await new Promise(resolve => {
+          const timer = setTimeout(() => finish(false), left + 5);
+          finish = clicked => {
+            clearTimeout(timer);
+            finish = null;
+            resolve(clicked);
+          };
+        });
+      }
+      if (state !== session || session.castId !== id) return;
+      result = await (pulled ? M.resolveCast(session) : M.resolveCast(session, "expire"));
       if (state !== session) return;
-      GardenFX.leapFrom(pondEl, () => fishArt(result.fish.kind));
-      await step("retrieve", 1480);
+      if (!result.running) break;
+      if (session.castRound?.index !== index + 1) return;
+    }
+    if (!result || result.running || state !== session) return;
+    if (result.escaped) {
+      await animate("escape", reduced ? 240 : 1050);
     } else {
-      await step("nibble", 1000);
+      if (result.fish) revealPending = { id: result.fish.id, kind: result.fish.kind };
+      await animate("pull", reduced ? 100 : heavy ? 690 : 430);
       if (state !== session) return;
-      await step("retrieve", 800);
+      if (result.fish) {
+        GardenFX.leapFrom(pond(), () => fishArt(result.fish.kind));
+        GardenCritters.act("catch");
+        step("land", reduced ? 80 : 600);
+        await sleep(reduced ? 90 : 1480);
+      } else {
+        await animate("breakaway", reduced ? 920 : 1520);
+      }
     }
-    if (state !== session) return;
-    state.casting = false;
-    FishingInput.stop(inputSession);
-    fishingPhase = "idle";
-    fishingSpot = "sea";
-    const caught = result.fish;
-    revealPending = null;
-    update();
-    if (!caught) {
-      // 保底仍由服务端结算，水面只提示今天还剩几次免费
-      const free = remainingCasts();
-      const hint = free ? `今日免费剩余 ${free} 次` : "今日免费次数已用完";
-      GardenFX.miss(pondEl, "空竿", hint);
-      announce(`这次空竿，${hint}`);
-      return;
-    }
-    castAgain = await revealCaught(result, pondEl, { session, jumped:true });
   } finally {
-    releaseReel?.();
-    FishingInput.stop(inputSession);
-    // 重置演示场景后，旧动画不得清除新一轮垂钓的收竿回调或操作锁。
+    FishingInput.stop(input);
+    motion.stop();
     if (state === session) {
-      state.casting = false;
+      state.casting = !!session.castId;
       revealPending = null;
       fishingPhase = "idle";
-      fishingSpot = "sea";
-      updatePond();
       lockToolbar(false);
+      update();
     }
   }
-  if (state === session) await continueFishing(castAgain);
+  if (state !== session) return;
+  if (!result.fish) {
+    const free = remainingCasts();
+    const hint = free ? `今日免费剩余 ${free} 次` : "今日免费次数已用完";
+    const title = result.escaped ? "鱼跑了" : "差一点，脱钩了";
+    GardenFX.miss(pond(), title, hint);
+    announce(`${title}，${hint}`);
+    return;
+  }
+  const again = await revealCaught(result, pond(), { session, jumped: true });
+  if (state === session) await continueFishing(again);
 }
 // 续竿必须与玩家确认时显示的免费次数或鱼饵匹配。
 async function continueFishing(kind) {
@@ -1258,10 +1291,15 @@ function dailyGrowthPanel() {
     daily_note: '<span class="gr-notebook"></span>',
     daily_bookmark: dockArt("atlas")
   };
+  // 仅在当前任务页从待办变为完成时盖章，重开、切页和跨天不重播。
+  const previous = $("#modal").hidden ? null : $("#dialog .gr-tasks");
+  const pendingKeys = previous && previous.dataset.day === state.dayKey && !document.hidden
+    ? new Set([...previous.querySelectorAll("button[data-quest]")].map(button => button.dataset.quest)) : null;
   const tasks = GardenLive.quests.map((q, i) => {
     const name = esc(q.label || q.key);
-    const status = state.dailyDone[i] ? '<b class="gr-done">✓ 已完成</b>' :
-      `<button class="button primary" data-action="complete-daily" data-index="${i}" aria-label="去完成：${name}">去完成</button>`;
+    const status = state.dailyDone[i] ?
+      `<b class="gr-done${pendingKeys?.has(q.key) ? " stamped" : ""}"><span class="gr-badge" aria-hidden="true">${growthTick}${FarmArt.ui("leaves-left")}</span><span class="gr-label">已完成</span></b>` :
+      `<button class="button" data-action="complete-daily" data-index="${i}" data-quest="${esc(q.key)}" aria-label="去完成：${name}">去完成</button>`;
     return `<article><div class="gr-illustration" aria-hidden="true">${arts[q.key] || FarmArt.ui("receipt")}</div><h3>${name}</h3>${status}</article>`;
   }).join("");
   const label = plots ? `浇灌 ${plots} 块地` : available ? `领取 ${available} 滴` : pending ? "水桶已满" : claimed ? "已领取" : "待完成";
@@ -1270,7 +1308,7 @@ function dailyGrowthPanel() {
   return {
     body: `<div class="gr-page gr-daily"><div class="gr-summary"><div><h3>今日进度 <b>${done} / ${R.dailyWaterTiers.length}</b></h3><small>${hint}</small></div>
       <div class="gr-steps">${growthTrack(done, R.dailyWaterTiers.length, "已完成任务", 1)}${steps}</div></div>
-      <div class="gr-tasks">${tasks}</div></div>`,
+      <div class="gr-tasks" data-day="${esc(state.dayKey)}">${tasks}</div></div>`,
     foot: `<div class="gr-note" aria-live="polite"><strong>${available ? `可领取 ${available} 滴` : pending ? "储水桶已满" : `今日已领 ${claimed} 滴`}</strong><small>${note}</small></div>
       <button class="button primary" data-action="${plots ? pending ? "growth-water" : "pour-dry" : "claim-all-daily-water"}" ${available || plots ? "" : "disabled"}>${FarmArt.ui("water")}${label}</button>`
   };
@@ -1343,6 +1381,7 @@ async function claimGrowth(button) {
   const level = Number(dialog.dataset.growthLevel), beforeWater = session.water;
   const items = new Map();
   let message = "";
+  let panelShowsResult = false;
   button.disabled = true;
   try {
     if (action === "growth-water") {
@@ -1353,6 +1392,7 @@ async function claimGrowth(button) {
       if (reward) {
         items.set("water", {key:"water", art:FarmArt.ui("water"), count:reward.water});
         message = `水滴 +${reward.water}${reward.pending ? ` · 余下 ${reward.pending} 滴今日可继续领取` : ""}`;
+        panelShowsResult = !reward.pending;
       }
     } else if (action === "collection-claim") {
       if (await M.claimCollection(session, key, FISH)) {
@@ -1370,12 +1410,13 @@ async function claimGrowth(button) {
         }
       }
       if (levels.length) message = levels.length > 1 ? `已收下 ${levels.length} 级奖励` : `Lv.${levels[0]} 奖励已放进背包`;
+      panelShowsResult = true;
     }
     if (state !== session) return;
     update();
     // 请求期间允许关闭、返回图鉴。旧回执不重新打开弹框，也不接管新面板的焦点。
-    if (!$("#modal").hidden && dialog.dataset.family === "growth-dialog") {
-      const current = dialog.dataset.syncView;
+    const current = !$("#modal").hidden && dialog.dataset.family === "growth-dialog" && dialog.dataset.syncView;
+    if (current) {
       const animate = message && button.isConnected && tab === current && GardenFX.enabled();
       const chest = animate && dialog.querySelector(".gr-chest");
       growthDialog(current);
@@ -1395,7 +1436,11 @@ async function claimGrowth(button) {
         GardenFX.bump(source.querySelector(".gr-medal") || source);
       }
     }
-    if (message) toast(message);
+    // 切走后仍需告知到账，称号、待领余量和耗水量也单独反馈。
+    if (message) {
+      if (panelShowsResult && tab === current) announce(message);
+      else toast(message);
+    }
   } finally {
     if (button.isConnected) button.disabled = false;
   }
@@ -1628,7 +1673,6 @@ function init() {
           if (n) {
             update();
             GardenFX.receiveFertilizers(from, before, state.fertilizers);
-            toast(`收肥 +${n} · 已放入背包`);
             announce(`收集了 ${n} 份催熟肥`);
           }
           break;
@@ -1678,7 +1722,7 @@ function init() {
         ledgerDialog();
         break;
       default:
-        if (!(await FarmFacilities.handle(a, b))) await FarmUI.handle(a, b);
+        if (!(await FarmFacilities.handle(a, b))) await FarmUI.handle(a, b, e);
     }
   });
   $("#modal").addEventListener("click", (e) => {
@@ -1725,11 +1769,6 @@ function init() {
       }
     }
   });
-  // 演示选项来自真实图鉴，避免新品种只能看图、无法体验钓获或动作。
-  $("#castResult").innerHTML = '<option value="random">随机</option><option value="empty">演示空竿</option>' +
-  [false, true].map((creature) => `<optgroup label="${creature ? "观赏水族" : "鱼类"}">${Object.entries(FISH).
-  filter(([, f]) => f.group === "creature" === creature).
-  map(([k, f]) => `<option value="${esc(k)}">${esc(f.name)} · ${esc(f.quality)}</option>`).join("")}</optgroup>`).join("");
   const previewCreatures = Object.keys(FISH).filter((k) => FISH[k].group === "creature");
   const longBodyPreview = document.createElement("option");
   longBodyPreview.value = "serpentine";
@@ -1785,7 +1824,6 @@ function init() {
     FishMotion.forget();
     catchResult = null;
     fishingPhase = "idle";
-    $("#castResult").value = "random";
     atlasFilter = "all";
     atlasRank = atlasSelection = "";
     atlasPositions.clear();
@@ -1805,8 +1843,8 @@ function init() {
   setInterval(() => {
     const now = Date.now(),
       hours = (now - tick) / 3600000;
-    if (state.casting) return;
     tick = now;
+    if (state.casting) return;
     M.advance(state, hours);
     if (document.hidden || view !== "tree") return;
     if ($(".garden-scene").dataset.resources !== [M.day(state), farmReady(), state.freeUsed, FarmUI.stateKey()].join("|")) update();else

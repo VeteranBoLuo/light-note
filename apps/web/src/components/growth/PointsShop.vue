@@ -1,6 +1,5 @@
 <template>
   <div ref="shopRoot" class="ps" :class="{ 'is-mobile': bookmark.isMobile }">
-    <BButton v-if="journey && !readOnly" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton>
     <div v-if="!shop && (shopLoading || !shopError)" class="ps-state"><BLoading delayed inline loading /></div>
     <div v-else-if="shopError && !shop" class="ps-state ps-state--error">
       <span>{{ t('growth.shopLoadFailed') }}</span>
@@ -8,22 +7,22 @@
     </div>
     <template v-else>
       <div v-if="!embedded" class="ps-head">
-        <div class="ps-head-left">
-          <h2 class="ps-title"><SvgIcon :src="icon.growth.reward" size="18" /> {{ t('growth.shopTitle') }}</h2>
-          <div class="ps-sub">{{ t('growth.shopSubtitle') }}</div>
-        </div>
-        <div class="ps-balance">
-          <span class="ps-balance-label">{{ t('growth.myPoints') }}</span>
-          <span class="ps-balance-num"
-            ><SvgIcon :src="icon.growth.coin" size="17" /> {{ formatPoints(shop?.points) }}</span
-          >
-        </div>
+        <h2>{{ t('growth.shopTitle') }}</h2>
+        <BTabs v-if="shelves.length > 1" v-model:active-tab="shelf" class="ps-shelves" variant="pill" :options="shelves" />
         <RouterLink v-if="!bookmark.isMobile" class="ps-store-bridge__action" :title="t('growth.shopStoreDescription')" :to="storeDestination">
           {{ t('growth.shopStoreAction') }}
           <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
         </RouterLink>
       </div>
 
+      <nav v-if="hasShortcuts" ref="shortcuts" tabindex="-1" class="ps-shortcuts" :aria-label="t('growth.mobileGrowth.catalog')">
+        <BButton v-for="entry in shelves" :key="entry.key" type="text" @click="scrollToShelf(entry.key)">
+          <img v-if="entry.key === 'items'" src="@/assets/growth/parcel.svg" alt="" />
+          <img v-else-if="entry.key === 'background'" class="ps-shortcuts__background" :src="profileBackground('background_mountains')?.thumbnail" alt="" />
+          <img v-else :src="AVATAR_FRAME_ARTWORK.moonstone.src" alt="" />
+          {{ entry.key === 'frame' ? t('growth.shopFramesShort') : entry.label }}
+        </BButton>
+      </nav>
       <section v-if="embedded && featured.length" class="ps-popular">
         <header class="ps-mobile-heading">
           <h2>{{ t('growth.mobileGrowth.popular') }}</h2>
@@ -61,18 +60,25 @@
       <div v-if="shop?.isVisitor" class="ps-visitor">{{ t('growth.shopVisitorTip') }}</div>
       <div v-else-if="shop && !shop.purchaseEnabled" class="ps-visitor">{{ t('growth.shopMaintenance') }}</div>
 
-      <PointsGoal
-        :key="`${user.id}:${user.adminContext?.id || ''}`"
-        v-if="showGoal && !shop?.isVisitor"
-        :read-only="readOnly"
-        :refresh-key="goalRefreshKey"
-        :catalog="[...(shop?.items || []), ...(shop?.frames || [])]"
-        :balance="shop?.points"
-        :level="shop?.level"
-        :purchase-enabled="shop?.purchaseEnabled"
-        :mobile="bookmark.isMobile"
-        @redeem="scrollToGoalItem"
-      />
+      <div v-if="!embedded || showGoalPanel" class="ps-summary" :class="{ 'ps-summary--solo': !showGoalPanel, 'ps-summary--background': !embedded && shelf === 'background' }">
+        <div v-if="!embedded" class="ps-balance">
+          <span><img src="@/assets/growth/coin.svg" alt="" />{{ t('growth.mobileGrowth.balance') }}</span>
+          <strong>{{ formatPoints(shop?.points) }}</strong>
+        </div>
+        <PointsGoal
+          ref="goalPanel"
+          :key="`${user.id}:${user.adminContext?.id || ''}`"
+          v-if="showGoalPanel"
+          :read-only="readOnly"
+          :refresh-key="goalRefreshKey"
+          :catalog="goalCatalog"
+          :balance="shop?.points"
+          :level="shop?.level"
+          :purchase-enabled="shop?.purchaseEnabled"
+          :mobile="bookmark.isMobile"
+          @redeem="scrollToGoalItem"
+        />
+      </div>
 
       <section v-if="embedded && featuredBackgrounds.length" class="ps-backgrounds">
         <header class="ps-mobile-heading">
@@ -93,87 +99,83 @@
           </BButton>
         </div>
       </section>
-      <BTabs v-if="!embedded && shelves.length > 1" v-model:active-tab="shelf" class="ps-shelves" variant="line" :options="shelves" />
       <!-- 实用道具 -->
-      <template v-if="embedded || shelf === 'items'">
-      <div v-if="consumables.length && (embedded || shelves.length === 1)" class="ps-section-title">{{ t('growth.shopSectionConsumable') }}</div>
-      <div class="ps-grid">
+      <div v-if="consumables.length && (embedded || shelf === 'items')" class="ps-shelf" data-shop-shelf="items" tabindex="-1">
+        <ShopShelfTitle v-if="embedded || shelves.length === 1" :title="t('growth.shopSectionConsumable')"
+          :can-return="hasShortcuts" @return="returnToCategories" />
+      <div v-for="group in productGroups" :key="group.key" class="ps-grid" :class="{ 'ps-product-group': group.label }">
+        <div v-if="group.label" class="ps-group-label" :class="'ps-group-label--' + group.key">
+          <img :src="itemArt(group.items[0])" alt="" />
+          <strong>{{ group.label }}</strong>
+        </div>
         <div
-          v-for="it in consumables"
+          v-for="it in group.items"
           :key="it.id"
-          class="ps-item ps-consumable-item" :class="{'has-tiers':it.purchaseCosts?.length}"
+          class="ps-item ps-consumable-item"
+          :class="{ 'is-card': it.effect === 'makeup_card' }"
           :data-shop-item-id="it.id"
           tabindex="-1"
         >
-          <div class="ps-item-icon">
-            <img v-if="!embedded && itemAsset(it)==='ai'" src="@/assets/growth/power.svg" alt="" />
-            <img v-else-if="!embedded && itemAsset(it)==='storage'" src="@/assets/growth/storage.svg" alt="" />
-            <img v-else-if="!embedded && it.effect==='makeup_card'" src="@/assets/growth/checkcard.svg" alt="" />
-            <SvgIcon v-else :src="itemIcon(it.id)" size="27"/>
+          <div v-if="!group.label" class="ps-item-icon">
+            <img v-if="itemArt(it)" :src="itemArt(it)" alt="" />
+            <SvgIcon v-else :src="itemIcon(it.id)" size="27" />
           </div>
           <div class="ps-item-body">
-            <div class="ps-item-name">{{ itemName(it) }}</div>
-            <div class="ps-item-desc">{{ itemDesc(it) }}</div>
-            <small v-if="!embedded && it.purchaseCosts" class="tier-count">{{ t('growth.guide.owned',{n:it.purchaseCount||0,total:it.purchaseCosts.length}) }}</small>
-            <ol
-              v-if="it.purchaseCosts"
-              class="ps-redemption-steps"
-              :class="{ 'is-finished': isLimitReached(it) }"
-              role="list"
-              :aria-label="t('growth.shopRedemptionProgress')"
-            >
-              <li
-                v-for="(cost, index) in it.purchaseCosts"
-                :key="index"
-                :class="{ 'is-complete': index < (it.purchaseCount || 0) }"
-                :aria-current="index === (it.purchaseCount || 0) ? 'step' : undefined"
-              >
-                <span class="ps-redemption-node" aria-hidden="true">
-                  <SvgIcon v-if="index < (it.purchaseCount || 0)" :src="icon.filterPanel.check" size="14" />
+            <div class="ps-item-name">
+              {{ itemName(it) }}
+              <small v-if="it.effect === 'makeup_card'">{{ t('growth.shopCardInventory', { n: shop?.protectCards || 0 }) }}</small>
+              <small v-if="it.purchaseCosts?.length" class="tier-count">
+                <span class="tier-dots" aria-hidden="true">
+                  <i v-for="(_, i) in it.purchaseCosts" :key="i" :class="{ filled: i < (it.purchaseCount || 0) }"></i>
                 </span>
-                <span>{{ t('growth.shopRedemptionStep', { n: index + 1 }) }}</span>
-                <span class="ps-redemption-detail">
-                  {{ index < (it.purchaseCount || 0) ? t('growth.shopRedeemed') : t('growth.shopCost', { n: formatPoints(cost) }) }}
-                </span>
-              </li>
-            </ol>
-            <BChip v-if="it.effect === 'makeup_card'" tone="neutral" class="ps-item-limit">
-              {{ t('growth.shopCardInventory', { n: shop?.protectCards || 0 }) }}
-            </BChip>
-            <BChip v-if="hasPurchaseLimit(it) && !it.purchaseCosts" :tone="isLimitReached(it) ? 'success' : 'neutral'" class="ps-item-limit">
-              {{ purchaseLimitLabel(it) }}
-            </BChip>
+                {{ t('growth.guide.owned', { n: it.purchaseCount || 0, total: it.purchaseCosts.length }) }}
+              </small>
+            </div>
+            <div class="ps-item-desc">{{ consumableDescription(it) }}</div>
+            <div v-for="(cost, index) in it.purchaseCosts?.slice((it.purchaseCount || 0) + 1)" :key="index" class="ps-item-desc">
+              {{ t('growth.shopNextTier', { step: (it.purchaseCount || 0) + index + 2, price: formatPoints(cost) }) }}
+            </div>
           </div>
           <div class="ps-item-foot">
-            <span class="ps-purchase-meta">
-              <span v-if="it.purchaseCosts" class="ps-redemption-summary" :class="{ 'is-complete': isLimitReached(it) }" aria-live="polite">
-                {{ redemptionSummary(it) }}
-              </span>
-              <span v-else class="ps-item-cost"
-                ><SvgIcon :src="icon.growth.coin" size="13" /> {{ formatPoints(it.cost) }}</span
-              >
-              <small v-if="!it.purchaseCosts && unavailableLabel(it)" class="ps-item-unavailable">{{ unavailableLabel(it) }}</small>
+            <span v-if="it.cost != null" class="ps-item-cost" :aria-current="it.purchaseCosts && !isLimitReached(it) ? 'step' : undefined">
+              <img src="@/assets/growth/coin.svg" alt="" />
+              {{ formatPoints(it.cost) }}
+              <small>{{ t('growth.points') }}</small>
+              <small v-if="it.purchaseCosts">{{ t('growth.shopRedemptionStep', { n: (it.purchaseCount || 0) + 1 }) }}</small>
             </span>
+            <small v-else-if="it.purchaseCosts && isLimitReached(it)">
+              {{ t('growth.shopRedemptionGranted', { gb: (it.purchaseCount || 0) * Number(it.storageMb || 0) / 1024 }) }}
+            </small>
             <BButton
-              type="primary"
-              :disabled="readOnly || !canBuyNow(it) || buyingId === it.id"
+              :type="canBuyNow(it) || buyingId === it.id ? 'primary' : 'text'"
+              :disabled="!canBuyNow(it) || !!buyingId"
               :loading="buyingId === it.id"
               :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
               @click="askBuy(it)"
             >
+              <SvgIcon v-if="isLimitReached(it)" :src="icon.filterPanel.check" size="14" />
               {{ consumableBtn(it) }}
             </BButton>
           </div>
+          <InlineReceipt v-if="purchaseResult?.id === it.id" v-model="purchaseResult" class="ps-receipt" />
         </div>
       </div>
 
-      </template>
+      </div>
       <!-- 个人背景与头像框装扮 -->
-      <ProfileBackgroundShop v-if="embedded || shelf === 'background'" ref="backgroundPanel" :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++" />
+      <ProfileBackgroundShop v-if="embedded || shelf === 'background'" ref="backgroundPanel" data-shop-shelf="background"
+        :current-goal="goalPanel?.currentGoal" :available-goals="goalPanel?.availableGoals" :set-goal="goalPanel?.setItemGoal"
+        tabindex="-1" :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++">
+        <template v-if="hasShortcuts" #heading>
+          <ShopShelfTitle :title="t('profileBackgrounds.title')"
+            :can-return="hasShortcuts" @return="returnToCategories" />
+        </template>
+      </ProfileBackgroundShop>
 
-      <template v-if="embedded || shelf === 'frame'">
-      <div v-if="frames.length" class="ps-frame-toolbar">
-        <div class="ps-section-title">{{ t('growth.shopSectionFrame') }}</div>
+      <div v-if="frames.length && (embedded || shelf === 'frame')" class="ps-shelf" data-shop-shelf="frame" tabindex="-1">
+      <div class="ps-frame-toolbar">
+        <ShopShelfTitle :title="t('growth.shopSectionFrame')"
+          :can-return="hasShortcuts" @return="returnToCategories" />
         <BTabs
           v-model:active-tab="activeFrameFilter"
           class="ps-frame-filters"
@@ -187,7 +189,7 @@
           v-for="it in visibleFrames"
           :key="it.id"
           class="ps-item ps-frame-item"
-          :class="[`ps-frame-item--${frameVariant(it.id) || 'default'}`, { 'is-equipped': it.equipped }]"
+          :class="{ 'is-equipped': it.equipped }"
           :data-shop-item-id="it.id"
           tabindex="-1"
         >
@@ -278,7 +280,7 @@
         </div>
       </div>
 
-      </template>
+      </div>
       <div
         v-if="!shelves.length"
         class="ps-empty"
@@ -290,18 +292,25 @@
 
 <script setup lang="ts">
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
-  import { readEntitlementJourney, prepareEntitlementReturn } from '@/utils/entitlementJourney';
+  import { readEntitlementJourney } from '@/utils/entitlementJourney';
   import { recordEntitlementEvent } from '@/api/entitlementEvents';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { RouterLink, useRouter } from 'vue-router';
+  import { RouterLink } from 'vue-router';
   import { useGrowth, type ShopItem } from '@/composables/useGrowth.ts';
   import { bookmarkStore, useUserStore } from '@/store';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
+  import { formatStorage } from '@/utils/growthOverview';
+  import { formatAiTokens } from '@/utils/growthAssetChange';
+  import ShopRedemptionQuote from './ShopRedemptionQuote.vue';
+  import aiArt from '@/assets/growth/power.svg';
+  import storageArt from '@/assets/growth/storage.svg';
+  import cardArt from '@/assets/growth/checkcard.svg';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import ShopShelfTitle from './ShopShelfTitle.vue';
   import ProfileBackgroundShop from './ProfileBackgroundShop.vue';
   import PointsGoal from '@/components/growth/PointsGoal.vue';
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
@@ -311,38 +320,33 @@
   import { recordOperation } from '@/api/commonApi.ts';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { frameVariant, sortFramesByRarity } from '@/config/growthFrames';
+  import { AVATAR_FRAME_ARTWORK } from '@/config/avatarFrameArtwork';
   import { profileBackground } from '@/config/profileBackgrounds';
   import { findVerticalScrollContainer, scrollIntoContainer } from '@/utils/scrolling';
 
   const { t, te, locale } = useI18n();
   const { dimension } = useUiDensity();
-  const router = useRouter();
   const props = withDefaults(defineProps<{ readOnly?: boolean; scrollTarget?: string; showGoal?: boolean; embedded?: boolean }>(), {
     readOnly: false,
     scrollTarget: '',
     showGoal: false,
   });
+  const emit = defineEmits<{ backpack: [] }>();
+  const purchaseResult = ref<(Receipt & { id: string }) | null>(null);
   const goalRefreshKey = ref(0);
   const readOnly = computed(() => props.readOnly);
   const { dashboard, shop, shopLoading, shopError, loadShop, buyItem, equipFrame, claimAchievement } = useGrowth();
+  const goalCatalog = computed(() => [...(shop.value?.items || []), ...(shop.value?.frames || [])]);
+  const showGoalPanel = computed(() => props.showGoal && !shop.value?.isVisitor);
   const user = useUserStore();
   const frameResult = ref<(Receipt & { id: string }) | null>(null);
   const bookmark = bookmarkStore();
   const journey = ref(readEntitlementJourney(user.id));
-  function returnToTask() {
-    const current = prepareEntitlementReturn(user.id);
-    if (!current) {
-      journey.value = null;
-      return;
-    }
-    recordEntitlementEvent('return_task', current);
-    void router.push(current.returnPath);
-    message.info(t('entitlementJourney.returnHint'));
-  }
   watch(
     () => user.id,
     () => {
       frameResult.value = null;
+      purchaseResult.value = null;
       journey.value = readEntitlementJourney(user.id);
     },
   );
@@ -382,27 +386,39 @@
     );
   }
 
-  function purchaseLimitLabel(it: ShopItem) {
-    return isLimitReached(it)
-      ? t('growth.shopLimitRedeemed')
-      : t('growth.shopPurchaseLimit', { n: Number(it.purchaseLimit || 1) });
+  function itemArt(it: ShopItem) {
+    if (it.effect === 'makeup_card') return cardArt;
+    if (it.effect === 'ai_pack') return aiArt;
+    if (it.effect === 'storage') return storageArt;
+    return undefined;
   }
 
-  function purchaseConfirmation(it: ShopItem) {
-    const params = { n: it.cost, name: itemName(it) };
-    if (it.purchaseCosts) {
-      return t('growth.shopRedemptionConfirm', {
-        price: formatPoints(it.cost),
-        step: (it.purchaseCount || 0) + 1,
-        gb: Number(it.storageMb || 0) / 1024,
-      });
+  function consumableDescription(it: ShopItem) {
+    if (it.effect === 'makeup_card') return t('growth.shopMakeupDescription', { n: MAKEUP_WINDOW_DAYS });
+    if (it.purchaseCosts) return itemDesc(it);
+    const limit = it.purchaseLimit ? t('growth.shopPurchaseLimit', { n: it.purchaseLimit }) : t('growth.shopRepeatable');
+    if (it.effect === 'ai_pack' && it.bonusTokens) {
+      return [t('growth.shopPermanentAi', { n: formatAiTokens(it.bonusTokens, locale.value) }), limit].join(' · ');
     }
-    if (it.effect === 'makeup_card')
-      return t('growth.shopBuyConfirmCard', {
-        ...params,
-        held: shop.value?.protectCards || 0,
-      });
-    return hasPurchaseLimit(it) ? t('growth.shopBuyConfirmLimited', params) : t('growth.shopBuyConfirm', params);
+    if (it.effect === 'storage') return [t('growth.shopPermanentStorage'), limit].join(' · ');
+    return itemDesc(it);
+  }
+
+  function purchaseConfirmation(it: ShopItem, cost: number, balance: number) {
+    if (it.type !== 'consumable') return t('growth.shopBuyConfirm', { n: cost, name: itemName(it) });
+    const step = it.purchaseCosts ? ' · ' + t('growth.shopRedemptionStep', { n: (it.purchaseCount || 0) + 1 }) : '';
+    return h(ShopRedemptionQuote, {
+      art: itemArt(it),
+      name: itemName(it) + step,
+      description: it.effect === 'makeup_card'
+        ? t('growth.shopMakeupPurchase', { n: shop.value?.protectCards || 0 }) : consumableDescription(it),
+      costLabel: t('growth.shopPointsUsed'),
+      cost: t('growth.shopCost', { n: formatPoints(cost) }),
+      balanceLabel: t('growth.shopRemaining'),
+      balance: formatPoints(balance),
+      remaining: t('growth.shopCost', { n: formatPoints(balance - cost) }),
+      notice: t('growth.shopIrreversible'),
+    });
   }
 
   async function scrollToRequestedAsset() {
@@ -427,10 +443,6 @@
   }
   function itemDesc(it: ShopItem) {
     if (it.purchaseCosts) return t('growth.shopRedemptionDescription', { gb: Number(it.storageMb || 0) / 1024 });
-    // 到账量随积分版本变化，按接口返回显示，不按版本名单选用固定文案。
-    if (it.effect === 'ai_pack' && it.bonusTokens && !it.purchaseLimit) {
-      return t('aiQuotaOneTime.packDescription', { amount: formatPoints(it.bonusTokens) });
-    }
     const k = 'growth.shopItems.' + it.id + '.desc';
     return te(k) ? t(k) : it.desc;
   }
@@ -440,16 +452,27 @@
     return te(key) ? t(key) : '';
   }
 
-  const consumables = computed(
-    () =>
-      shop.value?.items
-        .filter((i) => i.type === 'consumable')
-        .sort(
-          (a, b) =>
-            Number(a.effect === 'makeup_card') - Number(b.effect === 'makeup_card') ||
-            Number(!a.purchaseCosts && isLimitReached(a)) - Number(!b.purchaseCosts && isLimitReached(b)),
-        ) || [],
+  // 限兑品保持原位，避免成交后连同回执一起跳到列表末尾。
+  const consumables = computed(() =>
+    shop.value?.items
+      .filter((i) => i.type === 'consumable')
+      .sort((a, b) => Number(a.effect === 'makeup_card') - Number(b.effect === 'makeup_card')) || [],
   );
+  const productGroups = computed(() => {
+    const items = consumables.value;
+    if (props.embedded || bookmark.isMobile) return [{ key: 'items', label: '', items }];
+    // 按商品效果归类，保留各档原有顺序与限兑状态。未识别的商品仍按独立卡片展示。
+    const groups = [
+      { key: 'ai_pack', label: t('growth.inventoryFilterAi') },
+      { key: 'storage', label: t('growth.shopStoragePacks') },
+      { key: 'makeup_card', label: t('growth.shopCheckinItems') },
+    ];
+    const others = items.filter(item => !groups.some(group => group.key === item.effect));
+    return [
+      ...groups.map(group => ({ ...group, items: items.filter(item => item.effect === group.key) })),
+      { key: 'other', label: '', items: others },
+    ].filter(group => group.items.length);
+  });
   // 快捷入口只定位到真实的商品卡，兑换限制、价格确认和扣款仍走原有流程。
   const featured = computed(() => {
     const candidates = consumables.value.filter((item) => item.cost != null && !isLimitReached(item));
@@ -457,6 +480,7 @@
     const packs = candidates.filter((item) => itemAsset(item) === 'ai' || itemAsset(item) === 'storage');
     return (card ? [card, ...packs] : packs).slice(0, 2);
   });
+  const goalPanel = ref<InstanceType<typeof PointsGoal>>();
   const backgroundPanel = ref<InstanceType<typeof ProfileBackgroundShop>>();
   const featuredBackgrounds = computed(() => shop.value?.items
     .filter(item => item.effect === 'background' && item.cost != null && profileBackground(item.id))
@@ -468,9 +492,11 @@
   );
   const shelves = computed(() => [
     { key: 'items', label: t('growth.shopSectionConsumable'), available: consumables.value.length },
-    { key: 'background', label: t('profileBackgrounds.title'), available: shop.value?.equippedBackground || shop.value?.items.some(item => item.effect === 'background') },
+    { key: 'background', label: t('profileBackgrounds.title'), available: shop.value?.equippedBackground || shop.value?.items.some(item => item.effect === 'background' && profileBackground(item.id)) },
     { key: 'frame', label: t('growth.shopSectionFrame'), available: frames.value.length },
   ].filter(option => option.available));
+  const hasShortcuts = computed(() => props.embedded && shelves.value.length > 1);
+  const shortcuts = ref<HTMLElement>();
   const shelf = ref('items');
   watch(shelves, options => {
     if (options.length && !options.some(option => option.key === shelf.value)) shelf.value = options[0].key;
@@ -509,7 +535,23 @@
     const target = Array.from(shopRoot.value?.querySelectorAll<HTMLElement>('[data-shop-item-id]') || []).find(
       (element) => element.dataset.shopItemId === itemId,
     );
+    if (target) scrollToTarget(target);
+  }
+
+  function returnToCategories() {
+    if (!shortcuts.value) return;
+    shortcuts.value.focus({ preventScroll: true });
+    scrollToTarget(shortcuts.value);
+  }
+
+  function scrollToShelf(key: string) {
+    const target = shopRoot.value?.querySelector<HTMLElement>(`[data-shop-shelf="${key}"]`);
     if (!target) return;
+    target.focus({ preventScroll: true });
+    scrollToTarget(target);
+  }
+
+  function scrollToTarget(target: HTMLElement) {
     const container = findVerticalScrollContainer(target, document.scrollingElement as HTMLElement | null);
     if (container) {
       const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -520,7 +562,11 @@
           dimension(16, 'space')
         : dimension(16, 'space');
       const segment = props.embedded ? container.querySelector('.growth-reward-tabs') : null;
-      scrollIntoContainer(container, target, offset + (segment?.getBoundingClientRect().height ?? 0), behavior);
+      const heading = props.embedded && target.hasAttribute('data-shop-item-id')
+        ? target.closest('[data-shop-shelf]')?.querySelector('.ps-section-title')
+        : null;
+      const inset = (segment?.getBoundingClientRect().height ?? 0) + (heading?.getBoundingClientRect().height ?? 0);
+      scrollIntoContainer(container, target, offset + inset, behavior);
     }
   }
 
@@ -579,7 +625,7 @@
     if (readOnly.value) return false;
     const s = shop.value;
     if (!s || !s.purchaseEnabled || s.isVisitor || canEquipFrame(it) || it.acquisition === 'achievement') return false;
-    if (isLimitReached(it)) return false;
+    if (isLimitReached(it) || it.cost == null) return false;
     if (it.minLevel && (s.level || 0) < it.minLevel) return false;
     return (s.points || 0) >= Number(it.cost || 0);
   }
@@ -590,28 +636,21 @@
     if (isLimitReached(it)) return '';
     if (!s.purchaseEnabled) return t('growth.shopMaintenance');
     if (s.isVisitor) return t('growth.shopLoginRequired');
-    if (it.minLevel && (s.level || 0) < it.minLevel) return t('growth.shopLevelNeed', { n: it.minLevel });
+    if (it.minLevel && (s.level || 0) < it.minLevel) {
+      // 头像框按钮已显示所需等级，道具则由这里生成按钮文案。
+      return it.type === 'cosmetic' ? '' : t('growth.shopLevelNeed', { n: it.minLevel });
+    }
     const shortfall = Math.max(0, Number(it.cost || 0) - Number(s.points || 0));
     return shortfall > 0 ? t('growth.shopShortfall', { n: formatPoints(shortfall) }) : '';
   }
 
-  // 消耗品按钮文案:可买=兑换;否则按原因给出置灰提示
   function consumableBtn(it: ShopItem) {
-    if (isLimitReached(it)) return t(it.purchaseCosts ? 'growth.shopRedemptionFinished' : 'growth.shopRedeemed');
-    if (canBuyNow(it)) return it.purchaseCosts
-      ? t('growth.shopRedemptionAction', { n: (it.purchaseCount || 0) + 1 })
-      : t('growth.shopBuy');
-    if (shop.value && !shop.value.purchaseEnabled) return t('growth.shopMaintenanceShort');
-    if ((shop.value?.points || 0) < Number(it.cost || 0)) return t('growth.shopInsufficient');
-    return t('growth.shopBuy');
+    if (isLimitReached(it)) return t(it.purchaseCosts ? 'growth.shopRedemptionFinished' : 'growth.shopLimitRedeemed');
+    if (readOnly.value) return t('growth.shopBuy');
+    if (!shop.value?.purchaseEnabled) return t('growth.shopMaintenanceShort');
+    return unavailableLabel(it) || t('growth.shopBuy');
   }
 
-  function redemptionSummary(it: ShopItem) {
-    const count = it.purchaseCount || 0;
-    return unavailableLabel(it) || (count
-      ? t('growth.shopRedemptionGranted', { gb: count * Number(it.storageMb || 0) / 1024 })
-      : t('growth.shopRedemptionRemaining', { n: it.purchaseLimit }));
-  }
   // 称号按钮文案:未拥有且不可买 → 等级不足 / 积分不足
   function titleBtn(it: ShopItem) {
     if (canBuyNow(it)) return t('growth.shopBuy');
@@ -631,30 +670,53 @@
   });
 
   function askBuy(it: ShopItem) {
-    if (readOnly.value || !canBuyNow(it) || !shop.value || it.cost === null) return;
+    if (buyingId.value || !canBuyNow(it) || !shop.value || it.cost == null) return;
     recordEntitlementEvent('select_item', { ...journey.value, skuId: it.id });
     const ownerId = user.id;
     const quote = { economyVersion: shop.value.economyVersion, expectedCost: it.cost };
+    const title = t(it.type === 'consumable' ? 'growth.shopConfirmTitle' : 'growth.shopBuy');
     Alert.alert({
-      title: t('growth.shopBuy'),
-      content: purchaseConfirmation(it),
-      okText: t('growth.shopBuy'),
+      title,
+      content: purchaseConfirmation(it, quote.expectedCost, shop.value.points),
+      okText: title,
       cancelText: t('common.cancel'),
       onOk: () => {
-        if (!disposed && ownerId === user.id) return confirmBuy(it, quote);
+        if (!disposed && ownerId === user.id) return confirmBuy(it, quote, ownerId);
       },
     });
   }
 
-  async function confirmBuy(it: ShopItem, quote: { economyVersion: string; expectedCost: number }) {
+  // 只展示本次兑换回执确认的增量，旧回执缺少 effect 时不从商品或余额推算。
+  function creditedEffect(effect?: { type: string; amountTokens?: number; amountMb?: number; amount?: number }) {
+    if (effect?.type === 'ai_pack' && effect.amountTokens && effect.amountTokens > 0) {
+      return t('growth.prizeAiAmount', { n: formatAiTokens(effect.amountTokens, locale.value) });
+    }
+    if (effect?.type === 'storage' && effect.amountMb && effect.amountMb > 0) {
+      return t('growth.overview.rewardStorage', { size: formatStorage(effect.amountMb) });
+    }
+    if (effect?.type === 'makeup_card' && effect.amount && effect.amount > 0) {
+      return t('growth.prizeCard', { n: effect.amount });
+    }
+    return '';
+  }
+
+  async function confirmBuy(it: ShopItem, quote: { economyVersion: string; expectedCost: number }, ownerId: string) {
     if (readOnly.value) return;
     if (buyingId.value) return;
     buyingId.value = it.id;
     try {
       const res = await buyItem(it.id, quote);
+      if (disposed || ownerId !== user.id || readOnly.value) return;
       if (res?.status === 200 && res.data?.ok) {
         goalRefreshKey.value++;
-        message.success(t('growth.shopBuyOk'));
+        if (it.type === 'consumable') {
+          purchaseResult.value = {
+            id: it.id,
+            text: [t('growth.shopBuyOk'), creditedEffect(res.data.effect)].filter(Boolean).join(' '),
+            hint: t('growth.shopSpent', { price: formatPoints(res.data.cost ?? quote.expectedCost) }),
+            action: { label: t('growth.shopBackpack'), run: () => emit('backpack') },
+          };
+        } else message.success(t('growth.shopBuyOk'));
         recordOperation({ module: '成长', operation: '兑换成长权益' });
       } else if (res?.status === 200 && res.data?.reason === 'purchase_limit') {
         message.warning(t('growth.shopLimitReached'));
@@ -716,7 +778,7 @@
   }
 
   onMounted(async () => {
-    await loadShop();
+    await loadShop('entry');
     await scrollToRequestedAsset();
   });
 
@@ -727,6 +789,8 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) './growthAssets.less';
+  @import (reference) './growthSegments.less';
   .ps {
     display: flex;
     flex-direction: column;
@@ -743,51 +807,87 @@
   .ps-state--error {
     flex-direction: column;
   }
-  .ps-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ui-space-16, 16px);
-    flex-wrap: wrap;
-  }
-  .ps-title {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-16, 16px);
-    font-weight: 700;
-  }
-  .ps-sub {
-    margin-top: var(--ui-space-4, 4px);
-    font-size: var(--ui-font-12_5, 12.5px);
-    color: var(--desc-color);
-    max-width: var(--ui-layout-420, 420px);
+  .ps-head { .growth-asset-heading(); }
+  .ps-summary { display: contents; }
+  .ps:not(.is-mobile) .ps-summary {
+    .growth-asset-card();
+    display: grid;
+    grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+    overflow: hidden;
+    &--solo { grid-template-columns: minmax(0, 1fr); }
+    .points-goal { background: transparent; align-self: center; }
+    @media (max-width: 959px) { grid-template-columns: minmax(0, 1fr); }
   }
   .ps-balance {
+    .growth-balance-art();
     display: flex;
+    justify-content: center;
     flex-direction: column;
-    align-items: flex-end;
-    gap: var(--ui-space-2, 2px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
-    border-radius: 12px;
-    background: var(--chip-pending-bg);
-    border: 1px solid var(--chip-pending-border);
-    white-space: nowrap;
+    gap: .ui-space(4px)[];
+    padding: .ui-space(19px)[] .ui-space(26px)[];
+    span { display: flex; align-items: center; gap: .ui-space(7px)[]; font-size: .ui-font(14px)[]; font-weight: 550; }
+    img { width: .ui-layout(23px)[]; }
+    strong { font-size: .ui-font(35px)[]; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   }
-  .ps-balance-label {
-    font-size: var(--ui-font-11, 11px);
-    color: var(--desc-color);
+  .ps:not(.is-mobile) .ps-summary--background {
+    .ps-balance {
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: .ui-space(16px)[];
+      padding: .ui-space(14px)[] .ui-space(22px)[];
+      strong { font-size: .ui-font(30px)[]; }
+    }
+    .points-goal { padding-block: .ui-space(12px)[]; }
   }
-  .ps-balance-num {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 800;
-    color: var(--warning-color);
-    font-variant-numeric: tabular-nums;
+  .ps-summary--solo .ps-balance { background-position-y: 25%; }
+  @media (max-width: 959px) {
+    .ps-balance { background-position-y: 20%; }
   }
+  .ps-shortcuts {
+    .growth-asset-card();
+    order: -3;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    overflow: hidden;
+    .b_btn {
+      position: relative;
+      display: grid;
+      width: 100%;
+      min-width: 0;
+      justify-content: center;
+      place-items: center;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: .ui-layout(54px)[] auto;
+      gap: .ui-space(4px)[];
+      padding: .ui-space(7px)[] .ui-space(4px)[] .ui-space(12px)[];
+      height: auto;
+      font-size: .ui-font(14px)[];
+      white-space: normal;
+      border-radius: 0;
+      color: var(--text-color);
+      &:active { background: var(--workspace-purple-selected); }
+      &:focus-visible { outline-offset: -2px; }
+      & + .b_btn::before {
+        content: '';
+        position: absolute;
+        inset: .ui-space(22px)[] auto .ui-space(22px)[] 0;
+        border-inline-start: 1px solid var(--surface-divider-color);
+      }
+    }
+    img { width: .ui-layout(50px)[]; object-fit: contain; }
+    img.ps-shortcuts__background {
+      width: .ui-layout(64px)[];
+      height: .ui-layout(40px)[];
+      object-fit: cover;
+      border-radius: 7px;
+      transform: rotate(-6deg);
+      box-shadow: 0 2px 8px rgba(48, 41, 75, .15);
+    }
+  }
+  [data-shop-shelf]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .ps-store-bridge {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -851,6 +951,7 @@
     font-size: var(--ui-font-12_5, 12.5px);
     color: var(--primary-color);
   }
+  .ps-shelf { display: contents; }
   .ps-section-title {
     font-size: var(--ui-font-14, 14px);
     font-weight: 600;
@@ -868,8 +969,20 @@
   .ps-frame-toolbar .ps-section-title {
     margin-top: 0;
   }
-  .ps-frame-filters {
+  .ps-frame-filters.tab-container {
     flex-wrap: wrap;
+    :deep(.tab) {
+      .growth-pill-tab();
+      gap: .ui-space(4px)[];
+      .tab-badge {
+        background: transparent;
+        color: inherit;
+        font-weight: 500;
+        font-size: .ui-font(12px)[];
+        padding: 0;
+        min-width: 0;
+      }
+    }
   }
   .ps-grid {
     display: grid;
@@ -889,10 +1002,14 @@
       width: 100%;
       min-width: 0;
       height: auto;
-      padding: .ui-space(10px) [] .ui-space(6px) [];
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-start;
+      min-height: .ui-control(88px)[];
+      padding: .ui-space(12px)[] .ui-space(8px)[];
+      display: grid;
+      grid-template-columns: .ui-layout(44px)[] minmax(0, 1fr);
+      align-content: center;
+      justify-items: start;
+      text-align: start;
+      gap: .ui-space(3px)[] .ui-space(8px)[];
       line-height: 1.4;
       border: 0;
       border-radius: 12px;
@@ -901,10 +1018,15 @@
       white-space: normal;
       overflow-wrap: anywhere;
       strong { font-size: .ui-font(14px) []; font-weight: 600; color: var(--text-color); }
-      > img { width: .ui-layout(64px)[]; }
-      .ps-cost { font-size: .ui-font(13px)[]; }
-      gap: .ui-space(3px)[];
-      &:only-child { grid-column: 1 / -1; flex-direction: row; justify-content: center; }
+      > img { grid-row: 1 / 3; width: 100%; }
+      .ps-cost { font-size: .ui-font(12px)[]; font-weight: 450; }
+      &:only-child { grid-column: 1 / -1; grid-template-columns: .ui-layout(44px)[] auto; justify-content: center; }
+      @media (max-width: 364px) {
+        grid-template-columns: .ui-layout(34px)[] minmax(0, 1fr);
+        column-gap: .ui-space(4px)[];
+        padding-inline: .ui-space(6px)[];
+        strong { font-size: .ui-font(13px)[]; }
+      }
       &.ps-shortcut--card {
         background: color-mix(in srgb, var(--warning-color) 9%, var(--surface-card-bg));
         color: var(--warning-color);
@@ -960,8 +1082,10 @@
       .b_btn { margin-inline-start: auto; }
     }
     .ps-purchase-meta { flex: 1 1 min-content; min-width: min(100%, var(--ui-layout-80, 80px)); }
-    .ps-visitor { order: -3; }
+    .ps-visitor { order: -4; }
     .ps-popular { order: -2; }
+    .ps-popular, .ps-backgrounds, .points-goal { border: 1px solid var(--surface-divider-color); }
+    .ps-mobile-heading .b_btn { color: var(--desc-color); }
     .points-goal, .ps-backgrounds { order: -1; }
     gap: var(--ui-space-12, 12px);
 
@@ -974,8 +1098,48 @@
       grid-column: 2;
       justify-self: start;
     }
-    .ps-grid {
-      grid-template-columns: 1fr;
+    .ps-grid { grid-template-columns: minmax(0, 1fr); }
+    .ps-shelf {
+      display: flex;
+      flex-direction: column;
+      gap: .ui-space(12px)[];
+    }
+    .ps-frame-toolbar { display: contents; }
+    .ps-section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .ui-space(8px)[];
+      font-size: .ui-font(17px)[];
+      margin: 0;
+      position: sticky;
+      top: calc(var(--growth-segment-bottom) + var(--ui-space-6, 6px));
+      z-index: 1;
+      background: var(--surface-panel-bg);
+      box-shadow: 0 0 0 var(--ui-space-6, 6px) var(--surface-panel-bg);
+    }
+    .ps-frame-filters.tab-container {
+      width: 100%;
+      gap: .ui-space(2px)[];
+      :deep(.tab) {
+        flex: auto;
+        justify-content: center;
+        padding-inline: .ui-space(3px)[];
+        min-height: .ui-control(38px)[];
+        font-size: .ui-font(13px)[];
+        gap: .ui-space(3px)[];
+        .tab-badge { font-size: .ui-font(11px)[]; }
+      }
+    }
+    .ps-frame-item {
+      column-gap: .ui-space(12px)[];
+      padding: .ui-space(14px)[] .ui-space(13px)[];
+      .ps-item-foot .b_btn {
+        min-height: .ui-control(40px)[];
+        min-width: .ui-control(66px)[];
+        font-size: .ui-font(14px)[];
+      }
+      .ps-item-cost { font-size: .ui-font(16px)[]; }
     }
   }
   .ps-item {
@@ -993,39 +1157,187 @@
   }
   .ps-consumable-item {
     display: grid;
-    grid-template-areas: 'icon body' 'icon foot';
+    grid-template-areas: 'icon body' 'foot foot';
     grid-template-columns: auto minmax(0, 1fr);
-    align-content: start;
-    column-gap: var(--ui-space-12, 12px);
-    row-gap: var(--ui-space-8, 8px);
-    border-color: var(--surface-border-color);
+    grid-template-rows: 1fr auto;
+    padding: var(--ui-space-20, 20px);
+    gap: var(--ui-space-14, 14px);
+    border-color: var(--workspace-divider);
     background: var(--surface-card-bg);
+    min-width: 0;
+    min-height: var(--ui-layout-160, 160px);
+    box-sizing: border-box;
+    &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+    .ps-item-icon {
+      grid-area: icon;
+      display: grid;
+      place-items: center;
+      width: var(--ui-layout-52, 52px);
+      height: var(--ui-layout-52, 52px);
+      color: var(--workspace-purple-text);
+      img { width: 100%; height: 100%; }
+    }
+    .ps-item-body { grid-area: body; }
+    .ps-item-name {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-16, 16px);
+      overflow-wrap: anywhere;
+    }
+    small, .ps-item-desc {
+      color: var(--desc-color);
+      font-weight: 400;
+      font-size: var(--ui-font-13, 13px);
+      overflow-wrap: anywhere;
+    }
+    .ps-item-desc + .ps-item-desc { margin-top: 0; }
+    .ps-item-foot {
+      grid-area: foot;
+      min-height: var(--ui-control-34, 34px);
+      flex-wrap: wrap;
+    }
+    .ps-item-cost {
+      flex-wrap: wrap;
+      font-size: var(--ui-font-16, 16px);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-color);
+      gap: var(--ui-space-6, 6px);
+      img { width: var(--ui-layout-16, 16px); }
+    }
+    .ps-item-foot .b_btn {
+      font-size: var(--ui-font-13, 13px);
+      margin-inline-start: auto;
+      min-width: var(--ui-control-72, 72px);
+      min-height: var(--ui-control-34, 34px);
+    }
+    .ps-item-foot .text_btn:disabled {
+      background: transparent;
+      font-weight: 500;
+      padding-inline: 0;
+      gap: var(--ui-space-6, 6px);
+      color: var(--desc-color);
+      opacity: 1;
+      white-space: normal;
+      height: auto;
+      line-height: 1.5;
+      justify-content: flex-end;
+    }
+    .ps-receipt { grid-column: 1 / -1; }
   }
-  .ps-consumable-item .ps-item-icon {
-    grid-area: icon;
-    display: grid;
-    place-items: center;
-    width: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    border-radius: 8px;
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
+  .tier-count, .tier-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
   }
-  .ps-consumable-item .ps-item-body {
-    grid-area: body;
+  .tier-count { margin-inline-start: auto; }
+  .tier-dots {
+    gap: 0;
+    i {
+      width: var(--ui-layout-8, 8px);
+      height: var(--ui-layout-8, 8px);
+      background: var(--desc-color);
+      opacity: .5;
+      border-radius: 50%;
+      &.filled { background: var(--primary-color); opacity: 1; }
+    }
+    i + i {
+      position: relative;
+      margin-inline-start: var(--ui-space-10, 10px);
+      &::before {
+        content: '';
+        position: absolute;
+        inset-inline-end: 100%;
+        top: 50%;
+        width: var(--ui-space-10, 10px);
+        border-top: 1px solid var(--desc-color);
+      }
+    }
   }
-  .ps-consumable-item .ps-item-foot {
-    grid-area: foot;
+  .ps:not(.is-mobile) {
+    gap: var(--ui-space-18, 18px);
+    .ps-product-group {
+      .growth-asset-card();
+      grid-template-columns: 15% repeat(auto-fit, minmax(25%, 1fr));
+      gap: 0;
+      overflow: hidden;
+      .ps-group-label {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: .ui-space(14px)[];
+        text-align: center;
+        font-size: .ui-font(15px)[];
+        gap: .ui-space(7px)[];
+        --group-accent: var(--primary-color);
+        background: linear-gradient(125deg, color-mix(in srgb, var(--group-accent) 10%, var(--surface-card-bg)), var(--surface-panel-bg));
+        img { width: .ui-layout(62px)[]; }
+        &--storage { --group-accent: var(--success-color); }
+        &--makeup_card {
+          --group-accent: var(--warning-color);
+          img { width: .ui-layout(48px)[]; }
+        }
+      }
+      .ps-consumable-item {
+        position: relative;
+        grid-template-areas: 'body' 'foot';
+        grid-template-columns: minmax(0, 1fr);
+        padding: .ui-space(20px)[] .ui-space(24px)[];
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        & + .ps-consumable-item::before {
+          content: '';
+          position: absolute;
+          inset: .ui-space(22px)[] auto .ui-space(22px)[] 0;
+          border-inline-start: 1px solid var(--surface-divider-color);
+        }
+        .ps-item-name { font-weight: 600; }
+        .ps-item-foot { gap: .ui-space(6px)[]; }
+        .ps-item-cost { font-size: .ui-font(17px)[]; gap: .ui-space(4px)[]; }
+        small, .ps-item-foot .text_btn { font-size: .ui-font(12px)[]; }
+        &:last-child:nth-child(2) {
+          grid-column: 2 / -1;
+          grid-template-areas: 'body foot';
+          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-rows: auto;
+          align-items: center;
+          min-height: .ui-layout(118px)[];
+          .ps-item-foot { gap: .ui-space(32px)[]; }
+        }
+      }
+      @media (max-width: 1160px) {
+        .ps-consumable-item {
+          padding-inline: .ui-space(16px)[];
+          .ps-item-name { font-size: .ui-font(15px)[]; }
+          .ps-item-cost { font-size: .ui-font(16px)[]; }
+        }
+      }
+      @media (max-width: 959px) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        .ps-group-label {
+          grid-column: 1 / -1;
+          flex-direction: row;
+          justify-content: flex-start;
+          padding: .ui-space(8px)[] .ui-space(16px)[];
+          img { width: .ui-layout(36px)[]; }
+        }
+        .ps-consumable-item:last-child:nth-child(2) { grid-column: 1 / -1; }
+      }
+    }
   }
-  .ps-consumable-item .ps-item-name,
-  .ps-consumable-item .ps-item-desc {
-    overflow-wrap: anywhere;
+  .ps.is-mobile .ps-consumable-item {
+    padding: var(--ui-space-16, 16px);
+    gap: var(--ui-space-10, 10px);
+    min-height: 0;
+    .ps-item-icon { width: var(--ui-layout-40, 40px); height: var(--ui-layout-40, 40px); }
+    .ps-item-name { font-size: var(--ui-font-15, 15px); }
+    .ps-item-foot .b_btn { min-height: var(--ui-control-40, 40px); }
   }
-  .ps-consumable-item .ps-item-foot :deep(.b_btn) {
-    flex-shrink: 0;
-    font-size: var(--ui-font-13, 13px);
-  }
-  .ps-item:hover {
+  .ps-frame-item:hover {
     border-color: color-mix(in srgb, var(--primary-color) 40%, transparent);
     transform: translateY(-2px);
     box-shadow: 0 10px 24px -18px rgba(30, 35, 70, 0.5);
@@ -1054,163 +1366,17 @@
     padding: var(--ui-space-16, 16px);
     overflow: hidden;
   }
-  .ps-frame-item--mint {
-    background:
-      radial-gradient(circle at 8% 50%, color-mix(in srgb, #5eead4 12%, transparent), transparent 33%),
-      linear-gradient(135deg, color-mix(in srgb, #14b8a6 12%, var(--background-color)), var(--background-color) 54%);
+  .ps-frame-item:not(.is-equipped) {
+    background: var(--surface-card-bg);
+    border-color: var(--surface-divider-color);
+    box-shadow: var(--surface-card-shadow);
+    &:hover { border-color: var(--workspace-purple-text); }
   }
-  .ps-frame-item--ink {
-    background:
-      radial-gradient(circle at 8% 50%, color-mix(in srgb, #cbd5e1 9%, transparent), transparent 34%),
-      linear-gradient(135deg, color-mix(in srgb, #64748b 11%, var(--background-color)), var(--background-color) 54%);
-  }
-  .ps-frame-item--moonstone {
-    background:
-      radial-gradient(circle at 8% 50%, color-mix(in srgb, #dbeafe 12%, transparent), transparent 34%),
-      linear-gradient(135deg, color-mix(in srgb, #94a3b8 10%, var(--background-color)), var(--background-color) 54%);
-  }
-  .ps-frame-item--gold {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #f59e0b 11%, var(--background-color)),
-      var(--background-color) 52%
-    );
-  }
-  .ps-frame-item--sakura {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #ec4899 10%, var(--background-color)),
-      var(--background-color) 54%
-    );
-  }
-  .ps-frame-item--neon {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #6366f1 15%, var(--background-color)),
-      color-mix(in srgb, #22d3ee 7%, var(--background-color)) 52%,
-      var(--background-color) 54%
-    );
-  }
-  .ps-frame-item--sunset {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #fb7185 11%, var(--background-color)),
-      var(--background-color) 54%
-    );
-  }
-  .ps-frame-item--ocean {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #0ea5e9 11%, var(--background-color)),
-      var(--background-color) 54%
-    );
-  }
-  .ps-frame-item--aurora {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #10b981 13%, var(--background-color)),
-      color-mix(in srgb, #7c3aed 7%, var(--background-color)) 55%,
-      var(--background-color)
-    );
-  }
-  .ps-frame-item--streak-month {
-    background:
-      radial-gradient(circle at 9% 50%, color-mix(in srgb, #c4b5fd 14%, transparent), transparent 34%),
-      linear-gradient(135deg, color-mix(in srgb, #4f46e5 13%, var(--background-color)), var(--background-color) 58%);
-  }
-  .ps-frame-item--galaxy,
-  .ps-frame-item--galaxy.is-equipped {
-    background:
-      radial-gradient(circle at 87% 18%, rgba(255, 255, 255, 0.86) 0 1px, transparent 1.6px),
-      radial-gradient(circle at 74% 77%, rgba(224, 231, 255, 0.72) 0 1px, transparent 1.5px),
-      linear-gradient(135deg, color-mix(in srgb, #7c3aed 16%, var(--background-color)), var(--background-color) 58%);
-  }
-  .ps-frame-item--galaxy:hover {
-    border-color: color-mix(in srgb, #a78bfa 68%, var(--card-border-color));
-    box-shadow: 0 12px 26px -18px rgba(91, 33, 182, 0.68);
-  }
-  .ps-frame-item--flame {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, #ef4444 14%, var(--background-color)),
-      color-mix(in srgb, #f59e0b 7%, var(--background-color)) 56%,
-      var(--background-color)
-    );
-  }
-  .ps-frame-item--dragon,
-  .ps-frame-item--dragon.is-equipped {
-    background:
-      radial-gradient(circle at 86% 18%, rgba(254, 243, 199, 0.72) 0 1px, transparent 1.7px),
-      linear-gradient(135deg, color-mix(in srgb, #b91c1c 16%, var(--background-color)), var(--background-color) 58%);
-  }
-  .ps-frame-item--dragon:hover {
-    border-color: #d97706;
-    box-shadow: 0 12px 26px -18px rgba(153, 27, 27, 0.75);
-  }
-  .ps-frame-item--celestial,
-  .ps-frame-item--celestial.is-equipped {
-    background:
-      radial-gradient(circle at 11% 50%, rgba(250, 204, 21, 0.2) 0, transparent 33%),
-      radial-gradient(circle at 87% 18%, rgba(254, 243, 199, 0.92) 0 1px, transparent 1.7px),
-      radial-gradient(circle at 73% 78%, rgba(221, 214, 254, 0.82) 0 1px, transparent 1.6px),
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, #312e81 26%, var(--background-color)),
-        color-mix(in srgb, #d97706 9%, var(--background-color)) 54%,
-        var(--background-color) 78%
-      );
-  }
-  .ps-frame-item--celestial:hover {
-    border-color: #f59e0b;
-    box-shadow: 0 12px 28px -17px rgba(49, 46, 129, 0.82);
-  }
-  .ps-frame-item--note-constellation,
-  .ps-frame-item--note-constellation.is-equipped {
-    background:
-      radial-gradient(circle at 10% 50%, rgba(52, 211, 153, 0.18) 0, transparent 32%),
-      radial-gradient(circle at 86% 20%, rgba(254, 240, 138, 0.86) 0 1px, transparent 1.7px),
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, #064e3b 20%, var(--background-color)),
-        color-mix(in srgb, #312e81 8%, var(--background-color)) 56%,
-        var(--background-color) 80%
-      );
-  }
-  .ps-frame-item--note-constellation:hover {
-    border-color: #10b981;
-    box-shadow: 0 12px 30px -17px rgba(6, 95, 70, 0.82);
-  }
-  .ps-frame-item--file-constellation,
-  .ps-frame-item--file-constellation.is-equipped {
-    background:
-      radial-gradient(circle at 10% 50%, rgba(56, 189, 248, 0.18) 0, transparent 32%),
-      radial-gradient(circle at 86% 20%, rgba(224, 242, 254, 0.92) 0 1px, transparent 1.7px),
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, #075985 21%, var(--background-color)),
-        color-mix(in srgb, #f59e0b 8%, var(--background-color)) 56%,
-        var(--background-color) 80%
-      );
-  }
-  .ps-frame-item--file-constellation:hover {
-    border-color: #38bdf8;
-    box-shadow: 0 12px 30px -17px rgba(3, 105, 161, 0.82);
-  }
-  .ps-frame-item--streak-eternal,
-  .ps-frame-item--streak-eternal.is-equipped {
-    background:
-      radial-gradient(circle at 11% 50%, rgba(253, 224, 71, 0.15) 0, transparent 31%),
-      radial-gradient(circle at 86% 20%, rgba(219, 234, 254, 0.9) 0 1px, transparent 1.7px),
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, #1d4ed8 19%, var(--background-color)),
-        color-mix(in srgb, #7c3aed 10%, var(--background-color)) 55%,
-        var(--background-color) 80%
-      );
-  }
-  .ps-frame-item--streak-eternal:hover {
-    border-color: #facc15;
-    box-shadow: 0 12px 30px -17px rgba(79, 70, 229, 0.86);
+  .ps-frame-item .ps-item-foot .b_btn {
+    border-radius: 9px;
+    min-height: .ui-control(32px)[];
+    min-width: .ui-control(60px)[];
+    font-size: .ui-font(13px)[];
   }
   .ps-frame-preview {
     grid-area: preview;
@@ -1236,13 +1402,9 @@
     flex-wrap: wrap;
   }
   .ps-frame-style {
-    padding: var(--ui-space-2, 2px) var(--ui-space-7, 7px);
-    border-radius: 999px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 9%, transparent);
-    font-size: var(--ui-font-10, 10px);
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    color: var(--desc-color);
+    font-size: .ui-font(12px)[];
+    font-weight: 400;
   }
   .ps-frame-rarity {
     padding: var(--ui-space-2, 2px) var(--ui-space-7, 7px);
@@ -1292,87 +1454,6 @@
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
     line-height: 1.5;
-  }
-  .ps-item-limit {
-    margin-top: var(--ui-space-8, 8px);
-  }
-  .ps-redemption-steps {
-    --ps-redemption-node-size: var(--ui-layout-18, 18px);
-    --ps-redemption-line-size: var(--ui-space-1, 1px);
-
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: var(--ui-layout-180, 180px);
-    margin: var(--ui-space-10, 10px) 0 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--ui-font-11, 11px);
-    color: var(--desc-color);
-  }
-  .ps-redemption-steps li {
-    display: grid;
-    align-content: start;
-    justify-items: center;
-    gap: var(--ui-space-3, 3px);
-    text-align: center;
-  }
-  .ps-redemption-steps::before {
-    position: absolute;
-    // The grid puts the ring centers at 25% and 75%. Stop outside both rings.
-    inset-inline: calc(25% + var(--ps-redemption-node-size) / 2 + var(--ui-space-6, 6px));
-    inset-block-start: calc((var(--ps-redemption-node-size) - var(--ps-redemption-line-size)) / 2);
-    height: var(--ps-redemption-line-size);
-    background: var(--desc-color);
-    opacity: 0.45;
-    content: '';
-  }
-  .ps-redemption-steps.is-finished::before {
-    background: var(--success-color);
-    opacity: 0.55;
-  }
-  .ps-redemption-node {
-    box-sizing: border-box;
-    display: grid;
-    place-items: center;
-    width: var(--ps-redemption-node-size);
-    height: var(--ps-redemption-node-size);
-    border: var(--ui-space-1, 1px) solid var(--desc-color);
-    border-radius: 50%;
-  }
-  .ps-redemption-steps [aria-current='step'] {
-    color: var(--workspace-purple-text);
-    font-weight: 600;
-  }
-  .ps-redemption-steps [aria-current='step'] .ps-redemption-node {
-    border-color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
-  .ps-redemption-steps [aria-current='step'] .ps-redemption-node::after {
-    width: var(--ui-space-6, 6px);
-    height: var(--ui-space-6, 6px);
-    border-radius: 50%;
-    background: currentColor;
-    content: '';
-  }
-  .ps-redemption-steps .is-complete,
-  .ps-redemption-summary.is-complete {
-    color: var(--success-color);
-  }
-  .ps-redemption-steps .is-complete .ps-redemption-node {
-    border-color: var(--success-color);
-    background: var(--chip-success-bg);
-  }
-  .ps-redemption-detail {
-    font-size: var(--ui-font-12, 12px);
-    font-variant-numeric: tabular-nums;
-  }
-  .ps-redemption-steps [aria-current='step'] .ps-redemption-detail {
-    color: var(--warning-color);
-  }
-  .ps-redemption-summary {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
   }
   .ps-achievement-requirement {
     display: flex;
@@ -1435,39 +1516,4 @@
     font-size: var(--ui-font-13, 13px);
     padding: var(--ui-space-20, 20px) 0;
   }
-  @media (max-width: 560px) {
-    .ps-frame-toolbar {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-    .ps-frame-filters {
-      width: 100%;
-    }
-    .ps-frame-item {
-      column-gap: 12px;
-      padding: 14px;
-    }
-  }
-
-.ps:not(.is-mobile) {
-  .ps-consumable-item .ps-item-icon {background:none;width:var(--ui-layout-48, 48px);height:var(--ui-layout-48, 48px);img{width:100%;height:100%}}
-  .ps-title {font-size:var(--ui-font-24, 24px)}
-  .ps-head {align-items:center;gap:var(--ui-space-12, 12px)}
-  .ps-head-left {margin-right:auto}
-  .ps-balance {flex-direction:row;align-items:center;gap:var(--ui-space-8, 8px);padding:var(--ui-space-6, 6px) var(--ui-space-12, 12px)}
-  .tier-count {display:block;font-size:var(--ui-font-13, 13px);margin-top:var(--ui-space-8, 8px);color:var(--desc-color)}
-  @media(min-width:1200px) {
-    .ps-grid:not(.ps-frame-grid) {grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-16, 16px);}
-    .ps-consumable-item {grid-template-areas:'icon body' 'foot foot';align-content:space-between;padding:var(--ui-space-18, 18px);row-gap:var(--ui-space-16, 16px)}
-    .has-tiers {grid-column:span 2;grid-template-areas:'icon body' 'icon foot';}
-    .has-tiers .ps-item-body {display:grid;grid-template-columns:1fr 1.2fr;column-gap:var(--ui-space-12, 12px)}
-    .has-tiers .ps-redemption-steps {grid-column:2;grid-row:1/4;width:100%;max-width:none;align-self:center;gap:var(--ui-space-10, 10px);margin:0;
-      &::before {display:none}
-      li {border-radius:10px;padding:var(--ui-space-10, 10px);border:1px solid var(--card-border-color)}
-      li[aria-current=step]{border-color:var(--primary-color);background:var(--workspace-purple-selected)}
-    }
-  }
-}
-
-  .ps-shelves {margin-bottom:var(--ui-space-16, 16px)}
 </style>

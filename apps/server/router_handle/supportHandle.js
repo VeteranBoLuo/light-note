@@ -119,6 +119,20 @@ export async function membershipCenter(req, res) {
   }
 }
 
+export async function memberServices(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (!req.user?.isAuthenticated || !req.user.id) return res.status(401).send(resultData(null, 401, '请先登录'));
+  try {
+    const { memberRequest } = await import('../util/memberServices.js');
+    const data = await memberRequest(pool, req.user.id, req.body);
+    return res.set('Cache-Control', 'no-store').send({ status: 200, data, msg: '' });
+  } catch (error) {
+    if (error.status && error.status < 500) return sendError(req, res, error);
+    console.error('[membership] services failed code=%s', stableAgentErrorCode(error));
+    return res.status(500).send(resultData(null, 500, L(req, '会员服务暂时不可用', 'Membership services unavailable')));
+  }
+}
+
 export async function memberAutoCheck(req, res) {
   if (!ensurePrivateSupportAccess(req, res)) return;
   try {
@@ -476,7 +490,9 @@ export async function donationCreate(req, res) {
   if (!ensurePrivateSupportAccess(req, res)) return;
   if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
   try {
-    const { intentId, url, paymentProvider } = await createAlipayDonation({ userId: req.user.id, amount: req.body?.amount });
+    const { intentId, url, paymentProvider } = await createAlipayDonation({
+      userId: req.user.id, amount: req.body?.amount, alipayMode: req.body?.alipayMode,
+    });
     return res.set('Cache-Control', 'no-store').send(resultData({ intentId, url, paymentProvider }));
   } catch (error) {
     return sendError(req, res, error);
@@ -490,6 +506,7 @@ export async function checkoutCreate(req, res) {
     if (provider === 'alipay' && !req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
     const createCheckout = provider === 'alipay' ? createSupportAlipayCheckout : createAfdianPackageCheckoutIntent;
     const data = await createCheckout({
+      ...(provider === 'alipay' ? { alipayMode: req.body?.alipayMode } : {}),
       userId: req.user.id,
       skuId: req.body?.skuId,
       catalogVersion: req.body?.catalogVersion,
@@ -513,7 +530,7 @@ export async function checkoutResume(req, res) {
   try {
     const order = { intentId: req.params.intentId, userId: req.user.id };
     const { paymentProvider } = await getCheckoutStatus(order);
-    const data = await (paymentProvider === 'alipay' ? resumeSupportAlipayCheckout(order) : resumeAfdianCheckout(order));
+    const data = await (paymentProvider === 'alipay' ? resumeSupportAlipayCheckout({ ...order, alipayMode: req.body?.alipayMode }) : resumeAfdianCheckout(order));
     return res.set('Cache-Control', 'no-store').send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);

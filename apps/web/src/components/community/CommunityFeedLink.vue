@@ -7,6 +7,11 @@
     @peer-selected="$emit('peerSelected', $event)"
   />
 </template>
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+
+  const capabilities = createRecentPageRead<{ feedEnabled: boolean }>();
+</script>
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useUserStore } from '@/store';
@@ -28,7 +33,7 @@
       const identity = owner.value;
       available.value = knownCommunityLayout(identity);
       try {
-        const caps = await feedGet('feed/capabilities');
+        const caps = await capabilities.read(identity, () => feedGet('feed/capabilities'));
         if (current === generation) {
           rememberCommunityLayout(identity, caps.feedEnabled);
           available.value = caps.feedEnabled;

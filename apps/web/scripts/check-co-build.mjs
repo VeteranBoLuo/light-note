@@ -172,10 +172,8 @@ for (const [width, height, density, locale] of [
       near(vote.x + vote.width, heading.x + heading.width, 'vote button is not aligned to the right edge');
       if (mobile) assert(vote.height >= 44 && vote.width >= 44);
       else {
-        // 左右两栏的标题在同一行。
-        const left = await rect(page, '.co-build-heading h2');
-        const right = await rect(page, '.co-build-rail h2');
-        near(left.y + left.height / 2, right.y + right.height / 2, 'column titles are not on one line');
+        near(heading.y, main.y, 'search and create should start on one line');
+        assert.equal(await page.locator('.co-build-rail [role=tab]').count(), 2);
       }
       await shot(page, `board-${label}`);
       await page.close();
@@ -311,6 +309,53 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
+  scenario(`personal ${width}`, async () => {
+    const page = await open(width);
+    if (width < 768) await page.locator('.co-build-entry').click();
+    const tabs = page.getByRole('tab');
+    const row = page.locator('.personal .co-build-request').first();
+    await row.waitFor();
+    const expected = await page.evaluate(
+      () =>
+        window.coBuildFixture.entries().filter((item) => item.viewerVoted && item.moderationStatus === 'published')
+          .length,
+    );
+    assert.equal(await tabs.last().locator('.count').innerText(), String(expected));
+    await tabs.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.personal .co-build-request[href$="/co-build/tag-batch"]').waitFor();
+    assert.equal(await tabs.last().getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('.personal .co-build-request').count(), expected);
+    await page.evaluate(() => window.coBuildFixture.user.$patch({ preferences: { notifyFeatureRequest: false } }));
+    const settings = page.locator('.personal .notification', { hasText: '已关闭' });
+    await settings.waitFor();
+    await assertFits(page);
+    await shot(page, `supported-${width}`);
+    await row.click();
+    await page.locator('.co-build-band h1').waitFor();
+    await back(page);
+    await settings.waitFor();
+    assert.equal(await tabs.last().getAttribute('aria-selected'), 'true');
+    await settings.click();
+    await waitLocation(page, '/settings?section=notification');
+    await page.close();
+  });
+
+  scenario(`match and suggest ${width}`, async () => {
+    const page = await open(width);
+    if (width < 768) await page.locator('.co-build-find').click();
+    const input = page.locator('.co-build-board input');
+    await input.fill('扫描件');
+    await page.locator('.co-build-match mark', { hasText: '扫描件' }).waitFor();
+    await shot(page, `reply-match-${width}`);
+    await input.fill('希望书签支持批注');
+    await page.locator('.co-build-no-match button').click();
+    const title = page.locator('.co-build-form input').first();
+    await title.waitFor();
+    assert.equal(await title.inputValue(), '希望书签支持批注');
+    await page.close();
+  });
+
   scenario(`vote and return ${width}`, async () => {
     const page = await open(width, { state: 'many' }, 723);
     const row = page.locator('.co-build-row', { hasText: '搜索能找到 PDF' });
@@ -384,7 +429,7 @@ for (const width of [1440, 390]) {
     await assertFits(page);
     await shot(page, `search-${width}`);
     await input.fill('没有这个词');
-    await page.locator('.co-build-hint', { hasText: '没有找到' }).waitFor();
+    await page.locator('.co-build-no-match', { hasText: '没有找到' }).waitFor();
     await input.fill('');
     await page.locator('h2', { hasText: '接下来做什么' }).waitFor();
     await page.close();

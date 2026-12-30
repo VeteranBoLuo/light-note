@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createApp, defineComponent, ref, nextTick, type Component } from 'vue';
-import { useImagePreview } from './useImagePreview';
+import { useImagePreview, renewPreviewUrl } from './useImagePreview';
 import { resolveImagePreviews } from '@/api/imagePreview';
 vi.mock('@/api/imagePreview', () => ({ resolveImagePreviews: vi.fn() }));
 function mount(component: Component) {
@@ -21,6 +21,41 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('shared visible-image scheduler', () => {
+  it('复用回访时尚未完成的图片查询，最后一个订阅离开后停止轮询', async () => {
+    vi.useFakeTimers();
+    const source = ref({ sourceType: 'note' as const, sourceId: 'return' });
+    let reply!: () => void;
+    vi.mocked(resolveImagePreviews).mockImplementationOnce((items) => new Promise((resolve) => {
+      reply = () => resolve(items.map((i) => ({ ...i, status: 'processing' })));
+    }));
+    const component = defineComponent({
+      setup: () => ({ state: useImagePreview(source, ref(true)) }),
+      template: '<span>{{state?.status}}</span>',
+    });
+    const first = mount(component);
+    await vi.advanceTimersByTimeAsync(1);
+    first.unmount();
+    const second = mount(component);
+    await vi.advanceTimersByTimeAsync(1);
+    reply();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.text()).toBe('processing');
+    second.unmount();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(resolveImagePreviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('同一图片自动换签只共享在途请求，失败后可以再试', async () => {
+    const source = { sourceId: 'url', sourceType: 'note' as const };
+    vi.mocked(resolveImagePreviews).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ ...source, status: 'ready', url: '/preview' }]);
+    const first = renewPreviewUrl(source);
+    expect(renewPreviewUrl(source)).toBe(first);
+    await expect(first).rejects.toThrow('offline');
+    await expect(renewPreviewUrl(source)).resolves.toMatchObject({ url: '/preview' });
+    expect(resolveImagePreviews).toHaveBeenCalledTimes(2);
+  });
+
   it('retains a resolved preview when its parent recreates the same source object', async () => {
     vi.useFakeTimers();
     const source = ref({ sourceType: 'cloud_file' as const, sourceId: 'stable' });

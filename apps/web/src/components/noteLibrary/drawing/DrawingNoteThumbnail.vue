@@ -28,7 +28,7 @@
   import { useI18n } from 'vue-i18n';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { loadDrawingPreview } from '@/api/drawingPreview';
-  import { drawingThumbnailUrl } from '@/api/drawingThumbnail';
+  import { drawingThumbnailRecentlyFailed, drawingThumbnailUrl, markDrawingThumbnailFailure } from '@/api/drawingThumbnail';
   import icon from '@/config/icon';
   import { renderDrawingThumbnail } from '@/utils/drawingThumbnail';
 
@@ -43,8 +43,8 @@
   const hasDrawing = ref(false);
   const imageEnabled = ref(false);
   const imageLoaded = ref(false);
-  const imageFailed = ref(false);
   const thumbnailUrl = computed(() => drawingThumbnailUrl(props.noteId, props.revision));
+  const imageFailed = ref(drawingThumbnailRecentlyFailed(thumbnailUrl.value));
   let visible = false;
   let renderVersion = 0;
   let renderFrame = 0;
@@ -85,7 +85,10 @@
     hasDrawing.value = true;
   }
 
-  function handleImageError() {
+  function handleImageError(event: Event) {
+    const image = event.currentTarget as HTMLImageElement;
+    if (!image.isConnected || image.getAttribute('src') !== thumbnailUrl.value) return;
+    markDrawingThumbnailFailure(thumbnailUrl.value);
     imageLoaded.value = false;
     imageFailed.value = true;
     hasDrawing.value = false;
@@ -98,7 +101,7 @@
       renderVersion += 1;
       hasDrawing.value = false;
       imageLoaded.value = false;
-      imageFailed.value = false;
+      imageFailed.value = drawingThumbnailRecentlyFailed(thumbnailUrl.value);
       scheduleRender();
     },
   );
@@ -125,6 +128,7 @@
   });
 
   onBeforeUnmount(() => {
+    visible = false;
     renderVersion += 1;
     visibilityObserver?.disconnect();
     if (renderFrame) cancelAnimationFrame(renderFrame);

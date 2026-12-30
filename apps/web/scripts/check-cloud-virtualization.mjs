@@ -78,7 +78,7 @@ try {
             const [first] = await visibleNames(page);
             const toggle = width < 768
               ? page.locator('.mobile-view-switch')
-              : page.locator('.cloud-view-button').nth(mode === 'card' ? 0 : 1);
+              : page.locator('.cloud-view-toggle .view-mode-button').nth(mode === 'card' ? 0 : 1);
             await toggle.click();
             await page.locator(mode === 'card' ? '.file-card' : '.field-item').first().waitFor();
             await page.waitForTimeout(250);

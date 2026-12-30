@@ -22,18 +22,31 @@ type ProfileBackground = {
   poster: string;
   dark: boolean;
   animated?: 'fountain' | 'lighthouse' | 'sail';
+  /** 名片把文字直接写在画上：veil 是左侧衬底的 RGB，ink 是浅色画面上的文字色，均从各自的画面取色。 */
+  veil: string;
+  ink: string;
 };
 
 const backgrounds: Record<ProfileBackgroundId, ProfileBackground> = {
-  [MEMBER_PROFILE_BACKGROUND_ID]: { src: sail, srcWidth: 1400, thumbnail: sail, poster: sail, dark: true, animated: 'sail' },
+  [MEMBER_PROFILE_BACKGROUND_ID]: { src: sail, srcWidth: 1400, thumbnail: sail, poster: sail, dark: true, animated: 'sail', veil: '30, 0, 24', ink: '#fff' },
   background_mountains: {
     src: mountains,
     srcWidth: 1600,
     thumbnail: mountainsThumb,
     poster: mountainsPoster,
     dark: false,
+    veil: '246, 243, 234',
+    ink: '#1f3029',
   },
-  background_sky: { src: sky, srcWidth: 1600, thumbnail: skyThumb, poster: skyPoster, dark: false },
+  background_sky: {
+    src: sky,
+    srcWidth: 1600,
+    thumbnail: skyThumb,
+    poster: skyPoster,
+    dark: false,
+    veil: '232, 240, 252',
+    ink: '#1d2c4a',
+  },
   background_coast: {
     src: coast,
     srcWidth: 1600,
@@ -41,6 +54,8 @@ const backgrounds: Record<ProfileBackgroundId, ProfileBackground> = {
     poster: coastPoster,
     dark: false,
     animated: 'lighthouse',
+    veil: '255, 205, 166',
+    ink: '#3d1f0f',
   },
   background_stars: {
     src: fountain,
@@ -49,6 +64,8 @@ const backgrounds: Record<ProfileBackgroundId, ProfileBackground> = {
     poster: fountainPoster,
     dark: true,
     animated: 'fountain',
+    veil: '12, 9, 28',
+    ink: '#fff',
   },
 };
 

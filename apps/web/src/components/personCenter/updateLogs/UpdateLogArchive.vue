@@ -5,7 +5,10 @@
     <template v-for="group in years" :key="group.year">
       <h3>{{ t('changelog.earlierYear', { year: group.year }) }}</h3>
       <article v-for="item in group.items" :key="item.id" :data-entry="item.id" class="update-archive__entry">
-        <time :datetime="item.publishDate">{{ formatUpdateLogDate(item.publishDate, locale, false) }}</time>
+        <time :datetime="item.publishDate">
+          <span v-if="item.id === targetId">{{ t('changelog.earlierYear', { year: group.year }) }}</span>
+          {{ formatUpdateLogDate(item.publishDate, locale, false) }}
+        </time>
         <div>
           <h4><UpdateLogHitText :text="updateLogTitle(item)" :keyword="keyword" /></h4>
           <p v-if="item.summary"><UpdateLogHitText :text="item.summary" :keyword="keyword" /></p>
@@ -38,7 +41,7 @@
   import { formatUpdateLogDate, formatUpdateLogMonth, updateLogTitle } from '@/utils/updateLogReading';
   import UpdateLogHitText from './UpdateLogHitText.vue';
 
-  const props = defineProps<{ items: UpdateLogItem[]; keyword?: string; editable?: boolean }>();
+  const props = defineProps<{ items: UpdateLogItem[]; keyword?: string; editable?: boolean; targetId?: string }>();
   const emit = defineEmits<{ edit: [id: string] }>();
   const { t, locale } = useI18n();
 
@@ -98,6 +101,9 @@
     font-size: .ui-font(13px)[];
     line-height: .ui-layout(24px)[];
     font-variant-numeric: tabular-nums;
+  }
+  time span {
+    display: block;
   }
   h4 {
     margin: 0;

@@ -26,18 +26,19 @@
       <template #actions>
         <template v-if="!bookmark.isMobile">
           <div class="bookmark-query" role="search">
-            <BInput v-model:value="bookmarkSearchInput" class="bookmark-search-action"
+            <BInput v-model:value="bookmarkSearchInput" variant="search" height="36px"
               :placeholder="searchPlaceholder"
               clearable @enter="handleBookmarkSearch()" @input="handleBookmarkSearchInput">
               <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
             </BInput>
-            <BookmarkArchiveFilter v-model="archiveFilter" compact />
           </div>
+          <BookmarkArchiveFilter v-model="archiveFilter" layout="toolbar" />
+          <BBatchToggle class="bookmark-batch-toggle" :active="batchMode" :disabled="selection.busy.value" @click="toggleDesktopBatch" />
           <BActionMenu v-if="bookmark.isDesktop" :items="tools" :width="236" :triggers="['click']" placement="bottom-right" @select="runTool">
             <template #default="{ open }">
               <BTooltip :title="t('bookmarkMg.tools')" :disabled="open" always>
                 <BButton type="ghost" icon-only class="bookmark-tools" :aria-label="t('bookmarkMg.tools')" :aria-expanded="open">
-                  <SvgIcon :src="icon.common.more" size="20" />
+                  <SvgIcon :src="icon.common.more" size="16" aria-hidden="true" />
                 </BButton>
               </BTooltip>
             </template>
@@ -49,24 +50,28 @@
               </div>
             </template>
           </BActionMenu>
-          <BBatchToggle class="bookmark-batch-toggle" :active="batchMode" :disabled="selection.busy.value" @click="toggleDesktopBatch" />
-          <BButton type="primary" class="bookmark-add-action" :aria-label="t('navigation.newBookmark')" @click="openAddBookmark">
-            <SvgIcon :src="icon.common.add" size="16" />
+          <BButton
+            type="primary"
+            class="bookmark-add-action"
+            :class="{ 'workspace-header-action': bookmark.isDesktop }"
+            :leading-icon="bookmark.isDesktop ? icon.common.plus : icon.common.add"
+            :aria-label="t('navigation.newBookmark')"
+            @click="openAddBookmark"
+          >
             {{ t(bookmark.isTablet ? 'common.add' : 'navigation.newBookmark') }}
           </BButton>
         </template>
         <template v-else>
-          <BButton type="ghost" class="bookmark-filter-action" @click="bookmark.isFold = false">
-            <span>{{ bookmark.tagData?.name || t('home.allBookmarks') }}</span><SvgIcon :src="icon.pagination.chevron" size="12" />
+          <BButton type="ghost" class="bookmark-filter-action" :aria-expanded="!bookmark.isFold" @click="bookmark.isFold = false">
+            <SvgIcon :src="icon.resource.bookmarkEmblem" size="22" aria-hidden="true" />
+            <span>{{ bookmark.tagData?.name || t('home.allBookmarks') }}</span>
+            <SvgIcon :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
           </BButton>
-          <BButton v-if="archiveFilter !== 'all'" type="soft" @click="archiveFilter = 'all'">
+          <BButton v-if="archiveFilter !== 'all'" type="soft" class="bookmark-clear-archive" @click="archiveFilter = 'all'">
             {{ t('bookmarkMg.archiveFilter.' + archiveFilter) }} <SvgIcon :src="icon.common.close" size="12" />
           </BButton>
-          <BButton v-else type="ghost" @click="bookmark.isFold = false">
-            <SvgIcon :src="icon.cloudSpace.filter" size="16" />{{ t('home.filterTags') }}
-          </BButton>
         </template>
-        <BButton v-if="!bookmark.isDesktop" class="bookmark-manage-action" @click="openBookmarkManagement">
+        <BButton v-if="bookmark.isTablet" class="bookmark-manage-action" @click="openBookmarkManagement">
           {{ t('bookmarkMg.manage') }}
         </BButton>
       </template>
@@ -178,7 +183,7 @@
       placement="bottom"
       @close="bookmark.isFold = true"
     >
-      <BookmarkArchiveFilter v-model="archiveFilter" class="mobile-archive-filter" />
+      <BookmarkArchiveFilter v-model="archiveFilter" layout="row" class="mobile-archive-filter" />
       <FilterPanel class="bookmark-mobile-filter" />
     </BDrawer>
     <MobilePageActionsDrawer
@@ -199,6 +204,13 @@
   </div>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import type { ApiResponse } from '@/http/request';
+
+  const bookmarkEntry = createRecentPageRead<ApiResponse>();
+</script>
+
 <script lang="ts" setup>
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
@@ -218,7 +230,7 @@
   import { useAndroidPullRefresh } from '@/composables/useAndroidPullRefresh';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import GuestBrowseNudge from '@/components/home/GuestBrowseNudge.vue';
-  import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, onBeforeMount, onBeforeUnmount, provide, ref, watch } from 'vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { apiBasePost, apiQueryPost } from '@/http/request.ts';
   import { loadBookmarkIconsProgressively } from '@/api/commonApi.ts';
@@ -235,6 +247,7 @@
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { RESOURCE_LIST_PAGE_SIZE, mergeResourcePage, type BookmarkSortMove } from '@/utils/resourcePagination';
+  import { buildResourceReadScope, resourceEntryKey } from '@/utils/resourceReadScope';
   import ResourceBatchActionsDrawer from '@/components/resourceActions/ResourceBatchActionsDrawer.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
@@ -278,7 +291,7 @@
   const searchPlaceholder = computed(() => {
     if (bookmark.isTablet && bookmark.screenWidth < 860) return t('common.search');
     if (bookmark.type === 'normal') return t('bookmarkMg.searchInTag');
-    return t(bookmark.isDesktop ? 'home.searchBookmark' : 'bookmarkMg.searchShort');
+    return t(bookmark.isDesktop ? 'home.searchBookmarkTitle' : 'bookmarkMg.searchShort');
   });
   const archiveFilter = ref<ArchiveFilter>('all');
   const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
@@ -396,6 +409,7 @@
   });
   const mobilePageActions = computed<MobilePageActionItem[]>(() => [
     ...(user.adminContext?.mode === 'readonly' ? [] : [mobileCreateAction(t, 'bookmark')]),
+    { key: 'manage', label: t('bookmarkMg.title'), icon: icon.filterPanel.list },
     {
       key: 'batch',
       label: t('common.batchActions'),
@@ -545,6 +559,7 @@
 
   function handleMobilePageAction(action: MobilePageActionItem) {
     if (action.key === 'create') return openAddBookmark();
+    if (action.key === 'manage') return openBookmarkManagement();
     const hubPath = mobileResourceHubPath(action.key);
     if (hubPath) void router.push(hubPath);
     else if (action.key === 'batch') enterBatch();
@@ -633,9 +648,9 @@
     }
   };
 
-  const fetchBookmarkList = async (type: string, params: Record<string, any> = {}, page = 1, append = false) => {
+  const fetchBookmarkList = async (type: string, params: Record<string, any> = {}, page = 1, mode: 'page' | 'entry' | 'append' = 'page') => {
     const user = useUserStore();
-    const res = await apiQueryPost('/api/bookmark/getBookmarkList', {
+    const payload = {
       pageSize: RESOURCE_LIST_PAGE_SIZE,
       currentPage: page,
       filters: {
@@ -644,7 +659,12 @@
         ...(archiveFilter.value !== 'all' ? { archive: archiveFilter.value } : {}),
         ...params,
       },
-    }, { activity: append ? 'incremental' : 'foreground' });
+    };
+    const append = mode === 'append';
+    const read = () => apiQueryPost('/api/bookmark/getBookmarkList', payload, {
+      activity: append ? 'incremental' : 'foreground',
+    });
+    const res = append ? await read() : await bookmarkEntry.read(resourceEntryKey(user, payload), read, mode !== 'entry');
     if (res.status !== 200) return null;
     return {
       items: Array.isArray(res.data?.items) ? res.data.items : [],
@@ -672,6 +692,10 @@
     return {};
   }
 
+  function bookmarkListKey() {
+    return JSON.stringify([buildResourceReadScope(user), bookmark.type, getBookmarkRequestParams(), archiveFilter.value]);
+  }
+
   async function loadMoreBookmarks() {
     if (bookmarkSortSaving.value || bookmark.bookmarkLoading || bookmark.bookmarkLoadingMore || !bookmark.bookmarkHasMore) return false;
     const requestSequence = bookmarkRequestSequence;
@@ -682,7 +706,7 @@
     bookmarkLoadMoreError.value = false;
     bookmark.bookmarkLoadingMore = true;
     try {
-      const result = await fetchBookmarkList(requestType, params, bookmark.bookmarkPage + 1, true);
+      const result = await fetchBookmarkList(requestType, params, bookmark.bookmarkPage + 1, 'append');
       if (requestSequence !== bookmarkRequestSequence || requestType !== bookmark.type) return false;
       if (!result) {
         bookmarkLoadMoreError.value = true;
@@ -726,16 +750,19 @@
 
   // 主动切换时保留不可操作的旧卡片，成功后整页替换，失败后只显示目标的重试入口。
   // 下拉刷新不打断已有查询，不改变滚动位置，失败时保留原数据。
-  async function loadCurrentBookmarkPage(options: { silent?: boolean; preserveLoaded?: boolean; keepDrawer?: boolean } = {}) {
+  async function loadCurrentBookmarkPage(options: { silent?: boolean; preserveLoaded?: boolean; keepDrawer?: boolean; entry?: boolean } = {}) {
     const silent = Boolean(options.silent);
     if (silent && (bookmark.bookmarkLoading || bookmark.bookmarkLoadingMore)) return false;
     const owner = user.id;
+    const mode = options.entry ? 'entry' : 'page';
+    const entryPage = bookmark.bookmarkPage;
     const loadedPages = options.preserveLoaded ? bookmark.bookmarkPage : 1;
     const filterParams = getBookmarkRequestParams();
     const requestSequence = ++bookmarkRequestSequence;
     bookmarkLoadMoreError.value = false;
     const requestType = bookmark.type;
     const resultScope = {
+      key: bookmarkListKey(),
       tag: requestType === 'normal' ? bookmark.tagList?.find((item) => item.id === route.params.id) : undefined,
       keyword: bookmark.bookmarkSearch.trim(),
       archive: archiveFilter.value,
@@ -760,7 +787,7 @@
         // 相关标签不再随列表接口下发(已改为按共同资源推导),仅为当前选中标签单独拉取一次
         if (tag?.id && !tag.relatedTagList) void loadRelatedTagsForCurrent(tag.id);
         if (tag) {
-          result = await fetchBookmarkList('normal', filterParams!, 1);
+          result = await fetchBookmarkList('normal', filterParams!, 1, mode);
           // 静默刷新不该顺手改抽屉状态：那是「切换到某个标签」的行为
           if (requestSequence === bookmarkRequestSequence && isHomeDrawerLayout.value && !silent && !options.keepDrawer) {
             bookmark.isFold = true;
@@ -768,10 +795,10 @@
         }
       } else if (requestType === 'all') {
         bookmark.tagData = null;
-        result = await fetchBookmarkList('all', {}, 1);
+        result = await fetchBookmarkList('all', {}, 1, mode);
       } else if (requestType === 'search' && bookmark.bookmarkSearch) {
         bookmark.tagData = null;
-        result = await fetchBookmarkList('search', { value: bookmark.bookmarkSearch }, 1);
+        result = await fetchBookmarkList('search', { value: bookmark.bookmarkSearch }, 1, mode);
       } else {
         bookmark.tagData = null;
         bookmark.type = 'all';
@@ -780,6 +807,8 @@
         return;
       }
 
+      // 回访校验不阻止操作，期间如果用户已请求下一页，不能再退回第一页。
+      if (silent && options.entry && (bookmark.bookmarkLoadingMore || bookmark.bookmarkPage !== entryPage)) return false;
       if (result && options.preserveLoaded && filterParams) {
         for (let page = 2; page <= loadedPages && result.hasMore; page++) {
           if (requestSequence !== bookmarkRequestSequence) return false;
@@ -919,6 +948,7 @@
     { immediate: true },
   );
 
+  // 首次定位由挂载时的列表请求和 ensureLocatedBookmark 处理，这里只处理页内定位变化。
   // 全局搜索「定位」跳转:目标已在当前「全部」列表 → 不重载(避免骨架屏,秒滚动);
   // 否则(处在标签过滤视图 / 目标不在当前列表)才切「全部」加载
   watch(
@@ -934,7 +964,6 @@
       }
       bookmark.refreshData();
     },
-    { immediate: true },
   );
 
   function retryBookmarks() {
@@ -944,30 +973,32 @@
   }
 
   // 查询标签列表。silent=true:已有缓存时的后台刷新——不显示骨架、不重复刷书签,仅把别处新增/删除的标签同步过来。
-  async function queryTagList(silent = false) {
+  async function queryTagList(silent = false, entry = false) {
     const user = useUserStore();
     const requestedUserId = String(user.id || '');
-    if (!silent && bookmark.type !== 'normal') {
-      bookmark.refreshData();
-    }
-    const tags = await bookmark.loadTagList(requestedUserId, { showLoading: !silent });
+    const loadList = () => {
+      if (!entry) return bookmark.refreshData();
+      const cached = bookmark.bookmarkPage > 0 && bookmark.resultScope?.key === bookmarkListKey() && !route.query.locate;
+      void loadCurrentBookmarkPage({ entry: true, silent: cached });
+    };
+    const waitForTags = bookmark.type === 'normal' && !silent;
+    if (!waitForTags && (entry || !silent)) loadList();
+    const tags = await bookmark.loadTagList(requestedUserId, {
+      showLoading: !silent,
+      entryKey: entry ? resourceEntryKey(user, requestedUserId) : undefined,
+    });
     if (bookmarkViewDisposed || String(user.id || '') !== requestedUserId) return;
     if (!tags) {
-      if (!silent && !bookmark.tagLoading && bookmark.type === 'normal' && !bookmark.tagList.length)
+      if (waitForTags && !bookmark.tagLoading && !bookmark.tagList.some((tag) => tag.id === route.params.id))
         bookmarkLoadError.value = true;
       return;
     }
 
     user.tagTotal = tags.length;
-    if (!silent && bookmark.type === 'normal') {
-      bookmark.refreshData();
-    }
+    if (waitForTags && bookmark.type === 'normal') loadList();
   }
 
-  onMounted(() => {
-    bookmark.resultScope = null;
-    bookmark.bookmarkList = [];
-    bookmark.bookmarkPage = 0;
+  onBeforeMount(() => {
     if (!user.id) {
       user.role = 'visitor';
     }
@@ -983,12 +1014,20 @@
       bookmark.bookmarkSearch = Array.isArray(route.params.value) ? route.params.value[0] : route.params.value;
       bookmarkSearchInput.value = bookmark.bookmarkSearch;
     }
-    if (bookmark.tagList.length) {
-      bookmark.refreshData(); // 有缓存:先用缓存的标签+书签立即渲染,避免每次进页面闪骨架屏
-      queryTagList(true); // 再后台静默刷新标签列表:别处新增/删除的标签,回到书签页即同步(修「回页面标签不刷新」)
-    } else {
-      queryTagList();
+    // 子组件渲染前核对上次实际返回的范围。同范围回访保留原卡片，仍校验最新结果。
+    if (bookmark.resultScope?.key !== bookmarkListKey()) {
+      bookmark.resultScope = null;
+      bookmark.bookmarkList = [];
+      bookmark.bookmarkPage = 0;
+      bookmark.bookmarkTotal = 0;
+      bookmark.bookmarkHasMore = false;
+      bookmark.bookmarkAllLoaded = false;
     }
+    // 有目录时并行校验。没有目录的标签深链必须先解析标签。
+    const directoryReady = bookmark.type === 'normal'
+      ? bookmark.tagList.some((tag) => tag.id === route.params.id)
+      : bookmark.tagList.length > 0;
+    void queryTagList(directoryReady, true);
   });
 
   onBeforeUnmount(() => {
@@ -1002,6 +1041,7 @@
 </script>
 
 <style lang="less" scoped>
+  @import (reference) "@/assets/css/workspace-header.less";
   @import (reference) "@/assets/css/workspace-surfaces.less";
   .bookmark-page {
     width: 100%;
@@ -1021,80 +1061,29 @@
     margin-inline-end: var(--ui-space-8, 8px);
   }
   .bookmark-query {
-    display: flex;
-    align-items: center;
-    flex: 1;
+    .workspace-search-width();
     min-width: 0;
-    max-width: var(--ui-layout-460, 460px);
     margin-inline-start: auto;
-    margin-inline-end: var(--ui-space-4, 4px);
-    height: var(--ui-control-36, 36px);
-    box-sizing: border-box;
-    border-radius: 10px;
-    border: 1px solid var(--workspace-border);
-    background: var(--workspace-canvas);
-    color: var(--workspace-muted);
-    &:focus-within {
-      border-color: var(--bl-input-focus-border-color);
-      box-shadow: var(--bl-input-focus-shadow);
-      background: var(--bl-input-focus-bg-color);
-    }
-  }
-  .bookmark-search-action {
-    flex: 1;
-    height: 100%;
-    min-width: 0;
-    --bl-input-bg-color: transparent;
-    --bl-input-hover-bg-color: transparent;
-    --bl-input-focus-bg-color: transparent;
-    :deep(.b-input) {
-      height: 100%;
-      border: 0;
-      outline: none;
-      box-shadow: none;
-    }
-    &::after {
-      content: '';
-      position: absolute;
-      inset-block: var(--ui-space-8, 8px);
-      inset-inline-end: 0;
-      border-inline-end: 1px solid var(--workspace-border);
-    }
   }
 
   html.light-note-mobile-rendering .bookmark-shell {
     --batch-toggle-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
-    .bookmark-query,
     .bookmark-manage-action,
     .bookmark-add-action {
       height: var(--mobile-touch-size, var(--ui-control-44, 44px));
     }
-    .bookmark-add-action {
-      min-width: auto;
-    }
   }
 
   .bookmark-manage-action,
-  .bookmark-add-action,
-  .bookmark-filter-action {
+  .bookmark-add-action:not(.workspace-header-action) {
     height: var(--ui-control-36, 36px);
     gap: var(--ui-space-7, 7px);
     border-radius: 10px;
   }
 
-  .bookmark-add-action {
-    min-width: var(--ui-layout-112, 112px);
-    padding: 0 var(--ui-space-14, 14px);
-    gap: var(--ui-space-7, 7px);
-    box-sizing: border-box;
-  }
-
   .bookmark-modes {
     display: flex;
-    gap: var(--ui-space-2, 2px);
-    border-radius: 10px;
-    padding: var(--ui-space-3, 3px);
-    background: var(--workspace-canvas);
+    .workspace-view-group();
     .b_btn {
       border-radius: 8px;
       height: var(--ui-control-30, 30px);
@@ -1102,10 +1091,7 @@
       color: var(--workspace-muted);
       font-size: var(--ui-font-13, 13px);
       &[aria-pressed='true'] {
-        .workspace-content-surface();
-        color: var(--workspace-purple-text);
-        border: 1px solid var(--workspace-border);
-        box-shadow: var(--surface-card-shadow);
+        .workspace-view-selected();
         font-weight: 600;
       }
     }
@@ -1115,7 +1101,6 @@
     height: var(--ui-control-36, 36px);
     border-radius: 10px;
     color: var(--workspace-muted);
-    background: var(--workspace-canvas);
     &[aria-expanded='true'] {
       color: var(--workspace-purple-text);
       background: var(--workspace-purple-selected);
@@ -1173,15 +1158,14 @@
   }
 
   @media (max-width: 767px) {
-    .bookmark-filter-action {
-      flex: 1;
-      justify-content: flex-start;
-      min-width: 0;
-      font-weight: 650;
-      padding: 0;
-      span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .bookmark-filter-action.b_btn {
+      .workspace-mobile-scope();
+      margin-inline-end: auto;
     }
-    .bookmark-shell :deep(.resource-page-actions .b_btn) { width: auto; min-height: var(--ui-control-44, 44px); }
+    .bookmark-clear-archive.b_btn {
+      flex: none;
+      height: var(--ui-control-44, 44px);
+    }
     .mobile-archive-filter { width: 100%; margin-bottom: var(--ui-space-10, 10px); }
     .bookmark-mobile-filter { height: calc(100% - var(--ui-layout-60, 60px)); }
 

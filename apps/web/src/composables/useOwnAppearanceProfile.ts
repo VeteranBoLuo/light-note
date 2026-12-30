@@ -1,5 +1,6 @@
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import icon from '@/config/icon';
 import { useUserStore } from '@/store';
 import type { CommunityChatAuthorProfile } from '@/api/communityChatApi';
 import { frameVariant } from '@/config/growthFrames';
@@ -7,8 +8,8 @@ import { profileBackground } from '@/config/profileBackgrounds';
 import { useGrowth } from './useGrowth';
 import { useCommunityChatProfile } from './useCommunityChatProfile';
 
-// 编辑资料时保留本地草稿，直接从封面进入时用已保存的资料。佩戴状态始终跟随成长快照。
-export function useOwnAppearanceProfile(draft?: () => { alias: string; bio: string }) {
+// 自己的名片资料，用于封面、资料编辑和装扮预览。佩戴状态始终跟随成长快照。
+export function useOwnAppearanceProfile() {
   const user = useUserStore();
   const { t } = useI18n();
   const profile = useCommunityChatProfile();
@@ -19,12 +20,17 @@ export function useOwnAppearanceProfile(draft?: () => { alias: string; bio: stri
     const id = growth.value?.equippedFrame;
     return !isGuest.value && frameVariant(id) ? id : null;
   });
+  // 默认图标只用于展示，不能作为图片地址传给预览器。
+  const avatarPreviewSrc = computed(() => {
+    const src = user.headPicture?.trim();
+    return !src || src === icon.navigation.user || src === icon.communityChat.defaultAvatar ? '' : src;
+  });
+  const avatarSrc = computed(() => avatarPreviewSrc.value || icon.communityChat.defaultAvatar);
   const identityProfile = computed<CommunityChatAuthorProfile>(() => {
     const preview = profile.ownProfile.value?.publicPreview;
-    const fields = draft?.();
     const frameId = equippedFrameId.value;
     return {
-      name: (fields?.alias ?? user.alias)?.trim() || preview?.name || t('communityChat.memberFallback'),
+      name: user.alias?.trim() || preview?.name || t('communityChat.memberFallback'),
       userPublicId: preview?.userPublicId,
       communityId: preview?.communityId,
       role: preview?.role || 'member',
@@ -38,34 +44,12 @@ export function useOwnAppearanceProfile(draft?: () => { alias: string; bio: stri
       levelName: growth.value?.name ?? preview?.levelName ?? '',
       title: preview?.title ?? null,
       backgroundId: cover.value ? growth.value?.equippedBackground : null,
-      bio: fields?.bio ?? preview?.bio ?? '',
+      bio: preview?.bio ?? '',
       communityTenureLabel: null,
       achievements: [],
       achievementCount: 0,
       hasMoreAchievements: false,
     };
   });
-  return { profile, isGuest, cover, equippedFrameId, identityProfile };
-}
-
-export function useProfileCoverStudio() {
-  const user = useUserStore();
-  const { profile, isGuest, cover, equippedFrameId, identityProfile } = useOwnAppearanceProfile();
-  // 首次点击才挂载，关闭后保留组件，以便浮层历史退出后仍能接收导航事件。
-  const appearanceOpen = ref<boolean | null>(null);
-  function openBackground() {
-    if (isGuest.value) return;
-    appearanceOpen.value = true;
-    // 社区资料只补充预览，读取失败时仍能用账号和成长信息装扮。
-    void profile.loadOwnProfile().catch(() => undefined);
-  }
-  watch(
-    () => [user.id, user.role, user.adminContext],
-    () => {
-      appearanceOpen.value = null;
-      profile.closeProfile({ reset: true, clearIdentityCache: true });
-    },
-    { flush: 'sync' },
-  );
-  return { isGuest, cover, equippedFrameId, identityProfile, appearanceOpen, openBackground };
+  return { profile, isGuest, cover, equippedFrameId, avatarSrc, avatarPreviewSrc, identityProfile };
 }

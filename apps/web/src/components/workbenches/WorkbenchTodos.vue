@@ -115,6 +115,7 @@
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
   .todos {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: .ui-space(10px) [];
@@ -176,6 +177,7 @@
     font-size: .ui-font(13px) [];
   }
   .entry :deep(button) {
+    min-height: .ui-control(32px) [];
     color: var(--workspace-purple-text);
   }
   .todos :deep(.today-actions) {
@@ -190,20 +192,89 @@
   .todos :deep(.today-action-row) {
     background: transparent;
     min-height: .ui-control(42px) [];
-    padding: var(--ui-space-5, 5px) 0;
+    padding: .ui-space(6px) [] 0;
+    gap: .ui-space(6px) [];
     border: 0;
     border-bottom: 1px solid var(--surface-divider-color);
     border-radius: 0;
   }
   .todos :deep(.today-action-row__main) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .todos :deep(.today-action-row__open.b_btn) {
+    position: static;
+    min-height: .ui-control(26px) [];
+    gap: 0;
+    // 标题和截止时间共用入口，两侧的勾选和更多操作独立响应。
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+  }
+  .todos :deep(.today-action-row__title) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    text-wrap: pretty;
   }
   .todos :deep(.today-action-row__meta) {
-    max-width: 48%;
-    flex: none;
-    justify-content: flex-end;
+    gap: .ui-space(6px) [];
+    white-space: normal;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (min-width: 1200px) {
+    @container (min-width: 350px) {
+      .todos :deep(.today-action-row__main) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: .ui-space(6px) [];
+      }
+      .todos :deep(.today-action-row__meta) {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0;
+      }
+      .todos :deep(.today-action-row__title) {
+        font-weight: 550;
+      }
+    }
+  }
+  @media (max-width: 1199px) {
+    .todos :deep(.today-action-row) {
+      align-items: flex-start;
+      padding-block: .ui-space(8px) [];
+      gap: .ui-space(1px) [];
+      margin-inline: calc(-1 * var(--ui-space-10, 10px));
+    }
+    .todos :deep(.today-action-row__main) {
+      min-height: .ui-control(44px) [];
+      align-content: center;
+    }
+    .todos :deep(.today-action-row__check),
+    .todos :deep(.b-action-menu-anchor) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 .ui-control(44px) [];
+      height: .ui-control(44px) [];
+    }
+    .todos :deep(.today-action-row__priority) {
+      flex: none;
+    }
+  }
+  @media (max-width: 767px) {
+    .todos {
+      padding: .ui-space(14px) [] .ui-space(16px) [];
+      gap: .ui-space(8px) [];
+    }
+    .todos :deep(.today-action-row__title) {
+      font-weight: 400;
+    }
   }
 </style>

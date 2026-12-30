@@ -15,6 +15,7 @@ interface CursorResponse<T, Page extends CursorPage<T> = CursorPage<T>> {
 
 interface LoadOptions {
   reset?: boolean;
+  preserveRows?: boolean;
   silent?: boolean;
 }
 
@@ -36,7 +37,7 @@ export function useAdminCursorList<T, Page extends CursorPage<T> = CursorPage<T>
   const total = ref(0);
   const loading = ref(false);
   const failed = ref(false);
-  const hasMore = ref(true);
+  const hasMore = ref(false);
   const nextCursor = ref<string | null>(null);
   const limit = Math.min(100, Math.max(1, Math.trunc(options.limit || 50)));
   let requestSeq = 0;
@@ -51,9 +52,9 @@ export function useAdminCursorList<T, Page extends CursorPage<T> = CursorPage<T>
     if (!reset && (loading.value || !hasMore.value)) return false;
     if (reset) {
       requestSeq += 1;
-      items.value = [];
+      if (!loadOptions.preserveRows) items.value = [];
       nextCursor.value = null;
-      hasMore.value = true;
+      hasMore.value = false;
     }
     const seq = requestSeq;
     failed.value = false;

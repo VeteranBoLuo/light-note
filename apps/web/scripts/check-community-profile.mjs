@@ -241,37 +241,30 @@ try {
     const edit = card.getByRole('button', { name: '编辑资料', exact: true });
     const editor = page.getByRole('dialog', { name: '编辑资料', exact: true });
     const bio = editor.getByRole('textbox', { name: /社区简介/ });
-    const cancelEdit = editor.getByRole('button', { name: '取消', exact: true });
-    const saveEdit = editor.getByRole('button', { name: '保存修改', exact: true });
+    const closeEdit = editor.getByRole('button', { name: width < 768 ? '返回' : '关闭', exact: true });
+    const saveEdit = editor.getByRole('button', { name: '保存', exact: true });
     const initialUrl = page.url();
     await edit.click();
     await bio.waitFor();
     await card.waitFor({ state: 'hidden' });
     assert.equal(page.url(), initialUrl);
+    assert.equal(await saveEdit.count(), 0, 'The save bar appears only after a change');
     await editor.screenshot({ animations: 'disabled', path: path.join(output, `edit-profile-${width}.png`) });
-    const dialogBounds = await editor.boundingBox();
-    for (const action of [cancelEdit, saveEdit]) {
-      const bounds = await action.boundingBox();
-      assert(bounds && dialogBounds && bounds.y + bounds.height <= dialogBounds.y + dialogBounds.height,
-        'Editor actions must be inside the dialog');
-    }
-    if (width < 768) {
-      const nickname = await editor.getByText('菠萝', { exact: true }).boundingBox();
-      const appearance = await editor.getByRole('button', { name: '个人装扮', exact: true }).boundingBox();
-      assert(nickname && appearance && appearance.y + appearance.height <= nickname.y &&
-        appearance.x + appearance.width <= dialogBounds.x + dialogBounds.width,
-        'Appearance control must fit above the identity on a narrow screen');
-    }
-    await cancelEdit.focus();
-    await page.keyboard.press('Tab');
-    const firstAction = editor.getByRole('button', { name: width < 768 ? '返回' : '个人装扮', exact: true });
-    assert(await firstAction.evaluate(button => button === document.activeElement), 'Tab wraps to the visible toolbar');
-    await cancelEdit.click();
+    await closeEdit.click();
     await editor.waitFor({ state: 'hidden' });
     await card.waitFor();
 
     await edit.click();
     await bio.fill('不会写入的简介');
+    await saveEdit.waitFor();
+    await page.waitForTimeout(400);
+    const [dialogBounds, saveBounds] = await Promise.all([editor.boundingBox(), saveEdit.boundingBox()]);
+    assert(
+      dialogBounds && saveBounds && saveBounds.y + saveBounds.height <= dialogBounds.y + dialogBounds.height,
+      'The save action must be inside the editor',
+    );
+    // 电脑上第一次 Esc 结束输入，再按一次才离开编辑页。
+    if (width >= 768) await page.keyboard.press('Escape');
     const backFromEditor = () => width < 768
       ? page.evaluate(() => history.back())
       : page.keyboard.press('Escape');
@@ -288,6 +281,10 @@ try {
     assert.equal(await bio.inputValue(), '');
     await bio.fill('已保存的社区简介');
     await saveEdit.click();
+    // 保存后留在编辑页，保存条收起。
+    await saveEdit.waitFor({ state: 'hidden' });
+    assert.equal(await bio.inputValue(), '已保存的社区简介');
+    await closeEdit.click();
     await editor.waitFor({ state: 'hidden' });
     await card.getByText('已保存的社区简介', { exact: true }).waitFor();
     await card.getByRole('region', { name: '榜单荣誉', exact: true }).waitFor();
@@ -304,7 +301,7 @@ try {
 
     for (const state of ['loading', 'error', 'empty', 'visitor', 'achievements-error', 'achievements-loading']) {
       page = await open({ width, state });
-      if (state === 'loading') assert(await page.getByText('正在读取公开资料', { exact: true }).isVisible());
+      if (state === 'loading') assert(await page.getByRole('status', { name: '正在读取公开资料', exact: true }).isVisible());
       if (state === 'error') {
         await page.getByRole('button', { name: '重新读取', exact: true }).click();
         await page.locator('.chat-profile-content__identity').waitFor();

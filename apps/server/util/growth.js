@@ -9,8 +9,9 @@
  *
  * EXP 只用于升级、不是货币。所有发放都走本文件,不在业务处各写一套。
  */
+import { readPodiums } from './services/leaderboardStreaks.js';
 import { resolveChatBubble } from './lifetimeMembership.js';
-import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
+import { MAKEUP_WINDOW_DAYS, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { createHash } from 'node:crypto';
 import pool from '../db/index.js';
 import { PUBLIC_RESOURCE_ACHIEVEMENTS } from './publicResources/achievements.js';
@@ -250,6 +251,11 @@ function countStreakEndingAt(daySet, endDay) {
 function daysBetween(aKey, bKey) {
   const toDate = (k) => new Date(Number(k.slice(0, 4)), Number(k.slice(4, 6)) - 1, Number(k.slice(6, 8)));
   return Math.round((toDate(aKey) - toDate(bKey)) / 86_400_000);
+}
+
+// 切换账号时区跨越日期变更线时，上一个奖励日可能不是自然日的昨天。
+function canContinueStreak(lastCheckin, today, previousDayKey) {
+  return Boolean(lastCheckin) && (lastCheckin === previousDayKey || daysBetween(today, lastCheckin) === 1);
 }
 
 async function isLevelUpNotificationEnabled(conn, userId) {
@@ -517,12 +523,16 @@ export async function awardCreate(userId, kind, refId, { userRole = null } = {})
  * 读取用户成长快照(用于 /growth/me 与前端徽章)。
  * level 以 levelForExp(exp) 为权威；账号角色不改写等级或权益。
  */
-export async function getGrowth(userId, { userRole = null, db = pool, calendar = null } = {}) {
+export async function getGrowth(userId, options) {
+  return (await readGrowthSnapshot(userId, options)).growth;
+}
+
+async function readGrowthSnapshot(userId, { userRole = null, db = pool, calendar = null } = {}) {
   const isGuest = isVisitorGrowthActor(userId, userRole);
   const accountCalendar = calendar || (!isGuest ? await getGrowthCalendarContext(userId, { db }) : null);
   const effectiveDayKey = accountCalendar?.dayKey || dayKey();
   let exp = 0;
-  let streak = 0;
+  let storedStreak = 0;
   let lastCheckin = null;
   let lastNotifiedLevel = 1;
   let protectCards = 0;
@@ -556,8 +566,8 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     if (rows[0]) {
       memberActive = Boolean(Number(rows[0].member_active));
       exp = Number(rows[0].exp || 0);
-      streak = Number(rows[0].streak || 0);
       lastCheckin = rows[0].last_checkin_date || null;
+      storedStreak = Number(rows[0].streak || 0);
       lastNotifiedLevel = Number(rows[0].last_notified_level || 1);
       protectCards = Number(rows[0].streak_protect_cards || 0);
       points = Number(rows[0].points || 0);
@@ -602,7 +612,8 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
   if (!isGuest) {
     dailyExp = await getDailyLimitedExpTotal(db, userId, accountCalendar);
   }
-  return {
+  const checkedInToday = lastCheckin === effectiveDayKey;
+  const growth = {
     exp,
     level,
     name: rank.name,
@@ -615,7 +626,9 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     aiNextLevelGift: isMax ? null : levelGiftEntitlement(level + 1, registeredAt),
     memberActive,
     trashDays: Math.max(rank.trashDays, memberActive ? 180 : 0),
-    streak,
+    streak: checkedInToday || canContinueStreak(lastCheckin, effectiveDayKey, accountCalendar?.previousDayKey)
+      ? storedStreak
+      : 0,
     protectCards, // 补签卡当前库存
     points, // 积分余额(消费货币)
     equippedTitle, // 已佩戴称号 id
@@ -625,7 +638,8 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     equippedFrame, // 已佩戴头像框装扮 id
     canUseProtectCard, // 补签窗口内存在漏签且有卡
     makeupDays, // 可补的 YYYYMMDD，按由近到远排序；前端仅展示这些日期
-    checkedInToday: lastCheckin === effectiveDayKey,
+    today: effectiveDayKey,
+    checkedInToday,
     levelStartExp: rank.cumExp,
     nextLevelExp: nextExp,
     expToNext: need,
@@ -637,6 +651,7 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     dailyCap: DAILY_EXP_CAP, // 每日经验上限
     dailyCapReached: dailyExp >= DAILY_EXP_CAP, // 今日是否已到顶
   };
+  return { growth, storedStreak };
 }
 
 // ============================================================================
@@ -652,6 +667,10 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
 // points_log(reason='achievement', ref=key)负责到账幂等，user_achievements 负责永久解锁与领取展示状态。
 export const LEGACY_ACHIEVEMENTS = [
   ...PUBLIC_RESOURCE_ACHIEVEMENTS,
+  { key: 'rank_podium', group: 'leaderboard', metric: 'weeklyPodiums', target: 3, reward: 50, rewardPolicy: 'ranking-v1' },
+  { key: 'rank_first', group: 'leaderboard', metric: 'hasVictory', target: 1, reward: 50, rewardPolicy: 'ranking-v1' },
+  { key: 'rank_podium_streak', group: 'leaderboard', metric: 'bestWeeklyPodiumStreak', target: 4, reward: 100, rewardPolicy: 'ranking-v1' },
+  { key: 'rank_streak', group: 'leaderboard', metric: 'victoryProgress', target: 4, reward: 100, rewardPolicy: 'ranking-v1', bubbleId: SUMMIT_CHAT_BUBBLE_ID },
   { key: 'community_post_1', group: 'community', metric: 'communityPostCount', target: 1, reward: 20 },
   { key: 'community_post_10', group: 'community', metric: 'communityPostCount', target: 10, reward: 60 },
   { key: 'community_post_50', group: 'community', metric: 'communityPostCount', target: 50, reward: 120 },
@@ -953,6 +972,8 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
 
   const base = {
     year: y,
+    today: currentDayKey,
+    weekBreakdown: Object.fromEntries(HEATMAP_ACTIVITY_TYPES.map((type) => [type, 0])),
     timezone: accountCalendar?.timezone || 'Asia/Shanghai',
     rangeStart: `${y}-01-01`,
     rangeEndExclusive: `${y + 1}-01-01`,
@@ -979,6 +1000,12 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
   const shiftMinutes = accountCalendar.shiftMinutes;
   const dayStart = `${y}0101`;
   const dayEnd = `${y}1231`;
+
+  // 年初多取最多六天，只用于近 7 天及跨年周目标，不混入年度格子或年度连续天数。
+  const today = dateFromDayKey(currentDayKey);
+  const recentStart = dayKey(addCalendarDays(today, -6));
+  const monday = dayKey(addCalendarDays(today, 1 - (today.getDay() || 7)));
+  const queryStart = y === currentYear && recentStart < dayStart ? recentStart : dayStart;
 
   // 一次 UNION ALL 归一为 {day, activity_type},按日和来源聚合；不 JOIN 三张资源表(避免多态重复),也不逐日 365 次查询。
   const [rows] = await pool.query(
@@ -1059,9 +1086,9 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
       shiftMinutes,
       userId,
       userId,
-      dayStart,
+      queryStart,
       dayEnd,
-      dayStart,
+      queryStart,
       dayEnd,
     ],
   );
@@ -1084,7 +1111,17 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
     activity.count += count;
     activity.breakdown[type] += count;
   }
+  let weekActiveDays = 0;
+  if (y === currentYear) {
+    for (const [key, activity] of activityByDay) {
+      if (key < recentStart || key > currentDayKey) continue;
+      if (key >= monday) weekActiveDays++;
+      for (const type of HEATMAP_ACTIVITY_TYPES) base.weekBreakdown[type] += activity.breakdown[type];
+    }
+  }
+  const weekCount = Object.values(base.weekBreakdown).reduce((sum, count) => sum + count, 0);
   const days = Array.from(activityByDay.entries())
+    .filter(([key]) => key >= dayStart && key <= dayEnd)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, activity]) => ({
       day: `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`,
@@ -1095,24 +1132,6 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
   const dayKeys = days.map((item) => item.day.replaceAll('-', '')); // 已按 day ASC
   const activeDays = dayKeys.length;
   const longestStreak = longestConsecutiveRun(dayKeys); // 仅当前年份范围内的最长连续
-  // 近 7 天只对当前年有语义；浏览历史年时返回 0，前端不展示这个当前态指标。
-  const weekKeys = new Set();
-  for (let i = 0; i < 7; i++) weekKeys.add(dayKeyAtOffset(now, accountCalendar.utcOffsetMinutes, -i));
-  const weekCount =
-    y === currentYear
-      ? days.reduce((sum, activity) => (weekKeys.has(activity.day.replaceAll('-', '')) ? sum + activity.count : sum), 0)
-      : 0;
-  const accountDate = new Date(
-    Date.UTC(
-      Number(currentDayKey.slice(0, 4)),
-      Number(currentDayKey.slice(4, 6)) - 1,
-      Number(currentDayKey.slice(6, 8)),
-    ),
-  );
-  const accountWeekday = accountDate.getUTCDay() || 7;
-  const currentWeekStart = dayKeyAtOffset(now, accountCalendar.utcOffsetMinutes, 1 - accountWeekday);
-  const weekActiveDays =
-    y === currentYear ? dayKeys.filter((key) => key >= currentWeekStart && key <= currentDayKey).length : 0;
 
   // 只提供真实有活动的历史年份，避免把用户带到一串没有意义的空年份；当前年始终可看。
   const [yearRows] = await pool.query(
@@ -1193,10 +1212,7 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
   ).sort((a, b) => b - a);
 
   return {
-    year: y,
-    timezone: accountCalendar.timezone,
-    rangeStart: `${y}-01-01`,
-    rangeEndExclusive: `${y + 1}-01-01`,
+    ...base,
     availableYears,
     days,
     summary: {
@@ -1206,8 +1222,6 @@ export async function getActivityHeatmap(userId, { userRole = null, year = null,
       weekActiveDays,
       weeklyTarget: Number(accountCalendar.weeklyActiveTarget || 0),
     },
-    includedTypes: [...HEATMAP_ACTIVITY_TYPES],
-    countingRules: base.countingRules,
   };
 }
 
@@ -1224,7 +1238,7 @@ export async function getGrowthDashboard(userId, { userRole = null, db = pool, c
     : await resolveDailyEarningPolicyVersion(effectiveDayKey, { db });
   const achievementPolicyVersion = achievementPolicyVersionForRuntime(dayPolicyVersion);
   const achievementCatalog = resolveAchievements(achievementPolicyVersion);
-  const growth = await getGrowth(userId, { userRole, db, calendar: accountCalendar });
+  const { growth, storedStreak } = await readGrowthSnapshot(userId, { userRole, db, calendar: accountCalendar });
 
   const stats = {
     joinDays: 0,
@@ -1344,9 +1358,9 @@ export async function getGrowthDashboard(userId, { userRole = null, db = pool, c
 
     // 签到天集合 → 累计签到 + 最长连签(从账本派生,无需新列)
     const days = ckRows.map((r) => String(r.day)).filter((d) => d && d !== 'null');
-    // 累计签到与最长连签至少不小于当前连签，兼容早期缺少事件的历史账号。
-    stats.totalCheckins = Math.max(days.length, stats.currentStreak);
-    stats.maxStreak = Math.max(longestConsecutiveRun(days), stats.currentStreak);
+    // 早期账号可能缺少逐日事件。断签仅影响当前连签，保留上一次连签作为历史统计下限。
+    stats.totalCheckins = Math.max(days.length, storedStreak);
+    stats.maxStreak = Math.max(longestConsecutiveRun(days), storedStreak);
     stats.checkinDays = days; // 签到日期(YYYYMMDD)数组,供前端签到日历高亮
 
     // 近 7 天获得经验
@@ -1426,7 +1440,8 @@ export async function getGrowthDashboard(userId, { userRole = null, db = pool, c
   const activeDays = isGuest ? 0 : await getMeaningfulActiveDays(userId, { db, calendar: accountCalendar });
   const communityMetrics = isGuest ? {} : await communityGrowthMetrics(userId, { db });
   const publicMetrics = isGuest ? {} : await publicResourceGrowthMetrics(userId, { db });
-  const metrics = { ...stats, ...communityMetrics, ...publicMetrics, level: growth.level, activeDays };
+  const podiums = isGuest ? null : await readPodiums(db, userId);
+  const metrics = { ...stats, ...podiums, ...communityMetrics, ...publicMetrics, level: growth.level, activeDays };
   const visibleCatalog = achievementCatalog.filter(
     (a) => !a.hiddenUntilUnlocked || achievementState.get(a.key)?.unlockedAt,
   );
@@ -1452,10 +1467,13 @@ export async function getGrowthDashboard(userId, { userRole = null, db = pool, c
           rewardPolicyVersion,
         ).reward
       : null;
-    const reward = Number(state?.rewardPointsSnapshot ?? previousReward ?? a.reward);
+    const promised = Number(state?.rewardPointsSnapshot ?? previousReward ?? a.reward);
+    // 榜上有名提额仅适用于尚未领取的奖励，已领取记录保留原值。
+    const reward = a.key === 'rank_podium' && !claimed ? Math.max(promised, a.reward) : promised;
     return {
       key: a.key,
       group: a.group,
+      ...(a.bubbleId ? { bubbleId: a.bubbleId, bestStreaks: podiums?.best ?? { week: 0, month: 0 } } : {}),
       target: a.target,
       cur,
       minLevel,
@@ -1556,10 +1574,10 @@ export async function claimAchievement(userId, key, { userRole = null, dashboard
       await conn.rollback();
       return { ok: false, reason: 'claimed', msg: '该成就奖励已领取' };
     }
-    if (rewardFrame) {
+    if (rewardFrame || ach.bubbleId) {
       await conn.query('INSERT IGNORE INTO user_cosmetics (user_id, cosmetic_id) VALUES (?, ?)', [
         userId,
-        rewardFrame.id,
+        rewardFrame?.id ?? ach.bubbleId,
       ]);
     }
     await conn.commit();
@@ -1576,6 +1594,7 @@ export async function claimAchievement(userId, key, { userRole = null, dashboard
   return {
     ok: true,
     key,
+    ...(ach.bubbleId ? { bubbleId: ach.bubbleId } : {}),
     reward: rewardPoints,
     frameId: rewardFrame?.id || null,
     growth: await getGrowth(userId, { userRole }),
@@ -1648,7 +1667,7 @@ export async function markNoticesRead(userId) {
 }
 
 /**
- * 签到(主动)。当日仅一次;连续加成 +min(streak,5);断签回退 3 天不清零。
+ * 签到(主动)。当日仅一次;连续加成 +min(streak,5);断签后从第 1 天重新开始。
  * 所有登录账号共用同一签到、经验与权益口径。
  */
 export async function checkin(userId, { userRole = null, calendar = null } = {}) {
@@ -1675,13 +1694,9 @@ export async function checkin(userId, { userRole = null, calendar = null } = {})
       return { ok: true, already: true, growth };
     }
 
-    let streak;
-    if (!g.last_checkin_date) streak = 1;
-    else {
-      const gap = daysBetween(today, g.last_checkin_date);
-      const consecutive = gap === 1 || g.last_checkin_date === accountCalendar.previousDayKey;
-      streak = consecutive ? Number(g.streak) + 1 : 1;
-    }
+    const streak = canContinueStreak(g.last_checkin_date, today, accountCalendar.previousDayKey)
+      ? Number(g.streak) + 1
+      : 1;
     const amount = CHECKIN_BASE + checkinBonus(streak); // 5 + min(streak,5),单日 ≤10
 
     await conn.query('UPDATE user_growth SET streak = ?, last_checkin_date = ? WHERE user_id = ?', [

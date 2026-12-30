@@ -5,6 +5,13 @@ const FarmInventory = (() => {
   const icon = k => FarmArt.ui(k);
   const button = (action, label, attrs = "", primary = false) =>
     `<button type="button" data-action="${action}" ${attrs} class="sat-btn${primary ? " main" : ""}">${label}</button>`;
+  function repeatButton(key, limit, plot = null) {
+    const attrs = limit ? `disabled data-game-tip="${limit}" aria-label="${limit}"` :
+      plot === null ? "" : 'data-game-tip="先种下这块，再点其他空地"';
+    const action = plot === null ? "seed-select" : "plant-repeat";
+    const targetAttr = plot === null ? "" : `data-plot="${plot}"`;
+    return button(action,icon("sprout")+"连续播种",`data-seed="${key}" ${targetAttr} ${attrs}`,plot === null && !limit);
+  }
   const cmd = (op, label, primary = false, disabled = false) =>
     button("inventory",label,`data-inv="${op}" ${disabled ? "disabled" : ""}`,primary);
   const line = (art, label, value) => `<div><span>${icon(art)}${label}</span><b>${value}</b></div>`;
@@ -112,9 +119,9 @@ const FarmInventory = (() => {
       if (c.bait) sub += " · 可制饵";
       if (!empty) actions = button("close","暂无空地 · 回菜园","",true);
       else {
-        const multi = i.n>1 && empty>1;
-        actions = button("seed-select","选地播种",`data-seed="${key}" data-single="true"`,!multi)+
-          button("seed-select",icon("sprout")+"连续播种",`data-seed="${key}" ${multi?"":"disabled"}`,multi);
+        const limit = FarmUI.repeatLimit(key,empty);
+        actions = button("seed-select","选地播种",`data-seed="${key}" data-single="true"`,!!limit) +
+          repeatButton(key,limit);
       }
     } else if (tab === "crops") {
       const recipe = Object.values(M.BAIT_RECIPES).find(entry => entry.crop===key);
@@ -197,7 +204,8 @@ const FarmInventory = (() => {
       `<div class="seed-empty">${FarmArt.giftPack()}${empty}</div>`);
     const secondary = state.guide ? "" : key ? shop("去买种子","seeds") : button("growth-gifts","种子来源",`data-plot="${target}"`);
     panel.querySelector(".care-actions").innerHTML = FarmArt.html(secondary + (key ?
-      button("plant-seed",icon("sprout")+"种下 1 包",`data-plot="${target}" data-seed="${key}"`,true) :
+      button("plant-seed",icon("sprout")+"种下 1 包",`data-plot="${target}" data-seed="${key}"`,true) +
+        (state.guide ? "" : repeatButton(key,FarmUI.repeatLimit(key),target)) :
       filter !== "all" ? cmd("all","查看全部",true) : shop("去买种子","seeds","",true)));
   }
   function renderDetail() {

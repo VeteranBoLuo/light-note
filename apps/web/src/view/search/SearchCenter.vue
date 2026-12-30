@@ -46,13 +46,10 @@
       </template>
       <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #actions>
-        <BButton v-if="showPublicScope" class="publications-entry" @click="openPublications">
-          <SvgIcon class="publications-entry__icon" :src="icon.cloudSpace.preview.globe" size="16" aria-hidden="true" />
-          <span>{{ t('publicResources.title') }}</span>
-        </BButton>
+        <PublicationsEntry v-if="showPublicScope" @click="openPublications" />
       </template>
       <template v-if="!bookmark.isMobile" #meta>
-        <ResourceCenterSectionNav />
+        <ResourceCenterSectionNav @switching="saveSearchPosition" />
         <div v-if="!exploring" class="return-home">
           <BButton type="text" @click="resetSearchView">
             <SvgIcon :src="icon.toolbox.arrow" size="16" aria-hidden="true" />
@@ -68,9 +65,23 @@
           'search-page--batch': batchMode,
         }"
       >
-        <section class="search-layout" :class="{ exploring }" v-auto-scrollbar>
+        <section class="search-layout" :class="{ exploring, 'without-preview': withoutPreview }" v-auto-scrollbar>
           <section class="search-header">
-            <h2 v-if="exploring" class="explore-title">{{ t('resourceCenter.discover.title') }}</h2>
+            <div v-if="exploring" class="explore-heading">
+              <h2 class="explore-title">{{ t('resourceCenter.discover.title') }}</h2>
+              <div class="explore-types" :lang="locale" role="group" :aria-label="t('resourceCenter.scopeTitle')">
+                <BButton
+                  v-for="type in SEARCH_CENTER_TYPE_LIST"
+                  :key="type"
+                  type="secondary"
+                  :class="type"
+                  @click="selectDesktopType(type)"
+                >
+                  <SvgIcon :src="type === 'file' ? icon.resource.cloud : getSearchTypeIcon(type)" size="16" aria-hidden="true" />
+                  {{ getSearchTypeLabel(t, type) }}
+                </BButton>
+              </div>
+            </div>
             <div v-else class="scope-row">
               <div class="scope-tabs" :aria-label="t('resourceCenter.scopeTitle')" role="group" @keydown="navigateScopes">
                 <BButton
@@ -130,6 +141,10 @@
                   t('resourceCenter.discover.search')
                 }}</BButton>
               </div>
+            </div>
+            <div v-if="exploring && publicScope.included" class="home-scope">
+              <PublicSearchScopeControl :hint="false" />
+              <span>{{ t('publicResources.homeScope') }}</span>
             </div>
             <div v-if="exploring" class="popular-tags">
               <span v-if="popularTags.length">{{ t('resourceCenter.discover.tags') }}</span>
@@ -315,7 +330,7 @@
           </SearchShelf>
           <main v-else class="result-panel" :aria-busy="viewState.loading || viewState.loadingMore">
             <span v-if="shouldShowLoadingSkeleton && queryHint === t('common.stillLoading')" role="status">{{ queryHint }}</span>
-            <BLoading v-if="queryHint && !shouldShowLoadingSkeleton" class="both-center is-refreshing" loading :title="queryHint" />
+            <BLoading v-if="queryHint && !shouldShowLoadingSkeleton" inline class="is-refreshing" loading :title="queryHint" />
             <p v-if="publicSearchFailed && !viewState.loading && !viewState.error" class="search-public-failure" role="status"
               >{{ t('publicResources.publicFailed') }}
               <BButton size="small" @click="refreshData()">{{ t('publicResources.retry') }}</BButton></p
@@ -416,14 +431,29 @@
               </div>
 
               <div v-else-if="!viewState.loading" class="empty-state">
-                <div class="empty-orbit">
-                  <SvgIcon :src="icon.navigation.phone_search" size="31" aria-hidden="true" />
-                </div>
+                <img class="empty-art" src="@/assets/tagSpace/directory.webp" alt="" />
                 <h3>{{ t('resourceCenter.emptyTitle') }}</h3>
-                <p>{{ t('resourceCenter.emptyDesc') }}</p>
-                <BButton v-if="showSearchFeedback" type="secondary" @click="browseAll">
-                  {{ t('resourceCenter.discover.all') }}
-                </BButton>
+                <p>{{ t(alternativeTypes.length ? 'resourceCenter.otherMatches' : 'resourceCenter.emptyDesc') }}</p>
+                <template v-if="alternativeTypes.length">
+                  <div class="alternative-types">
+                    <BButton
+                      v-for="(type, index) in alternativeTypes"
+                      :key="type"
+                      :type="index === 0 ? 'primary' : 'secondary'"
+                      @click="selectDesktopType(type)"
+                    >
+                      {{ t('resourceCenter.viewMatches', { type: getSearchTypeLabel(t, type), count: summaryTotals[type] }) }}
+                    </BButton>
+                    <BButton type="secondary" @click="selectDesktopType('all')">{{ t('resourceCenter.searchAllTypes') }}</BButton>
+                  </div>
+                  <BButton type="text" @click="browseAll">{{ t('resourceCenter.clearAndBrowse') }}</BButton>
+                </template>
+                <div v-else-if="showSearchFeedback" class="empty-actions">
+                  <BButton v-if="hasActiveAdvancedFilters" type="primary" @click="clearAdvancedFilters">
+                    {{ t('resourceCenter.clearFilters') }}
+                  </BButton>
+                  <BButton type="secondary" @click="browseAll">{{ t('resourceCenter.discover.all') }}</BButton>
+                </div>
                 <div v-else class="empty-actions">
                   <BButton
                     type="secondary"
@@ -468,7 +498,7 @@
             </div>
           </main>
 
-          <aside v-if="!bookmark.isMobile && !exploring" v-auto-scrollbar class="resource-inspector-pane" :inert="viewState.loading || undefined">
+          <aside v-if="!bookmark.isMobile && !exploring && !withoutPreview" v-auto-scrollbar class="resource-inspector-pane" :inert="viewState.loading || undefined">
             <PublicResourceReader
               v-if="inspectedResource?.origin === 'public'"
               :key="inspectedResource.id"
@@ -512,6 +542,7 @@
       @close="mobileFilterVisible = false"
     >
       <div class="mobile-filter-drawer">
+        <PublicSearchScopeControl v-if="showPublicScope" />
         <div class="mobile-filter-section">
           <span class="mobile-filter-label">{{ t('resourceCenter.scopeTitle') }}</span>
           <div class="mobile-filter-types">
@@ -575,6 +606,7 @@
         <div class="mobile-filter-order">
           <BSelect
             variant="compact"
+            :highlighted="queryState.sort !== defaultSortForKeyword(queryState.keyword)"
             :aria-label="t('resourceCenter.sort.label')"
             :leading-icon="icon.cloudSpace.sort"
             :options="sortOptions"
@@ -583,6 +615,7 @@
           />
           <BSelect
             variant="compact"
+            :highlighted="queryState.date !== 'all'"
             :aria-label="t('resourceCenter.date.label')"
             :leading-icon="icon.todoWorkspace.calendar"
             :options="dateOptions"
@@ -590,7 +623,6 @@
             @change="applyQueryState('筛选时间范围')"
           />
         </div>
-        <PublicSearchScopeControl v-if="showPublicScope" />
         <div class="mobile-filter-footer">
           <BButton :disabled="!hasActiveAdvancedFilters" @click="clearAdvancedFilters">
             {{ t('resourceCenter.clearFilters') }}
@@ -738,6 +770,15 @@
   </div>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  import { fetchSearchDiscovery } from '@/api/search';
+
+  type Discovery = Awaited<ReturnType<typeof fetchSearchDiscovery>>;
+  const discoveryEntry = createRecentPageRead<Discovery>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import SearchShelf from '@/components/searchCenter/SearchShelf.vue';
@@ -748,11 +789,10 @@
   import { usePublicResourceScope } from '@/store/publicResourceScope';
   import { useSearchResourcePublication } from '@/composables/useSearchResourcePublication';
   import { fetchCombinedSearch } from '@/api/publicResources';
-  import { searchIdentityVersion } from '@/api/searchCache';
+  import { clearSearchPageResults, searchIdentityVersion } from '@/api/searchCache';
   import PublicSearchScopeControl from '@/components/publicResources/PublicSearchScopeControl.vue';
   import PublicResourceReader from '@/components/publicResources/PublicResourceReader.vue';
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
-  const { canJoinProject, joinProject } = useProjectResourceAction();
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import { useResourceSelectionStore } from '@/store/resourceSelection';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
@@ -780,7 +820,6 @@
     batchDeleteSearchResources,
     clearGlobalSearchCache,
     fetchGlobalSearch,
-    fetchSearchDiscovery,
     previewSearchBatchSelection,
     type BatchResourceItem,
     type BatchSelection,
@@ -815,6 +854,8 @@
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import { apiBasePost } from '@/http/request.ts';
   import { useInboxEnqueue } from '@/composables/useInboxEnqueue';
+  import PublicationsEntry from '@/components/searchCenter/PublicationsEntry.vue';
+  import organizeStore from '@/store/organize';
   import ResourceCenterSectionNav from '@/components/searchCenter/ResourceCenterSectionNav.vue';
   import ResourceCenterTopBar from '@/components/searchCenter/ResourceCenterTopBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
@@ -838,6 +879,7 @@
     scrollNearestIntoContainer,
   } from '@/utils/scrolling';
   import {
+    captureSearchPosition,
     trackSearchReturnNavigation,
     resolveSearchReturnPath,
     rememberSearchReturn,
@@ -852,6 +894,7 @@
   } from '@/components/resourceActions/ResourceOutcomeDrawer.vue';
   import { aiResourceCountBucket, recordAiProductEvent } from '@/api/aiTelemetry';
 
+  const { canJoinProject, joinProject } = useProjectResourceAction();
   const BookmarkSnapshotModal = defineAsyncComponent(
     () => import('@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue'),
   );
@@ -859,6 +902,7 @@
   const route = useRoute();
   const router = useRouter();
   const user = useUserStore();
+  const organizer = organizeStore();
   const publicScope = usePublicResourceScope();
   const showPublicScope = computed(() => publicScope.eligible && publicScope.caps.enabled);
   const publicSearchFailed = ref(false);
@@ -870,7 +914,7 @@
   const bookmark = bookmarkStore();
   const inbox = inboxStore();
   const { addResourcesToInbox } = useInboxEnqueue();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const SEARCH_VIEW_STORAGE_KEY = 'resource-center-view-mode';
   const SEARCH_QUERY_KEYS = ['q', 'type', 'sort', 'view', 'tags', 'date', 'untagged', 'public', 'browse'] as const;
@@ -1141,9 +1185,13 @@
     if (syncTimer.value) clearTimeout(syncTimer.value);
     void router.push({ path: '/inbox', query: { tab: 'todo', todoSearch: queryState.keyword.trim() } });
   }
-  // 只在显示时区分统计不可用与真实零结果，批量操作仍使用数值。
+  // 各分类的数量由同一份统计返回。切换分类或排序不改变统计范围，沿用已核实的数字。
+  const countScope = computed(() => JSON.stringify([
+    queryState.keyword.trim(), queryState.tags, queryState.date, queryState.untagged, publicScope.included,
+  ]));
+  const resolvedCountScope = ref('');
   function displayCount(count: number) {
-    return viewState.loading || viewState.error ? '—' : count;
+    return viewState.error || resolvedCountScope.value !== countScope.value ? '—' : count;
   }
   const filteredResultTotal = computed(() =>
     displayCount(selectedTypes.value.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0)),
@@ -1316,6 +1364,11 @@
       count: displayCount(summaryTotals.value[type]),
     })),
   ]);
+
+  const alternativeTypes = computed(() => {
+    if (!queryState.types.length || batchMode.value || viewState.loading || viewState.error) return [];
+    return SEARCH_CENTER_TYPE_LIST.filter((type) => !queryState.types.includes(type) && summaryTotals.value[type] > 0);
+  });
 
   function menuForSearchItem(item: DisplaySearchItem) {
     const openItem = {
@@ -1540,15 +1593,34 @@
     return { ...result, publicSearchFailed: usingPersonalFallback };
   }
 
+  function showDiscovery(shelf: Discovery, history: DeskVisit[]) {
+    visits.value = history;
+    popularTags.value = shelf.popularTags || [];
+    historyCount.value = shelf.historyCount || 0;
+    shelfItems.value = mapDisplayItems(normalizeSearchResultItems(shelf), '', t);
+    viewState.tagOptions = shelf.tagOptions || [];
+    viewState.rawItems = [];
+    viewState.tagMatches = [];
+    viewState.error = null;
+  }
+
   // 下拉刷新只用顶部指示器。重置游标，失败时恢复分页并保留原结果。
-  async function loadData({ force = false, append = false, silent = false, preserveLoaded = false } = {}) {
+  async function loadData({ force = false, append = false, silent = false, preserveLoaded = false, entry = false } = {}) {
+    const saved = organizer.searchPosition;
+    const sectionReturn = saved && saved.scope === searchReturnScope.value && saved.path === route.fullPath &&
+      saved.view === effectiveView.value ? saved : null;
     const returnSnapshot = !append
-      ? readSearchReturn(searchReturnScope.value, route.fullPath, effectiveView.value)
+      ? readSearchReturn(searchReturnScope.value, route.fullPath, effectiveView.value) ?? sectionReturn
       : null;
     const loadedCount = returnSnapshot?.loadedCount ?? (preserveLoaded ? viewState.rawItems.length : 0);
     if (silent && (viewState.loading || viewState.loadingMore)) return false;
     if (append && (exploring.value || viewState.loading || viewState.loadingMore || !viewState.hasMore)) return false;
     const loadingShelf = showShelf.value;
+    const history = loadingShelf ? readDesk(personalDeskOwner(user)).opened : [];
+    const opened = history.map((item) => item.key);
+    const shelfKey = resourceEntryKey(user, locale.value, opened);
+    const cached = entry && loadingShelf ? discoveryEntry.peek(shelfKey) : undefined;
+    if (cached) showDiscovery(cached, history);
     const seq = append ? requestSeq : ++requestSeq;
     if (!append) {
       fetchingResults.value = !silent;
@@ -1584,19 +1656,16 @@
       await publicScope.ensure();
       if (seq !== requestSeq) return false;
       if (loadingShelf) {
-        const history = readDesk(personalDeskOwner(user)).opened;
-        const shelf = await fetchSearchDiscovery(history.map((entry) => entry.key), { silent });
+        const shelf = await discoveryEntry.read(
+          shelfKey,
+          () => fetchSearchDiscovery(opened, { silent: silent || Boolean(cached) }),
+          !entry,
+        );
         if (seq !== requestSeq) return false;
-        visits.value = history;
-        popularTags.value = shelf.popularTags || [];
-        historyCount.value = shelf.historyCount || 0;
-        shelfItems.value = mapDisplayItems(normalizeSearchResultItems(shelf), '', t);
-        viewState.tagOptions = shelf.tagOptions || [];
-        viewState.rawItems = [];
-        viewState.tagMatches = [];
-        viewState.error = null;
+        showDiscovery(shelf, history);
         return true;
       }
+      const requestedCountScope = countScope.value;
       const res = await fetchSearchPage(
         queryState.keyword,
         SEARCH_PAGE_SIZE,
@@ -1660,8 +1729,9 @@
       viewState.hasMore = Boolean(res.hasMore);
       if (Array.isArray(res.tagOptions)) viewState.tagOptions = res.tagOptions;
       if (!append) viewState.tagMatches = queryState.keyword.trim() ? res.tagMatches || [] : [];
-      if (res.typeTotals) personalSummaryTotals.value = { ...(res.personalTypeTotals || res.typeTotals) };
       if (res.typeTotals) {
+        resolvedCountScope.value = requestedCountScope;
+        personalSummaryTotals.value = { ...(res.personalTypeTotals || res.typeTotals) };
         summaryTotals.value = {
           bookmark: Number(res.typeTotals.bookmark || 0),
           note: Number(res.typeTotals.note || 0),
@@ -1669,6 +1739,10 @@
           tag: Number(res.typeTotals.tag || 0),
           todo: Number(res.typeTotals.todo || 0),
         };
+      } else if (!append) {
+        personalSummaryTotals.value = {};
+        resolvedCountScope.value = '';
+        summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
       }
 
       if (returnSnapshot) {
@@ -1686,7 +1760,8 @@
         const container = resultScrollContainer();
         if (container) {
           restoreSearchReturnPosition(container, returnSnapshot);
-          consumeSearchReturn(returnSnapshot);
+          if (organizer.searchPosition === returnSnapshot) organizer.searchPosition = null;
+          else consumeSearchReturn(returnSnapshot);
         }
       }
 
@@ -1707,6 +1782,7 @@
         }
         viewState.rawItems = [];
         viewState.tagMatches = [];
+        resolvedCountScope.value = '';
         summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
         viewState.error = {
           message: requestError.message || t('common.requestFailedDescription'),
@@ -1936,6 +2012,7 @@
   }
 
   function resetSearchView() {
+    organizer.searchPosition = null;
     exitBatchMode();
     closeSearchAi();
     inspectedResourceKey.value = '';
@@ -1994,6 +2071,17 @@
   function openItem(item: DisplaySearchItem) {
     if (item.type === 'note') inspectedResourceKey.value = getItemSelectionKey(item);
     navigateToSearchResult(router, item, { noteReturnPath: route.fullPath });
+  }
+
+  const withoutPreview = computed(() => !exploring.value && !viewState.loading && !visibleGroups.value.length);
+
+  function saveSearchPosition(path: string) {
+    // 防抖尚未结束时，保存输入框里的最新条件，不把旧列表的定位套到新结果。
+    if (viewState.loading) organizer.sectionPaths.resources = router.resolve({ path: '/search', query: buildQueryPayload() }).fullPath;
+    organizer.searchPosition = exploring.value || viewState.loading ? null : captureSearchPosition({
+      scope: searchReturnScope.value, path, view: effectiveView.value,
+      loadedCount: viewState.rawItems.length, inspectedKey: activeInspectedResourceKey.value,
+    }, resultScrollContainer());
   }
 
   onBeforeRouteLeave((to) => {
@@ -2508,6 +2596,7 @@
         viewState.nextCursor = null;
         viewState.hasMore = false;
         inspectedResourceKey.value = '';
+        resolvedCountScope.value = '';
         summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
         personalSummaryTotals.value = {};
       }
@@ -2548,10 +2637,11 @@
       });
       // 模块级搜索缓存用于同页筛选/视图切换，不能跨页面进入继续充当资源事实源。
       // 每次 SearchCenter 重新挂载时强制请求一次，确保新增、编辑或删除后的资源立即可见。
-      if (isInitialRouteLoad) clearGlobalSearchCache();
+      if (isInitialRouteLoad) clearSearchPageResults();
       const force = isInitialRouteLoad || identityChanged;
+      const entry = isInitialRouteLoad;
       isInitialRouteLoad = false;
-      void loadData({ force });
+      void loadData({ force, entry });
     },
     { immediate: true },
   );
@@ -2628,39 +2718,6 @@
 </script>
 
 <style scoped lang="less">
-  .publications-entry.b_btn {
-    height: var(--ui-control-36, 36px);
-    padding: 0 var(--ui-space-12, 12px);
-    gap: var(--ui-space-8, 8px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    color: var(--text-color);
-    background: transparent;
-    font-weight: 500;
-    transition:
-      color 0.2s,
-      background-color 0.2s,
-      border-color 0.2s;
-  }
-
-  .publications-entry__icon {
-    flex-shrink: 0;
-    color: var(--workspace-purple-text);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .publications-entry.b_btn:hover {
-      border-color: var(--workspace-purple-text);
-      color: var(--workspace-purple-text);
-      background: var(--workspace-purple-selected);
-    }
-  }
-
-  .publications-entry.b_btn:active {
-    border-color: var(--workspace-purple-text);
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
   .search-public-hint {
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
@@ -2754,12 +2811,35 @@
   .scope-row {
     display: flex;
     box-sizing: border-box;
-    height: var(--ui-layout-48, 48px);
+    height: var(--ui-layout-44, 44px);
     margin: 0;
+  }
+  .explore-heading {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px) var(--ui-space-24, 24px);
+    margin-bottom: var(--ui-space-9, 9px);
+  }
+  .explore-types, .alternative-types {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+  }
+  .explore-types .b_btn {
+    --btn-padding: var(--ui-space-10, 10px);
+    gap: var(--ui-space-5, 5px);
+    font-size: var(--ui-font-13, 13px);
+    background: var(--workspace-content);
+    border-color: var(--workspace-border);
+    &:hover { border-color: var(--workspace-purple-text); }
+  }
+  .alternative-types {
+    justify-content: center;
+    margin-top: var(--ui-space-14, 14px);
   }
   .explore-title {
     align-items: flex-end;
-    margin-bottom: var(--ui-space-18, 18px);
     font-size: var(--ui-font-24, 24px);
     line-height: 1.2;
   }
@@ -2847,25 +2927,29 @@
       outline-offset: -2px;
     }
   }
+  .explore-types .note > :first-child,
   .scope-tab.note > :first-child:not(small),
   .is-note .group-header > :first-child {
     color: var(--resource-note-color);
   }
+  .explore-types .file > :first-child,
   .scope-tab.file > :first-child:not(small),
   .is-file .group-header > :first-child {
     color: var(--resource-file-color);
   }
+  .explore-types .todo > :first-child,
   .scope-tab.todo > :first-child:not(small),
   .is-todo .group-header > :first-child {
     color: var(--todo-accent-color);
   }
+  .explore-types .bookmark > :first-child,
   .scope-tab.bookmark > :first-child:not(small),
   .is-bookmark .group-header > :first-child {
     color: var(--resource-bookmark-color);
   }
   .search-layout:not(.exploring) .search-band {
     position: relative;
-    padding: var(--ui-space-18, 18px);
+    padding: var(--ui-space-9, 9px) var(--ui-space-18, 18px);
     border-radius: 0 16px 16px 16px;
     background-color: var(--workspace-purple-selected);
     background-image: linear-gradient(110deg, var(--workspace-purple-selected), var(--workspace-canvas) 58%,
@@ -2887,7 +2971,7 @@
     display: flex;
     align-items: center;
     width: 100%;
-    height: var(--ui-control-54, 54px);
+    height: var(--ui-control-48, 48px);
     box-sizing: border-box;
     padding: var(--ui-space-5, 5px);
     border: 1px solid var(--workspace-border);
@@ -2912,7 +2996,7 @@
   }
   .submit-search.b_btn {
     width: var(--ui-layout-84, 84px);
-    height: var(--ui-control-42, 42px);
+    height: var(--ui-control-38, 38px);
     flex: none;
     border-radius: 11px;
     font-weight: 650;
@@ -2961,7 +3045,7 @@
     flex-wrap: wrap;
   }
   .search-options {
-    padding: var(--ui-space-10, 10px) 0 var(--ui-space-4, 4px);
+    padding: var(--ui-space-6, 6px) 0 var(--ui-space-4, 4px);
     // 清空筛选按条件显隐，不能改变工具栏行数。
     .reserve-slot {
       visibility: hidden;
@@ -3034,7 +3118,7 @@
     min-width: 0;
   }
   .group-header {
-    padding: var(--ui-space-10, 10px) 0 var(--ui-space-7, 7px);
+    padding: var(--ui-space-7, 7px) 0 var(--ui-space-6, 6px);
     font-size: var(--ui-font-14, 14px);
     > span {
       color: var(--workspace-muted);
@@ -3150,8 +3234,26 @@
       flex: none;
       .workspace-content-surface();
     }
+    .explore-heading {
+      display: block;
+      margin-bottom: 0;
+    }
+    .explore-types {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      &:lang(en) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      gap: var(--ui-space-5, 5px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-9, 9px) var(--ui-space-4, 4px);
+      .b_btn {
+        width: 100%;
+        --btn-padding: var(--ui-space-2, 2px);
+        gap: var(--ui-space-3, 3px);
+        height: var(--ui-control-40, 40px);
+        min-width: 0;
+      }
+    }
     .explore-title {
-      height: var(--ui-layout-84, 84px);
+      height: var(--ui-layout-64, 64px);
       align-items: center;
       margin: 0;
       padding: 0 var(--ui-space-14, 14px);
@@ -3459,16 +3561,22 @@
     font-size: var(--ui-font-14, 14px);
   }
 
-  .empty-orbit {
-    display: grid;
-    place-items: center;
-    width: var(--ui-layout-68, 68px);
-    height: var(--ui-layout-68, 68px);
-    border-radius: 50%;
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
+  .empty-art {
+    width: min(60%, var(--ui-layout-164, 164px));
+    height: auto;
   }
-
+  .search-layout.without-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-scope {
+    display: flex;
+    gap: var(--ui-space-8, 8px);
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--ui-space-10, 10px);
+    font-size: var(--ui-font-12, 12px);
+    color: var(--workspace-muted);
+  }
   .empty-actions {
     margin-top: var(--ui-space-12, 12px);
     display: flex;

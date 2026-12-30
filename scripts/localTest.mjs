@@ -141,6 +141,7 @@ function prepareConfig() {
     POINTS_ECONOMY_C12_ENABLED: 'true',
     AI_GIFT_NETWORK_REGISTRATION_LIMIT: '3', AI_GIFT_GLOBAL_REGISTRATION_LIMIT: '20', AI_GIFT_NEW_ACCOUNT_TOKEN_LIMIT: '500000',
     SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}',
+    SUPPORT_ALIPAY_WAP_ENABLED: 'true',
     POINTS_LEADERBOARD_OPEN_WEEK: openWeek,
     // 周榜从当周起发奖，和月榜一样能在本机看到奖励；榜单没开放时留空。
     POINTS_LEADERBOARD_FIRST_REWARD_WEEK: openWeek && (openWeek > thisWeek ? openWeek : thisWeek),

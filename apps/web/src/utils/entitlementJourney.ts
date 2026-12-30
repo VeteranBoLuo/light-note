@@ -1,4 +1,3 @@
-import type { AiSkillResourceRef, AiSkillRequest } from '@lightnote/shared/ai-skill-protocol';
 export interface EntitlementJourney {
   userId: string;
   flowId: string;
@@ -8,17 +7,6 @@ export interface EntitlementJourney {
   recoveryKey?: string;
   prompt?: string;
   createdAt: number;
-  returning?: boolean;
-  task?: {
-    title?: string;
-    showGrounding?: boolean;
-    promptKey?: string;
-    skillId: string;
-    surface: string;
-    input: Record<string, unknown>;
-    resourceRefs: AiSkillResourceRef[];
-    scopeSelector?: AiSkillRequest['scope']['selector'];
-  };
 }
 const KEY = 'light-note:entitlement-journey:v1';
 export function clearEntitlementJourney() {
@@ -52,17 +40,6 @@ export function readEntitlementJourney(userId: string): EntitlementJourney | nul
       clearEntitlementJourney();
       return null;
     }
-    if (
-      value.task &&
-      (typeof value.task.skillId !== 'string' ||
-        typeof value.task.surface !== 'string' ||
-        !value.task.input ||
-        typeof value.task.input !== 'object' ||
-        !Array.isArray(value.task.resourceRefs))
-    ) {
-      clearEntitlementJourney();
-      return null;
-    }
     return value;
   } catch {
     clearEntitlementJourney();
@@ -77,26 +54,4 @@ export function saveEntitlementJourney(input: Omit<EntitlementJourney, 'flowId' 
     /* Navigation remains usable. */
   }
   return value;
-}
-
-export function prepareEntitlementReturn(userId: string) {
-  const value = readEntitlementJourney(userId);
-  if (!value) return null;
-  value.returning = true;
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(value));
-  } catch {
-    /* Same-page state can still return. */
-  }
-  return value;
-}
-export function finishEntitlementReturn(userId: string) {
-  const value = readEntitlementJourney(userId);
-  if (!value) return;
-  value.returning = false;
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(value));
-  } catch {
-    /* No automatic execution. */
-  }
 }

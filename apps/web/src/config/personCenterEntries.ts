@@ -115,15 +115,29 @@ export const PERSON_CENTER_ENTRIES = {
   },
 } as const satisfies Record<string, PersonCenterEntry>;
 
-export const DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES = [
-  PERSON_CENTER_ENTRIES.membership,
+const DESKTOP_ACCOUNT_ENTRIES = [
   { ...PERSON_CENTER_ENTRIES.growth, labelKey: 'personCenter.menu.growth' },
   { ...PERSON_CENTER_ENTRIES.entitlementStore, labelKey: 'personCenter.menu.entitlementStore' },
   PERSON_CENTER_ENTRIES.settings,
+] as const;
+
+const DESKTOP_COMMUNICATION_ENTRIES = [
   { ...PERSON_CENTER_ENTRIES.coBuild, labelKey: 'personCenter.menu.coBuild' },
   PERSON_CENTER_ENTRIES.feedback,
   { ...PERSON_CENTER_ENTRIES.help, labelKey: 'personCenter.menu.help' },
   PERSON_CENTER_ENTRIES.updateLogs,
+] as const;
+
+export const DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES = [
+  PERSON_CENTER_ENTRIES.membership,
+  ...DESKTOP_ACCOUNT_ENTRIES,
+  ...DESKTOP_COMMUNICATION_ENTRIES,
+] as const;
+
+export const DESKTOP_PERSON_CENTER_GUEST_ENTRIES = [
+  ...DESKTOP_ACCOUNT_ENTRIES,
+  PERSON_CENTER_ENTRIES.trash,
+  ...DESKTOP_COMMUNICATION_ENTRIES,
 ] as const;
 
 export const MOBILE_PERSON_CENTER_QUICK_ENTRIES = [

@@ -2,7 +2,7 @@
   <div class="achievement-collection" :class="{ 'is-mobile': mobile }">
     <header class="ac-heading">
       <h1
-        ><SvgIcon v-if="!mobile" :src="icon.growth.medal" size="24" /> {{ t('growth.achievementCollectionTitle') }}</h1
+        ><span v-if="!mobile" class="ac-icon"><SvgIcon :src="icon.growth.medal" size="22" /></span> {{ t('growth.achievementCollectionTitle') }}</h1
       >
       <span>{{ t('growth.achUnlocked', { n: unlockedCount, total: totalAchievements }) }}</span>
       <BProgress
@@ -11,23 +11,13 @@
         size="small"
         :aria-label="t('growth.achievementCollectionTitle')"
       />
-      <span v-if="!mobile && claimableCount" class="ac-claimable">{{
-        t('growth.achClaimableN', { n: claimableCount })
-      }}</span>
     </header>
-    <InlineReceipt v-if="fromHighlight && result" v-model="result" />
     <div v-if="!mobile && (milestones.length || (showHighlights && achievements.length))" class="ac-spotlights">
       <AchievementHighlights
         v-if="showHighlights && achievements.length"
         :achievements="achievements"
         :animated="animated"
-        :read-only="readOnly"
-        :claiming-key="claimingKey"
         @select="wall?.openDetail($event)"
-        @claim="
-          fromHighlight = true;
-          emit('claim', $event);
-        "
       />
       <section v-if="milestones.length" class="ac-panel ac-milestones">
         <MilestoneLadder compact :milestones="milestones" :current-streak="currentStreak" :animated="animated" />
@@ -36,8 +26,7 @@
     <section class="ac-panel ac-wall">
       <AchievementWall
         ref="wall"
-        :result="fromHighlight ? null : result"
-        @update:result="result = $event"
+        v-model:result="result"
         :achievements="achievements"
         :unlocked-count="unlockedCount"
         :total-achievements="totalAchievements"
@@ -47,10 +36,7 @@
         :animated="animated"
         :show-heading="false"
         :mobile="mobile"
-        @claim="
-          fromHighlight = false;
-          emit('claim', $event);
-        "
+        @claim="emit('claim', $event)"
       >
         <template v-if="mobile" #summary="{ filter, claim }">
           <MobileAchievementSummary
@@ -74,7 +60,7 @@
   import icon from '@/config/icon';
   import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import MobileAchievementSummary from './MobileAchievementSummary.vue';
-  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { Achievement, StreakMilestone } from '@/composables/useGrowth';
@@ -97,11 +83,11 @@
     }>(),
     { readOnly: false, animated: true, showHighlights: true },
   );
-  const fromHighlight = ref(false);
   const result = defineModel<(Receipt & { key: string }) | null>('result', { default: null });
   const emit = defineEmits<{ claim: [key: string] }>();
   const { t } = useI18n();
   const wall = ref<InstanceType<typeof AchievementWall> | null>(null);
+  defineExpose({ openDetail: (item: Achievement) => wall.value?.openDetail(item) });
 </script>
 <style scoped lang="less">
   .achievement-collection {
@@ -128,10 +114,6 @@
     font-size: var(--ui-font-13, 13px);
     font-variant-numeric: tabular-nums;
   }
-  .ac-heading .ac-claimable {
-    margin-left: auto;
-    color: var(--warning-color);
-  }
   @import (reference) './mobile.less';
   .achievement-collection.is-mobile {
     gap: .ui-space(12px) [];
@@ -156,9 +138,9 @@
   }
   .ac-panel {
     min-width: 0;
-    border: 1px solid var(--card-border-color);
+    border: 1px solid var(--surface-divider-color);
     border-radius: 16px;
-    background: var(--workbench-subcard-bg);
+    background: var(--surface-card-bg);
     padding: var(--ui-space-20, 20px);
   }
 
@@ -172,8 +154,13 @@
         margin-right: auto;
       }
     }
-    .ac-heading .ac-claimable {
-      margin: 0;
+    .ac-heading span { color: var(--desc-color); font-size: .ui-font(14px)[]; }
+    .ac-heading .ac-icon {
+      display: inline-flex;
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+      padding: .ui-space(10px)[];
+      border-radius: 12px;
     }
     .ac-heading :deep(.b-progress) {
       max-width: var(--ui-layout-140, 140px);
@@ -193,11 +180,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-350, 350px)), 1fr));
     gap: var(--ui-space-16, 16px);
-    align-items: start;
+    align-items: stretch;
     > :only-child {
       grid-column: 1/-1;
     }
     .ac-milestones {
+      box-shadow: var(--surface-card-shadow);
       padding: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
     }
   }

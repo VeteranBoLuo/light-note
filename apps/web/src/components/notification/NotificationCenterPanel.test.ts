@@ -4,7 +4,10 @@ import type { NotificationItem } from '@/composables/useNotification';
 import NotificationCenterPanel from './NotificationCenterPanel.vue';
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key, locale: ref('zh-CN') }),
+  useI18n: () => ({
+    t: (key: string, value?: unknown) => (typeof value === 'number' ? key + ' ' + value : key),
+    locale: ref('zh-CN'),
+  }),
 }));
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
@@ -19,6 +22,7 @@ function mountPanel(
   unreadTotal = 1,
   desktopPage = false,
   empty = false,
+  overrides: Partial<NotificationItem> = {},
 ) {
   const first: NotificationItem = {
     id: 'todo-1',
@@ -29,6 +33,8 @@ function mountPanel(
     meta: { todoId: 'todo-1' },
     isRead: 0,
     createTime: '2026-08-06T09:00:00.000Z',
+    todoState,
+    ...overrides,
   };
   const second: NotificationItem = {
     id: 'system-1',
@@ -74,11 +80,7 @@ function mountPanel(
         onSwitchTab,
         onClearFilters,
         onFilterUnread,
-        renderTitle: (item: NotificationItem) => item.title,
-        renderContent: (item: NotificationItem) => item.content || '',
         formatTime: () => '5 小时前',
-        todoId: (item: NotificationItem) => String(item.meta?.todoId || ''),
-        todoActionState: () => todoState,
         onMore,
         onDelete,
         onToggleRead,
@@ -111,22 +113,57 @@ afterEach(() => {
 });
 
 describe('NotificationCenterPanel', () => {
-  it('手机更多与完成待办都不会误开通知', () => {
+  it.each([
+    [false, true, 'note', 'lifetimeNoteSaves'],
+    [false, false, 'bookmark', 'lifetimeBookmarkSaves'],
+    [true, false, 'note', 'lifetimeNoteSaves'],
+    [true, false, 'bookmark', 'lifetimeBookmarkSaves'],
+  ] as const)('在通知列表展示独立的累计人数 mobile=%s desktop=%s kind=%s', (mobile, desktop, resourceKind, key) => {
+    const { host } = mountPanel(mobile, 'pending', 1, desktop, false, {
+      type: 'public_resource',
+      meta: { kind: 'save', resourceKind, count: 1, total: 3 },
+    });
+    expect(host.querySelectorAll('.nt-save-total')).toHaveLength(1);
+    expect(host.querySelector('.nt-save-total')?.textContent).toContain(key + ' 3');
+    expect(host.querySelector('.nt-item-time')?.textContent).toBe('5 小时前');
+  });
+  it('手机只在更多内提供完成入口，打开操作不会误读通知', () => {
     const { host, onMore, onDelete, first, onCompleteTodo, onItemClick } = mountPanel(true);
     expect(host.querySelector('.nt-read-state')).toBeNull();
     host.querySelector<HTMLButtonElement>('.nt-item-more')!.click();
     expect(onMore).toHaveBeenCalledWith(first);
     expect(onDelete).not.toHaveBeenCalled();
-    host.querySelector<HTMLButtonElement>('.nt-todo-action')!.click();
-    expect(onCompleteTodo).toHaveBeenCalledWith(first);
+    expect(host.querySelector('.nt-todo-action')).toBeNull();
+    expect(onCompleteTodo).not.toHaveBeenCalled();
     expect(onItemClick).not.toHaveBeenCalled();
     host.querySelector<HTMLButtonElement>('.nt-open')!.click();
     expect(onItemClick).toHaveBeenCalledWith(first);
   });
 
+  it.each([false, true])('待办名称优先，完成操作与打开、已读分开，独立页面 %s', async (page) => {
+    const { host, onItemClick, onCompleteTodo, onToggleRead, first } = mountPanel(false, 'pending', 1, page);
+    expect(host.querySelector('.nt-item-title')?.textContent).toBe(first.content);
+    expect(host.querySelector('.nt-item-content')?.textContent).toBe('notification.tabTodoReminder');
+    const action = host.querySelector<HTMLButtonElement>('.nt-todo-action');
+    if (page) action!.click();
+    else {
+      expect(action).toBeNull();
+      host.querySelector<HTMLButtonElement>('.nt-item-more')!.click();
+      await nextTick();
+      const option = document.querySelector<HTMLButtonElement>(
+        '.b-action-menu-panel:not(.b-action-menu-leave-active) [role=menuitem]',
+      );
+      expect(option?.textContent).toContain('notification.todoComplete');
+      option!.click();
+    }
+    expect(onCompleteTodo).toHaveBeenCalledExactlyOnceWith(first);
+    expect(onItemClick).not.toHaveBeenCalled();
+    expect(onToggleRead).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('桌面已读按钮独立，删除需经更多菜单，独立页面 %s', async (page) => {
     const { host, onToggleRead, onDelete, onItemClick, first } = mountPanel(false, 'pending', 1, page);
-    expect(host.querySelectorAll('.nt-type-icon')).toHaveLength(page ? 2 : 0);
+    expect(host.querySelectorAll('.nt-type-icon')).toHaveLength(2);
     expect(host.querySelectorAll('[role=switch]')).toHaveLength(page ? 1 : 0);
     host.querySelector<HTMLButtonElement>('.nt-read-state')!.click();
     expect(onToggleRead).toHaveBeenCalledWith(first);

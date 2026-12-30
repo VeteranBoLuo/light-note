@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateTodoPlan,
+  assertTodoPlanReady,
   TODO_PLAN_MAX_FINITE_OCCURRENCES,
   TODO_PLAN_MAX_REMINDER_JOBS,
   TODO_PLAN_MAX_ROLLING_BATCH,
@@ -1015,6 +1016,41 @@ describe('todoPlanCalculator', () => {
   });
 });
 
+describe('单条待办补录', () => {
+  const input = {
+    title: '补录进度',
+    taskMode: 'single',
+    priority: 1,
+    timing: { timezone: 'Asia/Shanghai', anchorDate: '2026-08-05', startTime: '19:30' },
+    plan: { type: 'once' },
+    singleTaskReminder: { version: 1, mode: 'none', channels: [] },
+  };
+
+  it.each([{}, { dueTime: '10:00', dueDayOffset: 1 }])('已经开始且没有过期截止时间时可直接保存 %j', (timing) => {
+    const preview = calculateTodoPlan({ ...input, timing: { ...input.timing, ...timing } }, { now: NOW });
+    expect(assertTodoPlanReady(preview).firstOccurrence).toMatchObject({
+      occurrenceDate: '2026-08-05', missed: false, state: 'normal',
+    });
+    expect(preview.warnings.map(({ code }) => code)).not.toContain('PAST_OCCURRENCE');
+  });
+
+  it('错过的开始提醒不补发，也不要求确认逾期', () => {
+    const preview = calculateTodoPlan({
+      ...input,
+      singleTaskReminder: { version: 1, mode: 'once', once: { type: 'at_start' }, channels: ['in_app'] },
+    }, { now: NOW });
+    expect(assertTodoPlanReady(preview).nextReminderAt).toBeNull();
+    expect(preview.reminderMoments[0].moments[0]).toMatchObject({ deliverable: false, skippedReason: 'past' });
+  });
+
+  it('只有截止时间已过才确认，截止日期早于开始时不能保存', () => {
+    const timing = { ...input.timing, dueTime: '21:00' };
+    expect(calculateTodoPlan({ ...input, timing }, { now: NOW }).requiredChoices).toEqual(['pastPolicy']);
+    expect(() => calculateTodoPlan({ ...input, timing: { ...timing, dueDayOffset: -1 } }, { now: NOW }))
+      .toThrow('截止时间不能早于开始时间');
+  });
+});
+
 it('独立待办截止时刻可空：仅过去的开始时刻要求处理选择，确认后可创建', () => {
   const input = dailyPlan({
     timing: { timezone: 'Asia/Shanghai', anchorDate: '2026-08-06', startTime: '07:00', dueTime: null, dueDayOffset: 0 },
@@ -1085,4 +1121,18 @@ it('单次提醒用显式偏移区分重复时刻，不能把不存在的时刻�
   expect(second.reminderMoments[0].moments[0].scheduledAtUtc).toBe('2027-11-07 06:30:00');
   expect(() => at(fall, '+08:00')).toThrow();
   expect(() => at('2027-03-14 02:30:00', '-05:00')).toThrow();
+});
+
+it('首个催办落在截止时刻时不可保存，提前提醒后按有效次数计算', () => {
+  const draft = dailyPlan({
+    reminder: {mode:'nudge', trigger:{type:'before_due',offsetMinutes:0}, channels:['in_app'],
+      nudge:{stop:'same_day',intervalMinutes:120,maxCount:3}},
+  });
+  const invalid = calculateTodoPlan(draft, {now:NOW});
+  expect(invalid.requiredChoices).toContain('reminderWindow');
+  expect(() => assertTodoPlanReady(invalid)).toThrow(/没有可用/);
+  draft.reminder.trigger.offsetMinutes = 30;
+  const ok = assertTodoPlanReady(calculateTodoPlan(draft, {now:NOW}));
+  expect(ok.reminderMomentCount).toBe(30);
+  expect(ok.reminderMoments[0].moments[0].scheduledAtLocal).toContain('17:00');
 });

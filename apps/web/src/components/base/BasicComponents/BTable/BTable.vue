@@ -111,6 +111,7 @@
       <BPagination
         :current="props.currentPage"
         :page-size="props.pageSize"
+        :standard-size-panel="props.standardSizePanel"
         :total="props.total"
         @page-change="emit('pageChange', $event)"
         @size-change="emit('sizeChange', props.currentPage, $event)"
@@ -149,6 +150,7 @@
       type: Boolean,
       default: false,
     },
+    standardSizePanel: { type: Boolean, default: false },
     total: {
       type: Number,
       default: 0,

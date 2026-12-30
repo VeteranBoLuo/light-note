@@ -23,6 +23,11 @@
         <p>{{ t('extensionAuthorize.invalidDescription') }}</p>
       </div>
 
+      <div v-else-if="identityFailed" class="extension-auth-state" role="alert">
+        <p>{{ t('extensionAuthorize.identityFailed') }}</p>
+        <BButton @click="loadIdentity">{{ t('common.retry') }}</BButton>
+      </div>
+
       <template v-else>
         <div class="extension-auth-intro">
           <span class="extension-auth-shield" aria-hidden="true">
@@ -81,10 +86,11 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { computed, inject, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
-  import { apiBaseGet, apiBasePost } from '@/http/request.ts';
+  import { ENTRY_IDENTITY } from '@/utils/authBootstrap';
+  import { apiBasePost } from '@/http/request.ts';
   import { bookmarkStore, useUserStore } from '@/store';
   import { RoleEnum } from '@/config/bookmarkCfg.ts';
   import { rememberExtensionAuthReturnPath } from '@/utils/extensionAuthReturn.ts';
@@ -158,38 +164,14 @@
     }, 80);
   }
 
-  const identityController = new AbortController();
-  let disposed = false;
-  onBeforeUnmount(() => {
-    disposed = true;
-    identityController.abort();
-  });
-
-  onMounted(async () => {
-    const requestedIdentity = [user.id, user.role].join('|');
-    try {
-      const response = await apiBaseGet('/api/user/me', undefined, {
-        silent: true,
-        suppressAuthExpired: true,
-        signal: identityController.signal,
-      });
-      if (disposed || requestedIdentity !== [user.id, user.role].join('|')) return;
-      if (response?.data) {
-        // Guest display preferences belong to this browser, not the shared visitor account.
-        const guestPreferences = !user.id || user.role === RoleEnum.VISITOR ? { ...user.preferences } : null;
-        user.setUserInfo(response.data);
-        if (guestPreferences && (!user.id || user.role === RoleEnum.VISITOR)) {
-          delete guestPreferences.homePage;
-          user.preferences = { ...user.preferences, ...guestPreferences };
-        }
-      }
-    } catch {
-      if (disposed) return;
-      errorMessage.value = t('extensionAuthorize.identityFailed');
-    } finally {
-      loadingIdentity.value = false;
-    }
-  });
+  const ensureIdentity = inject(ENTRY_IDENTITY)!;
+  const identityFailed = ref(false);
+  async function loadIdentity() {
+    loadingIdentity.value = true;
+    identityFailed.value = !(await ensureIdentity());
+    loadingIdentity.value = false;
+  }
+  onMounted(loadIdentity);
 </script>
 
 <style scoped lang="less">

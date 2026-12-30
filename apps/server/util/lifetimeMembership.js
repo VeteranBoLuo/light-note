@@ -20,6 +20,9 @@ export async function ensureMembershipSchema(db = pool) {
       '20261228_chat_bubble_selection.sql',
       '20261215_todo_member_recovery.sql',
       '20261224_membership_auto_check.sql',
+      '20261230_membership_services.sql',
+      '20261230_membership_history.sql',
+      '20261230_membership_budget.sql',
     ].map((name) => readFile(new URL('../migrations/' + name, import.meta.url), 'utf8')),
   );
   const connection = await db.getConnection();
@@ -79,7 +82,7 @@ export async function activateMembership(conn, userId, orderId) {
   const { dayKey } = await getGrowthCalendarContext(userId, { db: conn });
   const month = dayKey.slice(0, 6);
   try {
-    await conn.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month) VALUES (?,?,?)', [userId, orderId, month]);
+    await conn.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month,auto_check_enabled,auto_archive_enabled,setup_pending) VALUES (?,?,?,0,0,1)', [userId, orderId, month]);
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') return false;
     throw error;

@@ -296,7 +296,7 @@
               <h3>{{ $t('bookmarkMg.loadErrorTitle') }}</h3>
               <p>{{ $t('bookmarkMg.loadErrorDesc') }}</p>
               <div class="result-status-actions">
-                <BButton type="primary" @click="retryInitialLoad">{{ $t('bookmarkMg.retryLoad') }}</BButton>
+                <BButton type="primary" @click="retryInitialLoad()">{{ $t('bookmarkMg.retryLoad') }}</BButton>
               </div>
             </div>
 
@@ -690,6 +690,7 @@
   import { BookmarkInterface } from '@/config/bookmarkCfg.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
   import { useBookmarkManage } from '@/composables/useBookmarkManage.ts';
   import { refreshAfterBookmarkImport, useBookmarkIconBatchTracking } from '@/composables/useBookmarkIconBatch';
   import { exportExcelFile } from '@/utils/excel';
@@ -782,7 +783,7 @@
     return Array.from({ length: count }, (_, id) => ({ id: String(id) }) as BookmarkInterface);
   });
   const loadError = computed(() => (props.embedded ? props.externalLoadError : internalManage.loadError.value));
-  async function init(options: { refreshIcons?: boolean } = {}) {
+  async function init(options: { refreshIcons?: boolean; entry?: boolean } = {}) {
     if (props.embedded) return props.reloadBookmarks?.(options) ?? true;
     return internalManage.reloadBookmarks(options);
   }
@@ -1092,9 +1093,9 @@
     }
   }
 
-  async function retryInitialLoad() {
+  async function retryInitialLoad(entry = false) {
     try {
-      await init();
+      await init({ entry });
     } catch {
       // 请求层负责统一提示，页面保留可重试错误状态。
     }
@@ -1572,17 +1573,20 @@
       if (pending) await startIconBatchTracking(pending, 0);
       return;
     }
-    const tagListRequest = bookmark.loadTagList(String(user.id || ''), { showLoading: false });
+    const tagListRequest = bookmark.loadTagList(String(user.id || ''), {
+      showLoading: false,
+      entryKey: resourceEntryKey(user, String(user.id || '')),
+    });
     if (pending) {
       try {
-        await Promise.all([init({ refreshIcons: false }), tagListRequest]);
+        await Promise.all([init({ refreshIcons: false, entry: true }), tagListRequest]);
         await startIconBatchTracking(pending, 0);
       } catch {
         // 列表错误状态和批次追踪降级逻辑分别负责反馈。
       }
       return;
     }
-    await Promise.all([retryInitialLoad(), tagListRequest]);
+    await Promise.all([retryInitialLoad(true), tagListRequest]);
   });
 
   onUnmounted(() => {

@@ -44,7 +44,7 @@ describe('积分收支摘要', () => {
     get.mockResolvedValue({ status: 200, data });
     await mount(true);
     expect(host.querySelector('.balance')).toBeNull();
-    expect(host.querySelector('.summary-period')?.textContent).toBe('近 28 天');
+    expect(host.querySelector('.summary-period')?.textContent).toBe('近 28 天收支');
     expect(host.querySelector('.totals .income')?.textContent).toBe('+900');
     expect(host.querySelector('.totals .expense')?.textContent).toBe('-140');
     click('收支分析');

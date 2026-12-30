@@ -12,7 +12,9 @@ const user = reactive({
 });
 const growth = ref({ features: { manor: true } });
 const save = vi.hoisted(() => vi.fn());
-vi.mock('@/store', () => ({ useUserStore: () => user, bookmarkStore: () => ({ isMobileDevice: true }) }));
+const openAuthModal = vi.hoisted(() => vi.fn());
+vi.mock('vue-router', () => ({ useRoute: () => ({ fullPath: '/settings?section=notification' }) }));
+vi.mock('@/store', () => ({ useUserStore: () => user, bookmarkStore: () => ({ isMobileDevice: true, openAuthModal }) }));
 vi.mock('@/composables/useGrowth', () => ({ useGrowth: () => ({ growth }) }));
 vi.mock('@/utils/browserPushPlatform', () => ({ useBrowserPushDesktop: () => ref(false) }));
 vi.mock('@/api/userApi.ts', () => ({ default: { updateUserInfo: save } }));
@@ -63,6 +65,20 @@ afterEach(() => {
   app?.unmount();
   root?.remove();
   vi.unstubAllGlobals();
+});
+
+it('游客邮件提醒只引导登录，登录后恢复账号开关', async () => {
+  user.role = 'visitor';
+  mount();
+  const email = () => root.querySelector<HTMLElement>('[data-pref="notificationsEmail"]')!;
+  expect(email().querySelector('[role="switch"]')).toBeNull();
+  email().querySelector('button')!.click();
+  expect(openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', '/settings?section=notification');
+  expect(save).not.toHaveBeenCalled();
+  user.role = 'user';
+  user.preferences.notificationsEmail = false;
+  await nextTick();
+  expect(email().querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
 });
 
 describe('庄园通知复用真实设置字段与保存队列', () => {

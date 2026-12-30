@@ -2,8 +2,9 @@
   <div v-if="nextStep || manor" class="today-next" :class="{ 'today-next--mobile': stacked }">
     <header v-if="stacked">
       <h3>{{ t('growth.mobileGrowth.next') }}</h3>
-      <BButton type="text" size="small" trailing-chevron @click="$emit('tasks')">{{
-        t('growth.mobileGrowth.tasks')
+      <BButton v-if="nextStep" type="text" size="small" trailing-chevron
+        @click="$emit('tasks', nextStep.kind === 'starter' ? 'onboarding' : 'weekly')">{{
+        t(nextStep.kind === 'starter' ? 'growth.overview.starterTag' : 'growth.weeklyTitle')
       }}</BButton>
     </header>
     <template v-if="nextStep">
@@ -17,7 +18,7 @@
       </div>
       <BButton
         v-if="!readOnly"
-        :type="stacked ? 'soft' : undefined"
+        :type="stacked ? 'soft' : 'text'"
         size="small"
         class="today-next__go"
         v-click-log="{ module: '成长', operation: `概览下一步-${nextStep.key}` }"
@@ -37,7 +38,7 @@
       <SvgIcon :src="icon.manor.entry" size="18" />
       <span
         >{{ t('growth.questManorTitle') }}：{{
-          stacked ? t('growth.overview.manorShort', { n: manor.dailyWater }) : manorRule
+          t('growth.overview.manorShort', { n: manor.dailyWater })
         }}</span
       >
       <b v-if="manor.water > 0">{{ t('growth.questManorCollect', { n: manor.water }) }}</b>
@@ -64,7 +65,7 @@
     readOnly?: boolean;
     lowPressure?: boolean;
   }>();
-  defineEmits<{ tasks: []; 'next-step': []; manor: [] }>();
+  defineEmits<{ tasks: [view: 'onboarding' | 'weekly']; 'next-step': []; manor: [] }>();
   const { t, te } = useI18n();
   const nextStepTitle = computed(() => {
     const step = props.nextStep;
@@ -83,15 +84,6 @@
     if (step.kind === 'starter') return step.exp > 0 ? t('growth.nextActionExpRewardShort', { n: step.exp }) : '';
     return step.points > 0 ? t('growth.nextActionPointsRewardShort', { n: step.points }) : '';
   });
-  const manorRule = computed(() =>
-    props.manor
-      ? t('growth.questManorRule', {
-          one: props.manor.waterTiers[0],
-          two: props.manor.waterTiers[1],
-          three: props.manor.waterTiers[2],
-        })
-      : '',
-  );
 </script>
 
 <style scoped lang="less">
@@ -105,35 +97,26 @@
     align-items: center;
     flex-wrap: wrap;
     gap: .ui-space(8px) [] .ui-space(10px) [];
-    margin-top: .ui-space(16px) [];
-    padding: .ui-space(10px) [] .ui-space(12px) [];
-    border: 1px solid var(--surface-divider-color);
-    border-radius: 10px;
-    background: var(--surface-panel-bg);
+    margin-top: .ui-space(12px)[];
   }
   .today-next__tag {
-    padding: .ui-space(2px) [] .ui-space(8px) [];
-    border: 1px solid color-mix(in srgb, var(--primary-color) 40%, transparent);
-    border-radius: 6px;
-    color: var(--primary-color);
-    font-size: .ui-font(12px) [];
-    font-weight: 600;
+    color: var(--desc-color);
+    font-size: .ui-font(12px)[];
     white-space: nowrap;
   }
   .today-next__title {
     min-width: 0;
     color: var(--text-color);
     font-size: .ui-font(13px) [];
-    font-weight: 600;
+    font-weight: 500;
   }
   .today-next__reward {
-    color: var(--warning-color);
+    color: var(--desc-color);
     font-size: .ui-font(12px) [];
-    font-weight: 600;
+    font-weight: 400;
   }
   .today-next__go.b_btn {
-    border-color: color-mix(in srgb, var(--primary-color) 45%, var(--card-border-color));
-    color: var(--primary-color);
+    padding-inline: 0;
   }
   .today-next__manor.b_btn {
     gap: .ui-space(6px) [];
@@ -149,6 +132,7 @@
   .today-next__manor.b_btn:hover {
     color: var(--text-color);
   }
+  .today-next:not(.today-next--mobile) .today-next__manor.b_btn { font-weight: 400; }
   .today-next__manor-link,
   .today-next__manor b {
     white-space: nowrap;
@@ -184,6 +168,7 @@
       overflow-wrap: anywhere;
     }
     .today-next__title {
+      font-weight: 600;
       order: -1;
       flex-basis: 100%;
       display: block;
@@ -197,7 +182,11 @@
       padding: 0;
       white-space: normal;
     }
-    .today-next__go {
+    .today-next__reward { color: var(--warning-color); font-weight: 500; }
+    .today-next__go.b_btn {
+      padding-inline: .ui-space(10px)[];
+      min-width: .ui-layout(76px)[];
+      font-size: .ui-font(13px)[];
       min-height: .ui-control(36px) [];
       color: var(--workspace-purple-text);
     }

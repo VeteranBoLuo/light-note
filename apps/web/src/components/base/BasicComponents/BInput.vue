@@ -1,5 +1,5 @@
 <template>
-  <div class="input-container">
+  <div class="input-container" :class="{ 'is-workspace-search': variant === 'search' }">
     <textarea
       ref="inputEl"
       v-if="type === 'textarea'"
@@ -82,6 +82,7 @@
       inputmode?: 'decimal' | 'numeric' | 'text' | 'search' | 'email' | 'url' | 'tel' | 'none';
       autocomplete?: 'off' | 'on' | 'email' | 'username' | 'current-password' | 'new-password' | 'one-time-code';
       height?: string;
+      variant?: 'default' | 'search';
       theme?: 'al-day' | '';
       rows?: number;
       maxlength?: number | string;
@@ -205,6 +206,20 @@
     width: 100%;
     position: relative;
     color: var(--text-color);
+  }
+  .is-workspace-search {
+    --bl-input-bg-color: var(--surface-panel-bg);
+    --bl-input-border-color: var(--workspace-border);
+    --bl-input-hover-bg-color: var(--surface-panel-bg);
+    --bl-input-hover-border-color: var(--button-outline);
+    --bl-input-focus-bg-color: var(--workspace-content);
+    --bl-input-focus-border-color: var(--workspace-purple-text);
+    color: var(--workspace-muted);
+    .b-input {
+      border-radius: 10px;
+      font-size: var(--ui-font-13, 13px);
+    }
+    &:focus-within { color: var(--workspace-purple-text); }
   }
   .b-input,
   .b-textarea {

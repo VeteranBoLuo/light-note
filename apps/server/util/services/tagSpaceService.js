@@ -555,7 +555,7 @@ function normalizeResourceRow(row, keyword, tagsByResource) {
 
 export async function queryTagSpaceResources(
   db,
-  { userId, tagId, sharedTagId, includeDescendants = false, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
+  { userId, tagId, sharedTagId, groupByType = false, includeDescendants = false, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
 ) {
   const ownerId = String(userId || '').trim();
   const normalizedTagId = String(tagId || '').trim();
@@ -591,7 +591,12 @@ export async function queryTagSpaceResources(
   const orderColumn = normalizedSort === 'added' ? 'added_time' : 'update_time';
   // 首屏目录可能还在分页读取，资源区不能等待或依赖目录统计成功。
   const withCounts = includeDescendants && normalizedType === 'all' && !normalizedKeyword && normalizedPage === 1;
-  const fields = withCounts
+  // 分组浏览先确定全量顺序再分页，避免后续页的书签插到已读笔记之前。
+  const grouped = groupByType === true && !sharedTagId;
+  const order = grouped
+    ? `FIELD(resource_type, 'bookmark', 'note', 'file'), ${orderColumn} DESC, id DESC`
+    : `${orderColumn} DESC, resource_type ASC, id DESC`;
+  const fields = withCounts || grouped
     ? "COUNT(*) AS total, SUM(resource_type = 'bookmark') AS bookmark_count, SUM(resource_type = 'note') AS note_count, SUM(resource_type = 'file') AS file_count"
     : 'COUNT(*) AS total';
   const [countResult, rowResult] = await Promise.all([
@@ -599,7 +604,7 @@ export async function queryTagSpaceResources(
     db.query(
       `SELECT *
        FROM (${union.sql}) tag_space_resources
-       ORDER BY ${orderColumn} DESC, resource_type ASC, id DESC
+       ORDER BY ${order}
        LIMIT ? OFFSET ?`,
       [...union.params, normalizedPageSize, offset],
     ),
@@ -608,13 +613,15 @@ export async function queryTagSpaceResources(
   const tagsByResource = await queryResourceTags(db, { userId: ownerId, items: rows });
   const summary = countResult?.[0]?.[0];
   const total = Math.max(0, Number(summary?.total || 0));
+  const counts = {
+    bookmark: Number(summary?.bookmark_count || 0),
+    note: Number(summary?.note_count || 0),
+    file: Number(summary?.file_count || 0),
+    total,
+  };
   return {
-    ...(withCounts ? { counts: {
-      bookmark: Number(summary?.bookmark_count || 0),
-      note: Number(summary?.note_count || 0),
-      file: Number(summary?.file_count || 0),
-      total,
-    } } : {}),
+    ...(withCounts ? { counts } : {}),
+    ...(grouped ? { matchedCounts: counts } : {}),
     items: rows.map((row) => normalizeResourceRow(row, normalizedKeyword, tagsByResource)),
     total,
     page: normalizedPage,

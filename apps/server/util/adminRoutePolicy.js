@@ -572,6 +572,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'support', [
   ['GET', '/support/checkout'],
   ['GET', '/support/membership'],
   ['POST', '/support/membership/daily-ai'],
+  ['POST', '/support/membership/services'],
   ['GET', '/support/membership/auto-check'],
   ['POST', '/support/membership/auto-check'],
   ['POST', '/support/donations'],

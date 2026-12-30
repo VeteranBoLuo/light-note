@@ -13,6 +13,24 @@
         >
       </template>
     </CommunityPostCard>
+    <section v-if="showSidebar" class="post-comment-section" :inert="commentsOpen || undefined">
+      <h2 class="feed-comments-heading"
+        >{{ t('community.feed.comments') }} <span>{{ post.commentCount || 0 }}</span></h2
+      >
+      <CommunityCommentComposer v-if="canComment" v-model="body" inline v-bind="composerProps" v-on="composerEvents" />
+      <p v-else class="feed-comments-empty">{{
+        t(post.locked ? 'community.feed.locked' : 'community.feed.readonly')
+      }}</p>
+      <CommunityCommentList
+        inline
+        v-bind="listProps"
+        :paused="commentsOpen || locatingTarget"
+        v-on="listEvents"
+        v-slot="{ comment }"
+      >
+        <CommentContent :comment="comment" />
+      </CommunityCommentList>
+    </section>
     <Teleport :to="actionsTarget || 'body'" :disabled="!showSidebar || !actionsTarget">
       <div class="post-reading-tools" :class="{ 'is-bottom-bar': !showSidebar }" v-show="!commentsOpen && !overlayOpen">
         <div v-if="showSidebar" class="post-tools-heading">{{ t('community.feed.postActions') }}</div>
@@ -97,7 +115,10 @@
       :open="commentsOpen"
       :title="t('community.feed.comments') + ' · ' + (post.commentCount || 0)"
       width="var(--ui-layout-600, 600px)"
-      mobile-full-screen
+      :placement="isMobile ? 'bottom' : 'right'"
+      panel-class="community-comments-drawer"
+      :height="commentSheetHeight"
+      :body-padding="commentSheetPadding"
       :destroy-on-close="false"
       :close-disabled="busy"
       @close="commentsOpen = false"
@@ -107,109 +128,22 @@
           >{{ t('community.feed.comments') }} <span>{{ post.commentCount || 0 }}</span></h2
         >
         <p v-if="targetUnavailable" role="status">{{ t('community.feed.commentUnavailable') }}</p>
-        <BLoading
-          class="community-comments-loading"
-          :loading="loading && !loadingMore"
-          :title="t('community.feed.loading')"
+        <CommunityCommentList
+          ref="commentList"
+          v-bind="listProps"
+          :paused="!commentsOpen || locatingTarget"
+          v-on="listEvents"
+          v-slot="{ comment }"
         >
-          <p v-if="!loading && !error && !comments.length" class="feed-comments-empty"
-            >{{ t('community.feed.noComments')
-            }}<span v-if="canWrite && !post.locked"> · {{ t('community.feed.noCommentsHint') }}</span></p
-          >
-          <p v-if="error" class="feed-error" role="alert"
-            >{{ t('community.feed.error') }}
-            <BButton @click="load(Boolean(comments.length && cursor))">{{ t('community.feed.retry') }}</BButton></p
-          >
-          <BVirtualList
-            v-if="comments.length"
-            ref="commentList"
-            class="comment-list"
-            style="height: 100%"
-            :items="comments"
-            item-key="publicId"
-            dynamic-height
-            :item-height="160"
-            :overscan="3"
-            :loading="loading"
-            :paused="!commentsOpen"
-            :has-more="Boolean(cursor) && !error"
-            :loading-text="t('community.feed.loading')"
-            @load-more="!locatingTarget && load(true)"
-            ><template #default="{ item: root }">
-              <article :id="'comment-' + root.publicId" :key="root.publicId" class="feed-comment">
-                <CommentContent
-                  v-if="root.status !== 'withdrawn' && root.status !== 'removed'"
-                  :comment="root"
-                  :disabled="busy || !canWrite || post.locked"
-                  :can-solve="post.isOwn && isHelpPost"
-                  @reply="reply = reply?.publicId === root.publicId ? null : root"
-                  @withdraw="withdraw(root)"
-                  @report="$emit('report', root.publicId)"
-                  @solve="solve(true, root.publicId)"
-                />
-                <p v-else class="feed-comment-placeholder">{{
-                  t(root.status === 'withdrawn' ? 'community.feed.commentDeleted' : 'community.feed.removed')
-                }}</p>
-                <div
-                  v-if="root.replyCount || replies[root.publicId]?.items.length"
-                  class="feed-replies"
-                  :class="{ 'is-expanded': replies[root.publicId]?.items.length }"
-                >
-                  <BButton
-                    v-if="!replies[root.publicId]"
-                    type="text"
-                    class="feed-replies-toggle"
-                    :disabled="busy"
-                    :aria-expanded="false"
-                    @click="loadReplies(root.publicId)"
-                    ><span>{{ t('community.feed.replies') }} ({{ root.replyCount }})</span
-                    ><SvgIcon :src="icon.noteTree.chevron" size="14" aria-hidden="true"
-                  /></BButton>
-                  <article
-                    v-for="child in replies[root.publicId]?.items || []"
-                    :id="'comment-' + child.publicId"
-                    :key="child.publicId"
-                    class="feed-comment"
-                  >
-                    <CommentContent
-                      :comment="child"
-                      :disabled="busy || !canWrite || post.locked"
-                      :can-solve="post.isOwn && isHelpPost"
-                      @reply="reply = reply?.publicId === child.publicId ? null : child"
-                      @withdraw="withdraw(child)"
-                      @report="$emit('report', child.publicId)"
-                      @solve="solve(true, child.publicId)"
-                    />
-                  </article>
-                  <BButton
-                    v-if="replies[root.publicId]?.nextCursor"
-                    type="text"
-                    class="feed-replies-toggle"
-                    :disabled="busy"
-                    @click="loadReplies(root.publicId, true)"
-                    >{{ t('community.feed.more') }}</BButton
-                  >
-                </div>
-              </article>
-            </template></BVirtualList
-          >
-        </BLoading>
+          <CommentContent :comment="comment" />
+        </CommunityCommentList>
         <CommunityCommentComposer
-          v-if="canWrite && !post.locked"
+          v-if="canComment && commentsOpen"
           v-model="body"
-          :resources="draftResources"
-          :resources-enabled="commentResourcesEnabled"
-          @pick-resource="openResourceOverlay({ kind: 'picker' })"
-          @preview-resource="previewResource($event, true)"
-          @remove-resource="removeResource"
-          :replying="reply?.author?.name"
-          :quote="reply?.body"
-          @cancel-reply="reply = null"
-          :busy="busy"
-          @submit="submit"
+          v-bind="composerProps"
+          v-on="composerEvents"
         />
-        <p v-if="submitted && submitted !== 'published'" role="status">{{ t('community.feed.' + submitted) }}</p>
-        <p v-if="!canWrite || post.locked" class="feed-comments-empty">{{
+        <p v-if="!canComment" class="feed-comments-empty">{{
           t(post.locked ? 'community.feed.locked' : 'community.feed.readonly')
         }}</p>
       </div></BDrawer
@@ -239,6 +173,8 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+  import { communityFullTime, communityPostTime } from '@/utils/communityPostTime';
+  import { useCommunityPreviewImages } from '@/composables/useCommunityPreviewImages';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { useUserStore } from '@/store';
@@ -258,8 +194,7 @@
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import BVirtualList from '@/components/base/BasicComponents/BVirtualList.vue';
+  import CommunityCommentList from './CommunityCommentList.vue';
   import CommunityCommentComposer from './CommunityCommentComposer.vue';
   import CommunityPostResources from './CommunityPostResources.vue';
   import CommunityResourcePicker from './CommunityResourcePicker.vue';
@@ -298,7 +233,7 @@
     'update-post': [patch: Partial<FeedPost>];
     report: [commentId: string | null];
   }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const route = useRoute(),
     user = useUserStore();
@@ -313,21 +248,88 @@
     loading = ref(false),
     loadingMore = ref(false),
     locatingTarget = ref(false),
-    submitted = ref(''),
     target = ref('');
   const isHelpPost = computed(() =>
     props.post.topics?.some((topic) => (typeof topic === 'string' ? topic : topic.slug) === 'help'),
   );
   const canPinPost = computed(() => props.canWrite && user.role === 'root' && !user.adminContext);
   const commentsOpen = ref(false);
+  const canComment = computed(() => props.canWrite && !props.post.locked);
+  const listProps = computed(() => ({
+    comments: comments.value,
+    replies: replies.value,
+    cursor: cursor.value,
+    busy: busy.value,
+    loading: loading.value,
+    loadingMore: loadingMore.value,
+    error: error.value,
+    canComment: canComment.value,
+  }));
+  const listEvents = { load, 'load-replies': loadReplies };
   const isMobile = useMobileLayout();
+  // 抽屉传送到 body，无法继承移动端外壳的可见高度。键盘覆盖视口时给底部输入区让位。
+  const keyboardInset = ref(0);
+  const viewportTop = ref(0);
+  watch(
+    () => isMobile.value && commentsOpen.value,
+    (open, _, onCleanup) => {
+      if (!open || typeof window === 'undefined' || !window.visualViewport) return;
+      const viewport = window.visualViewport;
+      const sync = () => {
+        // 忽略浏览器工具栏和像素取整带来的微小高度差，避免打开抽屉时误切到输入布局。
+        const obscured = window.innerHeight - viewport.height;
+        const covered = obscured > 8 && viewport.scale === 1;
+        viewportTop.value = covered ? Math.max(0, Math.round(viewport.offsetTop)) : 0;
+        keyboardInset.value = covered ? Math.max(0, Math.round(obscured - viewport.offsetTop)) : 0;
+      };
+      sync();
+      viewport.addEventListener('resize', sync);
+      viewport.addEventListener('scroll', sync);
+      onCleanup(() => {
+        viewport.removeEventListener('resize', sync);
+        viewport.removeEventListener('scroll', sync);
+        keyboardInset.value = viewportTop.value = 0;
+      });
+    },
+  );
+  const commentSheetHeight = computed(() => {
+    if (keyboardInset.value || viewportTop.value) {
+      return `calc(100% - ${viewportTop.value}px - var(--ui-space-12, 12px))`;
+    }
+    return (props.post.commentCount ?? 0) <= 1
+      ? 'min(88dvh, max(56dvh, var(--ui-layout-360, 360px)))'
+      : 'min(88dvh, max(68dvh, var(--ui-layout-460, 460px)))';
+  });
+  const commentSheetPadding = computed(() =>
+    isMobile.value
+      ? `0 var(--ui-space-16, 16px) max(calc(${keyboardInset.value}px + var(--ui-space-12, 12px)), env(safe-area-inset-bottom))`
+      : undefined,
+  );
   type ResourceOverlay = { kind: 'picker' } | { kind: 'preview'; resource: FeedResource; draft: boolean };
   const resourceOverlay = ref<ResourceOverlay | null>(null);
   let resourceTransition = false;
   let reopenCommentsAfterResource = false;
 
+  // 抽屉打开后，帖末仍显示同一份草稿、回复和附件，由外层 inert 阻止交互。
+  const composerProps = computed(() => ({
+    busy: busy.value,
+    resources: draftResources.value,
+    resourcesEnabled: props.commentResourcesEnabled,
+    replying: reply.value?.author?.name,
+    quote: reply.value?.body,
+  }));
+  const composerEvents = {
+    'pick-resource': () => openResourceOverlay({ kind: 'picker' }),
+    'preview-resource': (resource: FeedResource) => previewResource(resource, true),
+    'remove-resource': removeResource,
+    'cancel-reply': () => {
+      reply.value = null;
+    },
+    submit,
+  };
+
   async function openResourceOverlay(overlay: ResourceOverlay) {
-    if (resourceOverlay.value || resourceTransition || !commentsOpen.value) return;
+    if (resourceOverlay.value || resourceTransition || (!commentsOpen.value && !showSidebar.value)) return;
     const current = generation;
     reopenCommentsAfterResource = isMobile.value;
     if (!reopenCommentsAfterResource) {
@@ -402,24 +404,31 @@
   const targetUnavailable = ref(false);
   const stateBusy = ref<'like' | 'subscription' | null>(null);
   const pendingTargetRoot = ref('');
-  const commentList = ref<InstanceType<typeof BVirtualList>>();
+  const commentList = ref<InstanceType<typeof CommunityCommentList>>();
   let initialized = false;
-  async function openComments() {
+  function openComments() {
     commentsOpen.value = true;
-    if (!initialized) {
-      initialized = true;
-      await load();
-    }
+    ensureComments();
   }
+  function ensureComments() {
+    if (initialized) return;
+    initialized = true;
+    return load();
+  }
+  watch(showSidebar, (visible) => {
+    if (visible) ensureComments();
+  });
   let generation = 0;
   let pending: (() => Promise<any>) | null = null,
     pendingKey = '';
   const CommentContent = defineComponent({
-    props: ['comment', 'disabled', 'canSolve'],
-    emits: ['reply', 'withdraw', 'report', 'solve'],
-    setup(p, { emit }) {
+    props: ['comment'],
+    setup(p) {
+      const { imageSource } = useCommunityPreviewImages(() => [p.comment.author?.avatar]);
       return () => {
         const c = p.comment as FeedComment;
+        const disabled = busy.value || !canComment.value;
+        const avatar = imageSource(c.author?.avatar);
         return h('div', [
           h('div', { class: 'feed-meta' }, [
             c.author
@@ -435,11 +444,27 @@
                         () => router.push('/community/people/' + c.author!.userPublicId),
                       ),
                   },
-                  () => c.author!.name,
+                  () => [
+                    avatar
+                      ? h('img', { class: 'comment-avatar', src: avatar, alt: '', loading: 'lazy' })
+                      : h(
+                          'span',
+                          { class: 'comment-avatar', 'aria-hidden': 'true' },
+                          Array.from(c.author!.name || '?')[0],
+                        ),
+                    h('span', { class: 'comment-name' }, c.author!.name),
+                  ],
                 )
               : t('community.feed.unavailableStatus'),
             c.replyTo ? ' → ' + c.replyTo.name : '',
             c.isSolution ? ' · ' + t('community.feed.solution') : '',
+            c.createdAt
+              ? h(
+                  'time',
+                  { datetime: c.createdAt, title: communityFullTime(c.createdAt, locale.value) },
+                  communityPostTime(c.createdAt, locale.value, t('community.feed.justNow')),
+                )
+              : null,
           ]),
           c.body || c.status !== 'published'
             ? h(
@@ -467,14 +492,14 @@
             : null,
           h(
             'div',
-            { class: 'feed-actions' },
+            { class: 'comment-actions' },
             c.status === 'published'
               ? [
                   h(
                     BButton,
                     {
                       class: 'comment-action',
-                      disabled: p.disabled,
+                      disabled,
                       'aria-pressed': Boolean(c.liked),
                       'aria-label': t(c.liked ? 'community.feed.unlike' : 'community.feed.likes'),
                       onClick: () => likeComment(c),
@@ -484,21 +509,33 @@
                       String(c.likeCount || '') + ' ' + t(c.liked ? 'community.feed.liked' : 'community.feed.likes'),
                     ],
                   ),
-                  h(BButton, { class: 'comment-action', disabled: p.disabled, onClick: () => emit('reply') }, () => [
-                    h(SvgIcon, { src: icon.ai.conversations, size: '17' }),
-                    reply.value?.publicId === c.publicId ? t('community.feed.cancelReply') : t('community.feed.reply'),
-                  ]),
+                  h(
+                    BButton,
+                    {
+                      class: 'comment-action',
+                      disabled,
+                      onClick: () => {
+                        reply.value = reply.value?.publicId === c.publicId ? null : c;
+                      },
+                    },
+                    () => [
+                      h(SvgIcon, { src: icon.ai.conversations, size: '17' }),
+                      reply.value?.publicId === c.publicId
+                        ? t('community.feed.cancelReply')
+                        : t('community.feed.reply'),
+                    ],
+                  ),
                   h(CommunityContentMenu, {
                     readonly: Boolean(user.adminContext),
                     own: c.isOwn,
                     comment: true,
                     disabled: busy.value,
-                    onSelect: (key: string) => emit(key === 'withdraw' ? 'withdraw' : 'report'),
+                    onSelect: (key: string) => (key === 'withdraw' ? withdraw(c) : emit('report', c.publicId)),
                   }),
-                  p.canSolve
+                  props.post.isOwn && isHelpPost.value
                     ? h(
                         BButton,
-                        { size: 'small', disabled: p.disabled || c.isSolution, onClick: () => emit('solve') },
+                        { size: 'small', disabled: disabled || c.isSolution, onClick: () => solve(true, c.publicId) },
                         () => t(c.isSolution ? 'community.feed.solution' : 'community.feed.adoptAnswer'),
                       )
                     : null,
@@ -513,8 +550,11 @@
   function visibleComments(items: FeedComment[], roots = false) {
     return items.filter((c) => !['withdrawn', 'removed'].includes(c.status) || (roots && c.replyCount > 0));
   }
+  let listRequest = 0;
   async function load(more = false) {
-    if (loading.value) return;
+    // 写操作后的刷新优先于尚未返回的首屏或分页请求。
+    if (more && loading.value) return;
+    const request = ++listRequest;
     loadingMore.value = more;
     const current = generation;
     loading.value = true;
@@ -523,14 +563,14 @@
         postId: props.post.publicId,
         ...(more && cursor.value ? { before: cursor.value } : {}),
       });
-      if (current !== generation) return;
+      if (current !== generation || request !== listRequest) return;
       comments.value = visibleComments(more ? [...comments.value, ...data.items] : data.items, true);
       cursor.value = data.nextCursor;
       error.value = false;
     } catch {
-      if (current === generation) error.value = true;
+      if (current === generation && request === listRequest) error.value = true;
     } finally {
-      if (current === generation) loading.value = loadingMore.value = false;
+      if (current === generation && request === listRequest) loading.value = loadingMore.value = false;
     }
   }
   async function loadReplies(root: string, more = false, before?: string) {
@@ -573,9 +613,11 @@
       pending = null;
       pendingKey = '';
       return result;
-    } catch {
+    } catch (err: any) {
       if (current === generation) {
-        if (failureMessage) message.error(failureMessage);
+        if ((err?.code || err?.response?.data?.data?.code) === 'COMMUNITY_RESOURCE_UNAVAILABLE')
+          message.error(t('community.feed.attachmentChanged'));
+        else if (failureMessage) message.error(failureMessage);
         else error.value = true;
       }
       return false;
@@ -584,25 +626,37 @@
     }
   }
   async function submit() {
-    const result = await perform('comments', {
-      postId: props.post.publicId,
-      body: body.value,
-      mentions: [],
-      ...(draftResources.value.length ? { resources: draftResources.value.map((item) => item.publicId) } : {}),
-      ...(reply.value ? { replyTo: reply.value.publicId } : {}),
-    });
+    if (!props.canWrite || props.post.locked) return;
+    const result = await perform(
+      'comments',
+      {
+        postId: props.post.publicId,
+        body: body.value,
+        mentions: [],
+        ...(draftResources.value.length ? { resources: draftResources.value.map((item) => item.publicId) } : {}),
+        ...(reply.value ? { replyTo: reply.value.publicId } : {}),
+      },
+      'post',
+      t('community.feed.commentFailed'),
+    );
     if (!result) return;
     body.value = '';
     draftResources.value = [];
-    submitted.value = result.status;
     const root = reply.value
       ? comments.value.find((c) => c.publicId === reply.value?.publicId)?.publicId ||
         Object.keys(replies.value).find((r) => replies.value[r].items.some((c) => c.publicId === reply.value?.publicId))
       : null;
     reply.value = null;
-    await load();
+    if (result.status === 'pending_review') {
+      message.open({ type: 'success', placement: 'top', content: t('community.feed.commentSubmittedForReview') });
+    } else if (!commentsOpen.value) {
+      message.success(t('community.feed.' + result.status));
+    }
+    const current = generation;
+    if (initialized) await load();
+    if (current !== generation) return;
     if (root) await loadReplies(root);
-    emit('refresh');
+    if (current === generation) emit('refresh');
   }
   async function likeComment(comment: FeedComment) {
     const result = await perform('comments/state', {
@@ -642,7 +696,7 @@
         ...(commentId ? { commentId } : {}),
       })
     ) {
-      if (commentsOpen.value) await load();
+      if (initialized) await load();
       emit('refresh');
     }
   }
@@ -724,15 +778,15 @@
       pendingKey = '';
       busy.value = false;
       stateBusy.value = null;
-      submitted.value = '';
       pendingTargetRoot.value = '';
       targetUnavailable.value = false;
       target.value = typeof route.query.comment === 'string' ? route.query.comment : '';
       commentsOpen.value = Boolean(target.value) || route.query.comments === '1';
-      initialized = commentsOpen.value;
+      initialized = false;
+      error.value = false;
       locatingTarget.value = Boolean(target.value);
-      if (!commentsOpen.value) return;
-      await load();
+      if (!commentsOpen.value && !showSidebar.value) return;
+      await ensureComments();
       if (current !== generation) return;
       if (error.value) {
         locatingTarget.value = false;
@@ -795,7 +849,7 @@
       if (current !== generation) return;
       const index = comments.value.findIndex((c) => c.publicId === root);
       if (index < 0) return;
-      list.scrollToIndex(index, 'start');
+      list.scrollToIndex(index);
       await nextTick();
       if (current !== generation) return;
       const element = document.getElementById('comment-' + target.value);
@@ -815,7 +869,9 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
-    padding-top: var(--ui-space-18, 18px);
+    margin: 0;
+    font-size: var(--ui-font-16, 16px);
+    line-height: 1.5;
   }
   .feed-comments-heading span {
     font-size: var(--ui-font-13, 13px);
@@ -832,6 +888,11 @@
     border: 0;
     padding: 0;
     margin-top: var(--ui-space-16, 16px);
+  }
+  .post-comment-section {
+    margin-top: var(--ui-space-32, 32px);
+    padding: var(--ui-space-20, 20px) 0;
+    border-top: 1px solid var(--workspace-divider);
   }
   .community-discussion :deep(.community-post-card) {
     border: 0;
@@ -875,17 +936,19 @@
 </style>
 
 <style lang="less">
-  .community-comments-panel .comment-action.b_btn {
-    background: transparent;
-    border: 0;
-    padding: 0 var(--ui-space-4, 4px);
-    color: var(--desc-color);
-    gap: var(--ui-space-6, 6px);
+  .community-comments-drawer.b-drawer-panel--bottom {
+    .b-drawer-header {
+      padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px) var(--ui-space-6, 6px) var(--ui-space-16, 16px);
+    }
+    .b-drawer-close.b_btn {
+      width: var(--ui-control-44, 44px);
+      height: var(--ui-control-44, 44px);
+      background: transparent;
+    }
+    .community-comments-panel .comment-list {
+      padding-right: 0;
+    }
   }
-  .community-comments-panel .comment-action[aria-pressed='true'] {
-    color: var(--primary-color);
-  }
-
   .community-comments-panel {
     color: var(--text-color);
     min-width: 0;
@@ -900,51 +963,6 @@
   }
   .community-comments-panel .feed-comments-heading {
     display: none;
-  }
-  .community-comments-panel .feed-comment {
-    padding: var(--ui-space-18, 18px) 0;
-    border-bottom: 1px solid var(--workspace-divider);
-  }
-  .community-comments-panel .feed-body {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: 14px;
-    line-height: 1.8;
-  }
-  .community-comments-panel .feed-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    flex-wrap: wrap;
-  }
-  .community-comments-panel .feed-meta {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .community-comments-panel .feed-meta .b_btn {
-    padding-left: 0;
-    background: transparent;
-    font-weight: 600;
-  }
-  .community-comments-panel .feed-replies {
-    margin: var(--ui-space-8, 8px) 0 0;
-  }
-  .community-comments-panel .feed-replies.is-expanded {
-    margin-left: var(--ui-space-4, 4px);
-    padding-left: var(--ui-space-16, 16px);
-    border-left: 2px solid var(--workspace-divider);
-  }
-  .community-comments-panel .feed-replies-toggle {
-    gap: var(--ui-space-6, 6px);
-    padding: 0 var(--ui-space-4, 4px);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .community-comments-panel .feed-comment-placeholder {
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
   }
   .community-comments-panel .community-reply-composer {
     padding: var(--ui-space-18, 18px) 0;
@@ -965,20 +983,6 @@
   }
   .discussion-open-comments {
     margin-top: var(--ui-space-20, 20px);
-  }
-</style>
-
-<style scoped>
-  .community-comments-loading {
-    flex: 1;
-    min-height: 0;
-    height: 0;
-  }
-  .community-comments-loading :deep(.b-loading-overlay) {
-    max-height: var(--ui-layout-320, 320px);
-  }
-  .community-comments-loading[aria-busy='true'] :deep(.b-loading-content) {
-    pointer-events: none;
   }
 </style>
 
@@ -1011,12 +1015,16 @@
 </style>
 
 <style scoped>
-  .community-comments-loading :deep(.b-loading-content) {
-    height: 100%;
-  }
   .community-comments-panel > .comment-composer {
     flex-shrink: 0;
     margin: 0;
+  }
+  @media (max-width: 767px) {
+    .community-comments-panel > .comment-composer {
+      box-sizing: border-box;
+      max-height: 76%;
+      overflow-y: auto;
+    }
   }
   .discussion-actions :deep(.b_btn[aria-pressed]) {
     border: 0;

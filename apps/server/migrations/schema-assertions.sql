@@ -4676,6 +4676,11 @@ WHERE NOT EXISTS (
     AND column_name='id' AND data_type='bigint' AND LOCATE('auto_increment',extra)>0
 );
 
+-- Public references are never copied into community title/body/url.
+SELECT 'community_public_reference_column' AS check_name, expected.col AS detail
+FROM (SELECT 'publication_id' AS col UNION ALL SELECT 'publication_revision') expected
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='community_resource_snapshots' AND column_name=expected.col);
+
 -- Community comment resources.
 SELECT 'community_comment_resource_column' AS check_name, expected.col AS detail
 FROM (SELECT 'resource_id' AS col UNION ALL SELECT 'comment_id' UNION ALL SELECT 'sort_order') expected
@@ -4813,6 +4818,10 @@ SELECT 'membership_auto_check' AS check_name, 'missing bookmark auto check switc
 WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
   AND ((column_name='auto_check_enabled' AND is_nullable='NO' AND column_default='1')
     OR (column_name='auto_check_next_at' AND is_nullable='NO') OR column_name='auto_check_first_done_at')) <> 3;
+SELECT 'membership_services' AS check_name, 'missing membership settings, events or queue' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
+ AND column_name IN ('auto_archive_enabled','auto_archive_since','auto_tag_enabled','auto_tag_create','auto_tag_config','service_revision','tag_revision','setup_pending','recorded_since')) <> 9
+ OR (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('membership_service_events','membership_tag_jobs','membership_tag_consents')) <> 3;
 SELECT 'membership_tool_usage' AS check_name, 'missing usage receipt primary key' AS detail FROM DUAL
 WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
   WHERE table_schema=DATABASE() AND table_name='membership_tool_uses' AND index_name='PRIMARY'),'') <> 'user_id,kind,request_id';
@@ -4861,3 +4870,14 @@ SELECT 'chat_bubble_selection' AS check_name, 'missing user_chat_bubbles or inva
 WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='user_chat_bubbles'
   AND data_type='varchar' AND character_maximum_length=64 AND is_nullable='NO'
   AND ((column_name='user_id' AND column_key='PRI') OR (column_name='bubble_id' AND collation_name='ascii_bin'))) <> 2;
+
+SELECT 'membership_history' AS check_name, 'missing history queue or usage source' AS detail FROM DUAL
+ WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND
+ ((table_name='membership_tag_jobs' AND column_name IN ('history_id','quota_wait')) OR
+ (table_name='membership_tool_uses' AND column_name='use_source') OR
+ (table_name='membership_history_runs' AND column_name IN ('user_id','batch_id','revision','state','cursor_id','started_at','scan_done','discovered','processed','skipped','next_at'))))<>14;
+
+SELECT 'membership_budget' AS check_name, 'missing automatic AI budget' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
+ AND column_name IN ('auto_ai_remaining','auto_ai_spent','auto_ai_held','auto_ai_revision')
+ AND is_nullable='NO' AND column_default='0')<>4;

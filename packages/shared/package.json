@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "exports": {
+    "./auto-tags": { "types": "./auto-tags.d.ts", "default": "./auto-tags.js" },
     "./weekly-report": {
       "types": "./weeklyReport.d.ts",
       "default": "./weeklyReport.js"

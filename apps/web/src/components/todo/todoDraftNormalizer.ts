@@ -62,7 +62,7 @@ function timePart(value?: string | null) {
 function localDayDiff(start: string, end: string) {
   const [sy, sm, sd] = start.split('-').map(Number);
   const [ey, em, ed] = end.split('-').map(Number);
-  return Math.max(0, Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000));
+  return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000);
 }
 
 export function suggestTodoPlanEndDate(anchorAt?: string | null) {

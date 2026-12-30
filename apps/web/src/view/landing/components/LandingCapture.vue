@@ -131,7 +131,7 @@
     { key: 'share', os: 'android', alt: t('landing.capture.shareAlt') },
     { key: 'quick', os: 'ios', alt: t('landing.capture.quickAddAlt') },
   ]);
-  const active = ref('note');
+  const active = ref('bookmark');
   const sideShots = ref<InstanceType<typeof LandingShots>>();
 </script>
 

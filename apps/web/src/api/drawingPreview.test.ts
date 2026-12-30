@@ -44,4 +44,22 @@ describe('drawingPreview api', () => {
     await vi.advanceTimersByTimeAsync(16);
     expect(apiBasePost).toHaveBeenCalledTimes(2);
   });
+
+  it('回访复用已发出的批次，失效前的迟到结果不会覆盖新预览', async () => {
+    let reply!: (value: unknown) => void;
+    const result = (v: number) => ({ status: 200, data: { items: [{ id: 'n1', revision: 1, preview: { v } }] } });
+    apiBasePost.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }))
+      .mockResolvedValueOnce(result(2));
+    const first = loadDrawingPreview('n1', 1);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(loadDrawingPreview('n1', 1)).toBe(first);
+    invalidateDrawingPreview('n1');
+    const updated = loadDrawingPreview('n1', 1);
+    await vi.advanceTimersByTimeAsync(20);
+    reply(result(1));
+    await first;
+    expect(JSON.parse(await updated).v).toBe(2);
+    expect(JSON.parse(await loadDrawingPreview('n1', 1)).v).toBe(2);
+    expect(apiBasePost).toHaveBeenCalledTimes(2);
+  });
 });

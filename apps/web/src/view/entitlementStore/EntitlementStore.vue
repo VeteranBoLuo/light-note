@@ -11,16 +11,6 @@
       </BButton>
     </template>
 
-    <BCard
-      v-if="journey"
-      class="store-journey"
-      padding="var(--ui-space-12, 12px) var(--ui-space-16, 16px)"
-      radius="9px"
-    >
-      <span>{{ t('entitlementJourney.pending') }}</span>
-      <BButton type="text" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton>
-    </BCard>
-
     <div class="store-layout" :class="{ 'has-membership': personalAccess }">
       <BCard
         as="section"
@@ -45,10 +35,32 @@
               </span>
             </template>
           </BTabs>
-          <span class="store-permanence">
-            <SvgIcon :src="icon.settings.privacy" size="17" aria-hidden="true" />
-            <span>{{ t('entitlementStore.layout.permanent') }}</span>
-          </span>
+          <div
+            v-if="personalAccess && storeState.authenticated && !stateError"
+            class="store-balance"
+            aria-live="polite"
+          >
+            <template v-if="activeCategory !== 'storage'">
+              <SvgIcon :src="icon.growth.ai" size="17" aria-hidden="true" />
+              {{
+                t(activeCategory === 'ai' ? 'entitlementStore.layout.available' : 'entitlementStore.layout.availableAi')
+              }}
+              <strong>{{ availableAi }}</strong>
+            </template>
+            <template v-if="activeCategory === 'storage'">
+              <SvgIcon :src="icon.growth.storage" size="17" aria-hidden="true" />
+              {{ t('cloudSpace.storageUsed') }}
+              <strong>{{
+                storageReady ? formatSpace(cloud.usedSpace) + ' / ' + formatSpace(cloud.maxSpace) : '—'
+              }}</strong>
+            </template>
+            <template v-else-if="activeCategory === 'combo'">
+              · {{ t('entitlementStore.layout.spaceLeft') }}
+              <strong>{{
+                storageReady ? formatSpace(getCloudStorageRemaining(cloud.usedSpace, cloud.maxSpace)) : '—'
+              }}</strong>
+            </template>
+          </div>
         </div>
         <div v-if="catalog?.previewMode" class="store-notice store-notice--preview" role="status">
           <SvgIcon class="store-notice__icon" :src="icon.message.info" size="16" aria-hidden="true" />{{
@@ -88,7 +100,7 @@
                 :preview-mode="Boolean(catalog.previewMode)"
                 :action-label="actionLabel(item)"
                 :disabled="!canCheckout(item)"
-                @select="chosenSku = $event.skuId"
+                @select="chosenSkus[$event.category] = $event.skuId"
               />
             </div>
           </div>
@@ -100,7 +112,10 @@
                   <strong
                     >{{ packageName(item) }} · {{ formatStorePackageBenefit(expectedBenefit(item), locale, t) }}</strong
                   >
-                  <p>{{ t('entitlementStore.layout.policy.' + item.category) }}</p>
+                  <p>
+                    <SvgIcon :src="icon.settings.privacy" size="16" aria-hidden="true" />
+                    {{ purchasePolicy(item.category) }}
+                  </p>
                 </template>
                 <template v-else>{{ actionLabel(item, true) }}</template>
               </div>
@@ -138,7 +153,14 @@
         </template>
       </BCard>
       <div class="store-side">
-        <MembershipEntry v-if="personalAccess" :active="membership?.active" :amount="membership?.amount" showcase />
+        <MembershipEntry
+          v-if="personalAccess"
+          :active="membership?.active"
+          :amount="membership?.amount"
+          :ai-claimed="membership?.aiClaimed ?? null"
+          :bookmark-left="membership?.remaining?.bookmark"
+          showcase
+        />
         <BCard
           as="section"
           class="store-support"
@@ -163,6 +185,7 @@
       ref="purchaseProgress"
       hide-trigger
       :alipay-desktop="alipayDesktop"
+      :alipay-wap="catalog?.alipayWapAvailable"
       @credited="refreshStore"
       @cancelled="refreshAfterCancellation"
       @view-orders="openOrderRecords"
@@ -170,6 +193,7 @@
     <template #overlays>
       <SupportDonationModal
         v-model:visible="donationVisible"
+        store
         :desktop="alipayDesktop"
         :alipay-available="donationAlipayAvailable"
         @alipay="purchaseProgress?.startDonation($event)"
@@ -192,11 +216,20 @@
         :can-confirm="Boolean(selectedItem && canCheckout(selectedItem))"
         :providers="selectedItem ? checkoutProviders(selectedItem) : []"
         :preview-afdian="previewAfdian"
+        :alipay-wap="!alipayDesktop"
         @confirm="confirmCheckout"
       />
     </template>
   </CommercePageShell>
 </template>
+
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const membershipEntry = createRecentPageRead<MembershipCenterData>();
+  const catalogEntry = createRecentPageRead<SupportCatalog>(RESOURCE_ENTRY_MAX_AGE_MS);
+  const accountEntry = createRecentPageRead<Awaited<ReturnType<typeof getEntitlementStoreState>>>();
+</script>
 
 <script setup lang="ts">
   import { useLoadingHint } from '@/composables/useLoadingHint';
@@ -207,9 +240,9 @@
   import CampaignEntry from '@/components/support/CampaignEntry.vue';
   import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { readEntitlementJourney, prepareEntitlementReturn } from '@/utils/entitlementJourney';
+  import { readEntitlementJourney } from '@/utils/entitlementJourney';
   import { recordEntitlementEvent } from '@/api/entitlementEvents';
-  import { useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
+  import { formatAiQuotaTokens, useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
   import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -221,7 +254,8 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import icon from '@/config/icon';
 
-  import { bookmarkStore, useUserStore } from '@/store';
+  import { getCloudStorageRemaining } from '@/components/cloudSpace/cloudStorageCapacity';
+  import { bookmarkStore, cloudSpaceStore, useUserStore } from '@/store';
   import { recordOperation } from '@/api/commonApi';
   import {
     getEntitlementStoreCatalog,
@@ -237,7 +271,7 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
-  import { formatStorePackageBenefit, getStorePackageTier } from '@/utils/storePackagePresentation';
+  import { formatStorePackageBenefit, formatStoreStorage, getStorePackageTier } from '@/utils/storePackagePresentation';
   import SupportDonationModal from './SupportDonationModal.vue';
   import EntitlementCheckoutModal from './EntitlementCheckoutModal.vue';
   import EntitlementPackageCard from './EntitlementPackageCard.vue';
@@ -252,14 +286,15 @@
   const personalAccess = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const membership = ref<MembershipCenterData | null>(null);
   let membershipGeneration = 0;
-  async function loadMembership() {
+  async function loadMembership(entry: boolean) {
     const request = ++membershipGeneration;
     if (!personalAccess.value) return;
     try {
-      const data = await getMembershipCenter();
+      const data = await membershipEntry.read(resourceEntryKey(user), getMembershipCenter, !entry);
       if (request === membershipGeneration) membership.value = data;
     } catch {
-      // The membership center can retry a failed preview independently of the resource catalog.
+      // 领取与次数是当日状态，刷新失败后不能继续显示过期的值。
+      if (request === membershipGeneration) membership.value = null;
     }
   }
   const emptyStoreState: EntitlementStoreState = {
@@ -272,17 +307,21 @@
     recentOrders: [],
   };
   const journey = ref(readEntitlementJourney(user.id));
-  const { load: refreshQuota } = useAiQuotaStatus({ autoLoad: false });
-  async function returnToTask() {
-    const current = prepareEntitlementReturn(user.id);
-    if (!current) {
-      journey.value = null;
-      return;
+  const { load: refreshQuota, status: quota } = useAiQuotaStatus({ autoLoad: false });
+  const availableAi = computed(() => {
+    const amount = quota.value?.availableRemaining ?? quota.value?.remaining;
+    return amount == null ? '—' : formatAiQuotaTokens(amount, locale.value);
+  });
+  function purchasePolicy(category: SupportPackageCategory) {
+    if (category !== 'storage' && quota.value?.billingMode !== 'daily_and_permanent') {
+      return t('entitlementStore.layout.' + category + 'Permanent');
     }
-    recordEntitlementEvent('return_task', current);
-    await router.push(current.returnPath);
-    message.info(t('entitlementJourney.returnHint'));
+    return t('entitlementStore.layout.policy.' + category);
   }
+  const cloud = cloudSpaceStore();
+  const storageReady = ref(false);
+  const formatSpace = (mb: number) => formatStoreStorage(Math.round(mb * 100) / 100);
+
   const catalog = ref<SupportCatalog | null>(null);
   const catalogLoading = ref(true);
   const catalogHint = useLoadingHint(() => catalogLoading.value && !catalog.value, 'entitlementStore.loading');
@@ -292,8 +331,14 @@
   const stateLoading = ref(false);
   const stateError = ref(false);
   const donationVisible = ref(false);
+  const alipaySupported = computed(() => alipayDesktop.value || catalog.value?.alipayWapAvailable);
   const donationAlipayAvailable = computed(() =>
-    Boolean(alipayDesktop.value && storeState.value.authenticated && catalog.value?.donationAlipayAvailable),
+    Boolean(
+      alipaySupported.value &&
+      personalAccess.value &&
+      storeState.value.authenticated &&
+      catalog.value?.donationAlipayAvailable,
+    ),
   );
   const checkoutModalVisible = ref(false);
   const purchaseProgress = ref<InstanceType<typeof EntitlementPurchaseProgress> | null>(null);
@@ -328,11 +373,12 @@
     if (!storeState.value.authenticated || !user.id) return t('entitlementStore.confirm.currentAccount');
     return user.alias || user.userName || t('entitlementStore.confirm.currentAccount');
   });
-  const chosenSku = ref('');
+  const chosenSkus = ref<Partial<Record<SupportPackageCategory, string>>>({});
   // 与套餐面板一样，按各分类当前摘要的最大高度占位，避免长文案换行时购买区跳动。
   const summaryItems = computed(() =>
     packageGroups.value.flatMap(({ items }) => {
-      const item = items.find((item) => item.skuId === chosenSku.value) ?? items.find(canCheckout) ?? items[0];
+      const preferred = items.find((item) => item.skuId === chosenSkus.value[item.category]);
+      const item = preferred && canCheckout(preferred) ? preferred : (items.find(canCheckout) ?? items[0]);
       return item ? [item] : [];
     }),
   );
@@ -352,12 +398,13 @@
 
   function checkoutProviders(item: StoreItem): CheckoutPaymentProvider[] {
     const providers: CheckoutPaymentProvider[] = [];
-    if (alipayDesktop.value && 'alipayPcAvailable' in item && item.alipayPcAvailable) providers.push('alipay');
+    if (alipaySupported.value && 'alipayPcAvailable' in item && item.alipayPcAvailable) providers.push('alipay');
     if (catalog.value?.checkoutEnabled && item.checkoutAvailable === true) providers.push('afdian');
     return providers;
   }
   const previewAfdian = computed(() => {
-    if (!import.meta.env.DEV || import.meta.env.VITE_ENV !== 'local' || !selectedItem.value) return false;
+    if (!alipayDesktop.value || !import.meta.env.DEV || import.meta.env.VITE_ENV !== 'local' || !selectedItem.value)
+      return false;
     const providers = checkoutProviders(selectedItem.value);
     return providers.includes('alipay') && !providers.includes('afdian');
   });
@@ -425,11 +472,27 @@
   function goBack() {
     returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
   }
+  let historyTrigger: HTMLElement | null = null;
   function openOrderRecords() {
     if (user.adminContext) return message.warning(t('entitlementStore.layout.managedAccess'));
+    if (!historyVisible.value && document.activeElement instanceof HTMLElement) {
+      historyTrigger = document.activeElement;
+    }
     historyVisible.value = true;
   }
+  watch(
+    historyVisible,
+    (open) => {
+      if (open) return;
+      if (historyTrigger?.isConnected && document.activeElement === document.body) {
+        historyTrigger.focus({ preventScroll: true });
+      }
+      historyTrigger = null;
+    },
+    { flush: 'post' },
+  );
   function showOrder(intentId: string) {
+    historyTrigger = null;
     const owner = user.id;
     void closeCurrentMobileOverlayThen(
       () => {
@@ -445,26 +508,8 @@
     // 旧的历史赞助与爱发电关联回跳参数已停用，只清理地址，不再打开对应面板。
     const { records, afdian, paymentOrder, ...query } = route.query;
     if (records === undefined && afdian === undefined && paymentOrder === undefined) return;
-    if (paymentOrder !== undefined) {
-      // Alipay appends browser return parameters. Only the owner-bound Light Note order ID opens the detail.
-      for (const field of [
-        'out_trade_no',
-        'trade_no',
-        'total_amount',
-        'seller_id',
-        'app_id',
-        'auth_app_id',
-        'method',
-        'timestamp',
-        'charset',
-        'version',
-        'sign_type',
-        'sign',
-      ])
-        delete query[field];
-    }
-    // Clear the deep link before the mobile modal saves its browser history entry.
-    const result = await router.replace({ query });
+    // 支付回跳仅使用订单 ID 查本人订单，第三方参数不进入弹窗历史。
+    const result = await router.replace({ query: paymentOrder === undefined ? query : {} });
     if (result || route.name !== 'entitlementStore') return;
     if (typeof paymentOrder === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(paymentOrder)) {
       purchaseProgress.value?.showOrder(paymentOrder);
@@ -486,16 +531,20 @@
   let catalogGeneration = 0,
     stateGeneration = 0;
   onBeforeUnmount(() => {
+    ++membershipGeneration;
     ++catalogGeneration;
     ++stateGeneration;
   });
-  async function loadCatalog() {
+  async function loadCatalog(entry = false) {
     const gen = ++catalogGeneration;
     const owner = user.id;
     catalogLoading.value = true;
     catalogError.value = false;
     try {
-      const nextCatalog = await getEntitlementStoreCatalog();
+      const key = resourceEntryKey(user);
+      // 旧目录仅用于展示。购买仍须等当次目录与账号权益校验完成。
+      if (entry) catalog.value = catalogEntry.peek(key) ?? null;
+      const nextCatalog = await catalogEntry.read(key, () => getEntitlementStoreCatalog(), !entry);
       if (owner !== user.id || gen !== catalogGeneration) return;
       catalog.value = nextCatalog;
       syncSelectedItem(nextCatalog);
@@ -506,7 +555,7 @@
       if (owner === user.id && gen === catalogGeneration) catalogLoading.value = false;
     }
   }
-  async function loadState() {
+  async function loadState(entry = false) {
     const gen = ++stateGeneration;
     const owner = user.id;
     stateError.value = false;
@@ -517,7 +566,7 @@
     }
     stateLoading.value = true;
     try {
-      const nextState = await getEntitlementStoreState();
+      const nextState = await accountEntry.read(resourceEntryKey(user), () => getEntitlementStoreState(), !entry);
       if (owner !== user.id || gen !== stateGeneration) return;
       storeState.value = { ...emptyStoreState, ...nextState };
     } catch {
@@ -530,9 +579,23 @@
       }
     }
   }
-  async function refreshStore() {
-    void loadMembership();
-    await Promise.all([loadCatalog(), loadState(), refreshQuota({ force: true })]);
+  // 空间和组合共用一次读取。刷新购买状态后重新核验，不把云空间的初始兜底容量当作实际值。
+  watch([storeState, () => activeCategory.value !== 'ai'], async ([state, needsSpace], [previous], onCleanup) => {
+    if (state !== previous) storageReady.value = false;
+    if (!state.authenticated || !personalAccess.value || !needsSpace || storageReady.value) return;
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    const loaded = await cloud.getUsedSpace(resourceEntryKey(user));
+    if (current) storageReady.value = loaded;
+  });
+  function refreshStore() {
+    return loadStore(false);
+  }
+  async function loadStore(entry: boolean) {
+    void loadMembership(entry);
+    await Promise.all([loadCatalog(entry), loadState(entry), refreshQuota({ force: true })]);
     historyRevision.value++;
   }
   function refreshAfterCancellation() {
@@ -545,7 +608,7 @@
     onBack: goBack,
     showNotification: false,
     onAuxiliaryAction: () => openOrderRecords(),
-    auxiliaryActionLabel: () => t('entitlementStore.layout.historyAction'),
+    auxiliaryActionLabel: () => (user.adminContext ? '' : t('entitlementStore.layout.mobileOrders')),
   });
   const { markLoaded } = useForegroundRefresh({
     refresh: refreshStore,
@@ -554,7 +617,7 @@
   });
   onMounted(() => {
     void consumeRecordsLink();
-    void refreshStore().then(markLoaded);
+    void loadStore(true).then(markLoaded);
     void recordOperation({ module: '资源商店', operation: '查看资源商店' });
     recordEntitlementEvent('enter_store', journey.value || { source: 'store' });
   });
@@ -568,7 +631,8 @@
   );
   watch([() => user.id, personalAccess], () => {
     membership.value = null;
-    chosenSku.value = '';
+    chosenSkus.value = {};
+    historyTrigger = null;
     journey.value = readEntitlementJourney(user.id);
     donationVisible.value = false;
     checkoutModalVisible.value = false;
@@ -580,7 +644,6 @@
     void refreshStore();
   });
   watch(activeCategory, (category) => {
-    chosenSku.value = '';
     if (route.query.category !== category) void router.replace({ query: { ...route.query, category } });
   });
   watch(checkoutModalVisible, (visible) => {
@@ -592,10 +655,10 @@
   @import (reference) '@/assets/css/ui-density.less';
 
   .store-page:not(.is-mobile) :deep(.commerce-page__content) {
-    padding-top: .ui-space(32px) [];
+    padding-top: .ui-space(25px) [];
   }
   .store-page :deep(.commerce-page__heading) {
-    margin-bottom: .ui-space(26px) [];
+    margin-bottom: .ui-space(22px) [];
     h1 {
       font-size: .ui-font(29px) [];
       font-weight: 650;
@@ -605,7 +668,6 @@
     height: .ui-control(36px) [];
     border-radius: 10px;
   }
-  .store-journey,
   .store-section__heading,
   .store-checkout,
   .store-support {
@@ -613,9 +675,6 @@
     align-items: center;
     justify-content: space-between;
     gap: .ui-space(12px) [];
-  }
-  .store-journey {
-    margin-bottom: .ui-space(14px) [];
   }
   .store-layout {
     display: grid;
@@ -639,19 +698,28 @@
   .store-catalog {
     display: flex;
     flex-direction: column;
-    padding: .ui-space(26px) [] .ui-space(28px) [];
+    padding: .ui-space(25px) [] .ui-space(26px) [];
   }
   .store-section__heading {
     flex-wrap: wrap;
     margin-bottom: .ui-space(24px) [];
   }
-  .store-permanence,
+  .store-balance,
   .store-tab-label {
     display: flex;
     align-items: center;
     gap: .ui-space(7px) [];
   }
-  .store-permanence {
+  .store-balance {
+    justify-content: center;
+    min-width: 0;
+    row-gap: .ui-space(2px) [];
+    flex-wrap: wrap;
+    strong {
+      font-size: .ui-font(15px) [];
+      font-weight: 600;
+      color: var(--text-color);
+    }
     color: var(--desc-color);
     font-size: .ui-font(13px) [];
     > :first-child {
@@ -714,7 +782,14 @@
       color: var(--text-color);
     }
     p {
+      display: flex;
+      align-items: center;
+      gap: .ui-space(5px) [];
       margin: .ui-space(5px) [] 0 0;
+      > :first-child {
+        color: var(--workspace-purple-text);
+        flex: none;
+      }
     }
   }
   .store-buy.b_btn {
@@ -777,6 +852,15 @@
     .store-catalog {
       padding: .ui-space(20px) [];
     }
+    .store-tabs.tab-container :deep(.tab) {
+      padding-inline: .ui-space(10px) [];
+    }
+    .store-balance {
+      gap: .ui-space(5px) [];
+      strong {
+        font-size: .ui-font(14px) [];
+      }
+    }
     .package-grid {
       gap: .ui-space(11px) [];
     }
@@ -805,10 +889,19 @@
       box-shadow: none;
     }
     .store-section__heading {
+      margin-bottom: 0;
+      gap: 0;
+    }
+    .store-tabs:last-child {
       margin-bottom: .ui-space(14px) [];
     }
-    .store-permanence {
-      display: none;
+    .store-balance {
+      width: 100%;
+      min-height: .ui-control(40px) [];
+      gap: .ui-space(5px) [];
+      strong {
+        font-size: .ui-font(14px) [];
+      }
     }
     .store-tabs.tab-container {
       width: 100%;
@@ -816,11 +909,14 @@
       :deep(.tab) {
         flex: auto;
         padding: 0;
-        min-height: .ui-control(44px) [];
+        min-height: .ui-control(42px) [];
         font-size: .ui-font(14px) [];
         white-space: normal;
         text-align: center;
       }
+    }
+    :deep(.commerce-page__content) {
+      padding-top: .ui-space(14px) [];
     }
     .store-tab-label {
       gap: .ui-space(4px) [];
@@ -833,7 +929,7 @@
       align-items: stretch;
       flex-direction: column;
       margin-top: .ui-space(14px) [];
-      padding: .ui-space(16px) [];
+      padding: .ui-space(15px) [] .ui-space(16px) [];
       border: none;
       border-radius: 15px;
       background: var(--card-background);
@@ -841,8 +937,58 @@
     .store-summary strong {
       font-size: .ui-font(15px) [];
     }
+    .store-summary p {
+      font-size: .ui-font(12px) [];
+    }
     .store-buy {
       width: 100%;
+    }
+  }
+  @media (max-height: 680px) {
+    .store-page:not(.is-mobile) {
+      :deep(.commerce-page__content) {
+        padding-top: .ui-space(16px) [];
+      }
+      :deep(.commerce-page__heading) {
+        margin-bottom: .ui-space(15px) [];
+      }
+      .store-catalog {
+        padding-block: .ui-space(16px) [];
+      }
+      .store-section__heading {
+        margin-bottom: .ui-space(15px) [];
+      }
+      .store-checkout {
+        margin-top: .ui-space(16px) [];
+        padding-top: .ui-space(14px) [];
+      }
+      .store-support {
+        padding-block: .ui-space(11px) [];
+      }
+      .store-side {
+        gap: .ui-space(14px) [];
+      }
+    }
+  }
+  @media (max-height: 745px) {
+    .is-mobile {
+      :deep(.commerce-page__content) {
+        padding-top: .ui-space(8px) [];
+      }
+      .store-tabs.tab-container :deep(.tab) {
+        min-height: .ui-control(40px) [];
+      }
+      .store-balance {
+        min-height: .ui-control(34px) [];
+      }
+      .package-grid {
+        gap: .ui-space(9px) [];
+      }
+      .store-checkout {
+        padding: .ui-space(12px) [];
+        gap: .ui-space(9px) [];
+        margin-top: .ui-space(10px) [];
+      }
     }
   }
 </style>

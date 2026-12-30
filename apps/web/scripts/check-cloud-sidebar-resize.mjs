@@ -62,9 +62,20 @@ try {
       assert.equal(await page.getByRole('separator').count(), 0);
       await page.screenshot({ path: `${output}/mobile-${profile.theme}.png` });
     } else {
+      // 排序、筛选和搜索在同一行使用相同底色，排序键盘焦点必须可辨。
+      const sort = page.locator('.cloud-sort-select .select-trigger');
+      const colors = await page.locator('.cloud-search-action input, .cloud-type-filter .filter-button, .cloud-sort-select .select-trigger')
+        .evaluateAll((controls) => controls.map((el) => getComputedStyle(el).backgroundColor));
+      assert.equal(colors.length, 3);
+      assert.equal(new Set(colors).size, 1);
+      await sort.focus();
+      assert(await sort.evaluate((el) => getComputedStyle(el).outlineStyle !== 'none'));
+      await sort.press('Enter');
+      await page.waitForFunction((bg) => getComputedStyle(document.querySelector('.cloud-sort-select .select-trigger')).backgroundColor !== bg, colors[0]);
+      await sort.press('Escape');
       const defaultWidth = await widthOf(page);
       const defaultToken = await page.evaluate(() =>
-        parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-layout-230')),
+        parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-layout-228')),
       );
       assert.equal(defaultWidth, defaultToken);
       const edge = await page.getByRole('separator').boundingBox();
@@ -208,9 +219,9 @@ try {
       assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null);
       if (profile.density === 'medium') {
         await page.evaluate(() => window.__cloudBatchFixture.applyUiDensity('small'));
-        await waitWidth(page, 207);
+        await waitWidth(page, 205);
         await page.evaluate(() => window.__cloudBatchFixture.applyUiDensity('large'));
-        await waitWidth(page, 253);
+        await waitWidth(page, 251);
         await page.evaluate(() => window.__cloudBatchFixture.applyUiDensity('medium'));
       }
       await page.getByRole('separator').focus();
@@ -250,11 +261,11 @@ try {
       { key, storage },
     );
     await page.goto(`${origin}/e2e/cloud-scroll.html?scope&view=table`);
-    await waitWidth(page, 230);
+    await waitWidth(page, 228);
     await drag(page, 100);
-    await waitWidth(page, 330);
+    await waitWidth(page, 328);
     await page.getByRole('separator').dblclick();
-    await waitWidth(page, 230);
+    await waitWidth(page, 228);
     assert.deepEqual(errors, []);
     results.push({ storage, passed: true });
     await page.close();

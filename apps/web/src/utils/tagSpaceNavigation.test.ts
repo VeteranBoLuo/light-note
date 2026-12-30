@@ -4,9 +4,12 @@ import { fetchTagSpace, fetchTagSpaces } from '@/api/tagSpace';
 import {
   readLastTagSpaceId,
   rememberTagSpaceId,
-  resolveRememberedTagSpaceId,
+  forgetTagSpaceId,
   resolveTagSpaceEntryId,
 } from './tagSpaceNavigation';
+
+const owner = { id: 'one', role: 'user' };
+vi.mock('@/store/useUser', () => ({ default: () => owner }));
 
 vi.mock('@/api/tagSpace', () => ({
   fetchTagSpace: vi.fn(),
@@ -23,25 +26,18 @@ describe('标签空间入口导航', () => {
     fetchTagSpacesMock.mockReset();
   });
 
-  it('有效的上次标签在入口组件挂载前即可解析', async () => {
+  it('记忆的标签隔离账号并由详情统一校验，移除旧标签不会抹掉新选择', async () => {
     rememberTagSpaceId('tag-1');
-    fetchTagSpaceMock.mockResolvedValue({} as Awaited<ReturnType<typeof fetchTagSpace>>);
-
-    await expect(resolveRememberedTagSpaceId()).resolves.toBe('tag-1');
-    expect(fetchTagSpaceMock).toHaveBeenCalledWith('tag-1', 1);
-  });
-
-  it('失效的上次标签会被清除并交给最近标签回退', async () => {
-    rememberTagSpaceId('missing-tag');
-    fetchTagSpaceMock.mockRejectedValue(new Error('not found'));
-
-    await expect(resolveRememberedTagSpaceId()).resolves.toBe('');
+    owner.id = 'two';
     expect(readLastTagSpaceId()).toBe('');
-  });
-
-  it('没有浏览历史时不产生详情验证请求', async () => {
-    await expect(resolveRememberedTagSpaceId()).resolves.toBe('');
+    rememberTagSpaceId('tag-2');
+    forgetTagSpaceId('tag-1');
+    expect(readLastTagSpaceId()).toBe('tag-2');
+    owner.id = 'one';
+    await expect(resolveTagSpaceEntryId()).resolves.toBe('tag-1');
     expect(fetchTagSpaceMock).not.toHaveBeenCalled();
+    forgetTagSpaceId('tag-1');
+    expect(readLastTagSpaceId()).toBe('');
   });
 
   it('没有有效浏览历史时在路由提交前回退到最近标签', async () => {
@@ -50,12 +46,11 @@ describe('标签空间入口导航', () => {
     >);
 
     await expect(resolveTagSpaceEntryId()).resolves.toBe('recent-tag');
-    expect(fetchTagSpacesMock).toHaveBeenCalledWith({ sort: 'recent', includeEmpty: true, page: 1, pageSize: 1 });
+    expect(fetchTagSpacesMock).toHaveBeenCalledWith({ sort: 'recent', includeEmpty: true, includeMetadata: false, page: 1, pageSize: 1 });
   });
 
   it('存在有效浏览历史时不重复请求最近标签', async () => {
     rememberTagSpaceId('tag-1');
-    fetchTagSpaceMock.mockResolvedValue({} as Awaited<ReturnType<typeof fetchTagSpace>>);
 
     await expect(resolveTagSpaceEntryId()).resolves.toBe('tag-1');
     expect(fetchTagSpacesMock).not.toHaveBeenCalled();

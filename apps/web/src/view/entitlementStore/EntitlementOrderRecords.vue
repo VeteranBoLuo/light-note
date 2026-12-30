@@ -2,7 +2,9 @@
   <BModal
     v-model:visible="visible"
     :title="t('entitlementStore.layout.historyAction')"
-    width="var(--ui-layout-620, 620px)"
+    width="var(--ui-layout-570, 570px)"
+    initial-focus=":scope"
+    content-class="store-order-content"
     :show-footer="false"
   >
     <div class="order-records">
@@ -96,6 +98,9 @@
 </script>
 
 <style scoped lang="less">
+  :global(.modal-content.store-order-content) {
+    padding-block: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+  }
   .order-records {
     display: grid;
     gap: var(--ui-space-10, 10px);

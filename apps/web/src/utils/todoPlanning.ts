@@ -269,12 +269,11 @@ function todayDueDate(now: Date) {
 }
 
 export function todoGroupKey(
-  item: Pick<TodoItem, 'status' | 'dueAt' | 'startAt' | 'occurrenceDate' | 'actionAt' | 'reminder' | 'reminderAt'>,
+  item: Pick<TodoItem, 'status' | 'dueAt' | 'startAt' | 'seriesId' | 'occurrenceDate' | 'actionAt' | 'reminder' | 'reminderAt'>,
   now = new Date(),
 ): TodoGroupKey {
   if (item.status === 'completed') return 'completed';
   if (isTodoOverdue(item, now)) return 'overdue';
-  const occurrenceDate = normalizeTodoDateOnly(item.occurrenceDate);
   // 提醒时间已过只表示通知已经触发，不等于任务逾期。日期分组优先使用计划本身；
   // 只有没有开始/截止/实例日期时，才用仍在今天或未来的提醒作为分组依据。
   const scheduledAt = todoScheduleAt(item);
@@ -299,25 +298,32 @@ export function todoGroupKey(
   return 'later';
 }
 
+type TodoDueFields = Pick<TodoItem, 'dueAt' | 'startAt' | 'seriesId' | 'occurrenceDate'>;
+
+// 单条待办的开始日期也会写入 occurrenceDate，保留给日历定位，不作为到期日。
+export function todoDueOccurrenceDate(item: TodoDueFields) {
+  return item.startAt && !item.seriesId ? '' : normalizeTodoDateOnly(item.occurrenceDate);
+}
+
 /**
  * 待办逾期的唯一前端事实源：有截止时间只比较截止时间；没有截止时间的固定实例才比较实例日期。
  * 开始时间和提醒时间分别表达“可以执行”和“应该通知”，都不能把未来截止的任务提前标成逾期。
  */
-export function isTodoOverdue(item: Pick<TodoItem, 'status' | 'dueAt' | 'occurrenceDate'>, now = new Date()) {
+export function isTodoOverdue(item: TodoDueFields & Pick<TodoItem, 'status'>, now = new Date()) {
   if (item.status !== 'pending') return false;
   if (item.dueAt) {
     const due = parseTodoDate(item.dueAt).getTime();
     return Number.isFinite(due) && due < now.getTime();
   }
-  const occurrenceDate = normalizeTodoDateOnly(item.occurrenceDate);
+  const occurrenceDate = todoDueOccurrenceDate(item);
   return Boolean(occurrenceDate && occurrenceDate < normalizeTodoDateOnly(now));
 }
 
 /** Same deadline/occurrence precedence as the navigation attention count. Reminders do not count. */
-export function todoAttentionState(item: Pick<TodoItem, 'status' | 'dueAt' | 'occurrenceDate'>, now = new Date()) {
+export function todoAttentionState(item: TodoDueFields & Pick<TodoItem, 'status'>, now = new Date()) {
   if (item.status !== 'pending') return null;
   if (isTodoOverdue(item, now)) return 'overdue';
-  const date = item.dueAt ? normalizeTodoDateOnly(item.dueAt) : normalizeTodoDateOnly(item.occurrenceDate);
+  const date = item.dueAt ? normalizeTodoDateOnly(item.dueAt) : todoDueOccurrenceDate(item);
   if (!date || date !== normalizeTodoDateOnly(now)) return null;
   return item.dueAt ? 'dueToday' : 'scheduledToday';
 }

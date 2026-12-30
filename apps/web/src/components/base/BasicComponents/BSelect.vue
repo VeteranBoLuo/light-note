@@ -101,7 +101,7 @@
       <div
         ref="dropdownRef"
         class="select-dropdown"
-        :data-variant="variant"
+        :data-variant="panelVariant"
         :id="searchInDropdown ? undefined : listboxId"
         :role="searchInDropdown ? undefined : 'listbox'"
         :aria-multiselectable="(!searchInDropdown && isMultiple) || undefined"
@@ -121,7 +121,7 @@
         @keydown="handleDropdownKeydown"
       >
         <div v-if="showSearch && (isMultiple || searchInDropdown)" class="select-search-bar">
-          <SvgIcon v-if="variant" class="select-search-icon" :src="icon.navigation.phone_search" :size="16" aria-hidden="true" />
+          <SvgIcon v-if="panelVariant" class="select-search-icon" :src="icon.navigation.phone_search" :size="16" aria-hidden="true" />
           <input
             ref="dropdownSearchRef"
             v-model="searchText"
@@ -163,15 +163,16 @@
             role="option"
             :aria-selected="isSelected(item.value)"
             :aria-disabled="Boolean(item.disabled)"
+            @mousedown.left="keepMultipleFocus"
             @click="selectOption(item)"
           >
             <span v-if="isMultiple" class="select-option-check" aria-hidden="true">
               <span v-if="isSelected(item.value)" class="check-icon">&#10003;</span>
             </span>
-            <slot v-if="variant" name="option-prefix" :option="item" />
+            <slot v-if="panelVariant" name="option-prefix" :option="item" />
             <span class="select-option-label">{{ item.label }}</span>
             <SvgIcon
-              v-if="variant && !isMultiple && isSelected(item.value)"
+              v-if="panelVariant && !isMultiple && isSelected(item.value)"
               class="select-tick"
               :src="icon.organize.check"
               :size="17"
@@ -202,6 +203,8 @@
       options: BaseOptions[];
       /** 不指定样式时保留已接入的时间输入、分页等专用外观。 */
       variant?: 'default' | 'row' | 'compact';
+      /** 编辑器、分页等保留专用触发器，仅复用标准下拉面板。 */
+      standardPanel?: boolean;
       rowLabel?: string;
       leadingIcon?: string;
       highlighted?: boolean;
@@ -263,7 +266,8 @@
   const placeholderText = computed(() => props.placeholder || t('common.pleaseSelect'));
 
   const isMultiple = computed(() => props.mode === 'multiple');
-  const constrainedPanel = computed(() => props.searchInDropdown || Boolean(props.variant));
+  const panelVariant = computed(() => props.variant ?? (props.standardPanel ? 'default' : undefined));
+  const constrainedPanel = computed(() => props.searchInDropdown || Boolean(panelVariant.value));
   const usesInlineInput = computed(
     () => !isMultiple.value && (props.editable || (props.showSearch && !props.searchInDropdown)),
   );
@@ -452,7 +456,7 @@
         selectingCurrentValue.value = false;
         setInlineInputValid(true);
       }
-      if (props.searchInDropdown) closeDropdownSearch();
+      if (props.searchInDropdown || isMultiple.value) closeDropdownSearch();
       else isOpen.value = false;
       return;
     }
@@ -483,9 +487,16 @@
     return currentValues.value.includes(value);
   }
 
+  // 多选面板会保持打开。点击传送到 body 的选项时，保留触发器或搜索框的焦点，
+  // 让下一次 Escape 先由当前下拉处理，同时避免主动聚焦输入框唤起软键盘。
+  function keepMultipleFocus(event: MouseEvent) {
+    if (isMultiple.value) event.preventDefault();
+  }
+
   function selectOption(item: BaseOptions) {
     if (props.disabled || item.disabled) return;
     if (isMultiple.value) {
+      if (!isOwnedEventTarget(document.activeElement)) triggerRef.value?.focus({ preventScroll: true });
       const arr = [...currentValues.value];
       const idx = arr.indexOf(item.value);
       if (idx > -1) {
@@ -670,7 +681,7 @@
     const viewportWidth = document.documentElement.clientWidth;
     const viewportGutter = 8;
     const availableWidth = Math.max(viewportWidth - viewportGutter * 2, 0);
-    let preferredMinWidth = viewportWidth <= 720 && !props.variant ? triggerWidth : dimension(180, 'layout');
+    let preferredMinWidth = viewportWidth <= 720 && !panelVariant.value ? triggerWidth : dimension(180, 'layout');
     if (props.dropdownWidth === 'content' && dropdownRef.value) {
       const panel = dropdownRef.value;
       const previousWidth = panel.style.width;
@@ -690,7 +701,7 @@
       const panel = dropdownRef.value;
       const options = optionsRef.value;
       // 先按最终宽度排版，长路径换行后的高度决定面板向上还是向下展开。
-      if (props.variant) panel.style.width = `${dropdownWidth}px`;
+      if (panelVariant.value) panel.style.width = `${dropdownWidth}px`;
       const visualViewport = window.visualViewport;
       const viewportTop = visualViewport?.offsetTop ?? 0;
       const viewportBottom = viewportTop + (visualViewport?.height ?? window.innerHeight);
@@ -855,6 +866,8 @@
 </script>
 
 <style lang="less" scoped>
+  @import (reference) './dropdownSurface.less';
+
   .b-select {
     position: relative;
     display: inline-block;
@@ -1278,12 +1291,7 @@
   .select-dropdown.is-tag-tone,
   .select-dropdown[data-variant] {
     padding: var(--ui-space-6, 6px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    background: var(--card-background);
-    box-shadow:
-      0 12px 32px rgba(25, 28, 50, 0.12),
-      0 2px 6px rgba(25, 28, 50, 0.04);
+    .dropdown-surface();
     scrollbar-width: thin;
 
     &.has-footer {
@@ -1447,6 +1455,7 @@
 
   .b-select[data-variant='compact'] {
     .select-trigger {
+      border-radius: 10px;
       padding-inline: var(--b-select-compact-padding, var(--ui-space-9, 9px) var(--ui-space-26, 26px));
     }
     @media (hover: hover) and (pointer: fine) {
@@ -1529,7 +1538,8 @@
   }
 
   :global(html.light-note-mobile-rendering .select-dropdown[data-variant] .select-option),
-  :global(html.light-note-mobile-rendering .b-select[data-variant='default'] .select-trigger) {
+  :global(html.light-note-mobile-rendering .b-select[data-variant='default'] .select-trigger),
+  :global(html.light-note-mobile-rendering .b-select[data-variant='default'].is-multiple.is-tag-tone .select-trigger) {
     min-height: var(--ui-control-44, 44px);
   }
 </style>

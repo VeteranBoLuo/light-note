@@ -101,6 +101,7 @@
           <strong>{{ label('topics') }}</strong>
           <BSelect
             v-model:value="draft.topic"
+            variant="default"
             :options="topics"
             :aria-label="label('topics')"
             show-search

@@ -1,3 +1,4 @@
+import type { PublicResourceItem, PublicResourceSaveResult } from '@lightnote/shared/public-resources';
 import { requestUuid } from '@/utils/requestUuid';
 import { apiBaseGet, apiBasePost, apiBasePut } from '@/http/request';
 import type {
@@ -32,6 +33,8 @@ export interface PublicCommunityProfile extends CommunityChatAuthorProfile, Comm
   posts: FeedPage<FeedPost>;
 }
 export interface FeedResource {
+  mode?: 'copy' | 'public';
+  unavailable?: boolean;
   publicId: string;
   kind: 'note' | 'bookmark';
   title: string;
@@ -41,6 +44,7 @@ export interface FeedResource {
   revision?: number;
 }
 export interface FeedResourceContent extends FeedResource {
+  description?: string;
   body: string;
   url: string;
 }
@@ -56,6 +60,7 @@ export interface FeedImage {
   contentType: string;
 }
 export interface FeedAuthor {
+  role?: 'official' | 'member';
   userPublicId: string;
   name: string;
   lifetimeMember?: boolean;
@@ -64,6 +69,15 @@ export interface FeedAuthor {
   level?: number;
   levelName?: string;
 }
+export interface FeedPublication extends PublicResourceItem {
+  author: PublicResourceItem['author'] & { avatar?: string; level?: number };
+  url: string;
+  isOwn: boolean;
+  saved?: PublicResourceSaveResult;
+  group?: FeedPublication[];
+}
+export type FeedEntry = FeedPost | FeedPublication;
+
 export interface FeedPost {
   htmlRevision?: number;
   images?: FeedImage[];

@@ -24,7 +24,7 @@
       </BButton>
     </HelpSearchField>
 
-    <div v-if="visible" class="help-ask__panel">
+    <div v-if="visible" ref="panelRef" v-auto-scrollbar class="help-ask__panel">
       <HelpSearchNotice :search="search" class="help-ask__notice" @retry="emit('retry')" />
       <div :id="listId" role="listbox" :aria-label="t('help.searchResultsLabel')" @mouseleave="active = -1">
         <a
@@ -44,16 +44,32 @@
           <small><b>{{ hit.section }}</b><HelpHitText :text="hit.excerpt" :terms="search.terms" /></small>
         </a>
         <BButton
+          v-if="hasMore"
           :id="optionId(hits.length)"
-          type="ghost"
+          type="text"
           block
-          class="help-ask__row help-ask__question"
+          class="help-ask__more"
           :class="{ 'is-active': active === hits.length }"
           role="option"
           tabindex="-1"
           :aria-selected="active === hits.length"
-          data-drawer-keep-open
           @mousemove="active = hits.length"
+          @mousedown.prevent
+          @click="showAll"
+        >
+          {{ t('help.showAllResults', { count: search.hits.length }) }}
+        </BButton>
+        <BButton
+          :id="optionId(askIndex)"
+          type="ghost"
+          block
+          class="help-ask__row help-ask__question"
+          :class="{ 'is-active': active === askIndex }"
+          role="option"
+          tabindex="-1"
+          :aria-selected="active === askIndex"
+          data-drawer-keep-open
+          @mousemove="active = askIndex"
           @click="ask"
         >
           <SvgIcon :src="icon.ai.ask" size="16" aria-hidden="true" />
@@ -66,11 +82,13 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { findScrollContainer } from '@/utils/scrollContainer';
+  import { scrollNearestIntoContainer } from '@/utils/scrolling';
   import HelpHitText from './HelpHitText.vue';
   import HelpSearchField from './HelpSearchField.vue';
   import HelpSearchNotice from './HelpSearchNotice.vue';
@@ -78,7 +96,7 @@
   import { followHelpLink } from './helpReading';
   import type { HelpSearchHit, HelpSearchView } from './useHelpSearch';
 
-  /** 首页搜索：下拉先给最相关的几篇，更多结果进入文章后在左侧查看。 */
+  /** 首页先展示最相关的几篇，展开时沿用本次检索结果。 */
   const VISIBLE_HITS = 6;
 
   const props = defineProps<{ search: HelpSearchView; hrefFor: (article: HelpArticle) => string }>();
@@ -88,14 +106,23 @@
   const listId = useId();
   const optionId = (index: number) => `${listId}-${index}`;
   const rootRef = ref<HTMLElement | null>(null);
+  const panelRef = ref<HTMLElement | null>(null);
   const fieldRef = ref<InstanceType<typeof HelpSearchField> | null>(null);
 
   const opened = ref(false);
   const active = ref(-1);
-  const hits = computed(() => (props.search.failed ? [] : props.search.hits.slice(0, VISIBLE_HITS)));
+  const expanded = ref(false);
+  const hasMore = computed(() => !props.search.failed && !expanded.value && props.search.hits.length > VISIBLE_HITS);
+  const hits = computed(() => {
+    if (props.search.failed) return [];
+    return hasMore.value ? props.search.hits.slice(0, VISIBLE_HITS) : props.search.hits;
+  });
+  const askIndex = computed(() => hits.value.length + Number(hasMore.value));
   const visible = computed(() => opened.value && props.search.active);
-  watch([() => props.search.foundTerm, () => props.search.failed], () => {
+  watch([visible, () => props.search.foundTerm, () => props.search.failed, () => props.search.hits.length], () => {
     active.value = -1;
+    expanded.value = false;
+    if (panelRef.value) panelRef.value.scrollTop = 0;
   });
   watch(keyword, () => {
     opened.value = true;
@@ -117,10 +144,54 @@
     opened.value = false;
     emit('ask');
   }
+  function revealActive() {
+    const panel = panelRef.value;
+    const selected = panel?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (panel && selected) scrollNearestIntoContainer(panel, selected);
+  }
+  function showAll() {
+    if (!hasMore.value) return;
+    expanded.value = true;
+    active.value = VISIBLE_HITS;
+    fieldRef.value?.focus();
+    void nextTick(revealActive);
+  }
+  // 面板随搜索框滚动，限制在当前可见区域内，方向键只滚动面板。
+  watch(
+    panelRef,
+    (panel, _, onCleanup) => {
+      const root = rootRef.value;
+      if (!panel || !root) return;
+      const viewport = window.visualViewport;
+      const resize = () => {
+        const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+        const available = bottom - root.getBoundingClientRect().bottom;
+        panel.style.maxHeight = `calc(${available}px - 2 * var(--ui-space-8, 8px))`;
+        revealActive();
+      };
+      const home = findScrollContainer(root);
+      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+      observer?.observe(root);
+      resize();
+      home.addEventListener('scroll', resize);
+      window.addEventListener('resize', resize);
+      viewport?.addEventListener('resize', resize);
+      viewport?.addEventListener('scroll', resize);
+      onCleanup(() => {
+        observer?.disconnect();
+        home.removeEventListener('scroll', resize);
+        window.removeEventListener('resize', resize);
+        viewport?.removeEventListener('resize', resize);
+        viewport?.removeEventListener('scroll', resize);
+      });
+    },
+    { flush: 'post' },
+  );
   /** 没有选中时打开第一条；一条都没有时转去提问，问题一并带过去。 */
   function submit() {
     if (props.search.failed) emit('retry');
-    else if (!hits.value.length || active.value === hits.value.length) ask();
+    else if (active.value === askIndex.value || !hits.value.length) ask();
+    else if (hasMore.value && active.value === hits.value.length) showAll();
     else open(hits.value[Math.max(active.value, 0)]);
   }
   function handleKeydown(event: KeyboardEvent) {
@@ -131,9 +202,10 @@
         opened.value = true;
         return;
       }
-      const count = hits.value.length + 1;
+      const count = askIndex.value + 1;
       const step = event.key === 'ArrowDown' ? 1 : -1;
       active.value = active.value < 0 ? (step > 0 ? 0 : count - 1) : (active.value + step + count) % count;
+      void nextTick(revealActive);
     } else if (event.key === 'Escape' && visible.value) {
       event.preventDefault();
       opened.value = false;
@@ -178,6 +250,9 @@
   }
   .help-ask__panel {
     position: absolute;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     z-index: 1;
     top: calc(100% + var(--ui-space-8, 8px));
     right: 0;
@@ -210,7 +285,12 @@
     text-align: left;
     text-decoration: none;
   }
-  .help-ask__row.is-active {
+  .help-ask__more.b_btn {
+    height: .ui-control(36px)[];
+    font-size: .ui-font(13px)[];
+  }
+  .help-ask__row.is-active,
+  .help-ask__more.is-active {
     background: var(--workspace-hover);
   }
   .help-ask__row strong,

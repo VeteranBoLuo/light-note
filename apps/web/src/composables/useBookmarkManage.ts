@@ -1,4 +1,6 @@
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
+import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+import { buildResourceReadScope, resourceEntryKey } from '@/utils/resourceReadScope';
 import { cloneDeep } from 'lodash-es';
 import { useI18n } from 'vue-i18n';
 import { useUserStore } from '@/store';
@@ -10,6 +12,8 @@ import { loadBookmarkIconsProgressively, recordOperation } from '@/api/commonApi
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 
 import { mergeResourcePage, RESOURCE_LIST_PAGE_SIZE } from '@/utils/resourcePagination';
+
+const managementEntry = createRecentPageRead<Awaited<ReturnType<typeof apiQueryPost>>>(RESOURCE_ENTRY_MAX_AGE_MS);
 
 export function useBookmarkManage(pageFilters?: () => Record<string, unknown>) {
   const { t } = useI18n();
@@ -27,7 +31,9 @@ export function useBookmarkManage(pageFilters?: () => Record<string, unknown>) {
   let requestSequence = 0;
   let activeRequests = 0;
 
-  async function reloadBookmarks(options: { refreshIcons?: boolean; append?: boolean } = {}) {
+  if (getCurrentScope()) onScopeDispose(() => { requestSequence++; });
+
+  async function reloadBookmarks(options: { refreshIcons?: boolean; append?: boolean; entry?: boolean } = {}) {
     const { refreshIcons = true, append = false } = options;
     const filters = { userId: user.id, type: 'all', ...pageFilters?.() };
     const scope = JSON.stringify(filters);
@@ -39,9 +45,10 @@ export function useBookmarkManage(pageFilters?: () => Record<string, unknown>) {
       hasMore.value = false;
       hasLoaded.value = false;
     }
+    const owner = buildResourceReadScope(user);
     const requestId = ++requestSequence;
     const isCurrent = () =>
-      requestId === requestSequence &&
+      requestId === requestSequence && owner === buildResourceReadScope(user) &&
       (!pageFilters || scope === JSON.stringify({ userId: user.id, type: 'all', ...pageFilters() }));
     activeRequests += 1;
     loading.value = true;
@@ -55,10 +62,18 @@ export function useBookmarkManage(pageFilters?: () => Record<string, unknown>) {
       let more = false;
       let currentPage = first;
       for (; currentPage <= last; currentPage++) {
-        const response = await apiQueryPost('/api/bookmark/getBookmarkList', {
+        const params = {
           ...(pageFilters ? { currentPage, pageSize: RESOURCE_LIST_PAGE_SIZE } : { pageSize: -1 }),
           filters,
-        });
+        };
+        const key = resourceEntryKey(user, params);
+        const previous = options.entry && managementEntry.peek(key);
+        if (previous && previous.status === 200) {
+          bookmarks.value = cloneDeep(previous.data?.items || []);
+          hasLoaded.value = true;
+        }
+        const read = () => apiQueryPost('/api/bookmark/getBookmarkList', params);
+        const response = currentPage === 1 ? await managementEntry.read(key, read, !options.entry) : await read();
         if (!isCurrent()) return false;
         if (response.status !== 200) {
           error.value = true;

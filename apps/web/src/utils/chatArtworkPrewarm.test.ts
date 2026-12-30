@@ -9,9 +9,9 @@ describe('chatArtworkPrewarmSelections', () => {
     expect(artwork).toMatchObject({ label: 'chat.artwork', optional: true });
   });
 
-  it('正在使用聊天室时立即按当前优先级预热全部表情', () => {
+  it('聊天室核心模式只准备首屏贴纸', () => {
     const selections = chatArtworkPrewarmSelections(true);
     expect(selections.map((item) => item.label)).toEqual(['chat.first-screen', 'chat.artwork']);
-    expect(selections.every((item) => !item.optional)).toBe(true);
+    expect(selections.map((item) => item.optional)).toEqual([false, true]);
   });
 });

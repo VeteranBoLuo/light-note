@@ -37,6 +37,17 @@ describe('邮箱健康判断', () => {
   ])('拒绝明确的格式问题：%s', (value) => {
     expect(parseAccountEmail(value)).toBeNull();
   });
+  it.each([
+    'example.com/path',
+    'example.com\\path',
+    'example.com?x',
+    'example.com#x',
+    'ex%61mple.com',
+    'exa\tmple.com',
+  ])('更换与巡检都不能把包含网址语法的域名转换为另一个收件地址：%s', (domain) => {
+    expect(parseAccountEmail('name@' + domain)).toBeNull();
+    expect(parseAccountEmail('name@' + domain, { healthCheck: true })).toBeNull();
+  });
   it('有 MX 时不继续探测具体邮箱', async () => {
     const resolver = dns([{ priority: 1, exchange: 'mx.example.com' }]);
     expect(await inspectEmailDomain('example.com', resolver)).toBeNull();

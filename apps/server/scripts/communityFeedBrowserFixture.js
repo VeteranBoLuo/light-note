@@ -23,7 +23,7 @@ const { ensureMembershipSchema } = await import('../util/lifetimeMembership.js')
 const topics = await import('../util/communityFeed/topics.js');
 const fixturePort = Number(process.env.COMMUNITY_FIXTURE_PORT || 19092);
 const webOrigin = process.env.COMMUNITY_FIXTURE_WEB_ORIGIN || 'http://localhost:5173';
-if (!/^http:\/\/localhost:517[3-9]$/.test(webOrigin)) throw new Error('Unsupported fixture web origin');
+if (!/^http:\/\/localhost:(?:517[3-9]|15173)$/.test(webOrigin)) throw new Error('Unsupported fixture web origin');
 if (![19092, 19093, 19094, 19095].includes(fixturePort)) throw new Error('Unsupported fixture port');
 const posts = await import('../util/communityFeed/posts.js');
 const comments = await import('../util/communityFeed/comments.js');

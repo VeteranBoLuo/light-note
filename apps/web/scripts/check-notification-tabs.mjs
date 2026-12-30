@@ -77,6 +77,85 @@ async function counts(params, width) {
   await page.close();
 }
 
+async function checkDesktopPopover() {
+  const { page, errors } = await fixture({ v1: '1', paging: '1' }, 1470);
+  const popup = page.locator('.notification-popover');
+  for (const [width, height, panelWidth, panelHeight] of [
+    [1366, 648, 400, 440],
+    [1399, 820, 400, 440],
+    [1400, 820, 420, 500],
+    [1470, 732, 420, 500],
+    [1599, 780, 420, 500],
+    [1600, 780, 450, 500],
+    [1600, 812, 450, 560],
+    [1799, 900, 450, 560],
+    [1800, 900, 470, 560],
+    [1920, 960, 470, 560],
+    [2199, 960, 470, 560],
+    [2200, 960, 480, 620],
+    [2560, 1320, 480, 620],
+    [3840, 2040, 480, 620],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.notification-popover').getBoundingClientRect();
+      const bell = document.querySelector('.nt-bell').getBoundingClientRect();
+      return Math.abs(panel.right - bell.right) < 1;
+    });
+    const box = await popup.boundingBox();
+    assert.deepEqual([box.width, box.height], [panelWidth, panelHeight]);
+    assert(box.y + box.height < height);
+    assert.equal((await geometry(page)).popupOverflow, 0);
+    const footer = page.locator('.nt-open-page');
+    const before = await footer.boundingBox();
+    const scroll = await page.locator('.nt-list').evaluate((el) => {
+      el.scrollTop = 80;
+      return el.scrollTop;
+    });
+    assert(scroll > 0);
+    assert.deepEqual(await footer.boundingBox(), before);
+  }
+  await page.setViewportSize({ width: 1920, height: 600 });
+  assert((await popup.boundingBox()).height < 420, 'Short windows should limit popover height');
+  await page.setViewportSize({ width: 1920, height: 960 });
+  await page.getByRole('tab', { name: /成长/ }).click();
+  await page.locator('[data-notification-id="example-3"]:only-child').waitFor();
+  assert.equal(await page.locator('.nt-item').count(), 1);
+  assert((await popup.boundingBox()).height < 300, 'One notification should not leave a full panel of empty space');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function checkPopoverContent(locale, density, width) {
+  const { page, errors } = await fixture({ readToggle: '1', locale, density }, width);
+  const row = page.locator('[data-notification-id="preview-long"]');
+  const title = row.locator('.nt-item-title');
+  assert.equal(await row.locator('.nt-open').getAttribute('aria-label'), await title.innerText());
+  assert(await title.evaluate((el) => el.scrollWidth > el.clientWidth), 'Expected a truncated long title');
+  const text = await title.boundingBox();
+  const actions = await row.locator('.nt-item-actions').boundingBox();
+  const summary = await row.locator('.nt-item-content').boundingBox();
+  assert(text.x + text.width <= actions.x, 'Title overlaps time or buttons');
+  if (width < 1800) {
+    assert(summary.y >= actions.y + actions.height && summary.x + summary.width > actions.x);
+  } else {
+    assert(summary.x + summary.width <= actions.x);
+  }
+  const before = await geometry(page);
+  assert.equal(before.popupOverflow, 0);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-notification-unread', { detail: 100 })));
+  await page.locator('.nt-tab-badge').filter({ hasText: '99+' }).first().waitFor();
+  assert.deepEqual(await geometry(page), before);
+  await page.locator('.nt-categories-more').click();
+  await page.getByRole('menuitem', { name: /公开资源|Public resources/ }).click();
+  await page.getByRole('tab', { name: /公开资源|Public resources/, selected: true }).waitFor();
+  const after = await geometry(page);
+  assert.equal(after.popupOverflow, 0);
+  assert.deepEqual(after.tabs, before.tabs);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkFollow(params, width) {
   const { page, errors } = await fixture({ v1: '1', follow: '1', ...params }, width);
   const url = page.url();
@@ -107,6 +186,13 @@ async function checkMenuAndDelete(mobile) {
     await page.keyboard.press('Escape');
     await page.locator('[role=menu]').waitFor({ state: 'hidden' });
     assert(await more.evaluate((el) => el === document.activeElement));
+    const before = await geometry(page);
+    await page.locator('.nt-categories-more').click();
+    await page.getByRole('menuitem', { name: '公开资源' }).click();
+    await page.getByRole('tab', { name: '公开资源', selected: true }).waitFor();
+    const after = await geometry(page);
+    assert.deepEqual(after.tabs, before.tabs, 'Moving a long category out of More shifted tab hit areas');
+    assert.deepEqual(after.labels.slice(0, -1), before.labels.slice(0, -1));
     await page.locator('.nt-categories-more').click();
     await page.getByRole('menuitem', { name: '反馈' }).click();
     await page.getByText('暂无通知', { exact: true }).waitFor();
@@ -124,7 +210,7 @@ async function checkMenuAndDelete(mobile) {
     await more.click();
     await page.getByText('删除通知', { exact: true }).click();
     await page.locator('.bAlert').waitFor();
-    assert.match(await page.locator('.bAlert').innerText(), /待办提醒/);
+    assert.match(await page.locator('.bAlert').innerText(), /待办提醒.*整理本周读书笔记/);
     if (action === 'cancel') {
       if (mobile) await page.goBack();
       else await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -176,6 +262,12 @@ async function checkUnread(mobile) {
 }
 
 try {
+  await checkDesktopPopover();
+  for (const locale of ['zh-CN', 'en-US']) {
+    for (const density of ['small', 'medium', 'large']) {
+      for (const width of [1366, 1470, 1600, 1920, 2560]) await checkPopoverContent(locale, density, width);
+    }
+  }
   await checkFollow({}, 1280);
   await checkFollow({ view: 'page' }, 1440);
   await checkFollow({ view: 'page', renderProfile: 'mobile' }, 390);

@@ -344,6 +344,11 @@
   }
 
   @media (max-width: 767px) {
+    .organize-donut-chart--compact {
+      width: var(--ui-layout-74, 74px);
+      .organize-donut-chart__center strong { font-size: var(--ui-font-14, 14px); }
+      .organize-donut-chart__center span { font-size: var(--ui-font-10, 10px); }
+    }
     .organize-donut-chart__mobile-empty {
       display: block;
       grid-column: 1 / -1;

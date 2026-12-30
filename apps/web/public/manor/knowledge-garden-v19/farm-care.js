@@ -28,7 +28,7 @@ const FarmCare = (() => {
       ${picking ? `<div class="care-seed-name"><strong>${c.name}</strong>首收 ${c.first}小时${c.every ? `<span>每 ${c.every}小时再收</span>` : ""}</div>` : ""}
       <div class="care-output">${yieldText}</div></div>
       <ol class="care-steps" aria-label="生长阶段">${names.map((name,j) =>
-        `<li ${j === stage ? 'aria-current="step"' : ""}><div>${FarmArt.cropPreview(key,j)}</div><b>${name}</b></li>`).join("")}</ol>`;
+        `<li ${j === stage ? 'aria-current="step"' : ""}><div>${FarmArt.cropStage(key,j)}</div><b>${name}</b></li>`).join("")}</ol>`;
   }
 
   function feed(v) {
@@ -53,7 +53,7 @@ const FarmCare = (() => {
       <b>${used}</b>${step(1,"+","增加一份",used>=max)}${step("max","最大","最多可用份数",used>=max)}</div>
       ${row(unavailable,"","care-estimate")}</div>`;
     return [body, !hasStock && hasRoom
-      ? primary("farm","去养鱼舱") : primary("care-apply",available ? `施肥 · ${used} 份` : hasRoom ? "库存不足" : "已达上限",!available)];
+      ? primary("farm","去养鱼舱") : primary("care-apply",available ? FarmArt.fertilizer(v.kind)+`<span class="care-apply-label">施肥 · ${used} 份</span>` : hasRoom ? "库存不足" : "已达上限",!available)];
   }
 
   function pollen(v,p) {
@@ -97,19 +97,19 @@ const FarmCare = (() => {
       const warning = c.tier === "rare" ? "稀有种子不会退回" : "种子不会退回";
       const lost = left ? `剩余 ${left} 轮收获将失去。${state.composter ? "提前铲除不产生残枝。" : ""}` : "铲除后可以重新播种。";
       return [`<div class="uproot-summary">${row(`确认铲除这株${c.name}？`,plotNo(v.i))}${note(icon("sprout"),warning,lost)}</div>`,
-        btn("plot-remove-yes","确认铲除",`${attrs} data-crop="${v.key}" data-planted="${v.planted}"`,"care-main danger")];
+        btn("plot-remove-yes",FarmUI.toolIcon("shovel")+"确认铲除",`${attrs} data-crop="${v.key}" data-planted="${v.planted}"`,"care-main danger")];
     }
     if (status === "dry") {
       const cost = M.firstWaterCost(v.key);
       return [note(icon("water"),`首浇 ${cost} 滴 · 水桶 ${state.water} 滴`,`浇水后开始生长，${c.first}小时后可收获。`),
-        primary("care-water",state.water < cost ? "去领水" : `浇水 · ${cost} 滴`,false,attrs)];
+        primary("care-water",icon("water")+(state.water < cost ? "去领水" : `浇水 · ${cost} 滴`),false,attrs)];
     }
     if (status === "bloom") return [note(FarmArt.icon(v.key),`已剪完 ${c.harvests} 束`,"可以留在田里观赏，想换种时再铲除。"),primary("close","留园观赏")];
     const extra = c.fertilizer ? `另得${M.FERT[c.fertilizer].name} × 1。` : "";
     const hint = left>1 ? `采收后 ${c.every}小时再收，还剩 ${left-1} 轮。` : flower ? "剪完后可留园观赏。" : "收获后可以重新播种。";
     return [row(flower ? "采剪花束" : "收获作物",plotNo(v.i)) +
       note(FarmArt.icon(v.key),`${c.name} × ${plus(p)}${p.pollinationPending ? " · 已授粉" : ""}`,extra+hint),
-      primary("care-harvest",flower ? "剪花入包" : "收进背包",false,attrs)];
+      primary("care-harvest",icon("basket")+(flower ? "剪花入包" : "收进背包"),false,attrs)];
   }
 
   function controls(v,p,c,status) {
@@ -126,7 +126,7 @@ const FarmCare = (() => {
         row("施肥催熟",`每轮最多缩短 ${M.RULES.accelShare*100}%`);
       [body,actions] = v.mode === "bee" ? pollen(v,p) : v.mode === "water" ? water(v,p,c) : feed(v);
     }
-    const cancel = v.removing || v.selected ? btn("care-cancel",v.removing ? "再想想" : "取消") : btn("plot-remove","铲除");
+    const cancel = v.removing || v.selected ? btn("care-cancel",v.removing ? "再想想" : "取消") : btn("plot-remove",FarmUI.toolIcon("shovel")+"铲除");
     return `${tabs}${body}<div class="care-actions">${cancel}${actions}</div>`;
   }
 
@@ -137,8 +137,13 @@ const FarmCare = (() => {
   function progressBar(track,tag,percent) {
     // 首次挂载前设置实际长度，避免从默认满格过渡。后续更新复用原节点。
     const bar = track.querySelector(tag) || document.createElement(tag);
-    const transform = "scaleX(" + percent/100 + ")";
-    if (bar.style.transform !== transform) bar.style.transform = transform;
+    // 预计加速部分保持等宽斜纹，实际进度沿用 transform 过渡。
+    if (tag === "i") {
+      if (bar.style.width !== percent+"%") bar.style.width = percent+"%";
+    } else {
+      const transform = "scaleX(" + percent/100 + ")";
+      if (bar.style.transform !== transform) bar.style.transform = transform;
+    }
     if (!bar.parentNode) track.append(bar);
   }
   function clock(v,p,c,status,stage) {
@@ -161,7 +166,7 @@ const FarmCare = (() => {
     if (!gain) return;
     const partial = feeding && gain + 1e-7 < M.FERT[v.kind].hours*v.qty;
     set(v.root,feeding ? ".care-estimate b" : ".care-note strong",
-      `提前 ${v.time(gain)}${partial ? " · 部分生效" : ""}`);
+      `${feeding && !partial ? "施肥后" : ""}提前 ${v.time(gain)}${partial ? " · 部分生效" : ""}`);
     const remaining = left <= gain ? "立即成熟" : "还需 "+v.time(left-gain);
     set(v.root,".care-estimate span",feeding ? remaining : "补后"+remaining);
   }
@@ -239,6 +244,8 @@ const FarmCare = (() => {
       } else {
         const list = v.selected || [v.i];
         const done = await M.waterRegrowth(state,list);
+        if (v.owner === state && done.length) GardenCompanions.water(done, i =>
+          GardenFX.pour(document.querySelector('.farm-plot[data-plot="' + i + '"]'), toolSprite("water")));
         art = icon("water");
         currentPlot = done.some(entry => entry.i === v.i);
         if (done.length) message = v.selected ? `已为 ${done.length} 块地补水` : "已补水 · 提前 "+v.time(done[0].gain);
@@ -268,7 +275,7 @@ const FarmCare = (() => {
     if (!used) return tick(true);
     v.qty = used;
     set(v.root,".care-count b",String(used));
-    set(v.root,'[data-action="care-apply"]',"施肥 · "+used+" 份");
+    set(v.root,".care-apply-label","施肥 · "+used+" 份");
     for (const b of v.root.querySelectorAll("[data-step]")) {
       b.disabled = b.dataset.step === "-1" ? used <= 1 : used >= max;
     }

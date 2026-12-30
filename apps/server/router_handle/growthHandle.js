@@ -1028,6 +1028,7 @@ export const doClaimAchievement = async (req, res) => {
         reason: receipt?.status === 'claimed' ? null : receipt?.status || 'not_found',
         reward: Number(receipt?.reward?.points || 0),
         frameId: receipt?.reward?.frameId || null,
+        bubbleId: receipt?.reward?.bubbleId || null,
       }),
     );
   } catch (error) {

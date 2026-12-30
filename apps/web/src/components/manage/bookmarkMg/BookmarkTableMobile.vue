@@ -554,9 +554,9 @@
       },
     });
   }
-  async function retryLoad(append = false) {
+  async function retryLoad(append = false, entry = false) {
     try {
-      await reloadBookmarks({ append });
+      await reloadBookmarks({ append, entry });
     } catch {
       // 请求层负责统一提示，页面保留可重试错误状态。
     }
@@ -568,7 +568,7 @@
     searchTimer = window.setTimeout(() => void retryLoad(), value !== previous ? 260 : 0);
   });
   onBeforeUnmount(() => window.clearTimeout(searchTimer));
-  void retryLoad();
+  void retryLoad(false, true);
 </script>
 
 <style lang="less" scoped>

@@ -18,7 +18,7 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { RouterLink } from 'vue-router';
-  import type { FeatureRequestItem } from '@/api/featureRequestApi';
+  import type { PersonalRequest } from '@/api/featureRequestApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { publicResourceDay } from '@/utils/publicResourceTime';
   import CoBuildListTail from './CoBuildListTail.vue';
@@ -27,7 +27,7 @@
   import type { CoBuildList } from './useCoBuildLists';
 
   const props = defineProps<{
-    list: CoBuildList<FeatureRequestItem>;
+    list: CoBuildList<PersonalRequest>;
     /** 右栏先显示最近几条，手机整页时不限制。 */
     limit?: number;
   }>();
@@ -36,7 +36,7 @@
   const expanded = defineModel<boolean>('expanded', { default: false });
   const collapsed = computed(() => Boolean(props.limit) && !expanded.value && props.list.items.length > props.limit!);
   const shownItems = computed(() => (collapsed.value ? props.list.items.slice(0, props.limit) : props.list.items));
-  const shownTime = (item: FeatureRequestItem) =>
+  const shownTime = (item: PersonalRequest) =>
     (requestStatus(item) === 'released' && item.releasedAt) || item.updateTime;
 </script>
 

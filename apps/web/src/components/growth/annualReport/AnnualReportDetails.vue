@@ -1,11 +1,8 @@
 <template>
   <div class="ar-details" :class="{ 'is-sheet': sheet }">
     <template v-if="content">
-      <h3 class="ard-title">
-        <span class="ard-lock"><SvgIcon :src="icon.growth.lock" size="14" /></span>
-        {{ content.title }}
-      </h3>
-      <p v-if="content.sub" class="ard-sub">{{ content.sub }}</p>
+      <h3 class="ard-title">{{ content.title }}</h3>
+      <div v-if="content.sub" class="ard-sub">{{ content.sub }}</div>
       <div class="ard-rows">
         <div v-for="row in content.rows" :key="row.key" class="ard-row">
           <span class="ard-icon" :class="`is-${row.tone}`">
@@ -13,13 +10,13 @@
             <SvgIcon v-else :src="row.icon" size="16" />
           </span>
           <span class="ard-text">
-            <span class="ard-name">{{ row.title }}</span>
+            <span class="ard-name" :title="row.title">{{ row.title }}</span>
             <small v-if="row.sub">{{ row.sub }}</small>
           </span>
           <span v-if="row.value" class="ard-value">{{ row.value }}</span>
         </div>
       </div>
-      <section v-if="sheet && typeRows.length" class="ard-section">
+      <section v-if="sheet && chapter === 'overview' && report.tier === 'full' && typeRows.length" class="ard-section">
         <h4>{{ t('annualReport.details.byType') }}</h4>
         <div class="ard-rows">
           <div v-for="row in typeRows" :key="row.type" class="ard-row">
@@ -76,12 +73,15 @@
 
   const content = computed(() => {
     const report = props.report;
-    if (props.chapter === 'overview' && report.tier !== 'full' && report.light?.items.length) {
+    const recent = report.overview?.recent ?? report.light?.items;
+    if (props.chapter === 'overview' && recent?.length) {
       return {
         title: t('annualReport.details.lightTitle'),
-        rows: [...report.light.items]
-          .reverse()
-          .map((item) => resourceRow(item, formatAnnualDate(item.date, locale.value))),
+        sub: t('annualReport.album.recent', { n: recent.length }),
+        rows: [...recent].reverse().map((item) => ({
+          ...resourceRow(item, ''),
+          value: formatAnnualDate(item.date, locale.value),
+        })),
       };
     }
     if (props.chapter === 'overview' && report.overview?.first) {
@@ -137,11 +137,23 @@
         })),
       };
     }
+    // 无私人明细的章节在右侧保留年度概览。
+    if (!props.sheet && report.overview) {
+      return {
+        title: t('annualReport.details.byType'),
+        rows: typeRows.value.map((row): DetailRow => ({
+          key: row.type,
+          tone: row.type,
+          icon: row.icon,
+          title: t('annualReport.types.' + row.type),
+          value: formatAnnualNumber(row.value, locale.value),
+        })),
+      };
+    }
     return null;
   });
 
   const typeRows = computed(() => {
-    if (props.chapter !== 'overview' || props.report.tier !== 'full') return [];
     const byType = props.report.overview?.byType;
     return ANNUAL_RECORD_TYPES.filter((type) => (byType?.[type] || 0) > 0).map((type) => ({
       type,
@@ -156,23 +168,17 @@
     color: var(--text-color);
   }
   .ard-title {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-    margin: 0 0 var(--ui-space-4, 4px);
-    font-size: var(--ui-font-15, 15px);
+    margin: 0;
+    font-size: var(--ui-font-17, 17px);
     font-weight: 650;
   }
-  .ard-lock {
-    display: inline-flex;
-    color: var(--desc-color);
-  }
   .ard-sub {
-    margin: 0 0 var(--ui-space-12, 12px);
+    margin-top: var(--ui-space-4, 4px);
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
   }
   .ard-rows {
+    margin-top: var(--ui-space-12, 12px);
     display: flex;
     flex-direction: column;
   }
@@ -180,12 +186,10 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-10, 10px);
-    min-height: var(--ui-layout-44, 44px);
+    min-height: var(--ui-layout-52, 52px);
+    box-sizing: border-box;
     padding: var(--ui-space-6, 6px) 0;
     border-top: 1px solid var(--workspace-divider);
-  }
-  .ard-row:first-child {
-    border-top: 0;
   }
   .ard-icon {
     display: inline-flex;
@@ -194,7 +198,7 @@
     justify-content: center;
     width: var(--ui-layout-30, 30px);
     height: var(--ui-layout-30, 30px);
-    border: 1px solid currentColor;
+    background: color-mix(in srgb, currentColor 10%, transparent);
     border-radius: 8px;
     font-size: var(--ui-font-13, 13px);
   }
@@ -249,39 +253,18 @@
     font-size: var(--ui-font-13, 13px);
     font-weight: 600;
   }
+
   .ar-details:not(.is-sheet) {
-    --desc-color: #b9ccde;
-    --workspace-divider: #ffffff24;
-    color: #fff;
-    padding: var(--ui-space-24, 24px);
-    border: 1px solid #ffffff24;
-    background: #ffffff0b;
-    border-radius: 18px;
-    .ard-icon,
-    .ard-lock {
-      display: none;
-    }
-    .ard-title {
-      font-size: var(--ui-font-22, 22px);
-    }
-    .ard-sub {
-      font-size: var(--ui-font-14, 14px);
-      line-height: 1.6;
-    }
-    .ard-name {
-      font-size: var(--ui-font-15, 15px);
-      font-weight: 600;
-    }
-    .ard-row {
-      min-height: var(--ui-layout-60, 60px);
-      flex-wrap: wrap;
-    }
-    .ard-text {
-      flex-basis: 40%;
-    }
-    .ard-text small {
-      display: block;
-      margin-top: var(--ui-space-5, 5px);
-    }
+    grid-column: -2/-1;
+    grid-row: -3/-2;
+    min-width: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--workspace-content);
+    border: 1px solid var(--workspace-border);
+    border-radius: 16px;
+    padding: var(--ui-space-20, 20px) var(--ui-space-22, 22px);
+    box-sizing: border-box;
   }
 </style>

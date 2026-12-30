@@ -385,6 +385,24 @@ describe('每日经验上限与一次性奖励隔离', () => {
     ]);
   });
 
+  it.each([
+    ['20261228', '20261227', 3, true],
+    ['20261227', '20261227', 3, false],
+    ['20261226', '20261227', 0, false],
+    ['20261226', '20261226', 3, false],
+    [null, '20261227', 0, false],
+  ])('账号日 28 日，上次签到 %s、前一奖励日 %s 时当前连签为 %i', async (last, previous, streak, checkedInToday) => {
+    const db = {
+      query: async (sql) => {
+        if (sql.includes('SELECT exp, streak, last_checkin_date')) return [[{ streak: 3, last_checkin_date: last }]];
+        if (sql.includes('SUM(amount)')) return [[{ used: 0 }]];
+        throw new Error('未预期的查询 ' + sql);
+      },
+    };
+    const growth = await getGrowth('user-1', { db, calendar: accountCalendar('20261228', [previous]) });
+    expect(growth).toMatchObject({ today: '20261228', streak, checkedInToday });
+  });
+
   it('页面今日经验与发放端使用同一份受限来源口径', async () => {
     vi.clearAllMocks();
     pool.query.mockImplementation(async (sql) => {
@@ -428,25 +446,30 @@ describe('每日经验上限与一次性奖励隔离', () => {
 });
 
 describe('成就体系职责', () => {
-  it('首签与社区首次贡献保留入门目标，其余成就保持长期积累目标', () => {
+  it('首签、首次夺冠与社区首次贡献保留单次目标，其余成就保持长期积累目标', () => {
     const retiredKeys = ['first_checkin', 'first_bookmark', 'first_note', 'first_file'];
     // 纪念成就是独立的一次性记录，不参与长期积累门槛的约束，单独断言。
     const accumulation = ACHIEVEMENTS.filter((achievement) => achievement.rewardPolicy !== 'commemorative');
     const keys = accumulation.map((achievement) => achievement.key);
 
-    expect(keys).toHaveLength(48);
+    expect(keys).toHaveLength(52);
+    expect(accumulation).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'rank_podium', metric: 'weeklyPodiums', target: 3, reward: 50 }),
+      expect.objectContaining({ key: 'rank_podium_streak', metric: 'bestWeeklyPodiumStreak', target: 4, reward: 100 }),
+    ]));
     expect(keys).not.toEqual(expect.arrayContaining(retiredKeys));
     expect(accumulation.filter((achievement) => achievement.target === 1)).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ key: 'rank_first', reward: 50 }),
         expect.objectContaining({ key: 'community_post_1', reward: 20 }),
         expect.objectContaining({ key: 'community_answer_1', reward: 30 }),
         expect.objectContaining({ key: 'streak_1', metric: 'maxStreak', reward: 10 }),
       ]),
     );
-    expect(accumulation.filter((achievement) => achievement.target === 1)).toHaveLength(4);
+    expect(accumulation.filter((achievement) => achievement.target === 1)).toHaveLength(5);
     expect(
       accumulation.filter(
-        (achievement) => !['public_resource_1', 'streak_1', 'community_post_1', 'community_answer_1'].includes(achievement.key),
+        (achievement) => !['rank_first', 'public_resource_1', 'streak_1', 'community_post_1', 'community_answer_1'].includes(achievement.key),
       ).every((achievement) => achievement.target > 1),
     ).toBe(true);
     expect(
@@ -454,7 +477,7 @@ describe('成就体系职责', () => {
         counts[achievement.group] = (counts[achievement.group] || 0) + 1;
         return counts;
       }, {}),
-    ).toEqual({ checkin: 7, create: 17, action: 4, organize: 4, level: 3, tenure: 4, community: 4, sharing: 5 });
+    ).toEqual({ checkin: 7, create: 17, action: 4, organize: 4, level: 3, tenure: 4, community: 4, leaderboard: 4, sharing: 5 });
   });
 
   it('纪念成就不发积分、解锁即领取，未解锁时隐藏', () => {
@@ -689,6 +712,27 @@ describe('未登录时的等级赠礼', () => {
 });
 
 describe('知识活动热力图', () => {
+  it('跨年时保留本周和近七天的分类次数，年度格子和最长连续从元旦起算', async () => {
+    pool.query.mockReset();
+    pool.query.mockResolvedValueOnce([[
+      { day: '20261227', activity_type: 'note', cnt: 2 },
+      { day: '20261231', activity_type: 'checkin', cnt: 1 },
+      { day: '20270101', activity_type: 'note', cnt: 3 },
+      { day: '20270101', activity_type: 'file', cnt: 1 },
+    ]]).mockResolvedValueOnce([[{ y: 2026 }]]);
+    const heatmap = await getActivityHeatmap('user-1', {
+      userRole: 'user',
+      calendar: { ...accountCalendar('20270102'), weeklyActiveTarget: 5 },
+    });
+    expect(pool.query.mock.calls[0][1].slice(-4)).toEqual(['20261227', '20271231', '20261227', '20271231']);
+    expect(heatmap.today).toBe('20270102');
+    expect(heatmap.days.map(({ day }) => day)).toEqual(['2027-01-01']);
+    expect(heatmap.summary).toEqual({
+      activeDays: 1, longestStreak: 1, weekCount: 7, weekActiveDays: 2, weeklyTarget: 5,
+    });
+    expect(heatmap.weekBreakdown).toMatchObject({ note: 5, file: 1, checkin: 1 });
+  });
+
   it('只聚合一手资源与签到，并返回真实有活动的年份', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 6, 22, 12, 0, 0));
@@ -951,6 +995,27 @@ describe('成长看板独立统计完成边界', () => {
       return [[]];
     }),
   });
+  it.each([false, true])('连续与累计前三分别计算，旧累计奖励仅在未领取时提额（已领取 %s）', async (claimed) => {
+    const db = setup();
+    const normal = db.query.getMockImplementation();
+    db.query.mockImplementation((sql, params) => {
+      if (sql.includes('FROM leaderboard_periods')) {
+        const weeks = ['2026-08-10', '2026-08-17', '2026-08-24', '2026-08-31', '2026-09-07'];
+        return [[3, 1, 2, 3].map((position, i) => ({ board: 'week', position, start: weeks[i], endDate: weeks[i + 1] }))];
+      }
+      if (sql.includes('FROM user_achievements')) return [[{
+        achievementKey: 'rank_podium', unlockedAt: '2026-09-01', claimedAt: claimed ? '2026-09-02' : null, rewardPointsSnapshot: 30,
+      }]];
+      return normal(sql, params);
+    });
+    const result = await getGrowthDashboard('owner', { db, calendar: accountCalendar('20260911') });
+    expect(result.achievements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'rank_podium', reward: claimed ? 30 : 50, claimed, claimable: !claimed }),
+      expect.objectContaining({ key: 'rank_podium_streak', cur: 4, claimable: true, reward: 100 }),
+      expect.objectContaining({ key: 'rank_streak', cur: 1, claimable: false }),
+    ]));
+  });
+
   it('等待签到集合后才派生成就，原资源统计和周经验仍完整返回', async () => {
     const db = setup();
     const normal = db.query.getMockImplementation();
@@ -982,6 +1047,18 @@ describe('成长看板独立统计完成边界', () => {
     });
     expect(db.query.mock.calls.every(([sql]) => /^\s*SELECT/i.test(sql))).toBe(true);
   });
+  it('断签后当前连签清零，早期缺少事件的账号仍保留上次连签的历史统计', async () => {
+    const db = setup();
+    const normal = db.query.getMockImplementation();
+    db.query.mockImplementation((sql, params) => {
+      if (sql.includes('SELECT exp, streak, last_checkin_date')) return [[{ streak: 9, last_checkin_date: '20260910' }]];
+      return normal(sql, params);
+    });
+    const result = await getGrowthDashboard('owner', { db, calendar: accountCalendar('20260912', ['20260911']) });
+    expect(result.currentStreak).toBe(0);
+    expect(result.stats).toMatchObject({ currentStreak: 0, totalCheckins: 9, maxStreak: 9 });
+  });
+
   it('连签里程碑标出已发放档位，当前连签回落后仍不把已领档位当作下一个目标', async () => {
     const db = setup();
     const normal = db.query.getMockImplementation();

@@ -22,7 +22,10 @@ function clear() {
 }
 
 function update(to: RouteLocationNormalized, patch: Partial<RoutePendingState>) {
-  if (state.value?.to === to) state.value = { ...state.value, ...patch };
+  const pending = state.value;
+  if (pending && (pending.to.redirectedFrom ?? pending.to) === (to.redirectedFrom ?? to)) {
+    state.value = { ...pending, ...patch };
+  }
 }
 
 function finishNavigation(to: RouteLocationNormalized) {
@@ -44,8 +47,13 @@ function hasUnresolvedComponent(to: RouteLocationNormalized) {
  */
 export function installRoutePending(router: Router) {
   router.beforeEach((to, from) => {
-    clear();
     latestTarget = to;
+    // 守卫重定向仍是同一次点击，沿用已显示的等待页和计时，避免短暂露出来源页。
+    if (state.value && to.redirectedFrom === (state.value.to.redirectedFrom ?? state.value.to)) {
+      state.value = { ...state.value, to };
+      return;
+    }
+    clear();
     // 首次进入由应用启动加载态负责。
     if (!from.matched.length || !hasUnresolvedComponent(to)) return;
     state.value = { to, visible: false, slow: false };

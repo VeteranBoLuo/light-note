@@ -2,17 +2,14 @@
   <div
     class="profile-background-surface"
     :class="{
-      'is-decorated': background && !banner,
+      'is-decorated': !banner,
+      'is-default': !background,
       'is-night-art': background?.dark && !banner,
-      'is-wide-art': background && !banner && wide,
+      'is-wide-art': !banner && wide,
     }"
   >
-    <ProfileBackgroundArt
-      v-if="background"
-      :background-id="backgroundId"
-      :class="{ 'profile-background-surface__banner': banner }"
-    />
-    <div v-if="background && !banner" class="profile-background-surface__veil" aria-hidden="true" />
+    <ProfileBackgroundArt :background-id="backgroundId" :paused="paused" :class="{ 'profile-background-surface__banner': banner }" />
+    <div v-if="!banner" class="profile-background-surface__veil" aria-hidden="true" />
     <slot />
   </div>
 </template>
@@ -21,7 +18,7 @@
   import { computed } from 'vue';
   import ProfileBackgroundArt from './ProfileBackgroundArt.vue';
   import { profileBackground } from '@/config/profileBackgrounds';
-  const props = defineProps<{ backgroundId?: string | null; banner?: boolean; wide?: boolean }>();
+  const props = defineProps<{ backgroundId?: string | null; banner?: boolean; wide?: boolean; paused?: boolean }>();
   const background = computed(() => profileBackground(props.backgroundId));
 </script>
 
@@ -42,6 +39,8 @@
     border: 1px solid var(--surface-border-color);
     border-radius: 16px;
     color: var(--text-color);
+  }
+  .profile-background-surface.is-decorated:not(.is-default) {
     --text-color: #263530;
     --desc-color: #4f625a;
     --primary-color: #365d56;
@@ -59,8 +58,26 @@
     pointer-events: none;
     background: linear-gradient(90deg, rgba(249, 248, 240, 0.85), rgba(249, 248, 240, 0.38) 56%, transparent 94%);
   }
+  // 默认背景有深浅两张，文字与控件直接跟随主题，只补衬底。
+  .is-default {
+    --default-veil: 242, 240, 251;
+  }
+  html[data-theme='night'] .is-default {
+    --default-veil: 32, 31, 43;
+  }
+  .is-default .profile-background-surface__veil {
+    background: linear-gradient(
+      90deg,
+      rgba(var(--default-veil), 0.86),
+      rgba(var(--default-veil), 0.6) 56%,
+      transparent 94%
+    );
+  }
+  .profile-background-surface.is-default.is-decorated :deep(.growth-level-chip) {
+    --b-chip-bg: var(--card-background);
+  }
   // 等级胶囊跟随插画表面；实色背景避免移动混色回退继承弹窗外层的深色底。
-  .profile-background-surface.is-decorated :deep(.growth-level-chip) {
+  .profile-background-surface.is-decorated:not(.is-default) :deep(.growth-level-chip) {
     --b-chip-fg: var(--tier-light);
     --b-chip-border: var(--tier-light);
     --b-chip-bg: var(--card-background);
@@ -86,12 +103,12 @@
       0 1px 2px #11152c,
       0 0 6px #11152c;
   }
-  .profile-background-surface.is-night-art :deep(.growth-level-chip) {
+  .profile-background-surface.is-night-art.is-decorated :deep(.growth-level-chip) {
     --b-chip-fg: var(--tier-dark);
     --b-chip-border: var(--tier-dark);
     --b-chip-bg: var(--card-background);
   }
-  .profile-background-surface.is-night-art {
+  .profile-background-surface.is-night-art.is-decorated {
     --text-color: #f6f5ff;
     --desc-color: #d8dbf2;
     --primary-color: #d5ceff;
@@ -109,7 +126,7 @@
     );
   }
   html.light-note-mobile-rendering
-    .profile-background-surface.is-decorated:not(.is-night-art)
+    .profile-background-surface.is-decorated:not(.is-night-art, .is-default)
     .profile-background-surface__veil {
     background: linear-gradient(
       90deg,

@@ -65,9 +65,9 @@
       <div class="usage-summary" aria-live="polite">
         <article class="summary-card">
           <span>{{ t('settings.ai.usage.periodConsumption', { days }) }}</span>
-          <strong>{{ formatTokens(data?.summary.chargedTokens) }}</strong>
+          <strong>{{ formatExactTokens(data?.summary.chargedTokens) }}</strong>
           <small>{{
-            t('settings.ai.usage.todayConsumption', { n: formatTokens(data?.summary.todayChargedTokens) })
+            t('settings.ai.usage.todayConsumption', { n: formatExactTokens(data?.summary.todayChargedTokens) })
           }}</small>
         </article>
         <article class="summary-card">
@@ -79,7 +79,7 @@
         </article>
         <article class="summary-card">
           <span>{{ t('settings.ai.usage.platformCovered') }}</span>
-          <strong>{{ formatTokens(data?.summary.platformCoveredTokens) }}</strong>
+          <strong>{{ formatExactTokens(data?.summary.platformCoveredTokens) }}</strong>
           <small>{{ t('settings.ai.usage.platformCoveredHint') }}</small>
         </article>
       </div>
@@ -234,7 +234,9 @@
         </div>
 
         <BPagination
-          v-if="data && data.pagination.total > data.pagination.pageSize"
+          v-if="data && showAiUsagePagination(data.pagination.total, data.pagination.pageSize)"
+          class="usage-pagination"
+          standard-size-panel
           :current="data.pagination.page"
           :page-size="data.pagination.pageSize"
           :total="data.pagination.total"
@@ -339,6 +341,7 @@
   import AiUsageRunModal from './AiUsageRunModal.vue';
   import AiUsageDetailModal from '@/components/aiSkills/AiUsageDetailModal.vue';
   import { AI_USAGE_FILTER_MODULE_KEYS, aiUsageModuleKey } from '@/components/aiSkills/aiUsageModules';
+  import { DEFAULT_AI_USAGE_PAGE_SIZE, showAiUsagePagination } from './aiUsagePagination';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
@@ -403,7 +406,7 @@
   const moduleFilter = ref('all');
   const runDetailVisible = ref(false);
   const page = ref(1);
-  const pageSize = ref(20);
+  const pageSize = ref(DEFAULT_AI_USAGE_PAGE_SIZE);
   const loading = ref(false);
   const errorCode = ref('');
   const data = ref<UsageResponse | null>(null);
@@ -1208,10 +1211,57 @@
       align-self: center;
     }
 
-    :deep(.bpagination__btn),
-    :deep(.bpagination__sizer-trigger) {
-      min-width: 44px;
-      height: 44px;
+    .usage-pagination {
+      /* 首行给翻页箭头预留触控区，第二行让页码使用完整的内容宽度。 */
+      --nav-size: var(--ui-control-44, 44px);
+      display: grid;
+      position: relative;
+      grid-template-columns: minmax(var(--nav-size), 1fr) minmax(0, max-content) auto minmax(var(--nav-size), 1fr);
+      grid-template-rows: minmax(var(--nav-size), auto) auto;
+      gap: var(--ui-space-4, 4px) 0;
+      justify-items: center;
+
+      :deep(.bpagination__total) {
+        grid-column: 2;
+        min-width: 0;
+        margin-inline-end: var(--ui-space-10, 10px);
+        overflow-wrap: anywhere;
+        white-space: normal;
+        text-align: center;
+      }
+
+      :deep(.bpagination__sizer) {
+        grid-column: 3;
+        grid-row: 1;
+      }
+
+      :deep(.bpagination__pages) {
+        grid-row: 2;
+        grid-column: 1 / -1;
+        width: 100%;
+        justify-content: center;
+      }
+
+      :deep(.bpagination__btn) {
+        height: var(--nav-size);
+        min-width: var(--ui-layout-32, 32px);
+        padding-inline: var(--ui-space-2, 2px);
+        flex: 0 1 var(--ui-layout-44, 44px);
+      }
+
+      :deep(.bpagination__btn--nav) {
+        position: absolute;
+        inset-block-start: var(--ui-space-2, 2px);
+        width: var(--nav-size);
+      }
+
+      :deep(.bpagination__btn--nav:first-child) {
+        inset-inline-start: 0;
+      }
+
+      :deep(.bpagination__btn--nav:last-child) {
+        inset-inline-end: 0;
+      }
     }
 
     .rule-groups,
@@ -1232,7 +1282,6 @@
   }
   .usage-summary {
     gap: 0;
-    border: 1px solid var(--workspace-divider);
     border-radius: 10px;
     background: var(--workspace-canvas);
   }
@@ -1242,8 +1291,24 @@
     border-radius: 0;
     overflow-wrap: anywhere;
   }
-  .summary-card + .summary-card {
-    border-inline-start: 1px solid var(--workspace-divider);
+  @media (min-width: 768px) {
+    .summary-card {
+      flex-flow: row wrap;
+      align-items: baseline;
+      gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+      padding: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
+      span { flex-basis: 100%; }
+      span, small { font-size: var(--ui-font-12, 12px); }
+      strong { font-size: var(--ui-font-18, 18px); }
+    }
+    .usage-disclosure.b_btn { display: inline-flex; }
+    .record-meta .record-time-inline + span::before { content: none; }
+    .usage-section-head > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--ui-space-4, 4px) var(--ui-space-16, 16px);
+    }
   }
   .usage-disclosure {
     justify-content: flex-start;

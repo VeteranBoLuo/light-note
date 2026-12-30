@@ -122,6 +122,7 @@ try {
     await page.route('**/bookmark/queryTagSpaces', route => fixture(route, { items: [tag], total: 1, page: 1, pageSize: 40, hasMore: false, filter: 'all', sort: 'default', keyword: '', includeEmpty: true, facets: { all: 1, bookmark: 1, note: 0, file: 0, empty: 0 }, overview: { tagTotal: 1, activeTagTotal: 1, emptyTagTotal: 0, covered: { bookmark: 1, note: 0, file: 0 } } }));
     await page.route('**/bookmark/queryTagSpaceResources', route => fixture(route, { items: [{ id: 'surface-resource', type: 'bookmark', title: 'Surface example', description: 'Non-personal browser fixture', url: 'https://example.com', iconUrl: '', fileType: '', fileSize: 0, folderName: '', createTime: null, updateTime: null, addedTime: null, tags: [] }], total: 1, page: 1, pageSize: 40, hasMore: false, keyword: '', type: 'all', sort: 'updated' }));
 
+    let headerAction;
     for (const item of cases.filter(c => !process.env.WORKSPACE_TEST_MODULE || c.name === process.env.WORKSPACE_TEST_MODULE)) {
       const id = `${item.name}-${viewport.width}`;
       try {
@@ -136,6 +137,40 @@ try {
           await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
           // Existing controls animate colors; assert the settled surface, not an intermediate frame.
           await page.waitForTimeout(500);
+          if (viewport.width === 1440 && ['bookmarks', 'notes', 'files', 'todo', 'tags'].includes(item.name)) {
+            const measure = () => page.locator('.workspace-header-action').evaluate(button => {
+              const { x, y, width, height } = button.getBoundingClientRect();
+              const icon = button.querySelector('.btn-icon').getBoundingClientRect();
+              return { x, y, width, height, iconX: icon.x, iconWidth: icon.width, gap: getComputedStyle(button).columnGap };
+            });
+            const current = await measure();
+            headerAction ??= current;
+            assert.deepEqual(current, headerAction, id + '/' + theme + ': header action shifted');
+            if (item.name === 'bookmarks' && theme === 'day') {
+              const modes = page.locator('.bookmark-modes button');
+              for (const index of [1, 0]) {
+                await modes.nth(index).click();
+                await page.locator(`.bookmark-modes button:nth-child(${index + 1})[aria-pressed="true"]`).waitFor();
+                assert.deepEqual(await measure(), headerAction, 'Bookmark mode changed header action');
+              }
+            }
+          }
+          // 卡片视图的外层透明，列表视图才绘制工作区底色。两种视图共用同一上传入口。
+          if (item.name === 'files' && viewport.width >= 768) {
+            const views = page.locator('.cloud-view-toggle button');
+            const upload = page.locator('.upload-action');
+            const initial = await upload.boundingBox();
+            await views.first().click();
+            await page.locator('.file-card').first().waitFor();
+            assert.equal(await page.locator('.field-list').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+            assert.equal(await page.locator('.file-card').first().evaluate(el => getComputedStyle(el).backgroundColor),
+              theme === 'day' ? 'rgb(255, 255, 255)' : 'rgb(46, 48, 56)');
+            assert.deepEqual(await upload.boundingBox(), initial, 'Card view moved upload');
+            await views.last().click();
+            await page.locator('.field-list--table .field-item').first().waitFor();
+            assert.deepEqual(await upload.boundingBox(), initial, 'List view moved upload');
+            await page.mouse.move(0, 0);
+          }
           const checks = await page.evaluate(({ canvas, content, nav }) => {
             const read = (selector) => [...document.querySelectorAll(selector)].filter(e => e.getBoundingClientRect().width > 0).map(e => {
               const c = getComputedStyle(e);

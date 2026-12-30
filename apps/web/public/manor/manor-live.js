@@ -52,13 +52,46 @@ function createManorRefreshInput(doc) {
     window.parent.postMessage({ type: 'lightnote-manor', nonce, version: manorVersion, id, action, payload }, origin);
   });
   let overlayOpen = false, overlayQueued = false;
+  // An idle callback alone can run in the very first interactive frame.
+  // Invalidate the pending callback and stop filling the download pool when
+  // a panel opens. Already started resources remain usable by a direct trip.
+  let previewTimer, previewVersion = 0, previewDone = false, previewJob = null;
+  const pausePreview = () => {
+    clearTimeout(previewTimer);
+    previewVersion++;
+  };
+  const schedulePreview = () => {
+    pausePreview();
+    if (!ready || previewDone || overlayOpen || menuOpen || document.hidden || navigator.onLine === false) return;
+    if (FarmStage.profile() !== 'mobile' || FarmStage.cal().area !== 'garden') return;
+    const version = previewVersion;
+    const eligible = () => version === previewVersion && FarmStage.cal().area === 'garden'
+      && !document.querySelector('.area-changing');
+    previewTimer = setTimeout(() => {
+      const startPreview = async () => {
+        if (!eligible()) return;
+        const job = previewJob = GardenArea.prepare(FARM_CAL.mobileBay, true, eligible);
+        try {
+          if (await job) previewDone = true;
+        } finally {
+          if (previewJob === job) previewJob = null;
+        }
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(startPreview, { timeout: 1000 });
+      else startPreview();
+    }, 300);
+  };
   const syncOverlay = (force = false) => {
     if (!ready) return;
     const next = ['modal', 'tankProduction'].some(id => {
       const element = document.getElementById(id);
       return element && !element.hidden;
     });
-    if (force || next !== overlayOpen) { overlayOpen = next; request('dialog', { open: next }); }
+    if (force || next !== overlayOpen) {
+      overlayOpen = next;
+      schedulePreview();
+      request('dialog', { open: next });
+    }
   };
   const queueOverlaySync = () => {
     if (overlayQueued) return;
@@ -75,8 +108,7 @@ function createManorRefreshInput(doc) {
     syncOverlay(true);
   };
   const apply = (target, next) => {
-    // 服务端在抛竿时就结算完了；动画期间收菜或后台校准带回的「不在钓鱼」不能打断水面动画，
-    // 由动画结束时按原流程清除。
+    // 最后一轮已结算时，保留水面输入锁直到出水或脱钩动画结束。
     const animating = target.casting && typeof fishingPhase !== 'undefined' && fishingPhase !== 'idle';
     for (const name of Object.keys(target)) if (!(name in next)) delete target[name];
     Object.assign(target, next);
@@ -127,7 +159,11 @@ function createManorRefreshInput(doc) {
     for (const name of methods) {
       GardenModel[name] = async (target, ...args) => {
         args = args.filter(v => v !== FISH && typeof v !== 'function');
-        if (name === 'resolveCast') args = [target.castId];
+        if (name === 'resolveCast') {
+          args = [target.castId, ...args];
+          // 收菜或浇水可能还未返回。保留按下时的这一轮凭据，不能替另一轮收线。
+          if (activeCommand) await activeCommand.catch(() => {});
+        }
         if (name === 'buyFry') args = [];
         if (name !== 'readAtlasEntry') return send(target, name, args);
         // Reading entries is metadata: serialize receipts without holding
@@ -148,12 +184,15 @@ function createManorRefreshInput(doc) {
       if(typeof GardenStartup!=='undefined'&&!await GardenStartup.ready())return;
       ready = true;
       if(snapshot.notice)toast(snapshot.notice);
-      if(FarmStage.profile()==='mobile') {
-        const prefetch=()=>GardenArea.prepare(FarmStage.cal().area==='bay'?FARM_CAL.mobileGarden:FARM_CAL.mobileBay,true);
-        if(window.requestIdleCallback)requestIdleCallback(prefetch);else setTimeout(prefetch,0);
-      }
       const modal = document.getElementById('modal');
       syncOverlay();
+      schedulePreview();
+      document.addEventListener('visibilitychange', schedulePreview);
+      window.addEventListener('pagehide', pausePreview);
+      window.addEventListener('pageshow', schedulePreview);
+      window.addEventListener('online', schedulePreview);
+      window.addEventListener('offline', pausePreview);
+      navigator.connection?.addEventListener?.('change', schedulePreview);
       new MutationObserver(queueOverlaySync).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
       resumeCatch().catch(() => {});
     };
@@ -163,7 +202,9 @@ function createManorRefreshInput(doc) {
   window.GardenLive = {
     get quests() { return snapshot?.quests || []; },
     get snapshot() { return snapshot; },
+    get preparingBay() { return !!previewJob; },
     get busy() { return busy; },
+    serverNow: () => snapshot.state.clockOrigin + snapshot.state.now * 3600000 + performance.now() - syncedAt,
     get testing() { return Boolean(snapshot?.testing); },
     get canTest() { return Boolean(snapshot?.canTest); },
     resetTest: () => request("reset-test"),
@@ -176,8 +217,9 @@ function createManorRefreshInput(doc) {
       if (menuOpen) return;
       closeTankManagement(false);
       menuOpen = true;
+      pausePreview();
       try { await request('menu', manorMenuSummary()); }
-      catch (error) { menuOpen = false; throw error; }
+      catch (error) { menuOpen = false; schedulePreview(); throw error; }
     },
     dismissGuide: target => send(target, 'dismissGuide', []),
     claimSupply: (target, id) => send(target, 'claimSupply', [id]),
@@ -185,7 +227,9 @@ function createManorRefreshInput(doc) {
   // Reloading between bait consumption and resolution resumes the same server cast.
   // A first companion already caught before a reload keeps the existing placement dialog.
   async function resumeCatch() {
+    if (busy || presentingCatch()) return;
     const pending = state.casting && state.castId;
+    if (pending && state.castRound) return playCast();
     let result;
     if (pending) result = await GardenModel.resolveCast(state);
     else if (state.firstCompanionPending) {
@@ -205,6 +249,7 @@ function createManorRefreshInput(doc) {
       if (data.action === 'close-dialog') backOverlay();
       else if (menuOpen && data.action?.startsWith('menu-')) {
         menuOpen = false;
+        schedulePreview();
         if (overlayOpen) return;
         if (data.action === 'menu-daily') dailyDialog();
         else if (data.action === 'menu-level') growthDialog('level');
@@ -237,6 +282,7 @@ function createManorRefreshInput(doc) {
   const readOnlyActions = new Set(['exit', 'close', 'dialog-back', 'atlas', 'atlas-filter', 'fish-detail', 'crop-detail', 'wildlife-detail']);
   document.addEventListener('click', event => {
     const action = event.target.closest('[data-action]');
+    if (busy && action?.dataset.action === 'cast' && presentingCatch()) return;
     if (busy && action && !readOnlyActions.has(action.dataset.action)) {
       event.preventDefault(); event.stopImmediatePropagation();
     } else if(ready && action && state.casting && !presentingCatch() && !readOnlyActions.has(action.dataset.action)) {
@@ -271,7 +317,14 @@ function createManorRefreshInput(doc) {
     return refreshing;
   };
   document.addEventListener('visibilitychange', () => { refresh()?.catch(() => {}); });
-  window.addEventListener('focus', () => { refresh()?.catch(() => {}); });
+  // 宿主在场景就绪时主动交出键盘焦点。刚拿到的存档无需重读，真正切回窗口仍立即同步。
+  let initialFocus = true;
+  window.addEventListener('blur', () => { initialFocus = false; });
+  window.addEventListener('focus', () => {
+    const justOpened = initialFocus && performance.now() - syncedAt < 10_000;
+    initialFocus = false;
+    if (!justOpened) refresh()?.catch(() => {});
+  });
   window.addEventListener('online', () => { refresh()?.then(()=>resumeCatch()).catch(() => {}); });
   // Only a visible formal scene calibrates across devices, every 30 seconds; a new
   // calendar day is checked locally every 10 seconds. Test saves stay isolated;

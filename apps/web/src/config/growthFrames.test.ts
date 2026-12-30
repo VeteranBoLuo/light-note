@@ -3,7 +3,7 @@ import { FRAME_IDS, FRAME_VARIANTS, frameVariant, sortFramesByRarity } from './g
 
 describe('头像框视觉变体', () => {
   it('为商店、成就和会员头像框提供唯一样式', () => {
-    expect(FRAME_IDS).toHaveLength(33);
+    expect(FRAME_IDS).toHaveLength(34);
     expect(frameVariant('frame_member_sail')).toBe('member-sail');
     expect(new Set(Object.values(FRAME_VARIANTS)).size).toBe(FRAME_IDS.length);
     FRAME_IDS.forEach((id) => expect(frameVariant(id)).toBe(FRAME_VARIANTS[id]));

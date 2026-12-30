@@ -217,17 +217,26 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
       'components/cloudSpace/fieldList.vue',
       'components/noteLibrary/library/NoteCard.vue',
       'components/noteLibrary/library/NoteListItem.vue',
+      'components/tagSpace/TagSpaceResourceRow.vue',
       'components/workbenches/WorkbenchGrowth.vue',
+      'components/workbenches/WorkbenchTodos.vue',
       'view/cloudSpace/cloudSpace.vue',
+      'view/entitlementStore/EntitlementPurchaseHistory.vue',
+      'view/membership/ServiceEvents.vue',
       'view/noteLibrary/NoteLibrary.vue',
       'view/settings/components/SettingsNotificationSection.vue',
+      'view/tagDetail/TagDetail.vue',
     ]);
     expect(containerTypeFiles).toEqual([
       'components/cloudSpace/fieldList.vue',
       'components/home/CardPanel.vue',
       'components/workbenches/WorkbenchGrowth.vue',
+      'components/workbenches/WorkbenchTodos.vue',
       'view/cloudSpace/cloudSpace.vue',
+      'view/entitlementStore/EntitlementPurchaseHistory.vue',
+      'view/membership/ServiceEvents.vue',
       'view/noteLibrary/NoteLibrary.vue',
+      'view/tagDetail/TagDetail.vue',
     ]);
     expect(baselineStyles).not.toContain('.field-list .mobile-batch-actions');
     expect(baselineStyles).toContain('--bookmark-card-min-width: 260px !important');
@@ -257,6 +266,9 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
   it.each([
     ['components/cloudSpace/fieldList.vue', '1150px', '.file-list-summary', 'display', 'block'],
     ['components/noteLibrary/library/NoteListItem.vue', '860px', '.note-row-end', 'grid-template-columns', 'var(--ui-layout-100, 100px)'],
+    ['components/tagSpace/TagSpaceResourceRow.vue', '767px', '.resource-row-icon', 'grid-row', '1 / 3'],
+    ['view/tagDetail/TagDetail.vue', '767px', '.resource-controls', 'flex-basis', '100%'],
+    ['view/membership/ServiceEvents.vue', '900px', '.event', 'grid-template-columns', 'minmax(0, 1fr) auto'],
   ])('%s 的窄栏布局在不支持容器查询时也能按视口生效', (path, width, selector, property, value) => {
     const { root } = compileScopedStyles(path, 'data-v-narrow');
     const layouts = new Set<string>();
@@ -306,6 +318,28 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
     });
     expect(layout).toContain('repeat(2, minmax(0, 1fr))');
     expect(heights).toContain('var(--ui-control-44, 44px)');
+  });
+
+  it('忽略容器查询时，工作台待办保持单列，购买记录的长标题仍可换行', () => {
+    const baseValues = (path: string, selector: string, property: string) => {
+      const values: string[] = [];
+      compileScopedStyles(path, 'data-v-base').root.each((rule) => {
+        if (rule.type !== 'rule' || !rule.selector.endsWith(selector)) return;
+        rule.walkDecls(property, (decl) => { values.push(decl.value); });
+      });
+      return values;
+    };
+    const todos = 'components/workbenches/WorkbenchTodos.vue';
+    const orders = 'view/entitlementStore/EntitlementPurchaseHistory.vue';
+    expect(baseValues(todos, '.today-action-row__main', 'grid-template-columns')).toEqual(['minmax(0, 1fr)']);
+    // 双列只在宽屏增强，手机和平板不依赖容器查询。
+    compileScopedStyles(todos, 'data-v-base').root.walkAtRules('container', (at) => {
+      expect(at.parent).toMatchObject({ type: 'atrule', name: 'media', params: '(min-width: 1200px)' });
+    });
+    expect(baseValues(orders, '.purchase-order[data-v-base]', 'grid-template-columns')).toEqual([
+      'auto minmax(0, 1fr) auto',
+    ]);
+    expect(baseValues(orders, '.purchase-order__main strong[data-v-base]', 'overflow-wrap')).toEqual(['anywhere']);
   });
 
   it('成长卡在没有容器查询时保留单列数据、下一步说明和可换行的结算摘要', () => {

@@ -55,7 +55,7 @@ function fixedReminder(): TodoSingleTaskReminderSchedule {
 describe('提醒编辑器切换与日期输入', () => {
   it('从固定一次沿用完整日期和原始分钟，并在所有周期类型之间保留', async () => {
     const { host, model, click } = mountEditor(fixedReminder());
-    await click('按周期重复');
+    await click('按周期提醒');
     expect(model.value.repeat?.startAt).toBe('2026-10-22T23:17');
     for (const kind of ['按周', '按月', '按间隔']) {
       await click(kind);
@@ -67,9 +67,9 @@ describe('提醒编辑器切换与日期输入', () => {
       expect(host.querySelectorAll('.b-datetime-trigger')).toHaveLength(1);
       expect(host.querySelectorAll('.b-time-trigger')).toHaveLength(kind === '按间隔' ? 0 : 1);
     }
-    await click('定时提醒');
+    await click('指定时间');
     expect(model.value.once?.fixedAt).toBe('2026-10-22T23:17');
-    await click('按周期重复');
+    await click('按周期提醒');
     expect(model.value.repeat?.startAt).toBe('2026-10-22T23:17');
   });
 
@@ -85,8 +85,8 @@ describe('提醒编辑器切换与日期输入', () => {
         stop: { type: 'max_count', maxCount: 8 },
       },
     });
-    await click('定时提醒');
-    await click('按周期重复');
+    await click('指定时间');
+    await click('按周期提醒');
     expect(model.value.repeat).toMatchObject({
       startDate: '2026-11-01',
       localTime: '14:23',
@@ -106,7 +106,7 @@ describe('提醒编辑器切换与日期输入', () => {
       once: { type: 'before_due', offsetMinutes: 60 },
       channels: ['in_app'],
     });
-    await click('按周期重复');
+    await click('按周期提醒');
     expect(model.value.repeat?.startAt).toBeUndefined();
     expect(host.querySelector('.b-datetime-trigger')?.textContent).toContain('选择日期和时间');
     await click('按周');
@@ -161,7 +161,7 @@ describe('提醒编辑器切换与日期输入', () => {
 
   it('只有输入了 29、30 或 31 日时才展示缺失日期处理，隐藏后保留用户选择', async () => {
     const { host, model, click } = mountEditor(fixedReminder());
-    await click('按周期重复');
+    await click('按周期提醒');
     await click('按月');
     const input = host.querySelector<HTMLInputElement>('input[placeholder="例如 1、15、31"]')!;
     async function inputDays(text: string) {
@@ -191,7 +191,7 @@ describe('提醒编辑器切换与日期输入', () => {
 
   it.each(['、', ',', '，', ' '])('按月初次留空，连续输入 %s 分隔的日期不会丢分隔符或两位日期', async (separator) => {
     const { host, model, click } = mountEditor(fixedReminder());
-    await click('按周期重复');
+    await click('按周期提醒');
     await click('按月');
     const input = host.querySelector<HTMLInputElement>('input[placeholder="例如 1、15、31"]')!;
     expect(input.value).toBe('');
@@ -212,7 +212,7 @@ describe('提醒编辑器切换与日期输入', () => {
 
   it('外部替换月份配置时同步输入，提交只使用当前模式的规则', async () => {
     const { host, model, click } = mountEditor(fixedReminder());
-    await click('按周期重复');
+    await click('按周期提醒');
     await click('按月');
     model.value = { ...model.value, repeat: { ...model.value.repeat!, monthDays: [8, 20] } };
     await nextTick();
@@ -232,9 +232,9 @@ describe('提醒编辑器切换与日期输入', () => {
   });
 });
 
-it('定时提醒可加多个日期时间、填写空行和删除指定行，切换模式后保留', async () => {
+it('指定时间可加多个日期时间、填写空行和删除指定行，切换模式后保留', async () => {
   const { host, model, click } = mountEditor(fixedReminder());
-  expect(host.textContent).toContain('定时提醒');
+  expect(host.textContent).toContain('指定时间');
   async function clickNamed(name: string) {
     const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
     expect(button).toBeTruthy();
@@ -250,9 +250,9 @@ it('定时提醒可加多个日期时间、填写空行和删除指定行，切�
   const second = model.value.once?.fixedAts?.[1];
   expect(second).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   expect(model.value.once?.fixedAt).toBe('2026-10-22T23:17');
-  await click('按周期重复');
+  await click('按周期提醒');
   expect(model.value.repeat?.startAt).toBe('2026-10-22T23:17');
-  await click('定时提醒');
+  await click('指定时间');
   expect(model.value.once?.fixedAts).toEqual(['2026-10-22T23:17', second]);
   await clickNamed('删除第 1 个提醒时间');
   expect(host.querySelectorAll('.b-datetime-trigger')).toHaveLength(1);

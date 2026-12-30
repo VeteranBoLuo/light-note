@@ -1,3 +1,4 @@
+import { resetSearchIdentity } from '@/api/searchCache';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, reactive, ref, type App } from 'vue';
 import { createI18n } from 'vue-i18n';
@@ -50,9 +51,11 @@ vi.doMock('@/components/base/BasicComponents/BButton.vue', () => ({
     },
   },
 }));
-vi.doMock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({ default: stub }));
+vi.doMock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+  default: { props: ['visible'], template: '<section v-if="visible" role="dialog"><slot /></section>' },
+}));
 vi.doMock('@/components/base/BasicComponents/BDrawer.vue', () => ({ default: stub }));
-vi.doMock('@/components/base/BasicComponents/BTabs.vue', () => ({ default: stub }));
+vi.doMock('@/components/workbenches/WorkbenchCharts.vue', () => ({ __esModule: true, default: stub }));
 vi.doMock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { info: vi.fn() } }));
 vi.doMock('@/components/workbenches/WorkbenchGrowth.vue', () => ({
   default: { props: ['memberHint'], template: '<div class="growth" :data-member="memberHint"></div>' },
@@ -102,6 +105,7 @@ async function render(mobile = false) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  resetSearchIdentity();
   localStorage.clear();
   user.id = 'u';
   user.adminContext = null;
@@ -255,6 +259,51 @@ describe('工作台首屏', () => {
     expect(refreshProgress).toHaveBeenCalledOnce();
   });
 
+  it.each(['user', 'visitor'])('空历史区分本机和游客，刷新不跳页签，可返回最近更新，身份 %s', async (role) => {
+    user.role = role;
+    await render();
+    host.querySelector<HTMLElement>('[role="tab"]')!.click();
+    await flush();
+    host.querySelector<HTMLButtonElement>('.date')!.click();
+    await flush();
+    expect(host.textContent).toContain(role === 'user' ? zhCN.workbench.desk.noHistory : zhCN.workbench.desk.guestHistoryHint);
+    expect(host.querySelector('.tabs > button')).toBeNull();
+    host.querySelector<HTMLButtonElement>('.list button')!.click();
+    await flush();
+    expect(host.querySelector('.item strong')?.textContent).toBe('文件');
+  });
+
+  it('常用书签失败时留在当前页签，重试无结果可进入书签管理', async () => {
+    await render(true);
+    post.mockRejectedValueOnce(new Error('offline'));
+    host.querySelectorAll<HTMLElement>('[role="tab"]')[2].click();
+    await flush();
+    expect(host.querySelector('[aria-selected="true"]')?.textContent).toBe(zhCN.workbench.desk.frequent);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(zhCN.workbench.desk.bookmarksFailed);
+    post.mockResolvedValueOnce({ status: 200, data: { commonBookmarks: [] } });
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await flush();
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({ section: 'bookmarks' });
+    expect(host.textContent).toContain(zhCN.workbench.desk.noFrequent);
+    host.querySelector<HTMLButtonElement>('.list button')!.click();
+    expect(push).toHaveBeenCalledWith('/manage/bookmarkMg');
+  });
+
+  it('统计失败后在弹窗内重试，成功后恢复真实数量', async () => {
+    await render();
+    post.mockResolvedValueOnce({ status: 503 });
+    host.querySelector<HTMLButtonElement>('.links button:last-child')!.click();
+    await flush();
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(zhCN.workbench.desk.statsFailed);
+    expect(host.querySelector('.summary-grid')).toBeNull();
+    post.mockResolvedValueOnce({ status: 200, data: { counts: { bookmarkTotal: 28 } } });
+    host.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click();
+    await flush();
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({ section: 'stats' });
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('.summary-entry strong')?.textContent).toBe('28');
+  });
+
   it('资料统计按需请求，四种快捷操作保持固定顺序', async () => {
     await render();
     expect(post).toHaveBeenCalledTimes(1);
@@ -332,6 +381,22 @@ describe('首屏占位', () => {
     await flush();
     expect(readDeskShape(user)).toEqual({ rows: 2, todos: 0, tags: true, starter: false, member: true });
     expect(JSON.stringify(localStorage)).not.toMatch(/私人标签|笔记|文件/);
+  });
+
+  it.each([false, true])('同一账号回访保留内容并复用尚未结束的校验，手机=%s', async (mobile) => {
+    await render(mobile);
+    respond({ status: 200, data: populated });
+    await flush();
+    for (let i = 0; i < 2; i++) {
+      app.unmount();
+      await render(mobile);
+      expect(count('.desk-bone')).toBe(0);
+      expect(count('.item')).toBe(2);
+    }
+    expect(post).toHaveBeenCalledTimes(2);
+    respond({ status: 200, data: { ...populated, recentNotes: [] } });
+    await flush();
+    expect(count('.item')).toBe(1);
   });
 
   it('刷新时保留原内容，不再换回占位', async () => {

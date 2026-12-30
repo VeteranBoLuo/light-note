@@ -1,210 +1,190 @@
 <template>
-  <section class="profile-avatar-options" :aria-label="t('myInfo.builtinAvatars')">
-    <div class="profile-avatar-options__heading">
-      <div class="profile-avatar-options__label">
-        <strong>{{ t('myInfo.builtinAvatars') }}</strong>
-        <span>{{ t('myInfo.avatarCount', { count: BUILTIN_AVATARS.length }) }}</span>
-      </div>
-      <div class="profile-avatar-options__tools">
-        <BUpload
-          accept="image/*"
-          :multiple="false"
-          :max-total-size="5000 * 1024"
-          raw-file
-          :disabled="disabled"
-          @change="upload"
-        >
-          <BButton
-            class="profile-avatar-options__upload"
-            :disabled="disabled"
-            :loading="preparing && sourceKind === 'custom'"
-          >
-            <SvgIcon :src="icon.file_upload" size="16" aria-hidden="true" />{{ t('profileAppearance.uploadAvatar') }}
-          </BButton>
-        </BUpload>
-        <BButton :disabled="disabled" @click="$emit('restore')">
-          <SvgIcon :src="icon.navigation.user" size="16" aria-hidden="true" />{{
-            t('profileAppearance.action.restoreDefault')
-          }}
-        </BButton>
-      </div>
-    </div>
-    <p v-if="preparing" class="profile-avatar-options__status" role="status">{{ t('myInfo.avatarPreparing') }}</p>
-    <p v-if="prepareError" class="profile-avatar-options__status" role="alert">{{
-      t('myInfo.imageProcessingFailed')
-    }}</p>
-    <div class="profile-avatar-options__grid">
+  <div class="avatar-options" role="group" :aria-label="t('profileAppearance.tab.avatar')">
+    <BUpload
+      accept="image/*"
+      :multiple="false"
+      :max-total-size="5000 * 1024"
+      raw-file
+      :disabled="disabled"
+      @change="upload"
+    >
       <BButton
-        v-for="avatar in BUILTIN_AVATARS"
-        :key="avatar.id"
-        class="profile-avatar-option"
-        :class="{ 'is-selected': selectedId === avatar.id }"
-        :aria-label="t(avatar.nameKey)"
-        :aria-pressed="selectedId === avatar.id"
+        class="avatar-option avatar-option--upload"
+        icon-only
+        :aria-label="t('profileAppearance.uploadAvatar')"
         :disabled="disabled"
-        @click="$emit('select', avatar.id)"
+        :loading="uploading"
       >
-        <span class="profile-avatar-option__art" :style="builtinAvatarPreviewStyle(avatar)" aria-hidden="true" />
-        <span class="profile-avatar-option__copy"
-          ><strong>{{ t(avatar.nameKey) }}</strong
-          ><small>{{ t(avatar.descriptionKey) }}</small></span
-        >
-        <span v-if="selectedId === avatar.id" class="profile-avatar-option__check" aria-hidden="true">
-          <SvgIcon :src="icon.filterPanel.check" size="12" />
-        </span>
+        <SvgIcon :src="icon.file_upload" size="22" aria-hidden="true" />
+        <span>{{ t('profileAppearance.upload') }}</span>
       </BButton>
-    </div>
-  </section>
+    </BUpload>
+    <BButton
+      v-for="option in options"
+      :key="option.key"
+      class="avatar-option"
+      :class="{ 'is-selected': option.selected }"
+      :title="option.hint ?? option.name"
+      :aria-label="option.name"
+      :aria-pressed="option.selected"
+      :disabled="disabled"
+      @click="option.select"
+    >
+      <span v-if="option.art" class="avatar-option__art" :style="option.art" aria-hidden="true" />
+      <SvgIcon v-else class="avatar-option__art" :src="option.src!" aria-hidden="true" />
+      <span v-if="option.selected" class="avatar-option__check" aria-hidden="true">
+        <SvgIcon :src="icon.filterPanel.check" size="14" />
+      </span>
+    </BButton>
+  </div>
 </template>
 
 <script setup lang="ts">
+  import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { BUILTIN_AVATARS, builtinAvatarPreviewStyle, type BuiltinAvatarId } from '@/config/builtinAvatars';
   import icon from '@/config/icon';
-  defineProps<{
+
+  const props = defineProps<{
+    source: string;
     selectedId: BuiltinAvatarId | null;
-    sourceKind: string;
+    /** 打开时正在用的头像，以及这次上传过的图片，方便试过别的之后再选回来。 */
+    images: string[];
     disabled: boolean;
-    preparing: boolean;
-    prepareError: boolean;
+    uploading: boolean;
   }>();
-  const emit = defineEmits<{ select: [id: BuiltinAvatarId]; upload: [file: File]; restore: [] }>();
+  const emit = defineEmits<{ select: [id: BuiltinAvatarId]; pick: [source: string]; upload: [file: File] }>();
   const { t } = useI18n();
+
+  const options = computed(() => [
+    {
+      key: 'default',
+      name: t('myInfo.defaultAvatar'),
+      hint: undefined,
+      art: null,
+      src: icon.communityChat.defaultAvatar,
+      selected: !props.selectedId && !props.source,
+      select: () => emit('pick', ''),
+    },
+    ...props.images.map((src) => ({
+      key: src,
+      name: t('profileAppearance.myAvatar'),
+      hint: undefined,
+      art: null,
+      src,
+      selected: !props.selectedId && props.source === src,
+      select: () => emit('pick', src),
+    })),
+    ...BUILTIN_AVATARS.map((avatar) => ({
+      key: avatar.id,
+      name: t(avatar.nameKey),
+      hint: `${t(avatar.nameKey)} · ${t(avatar.descriptionKey)}`,
+      art: builtinAvatarPreviewStyle(avatar),
+      src: null,
+      selected: props.selectedId === avatar.id,
+      select: () => emit('select', avatar.id),
+    })),
+  ]);
+
   function upload(files: File[]) {
     if (files[0]) emit('upload', files[0]);
   }
 </script>
 
 <style scoped lang="less">
-  .profile-avatar-options__heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--ui-space-10, 10px);
-    margin-bottom: var(--ui-space-14, 14px);
-  }
-  .profile-avatar-options__label,
-  .profile-avatar-options__tools {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12, 12px);
-  }
-  .profile-avatar-options__label strong {
-    font-size: var(--ui-font-14, 14px);
-  }
-  .profile-avatar-options__label span,
-  .profile-avatar-options__status {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-  }
-  .profile-avatar-options__tools .b_btn {
-    height: var(--ui-control-32, 32px);
-    gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-12, 12px);
-    border: 1px solid var(--surface-border-color);
-    background: var(--surface-card-bg);
-  }
-  .profile-avatar-options__tools .profile-avatar-options__upload {
-    color: var(--primary-color);
-    border-color: var(--primary-color);
-  }
-  .profile-avatar-options__grid {
+  .avatar-options {
+    --avatar-option-size: var(--ui-layout-76, 76px);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-10, 10px);
+    grid-template-columns: repeat(7, var(--avatar-option-size));
+    justify-content: space-between;
+    gap: var(--ui-space-20, 20px) 0;
+    padding-top: var(--ui-space-6, 6px);
   }
-  .profile-avatar-option.b_btn {
+  .avatar-options .avatar-option.b_btn {
     position: relative;
-    box-sizing: border-box;
-    width: 100%;
-    height: auto;
-    min-width: 0;
-    min-height: var(--ui-layout-92, 92px);
-    justify-content: flex-start;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-10, 10px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    color: var(--text-color);
-    background: var(--surface-card-bg);
-    text-align: left;
-    white-space: normal;
+    display: block;
+    width: var(--avatar-option-size);
+    height: var(--avatar-option-size);
+    padding: 0;
+    border-radius: 50%;
+    background: none;
+    line-height: 1;
   }
-  .profile-avatar-option.b_btn:hover,
-  .profile-avatar-option.b_btn:focus-visible,
-  .profile-avatar-option.b_btn.is-selected {
-    border-color: var(--primary-color);
-  }
-  .profile-avatar-option.b_btn.is-selected {
-    box-shadow: inset 0 0 0 1px var(--primary-color);
-  }
-  .profile-avatar-option__art {
-    width: var(--ui-layout-64, 64px);
-    height: var(--ui-layout-64, 64px);
-    flex: 0 0 var(--ui-layout-64, 64px);
-    border: 2px solid var(--surface-border-color);
+  .avatar-option__art {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
     border-radius: 50%;
     background-color: var(--surface-panel-bg);
+    transition:
+      transform 0.2s cubic-bezier(0.2, 1.3, 0.4, 1),
+      box-shadow 0.2s ease;
   }
-  .profile-avatar-option__copy {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-6, 6px);
+  html[data-theme='night'] .avatar-option__art {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
-  .profile-avatar-option__copy strong {
-    font-size: var(--ui-font-13, 13px);
-    overflow-wrap: anywhere;
-    line-height: 1.4;
+  .avatar-options .is-selected .avatar-option__art {
+    box-shadow:
+      0 0 0 3px var(--background-color),
+      0 0 0 6px var(--primary-color);
   }
-  .profile-avatar-option__copy small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1.5;
-  }
-  .profile-avatar-option__check {
+  .avatar-option__check {
     position: absolute;
-    top: var(--ui-space-6, 6px);
-    right: var(--ui-space-6, 6px);
+    right: calc(-1 * var(--ui-space-4, 4px));
+    bottom: calc(-1 * var(--ui-space-4, 4px));
     display: grid;
     place-items: center;
-    width: var(--ui-layout-20, 20px);
-    height: var(--ui-layout-20, 20px);
-    border: 2px solid var(--surface-card-bg);
+    width: var(--ui-layout-24, 24px);
+    height: var(--ui-layout-24, 24px);
     border-radius: 50%;
     color: #fff;
     background: var(--primary-color);
+    box-shadow: 0 0 0 3px var(--background-color);
+  }
+  .avatar-options .avatar-option--upload.b_btn {
+    display: grid;
+    place-content: center;
+    color: var(--workspace-purple-text);
+    background: var(--surface-panel-bg);
+    :deep(.btn-icon-content) {
+      display: grid;
+      justify-items: center;
+      gap: var(--ui-space-3, 3px);
+      font-size: var(--ui-font-12, 12px);
+      font-weight: 600;
+    }
+    &:enabled:hover {
+      background: var(--workspace-purple-selected);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .avatar-option.b_btn:enabled:hover .avatar-option__art {
+      transform: scale(1.06);
+    }
   }
   @media (max-width: 767px) {
-    .profile-avatar-options__label {
-      width: 100%;
-      justify-content: flex-start;
+    .avatar-options {
+      --avatar-option-size: var(--ui-layout-74, 74px);
+      gap: var(--ui-space-18, 18px) 0;
+      padding-inline: var(--ui-space-4, 4px);
     }
-    .profile-avatar-options__tools {
-      width: 100%;
-      gap: var(--ui-space-8, 8px);
+  }
+  @media (max-width: 599px) {
+    .avatar-options {
+      grid-template-columns: repeat(4, var(--avatar-option-size));
     }
-    .profile-avatar-options__tools > :deep(.b-upload-trigger),
-    .profile-avatar-options__tools > .b_btn {
-      flex: 1;
+  }
+  @media (max-width: 350px) {
+    .avatar-options {
+      --avatar-option-size: var(--ui-layout-62, 62px);
     }
-    .profile-avatar-options__tools :deep(.b_btn) {
-      width: 100%;
-    }
-    .profile-avatar-options__grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .profile-avatar-option.b_btn {
-      flex-direction: column;
-      justify-content: center;
-      text-align: center;
-      gap: var(--ui-space-8, 8px);
-    }
-    .profile-avatar-option__copy small {
-      display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .avatar-option__art {
+      transition: none;
     }
   }
 </style>

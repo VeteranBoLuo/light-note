@@ -44,6 +44,7 @@
             class="global-search-dialog__body"
             :class="{ 'is-loading': hint && !items.length }"
             :aria-busy="loading"
+            @scroll="clearHiddenSelection"
           >
             <section v-if="featureMatches.length" class="global-search-group global-search-features" data-gs-group>
               <h3>{{ t('featureShortcut.group') }}</h3>
@@ -55,20 +56,11 @@
                 :keyword="trimmedKeyword"
                 :nav-index="index"
                 :active="activeIndex === index"
-                @activate="activeIndex = index"
                 @open="openFeature(match.feature)"
               />
             </section>
             <section v-else-if="showFeatured" class="global-search-featured" data-gs-group>
-              <div class="global-search-featured__head">
-                <h3>{{ t('featureShortcut.featured') }}</h3>
-                <span class="global-search-featured__links">
-                  <BButton type="text" @click="openUpdateLogs">{{ t('featureShortcut.updateLogs') }} ›</BButton>
-                  <BButton v-if="isRoot" type="text" class="global-search-featured__manage" @click="openFeaturedManager">
-                    {{ t('featureShortcut.manage') }}
-                  </BButton>
-                </span>
-              </div>
+              <h3>{{ t('featureShortcut.featured') }}</h3>
               <div v-if="featuredEntries.length" class="global-search-featured__grid">
                 <GlobalSearchFeatureRow
                   v-for="(entry, index) in featuredEntries"
@@ -78,11 +70,18 @@
                   :description="entry.item.description"
                   :nav-index="index"
                   :active="activeIndex === index"
-                  @activate="activeIndex = index"
                   @open="openFeature(entry.feature)"
                 />
               </div>
               <p v-else class="global-search-featured__empty">{{ t('featureShortcut.rootEmpty') }}</p>
+              <span class="global-search-featured__links">
+                <BButton type="text" tone="muted" @click="openUpdateLogs"
+                  >{{ t('featureShortcut.updateLogs') }}<SvgIcon :src="icon.arrow_right" size="12" aria-hidden="true"
+                /></BButton>
+                <BButton v-if="isRoot" type="text" class="global-search-featured__manage" @click="openFeaturedManager">
+                  {{ t('featureShortcut.manage') }}
+                </BButton>
+              </span>
             </section>
             <BLoading v-if="hint && (items.length || hint === t('common.stillLoading'))" inline loading :title="hint" />
             <div v-if="loading && !items.length" v-show="hint" class="global-search__loading" aria-hidden="true">
@@ -106,7 +105,13 @@
             </div>
 
             <template v-else-if="suggestGroups.length">
-              <section v-for="group in suggestGroups" :key="group.type" class="global-search-group" data-gs-group :inert="loading || undefined">
+              <section
+                v-for="group in suggestGroups"
+                :key="group.type"
+                class="global-search-group"
+                data-gs-group
+                :inert="loading || undefined"
+              >
                 <h3>{{ getGroupLabel(group.type) }}</h3>
                 <div
                   v-for="item in group.items"
@@ -114,7 +119,7 @@
                   class="global-search-result"
                   :class="{ 'is-active': isActiveItem(item) }"
                   :data-gs-nav="navIndexOf(item)"
-                  @mousemove="activateItem(item)"
+                  :aria-current="isActiveItem(item) || undefined"
                 >
                   <BButton
                     class="global-search-result__open"
@@ -122,10 +127,15 @@
                     @click="openItem(item)"
                     v-click-log="{ module: '全局搜索', operation: `打开搜索建议【${item.type}:${item.title}】` }"
                   >
-                    <span class="global-search-result__dot" :class="`is-${item.type}`"></span>
+                    <span class="global-search-result__icon" :class="`is-${item.type}`">
+                      <SvgIcon :src="getSearchTypeIcon(item.type)" size="17" aria-hidden="true" />
+                    </span>
                     <span class="global-search-result__main">
                       <span class="global-search-result__title-row">
-                        <span class="global-search-result__title" v-html="highlightKeyword(item.title, resultKeyword, item.titleMatch)"></span>
+                        <span
+                          class="global-search-result__title"
+                          v-html="highlightKeyword(item.title, resultKeyword, item.titleMatch)"
+                        ></span>
                         <span v-if="item.origin === 'public'" class="global-search-public-badge"
                           >{{ t('publicResources.public') }} · {{ item.publicResource?.author.name }}</span
                         >
@@ -157,18 +167,20 @@
                         :aria-label="`${t(item.type === 'file' ? 'resourceCenter.locateFile' : 'resourceCenter.locate')}：${item.title}`"
                         @click.stop="locateItem(item)"
                       >
-                        <SvgIcon :src="icon.toolbox.locate" size="14" />
+                        <SvgIcon :src="icon.toolbox.locate" size="16" />
                       </BButton>
                     </BTooltip>
-                    <span>{{ getItemExtra(item) }}</span>
+                    <span class="global-search-result__meta">{{ getItemExtra(item) }}</span>
                   </span>
                 </div>
               </section>
             </template>
 
-            <div v-else-if="featureMatches.length && trimmedKeyword && !searchError" class="global-search__empty-inline">
-              <strong>{{ t('featureShortcut.resourceNoMatch', { keyword: trimmedKeyword }) }}</strong>
-              <span>{{ t('featureShortcut.resourceNoMatchDesc') }}</span>
+            <div
+              v-else-if="featureMatches.length && trimmedKeyword && !searchError"
+              class="global-search__empty-inline"
+            >
+              {{ t('featureShortcut.resourceNoMatch', { keyword: trimmedKeyword }) }}
             </div>
             <div v-else class="global-search__empty">
               <span class="global-search__empty-icon"><SvgIcon :src="icon.navigation.search" size="26" /></span>
@@ -177,23 +189,30 @@
                   searchError
                     ? t('resourceCenter.searchError')
                     : trimmedKeyword
-                      ? t('resourceCenter.noMatch')
+                      ? t('globalSearch.noResultTitle', { keyword: trimmedKeyword })
                       : t('resourceCenter.startSearch')
                 }}
               </strong>
               <BButton v-if="searchError" class="global-search__retry" size="small" @click="retrySearch">
                 {{ t('common.retry') }}
               </BButton>
-              <span v-else-if="trimmedKeyword">{{ t('resourceCenter.emptyDesc') }}</span>
+              <template v-else-if="trimmedKeyword">
+                <span>{{ t('globalSearch.noResultDesc') }}</span>
+                <BButton type="soft" class="global-search__retry" @click="inputRef?.setKeyword('')">{{
+                  t('resourceCenter.clear')
+                }}</BButton>
+              </template>
             </div>
           </div>
 
+          <span class="global-search-dialog__announcement" aria-live="polite">{{ activeTitle }}</span>
           <footer class="global-search-dialog__footer">
             <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('resourceCenter.keyboardSelect') }}</span>
-            <span><kbd>Enter</kbd> {{ t('resourceCenter.keyboardOpen') }}</span>
-            <span><kbd>Esc</kbd> {{ t('common.close') }}</span>
+            <span><kbd>Enter</kbd> {{ enterHint }}</span>
+            <span><kbd>Esc</kbd> {{ t(inputRef?.helpOpen ? 'featureShortcut.hideHelp' : 'common.close') }}</span>
             <BButton class="global-search-dialog__view-all" @click="goSearch">
-              {{ t('resourceCenter.viewAll') }}<SvgIcon :src="icon.toolbox.arrow" size="14" />
+              {{ t(trimmedKeyword ? 'featureShortcut.allResults' : 'resourceCenter.viewAll')
+              }}<SvgIcon :src="icon.toolbox.arrow" size="14" />
             </BButton>
           </footer>
         </section>
@@ -219,7 +238,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { type SearchResultItem } from '@/api/search';
   import { recordOperation } from '@/api/commonApi';
-  import { getSearchTypeLabel } from '@/components/searchCenter/searchMeta';
+  import { getSearchTypeIcon, getSearchTypeLabel } from '@/components/searchCenter/searchMeta';
   import { CLOUD_FILE_CATEGORY_LABEL_KEY, formatFileSize, getCloudFileCategory } from '@/constants/cloudFileCategory';
   import { useGlobalSearchSuggestions } from '@/composables/useGlobalSearchSuggestions';
   import { type GlobalSearchType } from '@/utils/globalSearchTypes';
@@ -235,7 +254,11 @@
   import { isGuestUser } from '@/utils/savePreference';
   import { scrollNearestIntoContainer } from '@/utils/scrolling';
   import type { FeatureShortcutDefinition } from '@/config/featureShortcuts';
-  import { matchFeatureShortcuts, resolveFeaturedFeatures, type FeatureShortcutContext } from '@/utils/featureShortcuts';
+  import {
+    matchFeatureShortcuts,
+    resolveFeaturedFeatures,
+    type FeatureShortcutContext,
+  } from '@/utils/featureShortcuts';
   import { runFeatureShortcut, useFeaturedFeatures } from '@/composables/useFeatureShortcuts';
 
   /** 未输入时各类最近资料只保留 2 条，给「最近上线」腾出位置。 */
@@ -275,7 +298,7 @@
    * 有关键词时，组的先后按每组最匹配的那一条排（服务端已按相关度排序），组内条数与顺序不变；
    * 未输入时保持固定顺序，位置稳定、好记。
    */
-  const resultKeyword = computed(() => loading.value ? lastKeyword.value : keyword.value);
+  const resultKeyword = computed(() => (loading.value ? lastKeyword.value : keyword.value));
   const suggestGroups = computed(() => {
     const searching = Boolean(resultKeyword.value);
     const order = searching
@@ -309,17 +332,39 @@
       ? featureMatches.value.map((match) => match.feature)
       : featuredEntries.value.map((entry) => entry.feature),
   );
-  const activeIndex = ref(-1);
+  const activeKey = ref('');
   let previousBodyOverflow = '';
-  const searchShortcutLabel = getGlobalShortcutKeys('globalSearch').join('+');
+  const searchShortcutLabel = getGlobalShortcutKeys('globalSearch').join(' ');
   const routeName = computed(() => String(route.name || ''));
   const isSearchAvailable = computed(() => !GLOBAL_SEARCH_HIDDEN_ROUTE_NAMES.includes(routeName.value));
   const placeholder = computed(() =>
     route.path.includes('/search') ? t('resourceCenter.continueSearch') : t('featureShortcut.placeholder'),
   );
-  const flatItems = computed(() => loading.value ? [] : suggestGroups.value.flatMap((group) => group.items));
-  /** 键盘导航顺序：功能（或最近上线）在前，资料在后。 */
-  const navCount = computed(() => featureNavItems.value.length + flatItems.value.length);
+  const flatItems = computed(() => (loading.value ? [] : suggestGroups.value.flatMap((group) => group.items)));
+  // 功能先于异步资料到达，键盘选择跟随条目标识，避免补入/重排时误开另一行。
+  const navKeys = computed(() => [
+    ...featureNavItems.value.map((feature) => 'feature:' + feature.id),
+    ...flatItems.value.map((item) => [item.origin || 'personal', item.type, item.id].join(':')),
+  ]);
+  const activeIndex = computed(() => navKeys.value.indexOf(activeKey.value));
+  const activeTitle = computed(() => {
+    const index = activeIndex.value;
+    if (index < 0) return '';
+    const feature = featureNavItems.value[index];
+    return feature
+      ? t(`featureShortcut.items.${feature.key}.title`)
+      : flatItems.value[index - featureNavItems.value.length]?.title;
+  });
+  const enterHint = computed(() => {
+    if (activeIndex.value < 0) {
+      return t(trimmedKeyword.value ? 'featureShortcut.searchAll' : 'featureShortcut.browseAll');
+    }
+    return t(
+      featureNavItems.value[activeIndex.value]?.mode === 'guide'
+        ? 'featureShortcut.guide'
+        : 'resourceCenter.keyboardOpen',
+    );
+  });
   function navIndexOf(item: SearchResultItem) {
     if (loading.value) return -1;
     const index = flatItems.value.indexOf(item);
@@ -347,18 +392,17 @@
   function isActiveItem(item: SearchResultItem) {
     return activeIndex.value >= 0 && navIndexOf(item) === activeIndex.value;
   }
-  function activateItem(item: SearchResultItem) {
-    const index = navIndexOf(item);
-    if (index >= 0) activeIndex.value = index;
+  function resetNavigation() {
+    activeKey.value = '';
+    if (bodyRef.value) bodyRef.value.scrollTop = 0;
   }
-
   function handleInput() {
-    activeIndex.value = -1;
+    resetNavigation();
     schedule(keyword.value);
   }
   function retrySearch() {
     if (!searchError.value || loading.value) return;
-    activeIndex.value = -1;
+    activeKey.value = '';
     inputRef.value?.focus();
     void run(keyword.value);
   }
@@ -372,7 +416,7 @@
     void publicScope.ensure(true);
     void featured.ensure();
     void loadSearchPinyin();
-    activeIndex.value = -1;
+    activeKey.value = '';
     previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     syncNavigationLayer(true);
@@ -387,7 +431,7 @@
     if (!visible.value) return;
     visible.value = false;
     reset();
-    activeIndex.value = -1;
+    activeKey.value = '';
     document.body.style.overflow = previousBodyOverflow;
     syncNavigationLayer(false);
     if (restoreFocus) nextTick(() => triggerElement()?.focus());
@@ -399,7 +443,7 @@
     const container = bodyRef.value;
     if (!container || activeIndex.value < 0) return;
     if (activeIndex.value === 0) {
-      container.scrollTo({ top: 0 });
+      if (container.scrollTop) container.scrollTo({ top: 0 });
       return;
     }
     const row = container.querySelector<HTMLElement>(`[data-gs-nav="${activeIndex.value}"]`);
@@ -409,11 +453,20 @@
     const heading = group?.querySelector<HTMLElement>('h3');
     if (heading && group?.querySelector('[data-gs-nav]') === row) scrollNearestIntoContainer(container, heading);
   }
+  function clearHiddenSelection() {
+    const container = bodyRef.value;
+    if (!container || activeIndex.value < 0) return;
+    const row = container.querySelector<HTMLElement>(`[data-gs-nav="${activeIndex.value}"]`);
+    if (!row) return;
+    const bounds = container.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1) activeKey.value = '';
+  }
   function moveActive(offset: number) {
-    const length = navCount.value;
+    const length = navKeys.value.length;
     if (!length) return;
     const current = activeIndex.value < 0 && offset < 0 ? 0 : activeIndex.value;
-    activeIndex.value = (current + offset + length) % length;
+    activeKey.value = navKeys.value[(current + offset + length) % length];
     void nextTick(revealActive);
   }
   function onResultKeydown(event: KeyboardEvent) {
@@ -455,7 +508,8 @@
       if (event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       if (event.repeat) return;
-      close();
+      if (inputRef.value?.helpOpen) inputRef.value.dismissHelp();
+      else close();
       return;
     }
     if (event.key !== 'Tab' || !dialogRef.value) return;
@@ -521,6 +575,7 @@
   watch(
     () => publicScope.included,
     () => {
+      resetNavigation();
       reset();
       if (visible.value) void run(keyword.value);
     },
@@ -532,9 +587,20 @@
       close();
     },
   );
-  watch([suggestGroups, featureNavItems], () => {
-    activeIndex.value = -1;
-  });
+  watch(
+    navKeys,
+    () => {
+      if (activeIndex.value < 0) activeKey.value = '';
+      else revealActive();
+    },
+    { flush: 'post' },
+  );
+  watch(
+    () => inputRef.value?.helpOpen,
+    (opened) => {
+      if (opened) activeKey.value = '';
+    },
+  );
   watch(
     () => route.query.q,
     (value) => {
@@ -632,75 +698,93 @@
   .global-search-dialog__body {
     flex: 1 1 0;
     min-height: 0;
-    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px) var(--ui-space-12, 12px);
+    padding: 0 var(--ui-space-12, 12px) var(--ui-space-8, 8px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
   .global-search-group {
-    margin-top: var(--ui-space-7, 7px);
+    margin-top: var(--ui-space-2, 2px);
+  }
+  .global-search-group:first-child {
+    margin-top: var(--ui-space-8, 8px);
   }
   .global-search-group h3 {
-    margin: 0 var(--ui-space-8, 8px) var(--ui-space-4, 4px);
+    display: flex;
+    align-items: center;
+    min-height: var(--ui-layout-26, 26px);
+    margin: 0 var(--ui-space-8, 8px);
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    line-height: 1.45;
-    font-weight: 650;
+    font-weight: 600;
   }
   .global-search-result {
     display: grid;
     grid-template-columns: minmax(0, 1fr) max-content;
-    align-items: start;
-    border-radius: 12px;
+    align-items: center;
+    border-radius: 10px;
     transition: background-color 0.15s ease;
   }
   .global-search-result__open.b_btn {
     width: 100%;
     height: auto;
-    min-height: var(--ui-layout-56, 56px);
-    padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px) var(--ui-space-7, 7px) var(--ui-space-10, 10px);
+    min-height: var(--ui-layout-46, 46px);
+    padding: 0 var(--ui-space-8, 8px);
     display: grid;
-    grid-template-columns: var(--ui-layout-8, 8px) minmax(0, 1fr);
-    align-items: start;
-    gap: var(--ui-space-10, 10px);
-    border-radius: 12px;
+    grid-template-columns: var(--ui-layout-30, 30px) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ui-space-11, 11px);
+    border-radius: 10px;
     text-align: left;
-    white-space: normal;
     line-height: 1.4;
-    /* 整行统一承载悬停和键盘选中背景。 */
     background: transparent !important;
   }
-  .global-search-result.is-active {
+  .global-search-result__icon {
+    display: grid;
+    place-items: center;
+    height: var(--ui-layout-30, 30px);
+    border-radius: 9px;
+    color: var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
+    &.is-note {
+      color: var(--workspace-note-text);
+      background: var(--workspace-note-selected);
+    }
+    &.is-file {
+      color: var(--workspace-file-text);
+      background: var(--workspace-file-selected);
+    }
+    &.is-todo {
+      color: var(--todo-module-color);
+      background: color-mix(in srgb, currentColor 11%, var(--menu-body-bg-color));
+    }
+    &.is-tag {
+      color: var(--workspace-tag-text);
+      background: var(--workspace-tag-selected);
+    }
   }
-  .global-search-result__dot {
-    width: var(--ui-layout-8, 8px);
-    height: var(--ui-layout-8, 8px);
-    margin-top: var(--ui-space-7, 7px);
-    border-radius: 50%;
-    background: var(--desc-color);
-  }
-  .global-search-result__dot.is-bookmark {
-    background: var(--resource-bookmark-color);
-  }
-  .global-search-result__dot.is-note {
-    background: var(--resource-note-color);
-  }
-  .global-search-result__dot.is-file {
-    background: var(--resource-file-color);
-  }
-  .global-search-result__dot.is-todo {
-    background: var(--todo-accent-color);
-  }
-  .global-search-result__dot.is-tag {
-    background: var(--resource-tag-color);
+  .global-search-result.is-active {
+    position: relative;
+    background: var(--workspace-purple-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-purple-text) 20%, transparent);
+    &::before {
+      content: '';
+      position: absolute;
+      height: 45%;
+      width: var(--ui-layout-3, 3px);
+      border-radius: 4px;
+      background: var(--primary-color);
+    }
+    .global-search-result__icon {
+      background: var(--menu-body-bg-color);
+    }
   }
   .global-search-result__main {
     min-width: 0;
     display: grid;
-    gap: var(--ui-space-3, 3px);
+    gap: var(--ui-space-1, 1px);
   }
   .global-search-result__title-row {
-    min-height: var(--ui-layout-22, 22px);
+    min-height: var(--ui-layout-20, 20px);
     min-width: 0;
     display: flex;
     align-items: center;
@@ -710,8 +794,8 @@
     min-width: 0;
     overflow: hidden;
     color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 680;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -734,8 +818,7 @@
     white-space: nowrap;
   }
   .global-search-result__extra {
-    margin-top: var(--ui-space-4, 4px);
-    min-height: var(--ui-control-28, 28px);
+    min-height: var(--ui-control-32, 32px);
     max-width: var(--ui-layout-170, 170px);
     padding-right: var(--ui-space-9, 9px);
     display: flex;
@@ -743,17 +826,20 @@
     gap: var(--ui-space-5, 5px);
     overflow: hidden;
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .global-search-result__extra > span:last-child {
+  .global-search-result__meta:empty {
+    display: none;
+  }
+  .global-search-result__meta {
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .global-search-result__extra .b_btn {
-    width: var(--ui-control-28, 28px);
-    height: var(--ui-control-28, 28px);
+    width: var(--ui-control-32, 32px);
+    height: var(--ui-control-32, 32px);
     padding: 0;
     color: var(--desc-color);
     background: transparent !important;
@@ -769,43 +855,41 @@
     flex-shrink: 0;
   }
   .global-search-featured {
-    margin-inline: var(--ui-space-6, 6px);
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
+    margin-inline: var(--ui-space-8, 8px);
+    min-height: var(--ui-layout-52, 52px);
+    padding-block: var(--ui-space-6, 6px);
+    border-bottom: 1px solid var(--surface-divider-color);
+    h3 {
+      margin: 0;
+      color: var(--desc-color);
+      font-size: var(--ui-font-12, 12px);
+      font-weight: 600;
+    }
+  }
+  html[data-density='comfortable'] .global-search-featured {
+    min-height: var(--ui-layout-50, 50px);
+  }
+  html[data-density='comfortable'] .global-search-result__open.b_btn {
+    min-height: var(--ui-layout-45, 45px);
   }
   .global-search-featured__grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-10, 10px);
-  }
-  .global-search-featured__grid > :last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-  .global-search-featured__head {
-    margin-bottom: var(--ui-space-6, 6px);
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-10, 10px);
-  }
-  .global-search-featured__head h3 {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 650;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
   }
   .global-search-featured__links {
     display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-  }
-  .global-search-featured__links .b_btn {
-    height: var(--ui-control-24, 24px);
-    padding: 0 var(--ui-space-6, 6px);
-    color: var(--workspace-purple-text);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .global-search-featured__links .global-search-featured__manage {
-    border: 1px dashed color-mix(in srgb, var(--primary-color) 50%, transparent);
-    border-radius: 999px;
+    gap: var(--ui-space-8, 8px);
+    .b_btn {
+      gap: var(--ui-space-2, 2px);
+      padding: 0;
+      font-size: var(--ui-font-12, 12px);
+    }
   }
   .global-search-featured__empty {
     margin: 0;
@@ -819,19 +903,12 @@
   }
   .global-search__empty-inline {
     margin: var(--ui-space-14, 14px) var(--ui-space-8, 8px) 0;
-    padding: var(--ui-space-14, 14px);
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-    border: 1px dashed var(--surface-border-color);
-    border-radius: 12px;
+    padding-top: var(--ui-space-20, 20px);
+    border-top: 1px solid var(--surface-divider-color);
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    line-height: 1.6;
-  }
-  .global-search__empty-inline strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 650;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   .global-search__loading {
     flex: 1 1 0;
@@ -854,14 +931,14 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-10, 10px);
-    height: var(--ui-layout-56, 56px);
+    height: var(--ui-layout-46, 46px);
     padding: var(--ui-space-8, 8px) var(--ui-space-9, 9px);
     box-sizing: border-box;
   }
   .global-search__skeleton-dot {
-    flex: 0 0 8px;
-    height: 8px;
-    border-radius: 50%;
+    flex: 0 0 var(--ui-layout-30, 30px);
+    height: var(--ui-layout-30, 30px);
+    border-radius: 9px;
   }
   .global-search__skeleton-copy {
     flex: 1;
@@ -908,25 +985,36 @@
     background: var(--surface-subtle-bg, var(--hover-background));
   }
   .global-search__empty strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text-color);
   }
   .global-search__retry {
     margin-top: var(--ui-space-12, 12px);
   }
-  .global-search__empty > span:last-child {
+  .global-search__empty > strong + span {
     margin-top: var(--ui-space-5, 5px);
     font-size: var(--ui-font-12, 12px);
   }
+  .global-search-dialog__announcement {
+    position: absolute;
+    clip-path: inset(50%);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+  }
   .global-search-dialog__footer {
     flex-shrink: 0;
-    padding: var(--ui-space-8, 8px) var(--ui-space-18, 18px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-20, 20px);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--ui-space-13, 13px);
+    gap: var(--ui-space-16, 16px);
     border-top: 1px solid var(--surface-divider-color);
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
   }
   .global-search-dialog__footer span {
     display: flex;
@@ -940,6 +1028,7 @@
     border-radius: 5px;
     background: var(--card-background);
     font-family: inherit;
+    font-size: var(--ui-font-11, 11px);
   }
   .global-search-dialog__footer > .global-search-dialog__view-all {
     margin-left: auto;
@@ -950,7 +1039,7 @@
     border-radius: 9px;
     color: var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
-    font-size: var(--ui-font-12, 12px);
+    font-size: var(--ui-font-13, 13px);
     font-weight: 600;
     transition:
       background-color 0.18s ease,
@@ -980,8 +1069,16 @@
       height: min(600px, calc(100vh - 82px));
       border-radius: 18px;
     }
-    .global-search-result__extra > span:last-child {
+    .global-search-result__meta {
       display: none;
+    }
+  }
+  @media (max-height: 550px) {
+    .global-search-layer {
+      padding-block: var(--ui-space-12, 12px);
+    }
+    .global-search-dialog {
+      height: 100%;
     }
   }
   @media (prefers-reduced-motion: reduce) {

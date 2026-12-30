@@ -101,7 +101,9 @@
     </div>
     <p class="publish-info"
       >{{ t('community.feed.' + publishHint)
-      }}<template v-if="draft.resources.length">{{ t('community.feed.snapshotNote') }}</template></p
+      }}<template v-if="draft.resources.some((item) => item.mode !== 'public')">{{
+        t('community.feed.snapshotNote')
+      }}</template></p
     >
   </section>
 </template>

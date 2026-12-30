@@ -32,7 +32,7 @@
       <div class="note-library-sidebar__search-row">
         <BInput
           v-model:value="directorySearch"
-          class="note-tree-search"
+          variant="search" class="note-tree-search"
           :placeholder="t('note.searchAllPages')"
           :maxlength="120"
           clearable
@@ -448,11 +448,6 @@
 
   .note-library-sidebar__search-row {
     margin-bottom: var(--ui-space-5, 5px);
-  }
-
-  .note-tree-search :deep(.b-input) {
-    height: var(--ui-control-34, 34px);
-    border-radius: 9px;
   }
 
   .note-tree-root {

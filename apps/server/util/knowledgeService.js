@@ -54,6 +54,15 @@ const QUERY_ALIAS_RULES = [
   { pattern: /去重/giu, append: ' 重复书签' },
   { pattern: /删除账[号户]|删号/giu, append: ' 注销账号' },
   { pattern: /误删|删错/giu, append: ' 数据恢复 回收站' },
+  { pattern: /找回密码|密码找回|密码忘了|忘了密码|忘记了密码|密码忘记/iu, append: ' 忘记密码 重置密码' },
+  { pattern: /(?:笔记|书签|文件|数据)(?:丢了|丢失|不见了|找不到了)/iu, append: ' 数据恢复 回收站' },
+  { pattern: /浏览器插件|安装插件|插件安装|下载插件|安装扩展/iu, append: ' 浏览器扩展' },
+  { pattern: /(?:多端|跨端|多设备|跨设备)同步/iu, append: ' 电脑 手机 同步' },
+  { pattern: /批量打标签|批量加标签/iu, append: ' 批量修改标签 批量标签编辑' },
+  { pattern: /会员多少钱|会员费用|会员怎么开|购买会员|会员开通|开会员/iu, append: ' 开通会员 会员价格' },
+  { pattern: /\bvip\b|vip会员|永久vip|开通vip|买vip/iu, append: ' 永久会员 会员权益' },
+  { pattern: /自动打标签|自动贴标签|自动加标签|自动分类书签/iu, append: ' 书签自动标签 自动整理' },
+  { pattern: /年度总结|年终报告|年报/iu, append: ' 年度报告' },
   { pattern: /苹果/giu, append: ' iPhone 主屏幕' },
   { pattern: /换手机|换电脑/giu, append: ' 同步' },
   { pattern: /谷歌|火狐|\b(?:chrome|edge|firefox)\b/giu, append: ' 浏览器' },
@@ -285,10 +294,10 @@ function evaluateCandidate(result, originalQuery, searchQuery, phase) {
   return { ...result, score, confident, coverage, matchedCount };
 }
 
-function runSearch(index, originalQuery, searchQuery, phase, candidateLimit) {
+function runSearch(index, originalQuery, searchQuery, phase, candidateLimit, helpOnly) {
   const fuzzy = phase === 'fuzzy';
   const raw = index.search(searchQuery, {
-    boost: { title: 5, heading: 2.5, content: 1 },
+    boost: helpOnly ? { title: 7, heading: 3, content: 1 } : { title: 5, heading: 2.5, content: 1 },
     combineWith: 'OR',
     tokenize: (text) => tokenizeText(text, { dedupe: true }),
     prefix: (term) => /^[a-z0-9]+$/iu.test(term) && term.length >= 3,
@@ -371,15 +380,16 @@ export async function retrieve(_userId, query, topK = 3, onlyPublic = true, { he
 
   try {
     const candidateLimit = Math.min(MAX_SEARCH_CANDIDATES, Math.max(topK * SEARCH_RESULT_MULTIPLIER, topK));
-    let candidates = runSearch(bundle.index, normalizedQuery, normalizedQuery, 'exact', candidateLimit);
+    const search = (text, phase) => runSearch(bundle.index, normalizedQuery, text, phase, candidateLimit, helpOnly);
+    let candidates = search(normalizedQuery, 'exact');
     if (!candidates.length) {
       const expanded = expandQuery(normalizedQuery);
       if (expanded !== normalizedQuery) {
-        candidates = runSearch(bundle.index, normalizedQuery, expanded, 'alias', candidateLimit);
+        candidates = search(expanded, 'alias');
       }
     }
     if (!candidates.length) {
-      candidates = runSearch(bundle.index, normalizedQuery, expandQuery(normalizedQuery), 'fuzzy', candidateLimit);
+      candidates = search(expandQuery(normalizedQuery), 'fuzzy');
     }
     return dedupeKnowledgeResults(candidates, topK);
   } catch (error) {
@@ -401,6 +411,7 @@ function helpSnippet(hit, article, terms, titleTerms) {
     : hit.content.slice(heading.length);
   const text = source
     .replace(/\s*\(https?:[^)]*\)/gu, '')
+    .replace(/https?:\/\/[\w./?&=#%:+~-]+/giu, '')
     .replace(/\s+/gu, ' ')
     .trim();
   const lower = text.toLowerCase();

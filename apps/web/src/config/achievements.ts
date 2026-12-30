@@ -15,6 +15,7 @@ export const ACHIEVEMENT_GROUPS = [
   'create',
   'sharing',
   'community',
+  'leaderboard',
   'action',
   'organize',
   'level',
@@ -22,8 +23,13 @@ export const ACHIEVEMENT_GROUPS = [
 ] as const;
 export type AchievementGroup = (typeof ACHIEVEMENT_GROUPS)[number];
 
+export const LEADERBOARD_STREAKS = [
+  { period: 'week', label: 'growth.leaderboard.streakWeek', target: 4 },
+  { period: 'month', label: 'growth.leaderboard.streakMonth', target: 2 },
+] as const;
+
 export type AchievementFamily =
-  'sharing' | 'community' | 'checkin' | 'bookmark' | 'note' | 'file' | 'todo' | 'organize' | 'level' | 'tenure';
+  'sharing' | 'community' | 'leaderboard' | 'checkin' | 'bookmark' | 'note' | 'file' | 'todo' | 'organize' | 'level' | 'tenure';
 export type AchievementTier = 1 | 2 | 3 | 4 | 5;
 export type AchievementRarity = 'starter' | 'platinum' | 'gilded' | 'legendary' | 'mythic';
 
@@ -60,6 +66,7 @@ export interface AchievementVisual extends AchievementJewelPalette, AchievementM
 
 const JEWEL_PALETTES: Record<AchievementFamily, AchievementJewelPalette> = {
   sharing: { accent: '#9b7bd2', secondary: '#dfd1f4', deep: '#654292', highlight: '#fff9ed' },
+  leaderboard: { accent: '#9062df', secondary: '#c3aaff', deep: '#452386', highlight: '#fff0be' },
   community: { accent: '#5d6ce8', secondary: '#abb7ff', deep: '#283380', highlight: '#f1f2ff' },
   checkin: {
     accent: '#ef5b35',
@@ -210,6 +217,10 @@ export const ACHIEVEMENT_VISUALS = {
   public_resource_200: visual('sharing', 'sharing', 4, icon.growth.achievement.public_resource_200),
   public_resource_500: visual('sharing', 'sharing', 5, icon.growth.achievement.public_resource_500),
 
+  rank_podium: visual('leaderboard', 'leaderboard', 2, icon.growth.medal),
+  rank_first: visual('leaderboard', 'leaderboard', 3, icon.growth.trophy),
+  rank_podium_streak: visual('leaderboard', 'leaderboard', 4, icon.growth.achievement.rank_podium_streak),
+  rank_streak: visual('leaderboard', 'leaderboard', 5, icon.growth.crown, { apex: true }),
   community_post_1: visual('community', 'community', 1, icon.growth.achievement.community_post_1),
   community_post_10: visual('community', 'community', 2, icon.growth.achievement.community_post_10),
   community_post_50: visual('community', 'community', 3, icon.growth.achievement.community_post_50),
@@ -262,6 +273,7 @@ export const ACHIEVEMENT_KEYS = Object.keys(ACHIEVEMENT_VISUALS) as AchievementK
 
 const GROUP_FALLBACK_FAMILY: Record<AchievementGroup, AchievementFamily> = {
   sharing: 'sharing',
+  leaderboard: 'leaderboard',
   community: 'community',
   checkin: 'checkin',
   create: 'note',
@@ -273,6 +285,7 @@ const GROUP_FALLBACK_FAMILY: Record<AchievementGroup, AchievementFamily> = {
 
 const GROUP_FALLBACK_ICON: Record<AchievementGroup, string> = {
   sharing: icon.growth.achievement.public_resource_1,
+  leaderboard: icon.growth.trophy,
   community: icon.growth.achievement.community_post_1,
   checkin: icon.growth.checkin,
   create: icon.growth.create,

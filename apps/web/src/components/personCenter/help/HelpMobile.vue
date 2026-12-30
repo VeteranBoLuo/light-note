@@ -41,8 +41,9 @@
         </a>
       </nav>
       <p v-if="!search.hint" class="help-mobile__foot">
-        {{ t('help.notFoundHere') }}
+        <span v-if="search.hits.length && !search.failed">{{ t('help.notFoundHere') }}</span>
         <BButton type="text" aria-haspopup="dialog" @click="emit('ask')">{{ t('help.askAssistant') }}</BButton>
+        <small>{{ t('help.askCost') }}</small>
       </p>
     </template>
 
@@ -205,7 +206,7 @@
   }
   .help-mobile__quick {
     display: flex;
-    gap: .ui-space(16px)[];
+    gap: min(4.5%, var(--ui-space-16, 16px));
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -310,9 +311,16 @@
   }
   .help-mobile__foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     margin: .ui-space(12px)[] 0 0;
     color: var(--workspace-muted);
+  }
+  .help-mobile__foot small {
+    font-size: .ui-font(12px)[];
+  }
+  .help-mobile__foot .b_btn:first-child {
+    padding-left: 0;
   }
   .help-mobile__foot .b_btn {
     height: .ui-control(44px)[];

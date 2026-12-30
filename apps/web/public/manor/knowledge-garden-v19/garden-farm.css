@@ -109,7 +109,8 @@ html #app .garden-play .scene-tank .tank-swim-canvas.crossing-water {
 html #app .garden-play .seaside-courtyard.farm-staged .aquarium-hit {
   inset: 0;
   border-radius: 0;
-  clip-path: var(--tank-clip);
+  touch-action: none;
+  clip-path: var(--tank-hit);
 }
 html #app .garden-play .seaside-courtyard.farm-staged .scene-pond {
   left: var(--pier-x);
@@ -143,7 +144,7 @@ html .seaside-courtyard.farm-staged .rod-body {
 }
 .farm-plot,
 .seed-stall,
-.poop-spot {
+.scene-gift {
   position: absolute;
   padding: 0;
   border: 0;
@@ -175,6 +176,13 @@ html:not(.light-note-mobile-rendering) .farm-layer .dry-shovel {
   translate: -55% -47%;
   transform-origin: 55% 47%;
 }
+@media (max-width:360px) {
+  /* 窄屏让出上一排的用水量，不缩小铲除按钮的触控范围。 */
+  html.light-note-mobile-rendering .farm-layer .dry-shovel {
+    translate: -59% -10%;
+    transform-origin: 59% 10%;
+  }
+}
 .farm-layer .dry-shovel .farm-tool-icon {
   width: 74%;
   height: 74%;
@@ -191,7 +199,7 @@ html:not(.light-note-mobile-rendering) .farm-layer .dry-shovel {
 .farm-plot:active:not(:disabled) {
   transform: none;
 }
-/* 地块里的图层以舞台原点定位（左上角偏移由脚本写入），只有地块本身的点击区域响应 */
+/* 地块里的图层以舞台原点定位（左上角偏移由脚本写入），默认由地块按钮响应。 */
 .farm-plot .plot-art {
   position: absolute;
   width: 0;
@@ -271,55 +279,6 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
     filter: brightness(1.6) saturate(0.6);
   }
 }
-/* 工具指针：场景同画风的位图跟随鼠标、代替系统光标（FarmUI 写入位置）；空地种子袋、待浇水水壶。
-   指针点落在工具的“作用点”上：袋底、壶嘴。生长中仍是普通手型（点开看详情） */
-.garden-scene.tool-active,
-.garden-scene.tool-active .farm-plot {
-  cursor: none;
-}
-.tool-cursor {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 40;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  opacity: 0;
-}
-.tool-cursor.on {
-  opacity: 1;
-}
-.tool-cursor .tool-art {
-  position: absolute;
-  display: block;
-  width: calc(56px * var(--d));
-  height: calc(56px * var(--d));
-  object-fit: contain;
-  filter: drop-shadow(0 4px 4px #2a1e0e59);
-}
-.tool-cursor .tool-art .game-sprite,
-.tool-cursor .tool-art svg {
-  width: 100%;
-  height: 100%;
-}
-/* 工具光标只预览；实际操作成功后由反馈层播放一次动作。 */
-.tool-cursor.seed .tool-art {
-  left: calc(-28px * var(--d));
-  top: calc(-50px * var(--d));
-  transform-origin: 50% 92%;
-  rotate: -12deg;
-}
-/* 水壶待机保持直立，壶嘴对应点击位置。 */
-.tool-cursor.water .tool-art {
-  left: calc(-10px * var(--d));
-  top: calc(-20px * var(--d));
-  transform-origin: 18% 36%;
-}
-.tool-cursor.water.short .tool-art {
-  filter: grayscale(0.7) drop-shadow(0 4px 4px #2a1e0e59);
-}
-.farm-plot[data-state="ripe"] { cursor: grab; }
 /* 状态和授粉奖励共用苗床前沿的锚点，倒计时换字时一起排版。 */
 .plot-edge-status {
   position: absolute;
@@ -424,49 +383,6 @@ html:not(.light-note-mobile-rendering) .farm-plot.harvest-settling .plot-badge.e
 .seed-stall:hover .stall-sign { filter: brightness(1.12); translate: -50% -2px; }
 .seed-stall:focus-visible { outline: none; }
 .seed-stall:focus-visible .stall-sign { outline: 2px solid #fff9df; outline-offset: 3px; }
-/* 兔子便便：每天一份，点一下拾取。草地上不显眼，底下垫一圈呼吸的暖光，便便本身描一圈浅色边 */
-.poop-spot {
-  width: calc(40px * var(--d));
-  height: calc(27px * var(--d));
-  translate: -50% -50%;
-  scale: calc(1 / var(--stage-s, 1));
-  cursor: pointer;
-  z-index: 1;
-}
-.poop-spot[hidden] {
-  display: none;
-}
-.poop-spot svg {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: block;
-  filter: drop-shadow(0 0 1.5px #fffbe8) drop-shadow(0 0 1.5px #fffbe8);
-}
-.poop-spot::before {
-  content: "";
-  position: absolute;
-  inset: -70% -45%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #fff8d2e6, #ffefa066 55%, #ffefa000);
-  animation: poopGlow 1.8s ease-in-out infinite;
-}
-@keyframes poopGlow {
-  50% {
-    opacity: 0.5;
-    scale: 0.82;
-  }
-}
-.poop-spot::after {
-  content: "";
-  position: absolute;
-  inset: -40%;
-}
-.fly-poop svg {
-  width: 100%;
-  height: 100%;
-}
-
 /* HUD：花园等级徽章与水滴；底栏背包图标 */
 .hud-garden-badge {
   display: inline-grid;
@@ -692,8 +608,6 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .game-dock .dock
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .poop-spot::before,
-  .tool-cursor .tool-art,
   .tool-drops b,
   .plot-badge.ripe,
   .garden-scene .farm-plot .soil-hl polygon {
@@ -752,16 +666,8 @@ html #toast.toast {
 .farm-tool-selected .farm-plot[data-tool-eligible="true"]:hover .plot-crop {
   filter: brightness(1.2) drop-shadow(0 0 8px #e4f9ae);
 }
-.tool-cursor.fert .tool-art {
-  left: calc(-28px * var(--d));
-  top: calc(-48px * var(--d));
-  transform-origin: 50% 86%;
-}
-.tool-cursor.fert.short .tool-art { filter: grayscale(1) opacity(.65); }
-.tool-cursor.harvest .tool-art { left: calc(-28px * var(--d)); top: calc(-28px * var(--d)); }
 .light-note-mobile-rendering .farm-tool-mode button { min-width: 44px; min-height: 44px; }
 
-.light-note-mobile-rendering .tool-cursor { display: none; }
 /* 农具与功能入口共用原有底栏；手机通过“农具”展开同一组控件。 */
 .farm-tools, .farm-destinations { display: flex; align-items: center; gap: calc(6px * var(--d)); }
 .farm-tools { align-self: stretch; padding-right: calc(12px * var(--d)); margin-right: calc(4px * var(--d)); border-right: 1px solid #d7bd8d; }
@@ -783,8 +689,6 @@ html #toast.toast {
 .farm-staged .farm-destinations .dock-disc { width: calc(42px * var(--d)); height: calc(42px * var(--d)); }
 .farm-staged .dock-disc > .farm-tool-icon { position: absolute; inset: 0; width: 100%; height: 100%; }
 .farm-tool-mode > .farm-tool-icon { width: calc(30px * var(--d)); height: calc(30px * var(--d)); flex: none; }
-.tool-cursor.shovel .tool-art { left: calc(-39px * var(--d)); top: calc(-46px * var(--d)); transform-origin: 72% 82%; }
-.tool-cursor.shovel.short .tool-art { filter: grayscale(1) opacity(.65); }
 .farm-tool-selected .farm-plot[data-tool-eligible="true"] .plot-badge { color: #f3ffd2; }
 .farm-tool-selected .farm-plot[data-tool-eligible="true"] .plot-crop { filter: brightness(1.08) drop-shadow(0 0 4px #f4ffd366); }
 .light-note-mobile-rendering .farm-tools {
@@ -806,8 +710,7 @@ html #toast.toast {
 #app .garden-play .farm-staged .scene-pond .rod-grip { stroke: #bd8d4b; stroke-width: 7; }
 #app .garden-play .farm-staged .scene-pond .fishing-line { stroke: #fff8e5bd; stroke-width: .85; animation: none; }
 #app .garden-play .farm-staged .scene-pond .bobber { animation: small-float-drift 2.8s ease-in-out infinite; }
-#app .garden-play .farm-staged .scene-pond[data-phase="wait"] .bobber { animation: small-float-drift 1.8s ease-in-out infinite; }
-#app .garden-play .farm-staged .scene-pond[data-phase="bite"] .bobber { animation:none; }
+#app .garden-play .farm-staged .scene-pond.casting .bobber { animation:none; }
 #app .garden-play .farm-staged .scene-pond .cast-ring { stroke-width: .8; }
 #app .garden-play .farm-staged .scene-pond:not(.casting) .cast-ring {opacity:0;animation:none;}
 @keyframes small-float-drift { 50% { transform: translateY(1px) rotate(4deg); } }
@@ -849,23 +752,34 @@ html:not(.light-note-mobile-rendering) #modal .purchase-dialog > .dialog-foot {
 .light-note-mobile-rendering #modal .inventory-dialog .dialog-body { padding: 12px; }
 
 /* 掉落物本身就是领取入口；说明只在悬停/键盘聚焦出现，保留至少 44px 触控区。 */
-.bird-seed-spot { position: absolute; pointer-events: auto; cursor: pointer; translate: -50% -50%; scale: calc(1 / var(--stage-s,1)); z-index: 3; }
-.bird-seed-spot[hidden] { display: none; }
-.scene-gift { display: grid; place-items: center; width: max(44px,calc(52px * var(--d))); height: max(44px,calc(52px * var(--d))); padding: 0; border: 0; border-radius: 50%; background: radial-gradient(ellipse,#fff4b4d9 0%,#ffe69870 40%,#ffe69800 70%); color: #5c461f; box-shadow: none; animation: gift-arrive .45s ease-out; }
-.scene-gift > img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 1px 1px #fff8d8) drop-shadow(0 2px 3px #47381490); transition: transform .15s; }
-.scene-gift .gift-count { position: absolute; right: 0; bottom: 0; min-width: calc(20px * var(--d)); padding: calc(2px * var(--d)) calc(3px * var(--d)); border: 1px solid #b28a43; border-radius: calc(6px * var(--d)); background: #fff5d6; box-shadow: 0 1px 2px #47381450; font-size: max(11px,calc(11px * var(--d))); line-height: 1; text-align: center; }
-.scene-gift::after { content: attr(data-gift-tip); position: absolute; left: 50%; bottom: calc(100% + 5px * var(--d)); transform: translateX(-50%); padding: calc(4px * var(--d)) calc(7px * var(--d)); border: 1px solid #d7b77c; border-radius: calc(5px * var(--d)); background: #fff8e6; color: #5c461f; font-size: max(11px,calc(11px * var(--d))); white-space: nowrap; pointer-events: none; opacity: 0; }
-@media (hover: hover) {
-  .scene-gift:hover > img { transform: translateY(-2px); }
-  .scene-gift:hover::after { opacity: 1; }
+.scene-gift {
+  cursor:pointer;translate:-50% -50%;scale:calc(1 / var(--stage-s,1));z-index:3;
+  display:grid;place-items:center;width:max(44px,calc(60px * var(--d)));height:max(44px,calc(46px * var(--d)));
+  border-radius:50%;background:radial-gradient(ellipse,#fff4bdd9,#ffdf8655 46%,transparent 71%);box-shadow:none;
 }
-html.kbd-nav .scene-gift:focus-visible::after { opacity: 1; }
+.scene-gift[hidden] {display:none}
+.scene-gift > img {display:block;width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 .12em .08em #572f1359)}
+.poop-spot > img {width:84%}
+.scene-gift::before {
+  content:"";position:absolute;top:11%;right:14%;width:15%;aspect-ratio:1;background:#fff9c1;
+  clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+}
 .scene-gift:focus-visible { outline: 3px solid #41652b; outline-offset: 4px; }
-@keyframes gift-arrive { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) { .scene-gift { animation: none; } .scene-gift > img { transition: none; } }
-.poop-spot { height: calc(34px * var(--d)); }
+@media (prefers-reduced-motion:no-preference) {
+  .scene-gift > img {transition:transform .16s;animation:gift-arrive .36s ease-out}
+  .scene-gift::before {animation:gift-spark 4.2s ease-in-out infinite}
+  .poop-spot::before {animation-delay:-2s}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .scene-gift:hover > img {transform:translateY(-.12em)}
+}
+@keyframes gift-arrive {from {opacity:0;transform:translateY(-.4em)}}
+@keyframes gift-spark {
+  0%,30%,100% {opacity:0;transform:scale(.55)}
+  15% {opacity:1;transform:scale(1)}
+}
 .aquarium-life, .seabird-life { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.aquarium-life { z-index: 1; clip-path: var(--tank-clip); }
+.aquarium-life { z-index: 1; clip-path: var(--tank-hit); }
 .seabird-life { z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .aquarium-life,.seabird-life { display: none; } }
 
@@ -1031,9 +945,7 @@ html.kbd-nav .tank-production :is(button,.production-list):focus-visible { box-s
 /* 庄园场景挂牌与拾取物：名字贴近建筑，动作入口保持 44px。 */
 .scene-sign { position: absolute; display: grid; place-items: center; translate: -50% -50%; scale: calc(1 / var(--stage-s,1)); min-width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; pointer-events: none; z-index: 4; }
 .scene-sign > span { padding: calc(4px * var(--d)) calc(8px * var(--d)); border: 1px solid #b98b50; border-radius: calc(5px * var(--d)); background: linear-gradient(#fff1cf,#edcf98); color: #5b3c20; font-size: max(11px,calc(11px * var(--d))); font-weight: 700; line-height: 1.4; white-space: nowrap; box-shadow: 0 2px 0 #8f683b; }
-.poop-spot > img, .fly-poop > img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.poop-spot { min-width: 44px; min-height: 44px; }
-.poop-spot::before { inset: -12%; }
+.fly-poop > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 
 /* 麻布肥料袋贯穿拾取、背包、工具与撒肥动作；标签说明肥效档位。 */
 .fert-sack { position: relative; display: inline-block; width: 100%; height: 100%; vertical-align: middle; }
@@ -1045,7 +957,6 @@ html.kbd-nav .tank-production :is(button,.production-list):focus-visible { box-s
 .fert-sack.tier-rabbit > i { display: none; }
 .fx-bag > .fert-sack { display: block; }
 .fx-fertilizer-grains i { background: #a5743d; border-color: #664126; }
-.scene-gift > .fert-sack { width: 100%; height: 100%; filter: drop-shadow(0 2px 2px #47381470); }
 .production-row > button > .fert-sack { width: calc(26px * var(--d)); height: calc(26px * var(--d)); flex-shrink: 0; }
 /* 取消浏览器与旧场景样式的白框；保留 Tab 导航的实色文字和轻量阴影定位。 */
 html.garden-immersive :is(button,[tabindex]):focus,html.garden-immersive :is(button,[tabindex]):focus-visible,html.garden-immersive .seed-stall:focus-visible .stall-sign { outline: none !important; }
@@ -1088,14 +999,7 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .hud-more { disp
 .light-note-mobile-rendering .farm-staged .stall-sign { transform: skewY(-14deg); bottom: 6%; }
 .light-note-mobile-rendering .farm-staged .pier-sign > span { transform: rotate(9deg) skewX(5deg); }
 .light-note-mobile-rendering .farm-staged .aquarium-sign > span { transform: rotate(-3deg); }
-.poop-spot { display: grid; place-items: center; padding: 0; }
-.poop-spot > img { width: calc(38px * var(--d)); height: calc(38px * var(--d)); position: relative; filter:drop-shadow(0 2px 2px #59412366); }
-.poop-spot::before { inset: 10%; }
-.poop-spot::after { inset: 0; }
-.light-note-mobile-rendering .poop-spot > img { width: 33px; height: 33px; }
-.light-note-mobile-rendering .scene-gift { width: 44px; height: 44px; }
-.light-note-mobile-rendering .scene-gift > :is(img,.fert-sack) { width: 30px; height: 32px; }
-.light-note-mobile-rendering .scene-gift .gift-count { min-width: 15px; font-size: 10px; padding: 2px; right: 0; bottom: 2px; }
+.light-note-mobile-rendering .scene-gift {width:46px;height:44px}
 html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-caption .tank-collect { right: 4%; bottom: 0; }
 
 /* 帮助分类在长参数列表中仍然可达。 */
@@ -1118,8 +1022,6 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 .util-btn.has-reward::after { content: ""; position: absolute; top: 0; right: 0; width: calc(9px * var(--d)); height: calc(9px * var(--d)); border-radius: 50%; background: #d65e39; border: 2px solid #fff4da; }
 /* 透明点击区贴合背景箱子，命中尺寸随场景几何缩放。 */
 .bait-chest { position: absolute; padding: 0; border: 0; background: transparent; pointer-events: auto; cursor: pointer; z-index: 4; }
-.bird-seed-packet {display:block;width:calc(42px * var(--d));height:calc(30px * var(--d));rotate:-8deg;filter:drop-shadow(0 calc(2px * var(--d)) calc(1px * var(--d)) #68442266);}
-.bird-seed-packet img {display:block;width:100%;height:100%;object-fit:contain;}
 /* 箱体已有刻字；首次打开前轻轻提亮箱子，不另悬浮信息牌。 */
 .bait-chest.unseen .bait-chest-art {animation:chest-intro 1.8s ease-in-out 3;}
 @keyframes chest-intro {50%{filter:brightness(1.1);}}
@@ -1247,7 +1149,6 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 .scene-purifier.hide-caption .purifier-state {visibility:hidden;}
 .scene-purifier:focus-visible {outline:2px solid #fff4bd;outline-offset:calc(4px * var(--d));border-radius:calc(8px * var(--d));}
 .scene-purifier.just-built .purifier-art {animation:purifier-build .8s ease-out;}
-.scene-purifier.is-collecting .purifier-water {filter:brightness(1.2);}
 @keyframes purifier-bubble {0%{opacity:0;transform:translateY(0);}15%,75%{opacity:.8;}100%{opacity:0;transform:translateY(-1400%);}}
 @keyframes purifier-glint {0%,30%{opacity:0;transform:translateX(-100%);}45%,60%{opacity:.7;}85%,100%{opacity:0;transform:translateX(100%);}}
 @keyframes purifier-build {from{opacity:0;transform:translateY(7%);}to{opacity:1;transform:translateY(0);}}
@@ -1294,12 +1195,24 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 
 /* Cursors belong to the game canvas, never to the host application. */
 @media (hover:hover) and (pointer:fine) {
+  /* 空地没有高出木框的植株。自动播种的悬停和点击共用土面轮廓，触屏保留大热区。 */
+  html:not(.light-note-mobile-rendering) .garden-scene:not(.farm-tool-selected) .farm-plot[data-cursor="seed"] { pointer-events: none; }
+  html:not(.light-note-mobile-rendering) .garden-scene:not(.farm-tool-selected) .farm-plot[data-cursor="seed"] .soil-hl polygon { pointer-events: fill; }
   html,body,#app,#modal { cursor:url("cursors/arrow-r57.svg") 4 3,default; }
-  #app :is(button,a,[role="button"]):not(:disabled),#modal :is(button,a,[role="button"]):not(:disabled),#app .garden-scene.critter-hover:not(.tool-active) { cursor:url("cursors/hand-r57.svg") 14 3,pointer; }
+  #app :is(button,a,[role="button"]):not(:disabled),#modal :is(button,a,[role="button"]):not(:disabled),#app .garden-scene.critter-hover:not(.farm-tool-selected) { cursor:url("cursors/hand-r57.svg") 14 3,pointer; }
   #app button:disabled,#modal button:disabled { cursor:not-allowed; }
-  #app .garden-scene.tool-active,#app .garden-scene.tool-active .farm-plot { cursor:none; }
 }
 @media (any-hover:hover) and (any-pointer:fine) {
+  /* 播种提示和作物高亮随命中即时换位，不让上块地的提示在新光标下继续淡出。 */
+  .farm-plot .plot-badge.empty, .farm-plot .soil-hl polygon, .farm-plot .plot-crop { transition: none; }
+  /* 根据地块和农具状态直接命中原生光标，跨地块不隐藏鼠标、不重排场景。 */
+  #app .garden-scene:not(.fishing-busy):not(.farm-tool-selected) .farm-plot:not(:disabled)[data-cursor="harvest"] { cursor:var(--harvest-cursor, pointer); }
+  #app .garden-scene:not(.fishing-busy):not(.farm-tool-selected) .farm-plot:not(:disabled)[data-cursor="seed"] { cursor:var(--seed-cursor, pointer); }
+  #app .garden-scene:not(.fishing-busy):not(.farm-tool-selected) .farm-plot:not(:disabled)[data-cursor="water"] { cursor:var(--water-cursor, pointer); }
+  #app .garden-scene:not(.fishing-busy):not(.farm-tool-selected) .farm-plot:not(:disabled)[data-cursor="short"] { cursor:var(--short-cursor, pointer); }
+  #app .garden-scene.farm-tool-selected,
+  #app .garden-scene.farm-tool-selected .farm-plot:not(:disabled) { cursor:var(--held-cursor, pointer); }
+  #app .garden-scene.farm-tool-selected .farm-plot[data-tool-eligible="false"]:not(:disabled) { cursor:var(--blocked-cursor, not-allowed); }
   /* 保持原光标图形及纵向热点，横向左移 10px 给场景里的浮漂留空。 */
   #app .garden-play .pond-hit { cursor:url("cursors/fishing-rod-r3.svg") 41 28,crosshair; }
 }
@@ -1327,29 +1240,9 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 /* 鱼竿与水面各自命中。热区贴合竿身，不扩大原来的水面选点范围。 */
 #app .farm-staged .rod-hit{pointer-events:stroke;stroke-width:40;cursor:pointer}
 #app .farm-staged .casting .rod-hit{pointer-events:none}
-/* 可见气泡单独绘制，透明按钮保留原有的触控范围。 */
-#app .farm-staged .reel-cue{
-  position:absolute;z-index:2;pointer-events:auto;cursor:pointer;touch-action:manipulation;
-  translate:-50% calc(-100% - 1.25em);padding:0;width:calc(70px * var(--d));height:calc(45.5px * var(--d));
-  display:grid;place-items:center;border:0;background:transparent;isolation:isolate;
-  color:#68451e;font-weight:700;font-size:calc(12px * var(--d));
-  --cue-paper:#fff0c5;--cue-edge:#bc8f52;
-}
-#app .farm-staged .reel-cue::before{
-  content:"";position:absolute;left:50%;top:50%;translate:-50% -50%;z-index:-1;
-  box-sizing:border-box;width:4.33em;height:2.08em;border-radius:1.1em;
-  border:1px solid var(--cue-edge);background:linear-gradient(#fff9e3,var(--cue-paper) 85%);
-  box-shadow:0 .12em .2em #49301535;
-}
-#app .farm-staged .reel-cue::after{
-  content:"";position:absolute;top:calc(50% + .96em);translate:-50% -50%;rotate:45deg;
-  left:calc(50% + clamp(-1.1em,var(--cue-offset,0px),1.1em));
-  width:.5em;height:.5em;background:var(--cue-paper);border:solid var(--cue-edge);border-width:0 1px 1px 0;
-}
-@media(prefers-reduced-motion:no-preference){
-  #app .farm-staged .reel-cue{animation:reel-arrive .18s ease-out}
-  @keyframes reel-arrive{
-    from{opacity:0;transform:translateY(.25em)}
-    72%{transform:translateY(-.08em)}
-  }
-}
+/* 动画画布只在钓鱼期间挂载，鱼影、水花和鱼竿使用同一片水面的坐标。 */
+.farm-staged .fishing-water {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#app .farm-staged .scene-pond.casting .sea-ripples {display:none}
+#app .farm-staged .scene-pond .aim-flight {stroke:#fffac8;stroke-dasharray:1 7;stroke-linecap:round;opacity:.85}
+#app .farm-staged .scene-pond:active .sea-aim {opacity:1}
+#app .farm-staged .scene-pond.casting .sea-aim {opacity:0}

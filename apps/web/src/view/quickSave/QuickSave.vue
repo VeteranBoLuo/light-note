@@ -9,6 +9,11 @@
       <!-- 加载登录态 -->
       <div v-if="loadingUser" v-show="userHint" class="qs-state">{{ userHint }}</div>
 
+      <div v-else-if="identityFailed" class="qs-state" role="alert">
+        <p class="qs-tip">{{ $t('app.authRestoreFailed') }}</p>
+        <BButton @click="loadIdentity">{{ $t('common.retry') }}</BButton>
+      </div>
+
       <!-- 未登录 -->
       <div v-else-if="!isLoggedIn" class="qs-state">
         <p class="qs-tip">{{ $t('quickSave.needLogin') }}</p>
@@ -128,8 +133,10 @@
 
 <script lang="ts" setup>
   import { useLoadingHint } from '@/composables/useLoadingHint';
-  import { onMounted, reactive, ref, watch } from 'vue';
-  import { apiBaseGet, apiBasePost, apiQueryPost } from '@/http/request.ts';
+  import { inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { ENTRY_IDENTITY } from '@/utils/authBootstrap';
+  import { useUserStore } from '@/store';
+  import { apiBasePost, apiQueryPost } from '@/http/request.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
 
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -406,16 +413,23 @@
     () => saving.value || aiRunning.value || Boolean(creatingTag.value),
   );
 
-  onMounted(async () => {
+  const ensureIdentity = inject(ENTRY_IDENTITY)!;
+  const user = useUserStore();
+  const identityFailed = ref(false);
+  let disposed = false;
+  onBeforeUnmount(() => { disposed = true; });
+
+  async function loadIdentity() {
+    loadingUser.value = true;
     form.url = q('u');
     form.name = q('t');
     form.description = q('d');
     try {
-      const res = await apiBaseGet('/api/user/me');
-      const u = res?.data;
-      if (u?.id && u.role !== 'visitor') {
+      identityFailed.value = !(await ensureIdentity());
+      if (disposed || identityFailed.value) return;
+      if (user.id && user.role !== 'visitor') {
         isLoggedIn.value = true;
-        userId.value = u.id;
+        userId.value = user.id;
         const draft = takeMembershipDraft();
         if (draft) {
           Object.assign(form, draft.form);
@@ -427,15 +441,14 @@
           adoption.restore(draft.adoption);
         }
       }
-    } catch {
-      /* 未登录 */
     } finally {
       loadingUser.value = false;
     }
     if (isLoggedIn.value) {
       await loadTags();
     }
-  });
+  }
+  onMounted(loadIdentity);
 </script>
 
 <style lang="less" scoped>
@@ -478,6 +491,9 @@
     text-align: center;
     color: var(--desc-color, #888);
     font-size: 14px;
+  }
+  .qs-state[role='alert'] .b_btn {
+    margin-inline: auto;
   }
   .qs-done .qs-check {
     width: 44px;

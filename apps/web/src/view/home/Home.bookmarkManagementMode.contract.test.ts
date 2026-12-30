@@ -107,19 +107,16 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(managementSource).not.toContain('class="section-title"');
   });
 
-  it('管理模式沿用普通模式页面底色，并固定新增书签按钮的宽度与内容间距避免切换抖动', () => {
+  it('管理模式沿用普通模式页面底色，独立管理页保留自己的新增书签入口', () => {
     expect(managementSource).toMatch(
       /@media \(min-width: 1200px\)\s*\{[\s\S]*?\.bookmark-page-shell\s*\{[\s\S]*?background:\s*var\(--background-color\)/,
     );
-    expect(homeSource).toMatch(/\.bookmark-add-action\s*\{[\s\S]*?min-width:\s*112px/);
     expect(managementSource).toMatch(
       /:deep\(\.resource-page-actions \.resource-action--primary\)\s*\{[\s\S]*?min-width:\s*112px/,
     );
-    expect(homeSource).toMatch(/\.bookmark-add-action\s*\{[\s\S]*?gap:\s*7px/);
     expect(managementSource).toMatch(
       /:deep\(\.resource-page-actions \.resource-action--primary\)\s*\{[\s\S]*?gap:\s*7px/,
     );
-    expect(homeSource).toContain('<SvgIcon :src="icon.common.add" size="16" />');
     expect(managementSource).toContain('<SvgIcon :src="icon.common.add" color="currentColor" size="16" />');
   });
 

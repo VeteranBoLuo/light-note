@@ -42,6 +42,8 @@ export async function ensureCommunityFeedSchema(db = pool) {
     '\n' +
     (await readFile(new URL('../../migrations/20260915_community_resources.sql', import.meta.url), 'utf8')) +
     '\n' +
+    (await readFile(new URL('../../migrations/20261229_community_public_references.sql', import.meta.url), 'utf8')) +
+    '\n' +
     (await readFile(new URL('../../migrations/20260916_community_topics.sql', import.meta.url), 'utf8')) +
     '\n' +
     (await readFile(new URL('../../migrations/20260916_community_comment_likes.sql', import.meta.url), 'utf8')) +

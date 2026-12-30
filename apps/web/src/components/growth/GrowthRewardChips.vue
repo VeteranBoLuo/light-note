@@ -29,6 +29,7 @@
     seed: icon.growth.tenure,
     fertilizer: icon.manor.fertilizer,
     frames: icon.growth.crown,
+    bubble: icon.growth.trophy,
   };
 </script>
 

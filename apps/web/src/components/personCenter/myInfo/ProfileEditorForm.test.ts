@@ -1,71 +1,68 @@
 import { createApp, nextTick, reactive, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
+import { MEMBER_CHAT_BUBBLE_ID, SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import zhCN from '@/i18n/locales/zh-CN';
 
 const actions = vi.hoisted(() => ({
-  account: vi.fn(),
   update: vi.fn(),
-  read: vi.fn(),
   saveCommunity: vi.fn(),
   loadCommunity: vi.fn(),
   closeProfile: vi.fn(),
   alert: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
-  loadGrowth: vi.fn(),
+  error: vi.fn(),
+  loadShop: vi.fn(),
   loadTasks: vi.fn(),
+  buy: vi.fn(),
+  claim: vi.fn(),
+  equipFrame: vi.fn(),
+  equipBackground: vi.fn(),
+  equipBubble: vi.fn(),
+  render: vi.fn(),
 }));
-const mobile = ref(true);
 const user = reactive({
-  adminContext: null as null | { targetUserId: string },
   id: 'profile-test',
-  role: 'root',
-  alias: '菠萝',
-  email: 'demo@example.com',
+  role: 'user',
+  alias: '山间拾光',
   headPicture: '',
-  password: true,
-  setUserInfo(value: Record<string, unknown>) {
-    Object.assign(this, value);
-  },
+  adminContext: null as null | { subjectUserId: string },
 });
 const bookmark = reactive({ isShowLogin: false });
-const ownProfile = ref({
-  bio: '原有简介',
-  revision: 1,
-  featuredAchievementKeys: [],
-  publicPreview: { name: '菠萝', communityId: 'ln_demo', role: 'official', title: null },
-});
-const ownLoading = ref(false);
+const ownProfile = ref<any>(null);
 const ownError = ref(false);
-const growth = ref({
-  equippedFrame: 'frame_dragon',
-  equippedBackground: 'background_coast',
-  level: 15,
-  name: '文圣',
-  memberActive: false,
-});
+const growth = ref<any>(null);
+const shop = ref<any>(null);
+const shopError = ref(false);
+const dashboard = ref<any>(null);
 
-vi.mock('@/http/request', () => ({ apiBaseGet: actions.account }));
-vi.mock('@/components/settings/AccountEmailDialog.vue', () => ({
-  default: {
-    props: ['visible'],
-    emits: ['update:visible'],
-    template:
-      '<div v-if="visible" role="dialog" aria-label="更换邮箱"><button @click="$emit(\'update:visible\', false)">取消更换</button></div>',
-  },
-}));
 vi.mock('@/store', () => ({ useUserStore: () => user, bookmarkStore: () => bookmark }));
-vi.mock('@/api/userApi.ts', () => ({ default: { updateUserInfo: actions.update, getUserInfoById: actions.read } }));
-vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
-vi.mock('@/composables/useMobileLayout', () => ({ useMobileLayout: () => mobile }));
-vi.mock('@/composables/useGrowth.ts', () => ({
-  useGrowth: () => ({ growth, shop: ref(null), load: actions.loadGrowth, loadGrowthTasks: actions.loadTasks }),
+vi.mock('@/api/userApi', () => ({ default: { updateUserInfo: actions.update } }));
+vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.mock('@/composables/useMobileLayout', () => ({ useMobileLayout: () => ref(false) }));
+vi.mock('@/utils/appearancePrewarm', () => ({ scheduleAppearancePrewarm: () => () => {} }));
+vi.mock('@/composables/useGrowth', () => ({
+  useGrowth: () => ({
+    growth,
+    shop,
+    shopError,
+    shopLoading: ref(false),
+    dashboard,
+    load: vi.fn(),
+    loadGrowthTasks: actions.loadTasks,
+    loadShop: actions.loadShop,
+    loadDashboard: vi.fn(),
+    buyItem: actions.buy,
+    claimAchievement: actions.claim,
+    equipFrame: actions.equipFrame,
+    equipBackground: actions.equipBackground,
+    equipChatBubble: actions.equipBubble,
+  }),
 }));
 vi.mock('@/composables/useCommunityChatProfile', () => ({
   useCommunityChatProfile: () => ({
     ownProfile,
-    ownLoading,
     ownError,
     loadOwnProfile: actions.loadCommunity,
     closeProfile: actions.closeProfile,
@@ -73,40 +70,26 @@ vi.mock('@/composables/useCommunityChatProfile', () => ({
   }),
 }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: actions.alert } }));
-vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
-  default: { success: actions.success, warning: actions.warning, warn: actions.warning },
-}));
-vi.mock('@/config/profileBackgrounds', () => ({
-  profileBackground: (id: string) => (id === 'background_coast' ? {} : null),
-}));
-vi.mock('@/config/avatarFrameArtwork', () => ({
-  avatarFrameStableSlot: (size: number) => Math.round((size * 124) / 64),
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
+  default: { success: actions.success, warning: actions.warning, error: actions.error },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
-vi.mock('@/components/growth/ProfileBackgroundArt.vue', () => ({ default: { template: '<span />' } }));
+vi.mock('@/components/growth/ProfileBackgroundArt.vue', () => ({
+  default: { props: ['backgroundId'], template: '<i :data-background="backgroundId ?? \'default\'" />' },
+}));
 vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({
-  default: { props: ['frameId'], template: '<span :data-frame="frameId" />' },
+  default: { props: ['frameId'], template: '<i :data-frame="frameId" />' },
 }));
-vi.mock('@/components/growth/ProfileAppearanceStudio.vue', () => ({
-  default: {
-    props: ['open', 'initialTab', 'profile'],
-    emits: ['avatar-saved', 'saved', 'update:open'],
-    setup() {
-      return {
-        applyAvatar: () => {
-          user.headPicture = 'new-avatar';
-        },
-      };
+vi.mock('@/config/builtinAvatars', () => ({
+  BUILTIN_AVATARS: [
+    {
+      id: 'mountain-fox',
+      nameKey: 'myInfo.builtinAvatarNames.mountainFox',
+      descriptionKey: 'myInfo.builtinAvatarDescriptions.mountainFox',
     },
-    template: `<div v-if="open" role="dialog" aria-label="个人装扮">
-      <span>{{ initialTab }} · {{ profile.name }} · {{ profile.bio }}</span>
-      <button @click="$emit('update:open', false)">关闭装扮</button>
-      <button @click="applyAvatar(); $emit('avatar-saved'); $emit('saved')">使用测试头像</button>
-    </div>`,
-  },
-}));
-vi.mock('@/components/personCenter/myInfo/PassConfigDlg.vue', () => ({
-  default: { props: ['visible'], template: '<div v-if="visible" role="dialog" aria-label="密码" />' },
+  ],
+  builtinAvatarPreviewStyle: () => ({}),
+  renderBuiltinAvatar: actions.render,
 }));
 
 const { default: ProfileEditorForm } = await import('./ProfileEditorForm.vue');
@@ -114,482 +97,406 @@ let cleanup: (() => void) | undefined;
 const flush = async () => {
   await nextTick();
   await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+};
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  return { promise: new Promise<T>((done) => (resolve = done)), resolve };
+};
+const conflict = { response: { status: 409, data: { data: { code: 'COMMUNITY_PROFILE_CONFLICT' } } } };
+const equips = (key: string) => async (id: string | null) => {
+  shop.value[key] = id;
+  return { status: 200, data: { ok: true, equipped: id } };
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  user.adminContext = null;
-  actions.account.mockImplementation(async () => ({ status: 200, data: { id: user.id, hasPassword: true } }));
-  mobile.value = true;
+  vi.resetAllMocks();
+  HTMLElement.prototype.scrollTo = vi.fn();
   Object.assign(user, {
     id: 'profile-test',
-    role: 'root',
-    alias: '菠萝',
-    email: 'demo@example.com',
+    role: 'user',
+    alias: '山间拾光',
     headPicture: '',
-    password: true,
+    adminContext: null,
   });
   bookmark.isShowLogin = false;
-  ownLoading.value = false;
   ownError.value = false;
-  ownProfile.value = {
-    bio: '原有简介',
-    revision: 1,
-    featuredAchievementKeys: [],
-    publicPreview: { name: '菠萝', communityId: 'ln_demo', role: 'official', title: null },
-  };
-  growth.value = {
-    equippedFrame: 'frame_dragon',
-    equippedBackground: 'background_coast',
-    level: 15,
-    name: '文圣',
+  shopError.value = false;
+  dashboard.value = { achievements: [] };
+  growth.value = { level: 7, name: '探花', memberActive: false, equippedFrame: 'frame_mint', equippedBackground: null };
+  shop.value = {
+    economyVersion: 'v1',
+    points: 1000,
+    level: 7,
+    purchaseEnabled: true,
     memberActive: false,
+    summitOwned: false,
+    equippedFrame: 'frame_mint',
+    equippedBackground: null,
+    equippedChatBubble: null,
+    items: [
+      { id: 'background_coast', effect: 'background', cost: 1000, minLevel: 0, owned: true },
+      { id: 'background_sky', effect: 'background', cost: 800, minLevel: 0, owned: false },
+      { id: 'background_stars', effect: 'background', cost: 1500, minLevel: 0, owned: false },
+    ],
+    frames: [
+      { id: 'frame_mint', effect: 'frame', rarity: 'basic', cost: 80, minLevel: 0, acquisition: 'shop', owned: true },
+      { id: 'frame_moonstone', effect: 'frame', rarity: 'basic', cost: 240, minLevel: 0, acquisition: 'shop', owned: true },
+      { id: 'frame_galaxy', effect: 'frame', rarity: 'legendary', cost: 900, minLevel: 9, acquisition: 'shop', owned: false },
+      { id: 'frame_member_sail', name: '金舟渡月', effect: 'frame', rarity: 'legendary', cost: null, minLevel: 0, acquisition: 'membership', owned: false },
+    ],
   };
+  ownProfile.value = { bio: '原有简介', revision: 1, featuredAchievementKeys: ['a'], publicPreview: { communityId: 'ln_demo' } };
   actions.loadCommunity.mockImplementation(async () => ownProfile.value);
   actions.update.mockResolvedValue({ status: 200 });
-  actions.read.mockImplementation(async () => ({
-    status: 200,
-    data: { id: user.id, alias: user.alias, email: user.email },
-  }));
   actions.saveCommunity.mockImplementation(async (input) => {
-    ownProfile.value = { ...ownProfile.value, bio: input.bio };
+    ownProfile.value = { ...ownProfile.value, bio: input.bio, revision: ownProfile.value.revision + 1 };
     return ownProfile.value;
   });
+  actions.equipFrame.mockImplementation(equips('equippedFrame'));
+  actions.equipBackground.mockImplementation(equips('equippedBackground'));
+  actions.equipBubble.mockImplementation(equips('equippedChatBubble'));
+  actions.render.mockResolvedValue('new-fox-avatar');
 });
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
 });
 
-function mount() {
+async function mount(initialTab?: 'avatar' | 'frame' | 'background' | 'bubble') {
   const host = document.createElement('div');
   document.body.append(host);
   const onClose = vi.fn(),
     onSaved = vi.fn(),
     onNavigate = vi.fn();
-  const app = createApp(ProfileEditorForm, { onClose, onSaved, onNavigate });
+  const app = createApp(ProfileEditorForm, { initialTab, onClose, onSaved, onNavigate });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
-  app.directive('click-log', {});
-  const instance = app.mount(host) as unknown as { requestClose: () => void };
+  app.directive('auto-scrollbar', {});
+  const instance = app.mount(host) as unknown as { requestClose: (onStay?: () => void) => void };
   cleanup = () => {
     app.unmount();
     host.remove();
   };
-  const button = (label: string) =>
-    Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((el) => el.textContent?.trim() === label)!;
-  return { host, instance, button, onClose, onSaved, onNavigate };
-}
-function input(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  element.value = value;
-  element.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-describe('profile editor layout and existing flows', () => {
-  it.each([true, false])('点封面进入背景，重新打开装扮或头像时恢复头像分类并保留草稿 (mobile=%s)', async (isMobile) => {
-    mobile.value = isMobile;
-    const { host, button } = mount();
-    await flush();
-    input(host.querySelector('input')!, '昵称草稿');
-    input(host.querySelector('textarea')!, '简介草稿');
-    const avatar = host.querySelector<HTMLButtonElement>('[aria-label="选择头像"]')!;
-    for (const entry of [button('个人装扮'), avatar]) {
-      const cover = host.querySelector<HTMLButtonElement>('button[aria-label="更换背景"]')!;
-      expect(cover.textContent?.trim()).toBe('');
-      cover.click();
-      await nextTick();
-      expect(host.querySelector('[aria-label="个人装扮"]')?.textContent).toContain('background · 昵称草稿 · 简介草稿');
-      button('关闭装扮').click();
-      await nextTick();
-      entry.click();
-      await nextTick();
-      expect(host.querySelector('[aria-label="个人装扮"]')?.textContent).toContain('avatar · 昵称草稿 · 简介草稿');
-      button('关闭装扮').click();
-      await nextTick();
-    }
-    expect(actions.update).not.toHaveBeenCalled();
-    expect(actions.saveCommunity).not.toHaveBeenCalled();
-  });
-
-  it('移动保存栏跟随未保存修改，并在保存期间禁用编辑与装扮动作', async () => {
-    const { host, button, onClose, onSaved } = mount();
-    await flush();
-    expect(host.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
-    expect(button('保存修改').disabled).toBe(true);
-    input(host.querySelector('input')!, '新的昵称');
-    await nextTick();
-    expect(host.querySelector('.profile-editor-identity strong')?.textContent).toBe('新的昵称');
-    expect(button('保存修改').disabled).toBe(false);
-    let finish!: (value: unknown) => void;
-    actions.update.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+  await flush();
+  const name = () => host.querySelector<HTMLInputElement>('.is-name input')!;
+  const bio = () => host.querySelector<HTMLTextAreaElement>('.is-bio textarea')!;
+  const bar = () => host.querySelector<HTMLElement>('.save-bar.is-open');
+  const find = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('button, [role="tab"]')].find((element) =>
+      [element.textContent?.replace(/\s/g, ''), element.getAttribute('aria-label')].includes(label),
     );
-    actions.read.mockResolvedValueOnce({ status: 200, data: { id: user.id, alias: '新的昵称', email: user.email } });
-    button('保存修改').click();
-    await nextTick();
-    expect(button('保存修改').getAttribute('aria-busy')).toBe('true');
-    expect(button('个人装扮').disabled).toBe(true);
-    expect(host.querySelector<HTMLButtonElement>('button[aria-label="更换背景"]')!.disabled).toBe(true);
-    expect(host.querySelector<HTMLInputElement>('input')!.disabled).toBe(true);
-    finish({ status: 200 });
+  const option = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('.appearance-option')].find(
+      (element) => element.querySelector('strong')?.textContent === label,
+    );
+  const click = async (label: string) => {
+    const element = find(label);
+    if (!element) throw Error(`找不到按钮：${label}`);
+    element.click();
     await flush();
-    expect(actions.update).toHaveBeenCalledWith({ id: user.id, alias: '新的昵称' });
-    button('账号与安全').click();
-    await nextTick();
-    expect(host.querySelector('.profile-account-fields')?.textContent).toContain(user.email);
-    expect(host.querySelector('.profile-account-fields input')).toBeNull();
-    expect(actions.saveCommunity).not.toHaveBeenCalled();
-    expect(onSaved).toHaveBeenCalledOnce();
-    expect(onClose).toHaveBeenCalledOnce();
-  });
+  };
+  const pick = async (label: string) => {
+    const element = option(label);
+    if (!element) throw Error(`找不到装扮：${label}`);
+    element.click();
+    await flush();
+  };
+  const type = async (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    element.value = value;
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+  };
+  return { host, instance, name, bio, bar, find, option, click, pick, type, onClose, onSaved, onNavigate };
+}
 
-  it('更换邮箱使用独立弹框，取消后保留昵称与简介草稿，普通资料保存不提交邮箱', async () => {
-    const { host, button } = mount();
-    await flush();
-    input(host.querySelector('input')!, '昵称草稿');
-    input(host.querySelector('textarea')!, '简介草稿');
-    await nextTick();
-    expect(button('更换邮箱')).toBeUndefined();
-    button('账号与安全').click();
-    await nextTick();
-    button('更换邮箱').click();
-    await nextTick();
-    expect(host.querySelector('[aria-label="更换邮箱"]')).not.toBeNull();
-    button('取消更换').click();
-    await nextTick();
-    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('昵称草稿');
-    expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('简介草稿');
+describe('编辑资料：统一保存', () => {
+  it('昵称、简介、头像和装扮合并成一次保存，保存后留在页面', async () => {
+    const { host, name, bio, bar, click, pick, type, onSaved, onClose } = await mount();
+    expect(bar()).toBeNull();
+    await type(name(), '新名字');
+    expect(name().value).toBe('新名字');
+    expect(bar()!.textContent).toContain('修改了昵称');
+    await type(bio(), '新的简介');
+    await click('山野向导狐');
+    await click('背景');
+    await pick('落日海岸');
+    expect(host.querySelector('.editor-stage [data-background="background_coast"]')).not.toBeNull();
+    expect(bar()!.textContent).toContain('修改了昵称、简介、头像、背景');
     expect(actions.update).not.toHaveBeenCalled();
-    button('保存修改').click();
-    await flush();
-    expect(actions.update).toHaveBeenCalledWith({ id: user.id, alias: '昵称草稿' });
-  });
-  it.each(['update', 'read'] as const)('保存的 %s 阶段切号后不回写身份，也不继续提交旧简介', async (stage) => {
-    const { host, button, onSaved } = mount();
-    await flush();
-    input(host.querySelector('input')!, '旧账号昵称');
-    input(host.querySelector('textarea')!, '旧账号简介');
-    await nextTick();
-    let finish!: (value: unknown) => void;
-    actions[stage].mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
-    button('保存修改').click();
-    await flush();
-    Object.assign(user, { id: 'new-owner', alias: '新账号', email: 'new-owner@example.com' });
-    finish({ status: 200, data: { id: 'profile-test', alias: '旧账号昵称', email: 'demo@example.com' } });
-    await flush();
-    expect(user.id).toBe('new-owner');
-    expect(user.alias).toBe('新账号');
-    expect(actions.saveCommunity).not.toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(actions.success).not.toHaveBeenCalled();
-    if (stage === 'update') expect(actions.read).not.toHaveBeenCalled();
-  });
-  it.each([
-    { status: 500, data: null },
-    { status: 200, data: { id: 'other-owner', alias: '别人的昵称' } },
-  ])('保存后刷新返回异常时保留草稿，不覆盖登录身份', async (response) => {
-    const { host, button, onSaved } = mount();
-    await flush();
-    input(host.querySelector('input')!, '保留的昵称');
-    await nextTick();
-    actions.read.mockResolvedValueOnce(response);
-    button('保存修改').click();
-    await flush();
-    expect(user.id).toBe('profile-test');
-    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('保留的昵称');
-    expect(actions.warning).toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(button('保存修改').disabled).toBe(false);
-  });
-  it('卸载后忽略迟到的保存响应', async () => {
-    const { host, button, onSaved } = mount();
-    await flush();
-    input(host.querySelector('input')!, '已离开页面的昵称');
-    await nextTick();
-    let finish!: (value: unknown) => void;
-    actions.update.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
-    button('保存修改').click();
-    await nextTick();
-    cleanup?.();
-    cleanup = undefined;
-    finish({ status: 200 });
-    await flush();
-    expect(actions.read).not.toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-  it('管理员代看不能更换邮箱，身份切换会关闭已打开的安全弹框', async () => {
-    const { host, button } = mount();
-    await flush();
-    expect(button('更换邮箱')).toBeUndefined();
-    button('账号与安全').click();
-    await nextTick();
-    button('更换邮箱').click();
-    await nextTick();
-    user.adminContext = { targetUserId: 'someone' };
-    await flush();
-    button('账号与安全').click();
-    await nextTick();
-    expect(button('更换邮箱').disabled).toBe(true);
-    expect(host.querySelector('[aria-label="更换邮箱"]')).toBeNull();
-  });
-  it('首次展开才查询密码状态，成功后重新展开复用结果', async () => {
-    const { button } = mount();
-    await flush();
-    expect(actions.account).not.toHaveBeenCalled();
-    button('账号与安全').click();
-    await flush();
-    expect(button('修改密码').disabled).toBe(false);
-    button('账号与安全').click();
-    await nextTick();
-    button('账号与安全').click();
-    await flush();
-    expect(actions.account).toHaveBeenCalledOnce();
-  });
-
-  it('密码状态以服务端事实为准，未知时仍提供专用验证入口', async () => {
-    actions.account.mockResolvedValueOnce({ status: 200, data: { id: user.id, hasPassword: null } });
-    const { button } = mount();
-    await flush();
-    button('账号与安全').click();
-    await nextTick();
-    expect(button('设置或修改密码')).toBeDefined();
-    expect(button('修改密码')).toBeUndefined();
-  });
-
-  it('未设置密码时提供设置入口，取消资料编辑保留未保存确认', async () => {
-    actions.account.mockResolvedValueOnce({ status: 200, data: { id: user.id, hasPassword: false } });
-    const { host, button, onClose } = mount();
-    await flush();
-    button('账号与安全').click();
-    await flush();
-    expect(button('设置密码')).toBeDefined();
-    input(host.querySelector('input')!, '草稿');
-    await nextTick();
-    button('取消').click();
-    expect(actions.alert).toHaveBeenCalled();
+    await click('保存');
+    expect(actions.update.mock.calls.map(([input]) => input)).toEqual([
+      { id: 'profile-test', alias: '新名字' },
+      { id: 'profile-test', headPicture: 'new-fox-avatar' },
+    ]);
+    expect(actions.saveCommunity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ bio: '新的简介', baseRevision: 1, featuredAchievementKeys: ['a'] }),
+    );
+    expect(actions.equipBackground).toHaveBeenCalledExactlyOnceWith('background_coast');
+    expect(user.alias).toBe('新名字');
+    expect(bar()).toBeNull();
+    expect(actions.success).toHaveBeenCalledOnce();
+    expect(actions.loadTasks).toHaveBeenCalledWith(true);
+    expect(onSaved).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
   });
-  it('旧账号的密码状态响应不会覆盖新身份', async () => {
-    let resolve!: (value: unknown) => void;
-    actions.account.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    const { button, onClose } = mount();
-    button('账号与安全').click();
-    await nextTick();
-    user.id = 'new-owner';
-    await flush();
-    resolve({ status: 200, data: { id: 'profile-test', hasPassword: false } });
-    await flush();
-    button('账号与安全').click();
-    await flush();
-    expect(button('修改密码')).toBeDefined();
-    expect(button('设置密码')).toBeUndefined();
-    expect(onClose).toHaveBeenCalled();
+
+  it('昵称按字数限制为 20 个字，表情不会被截成半个；清空后不能保存', async () => {
+    const { name, bar, find, type } = await mount();
+    await type(name(), '😀'.repeat(21));
+    expect(name().value).toBe('😀'.repeat(20));
+    await type(name(), '   ');
+    expect(bar()!.textContent).toContain('昵称不能为空');
+    expect(find('保存')!.disabled).toBe(true);
   });
-  const conflict = { response: { status: 409, data: { data: { code: 'COMMUNITY_PROFILE_CONFLICT' } } } };
-  it('简介冲突时展示服务器内容，保留草稿后只按新版本提交简介', async () => {
-    const { host, button, onClose } = mount();
-    await flush();
-    input(host.querySelector('input')!, '新昵称');
-    input(host.querySelector('textarea')!, '本地草稿');
-    await nextTick();
+
+  it('一项失败时说明哪一项没保存，重试只写失败的那项', async () => {
+    const { name, bar, click, pick, type } = await mount();
+    await type(name(), '新名字');
+    await click('头像框');
+    await pick('月白');
+    actions.equipFrame.mockResolvedValueOnce({ status: 200, data: { ok: false } });
+    await click('保存');
+    expect(bar()!.textContent).toContain('头像框没有保存上');
+    expect(bar()!.textContent).toContain('其他修改已经保存');
+    expect(actions.success).not.toHaveBeenCalled();
+    await click('重试');
+    expect(actions.update).toHaveBeenCalledOnce();
+    expect(actions.equipFrame).toHaveBeenCalledTimes(2);
+    expect(bar()).toBeNull();
+  });
+
+  it('还原会放弃全部未保存的修改', async () => {
+    const { host, name, bio, bar, click, pick, type } = await mount();
+    await type(name(), '新名字');
+    await type(bio(), '新的简介');
+    await click('头像框');
+    await pick('不佩戴');
+    await click('还原');
+    expect([name().value, bio().value]).toEqual(['山间拾光', '原有简介']);
+    expect(host.querySelector('.editor-stage [data-frame="frame_mint"]')).not.toBeNull();
+    expect(bar()).toBeNull();
+  });
+
+  it('简介在别处改过时保留两份内容，由用户选择后按新版本保存', async () => {
+    const { bio, bar, click, type } = await mount();
+    await type(bio(), '我写的简介');
     actions.saveCommunity.mockRejectedValueOnce(conflict);
     actions.loadCommunity.mockImplementationOnce(async () => {
-      ownProfile.value = { ...ownProfile.value, revision: 2, bio: '另一台设备的简介' };
+      ownProfile.value = { ...ownProfile.value, revision: 5, bio: '另一台设备的简介' };
       return ownProfile.value;
     });
-    button('保存修改').click();
-    await flush();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(host.textContent).toContain('另一台设备的简介');
-    expect(host.querySelector('textarea')!.value).toBe('本地草稿');
-    expect(button('保存修改').disabled).toBe(true);
-    button('保留我的草稿').click();
-    await nextTick();
-    button('保存修改').click();
-    await flush();
-    expect(actions.update).toHaveBeenCalledOnce();
-    expect(actions.saveCommunity).toHaveBeenLastCalledWith(expect.objectContaining({ bio: '本地草稿', baseRevision: 2 }));
-    expect(onClose).toHaveBeenCalledOnce();
+    await click('保存');
+    expect(bar()!.textContent).toContain('最新：另一台设备的简介');
+    expect(bio().value).toBe('我写的简介');
+    await click('保留我写的');
+    await click('保存');
+    expect(actions.saveCommunity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bio: '我写的简介', baseRevision: 5 }),
+    );
+    expect(bar()).toBeNull();
   });
 
-  it('冲突后读取失败仍保留草稿，重试并采用最新简介时无需再写入', async () => {
-    const { host, button } = mount();
-    await flush();
-    input(host.querySelector('textarea')!, '本地草稿');
-    await nextTick();
+  it('冲突后读取失败可以重试，选用最新内容时不再写入', async () => {
+    const { bio, bar, click, type } = await mount();
+    await type(bio(), '我写的简介');
     actions.saveCommunity.mockRejectedValueOnce(conflict);
     actions.loadCommunity.mockImplementationOnce(async () => {
       ownError.value = true;
       throw new Error('offline');
     });
-    button('保存修改').click();
-    await flush();
-    expect(host.querySelector('textarea')!.value).toBe('本地草稿');
-    expect(button('保存修改').disabled).toBe(true);
+    await click('保存');
+    expect(bio().value).toBe('我写的简介');
     actions.loadCommunity.mockImplementationOnce(async () => {
       ownError.value = false;
       ownProfile.value = { ...ownProfile.value, revision: 3, bio: '新版本' };
       return ownProfile.value;
     });
-    button(zhCN.community.feed.retry).click();
-    await flush();
-    button('采用最新简介').click();
-    await nextTick();
-    expect(host.querySelector('textarea')!.value).toBe('新版本');
-    expect(button('保存修改').disabled).toBe(true);
+    await click('重试');
+    await click('用最新的');
+    expect(bio().value).toBe('新版本');
+    expect(bar()).toBeNull();
     expect(actions.saveCommunity).toHaveBeenCalledOnce();
   });
 
-  it('昵称已保存而简介失败时明确反馈，重试跳过昵称', async () => {
-    const { host, button } = mount();
+  it('保存途中切换账号，不把旧账号的内容写给新账号', async () => {
+    const { name, bio, click, type, onSaved, onClose } = await mount();
+    await type(name(), '旧账号昵称');
+    await type(bio(), '旧账号简介');
+    const pending = deferred<{ status: number }>();
+    actions.update.mockReturnValueOnce(pending.promise);
+    await click('保存');
+    Object.assign(user, { id: 'new-owner', alias: '新账号' });
+    pending.resolve({ status: 200 });
     await flush();
-    input(host.querySelector('input')!, '新昵称');
-    input(host.querySelector('textarea')!, '简介草稿');
-    await nextTick();
-    actions.saveCommunity.mockRejectedValueOnce(new Error('offline'));
-    button('保存修改').click();
-    await flush();
-    expect(actions.warning).toHaveBeenCalledWith(zhCN.community.nicknameOnlySaved);
-    button('保存修改').click();
-    await flush();
-    expect(actions.update).toHaveBeenCalledOnce();
-    expect(actions.saveCommunity).toHaveBeenCalledTimes(2);
-  });
-
-  it('社区保存失败保留输入和重试入口，成功后才关闭', async () => {
-    const { host, button, onClose } = mount();
-    await flush();
-    input(host.querySelector('textarea')!, '新的社区简介');
-    await nextTick();
-    actions.saveCommunity.mockResolvedValueOnce(null);
-    button('保存修改').click();
-    await flush();
-    expect(host.querySelector('textarea')!.value).toBe('新的社区简介');
-    expect(button('保存修改').disabled).toBe(false);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(actions.update).not.toHaveBeenCalled();
-    button('保存修改').click();
-    await flush();
-    expect(actions.saveCommunity).toHaveBeenLastCalledWith(
-      expect.objectContaining({ bio: '新的社区简介', baseRevision: 1 }),
-    );
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('头像在装扮内生效，昵称和简介草稿继续保留并在离开时确认', async () => {
-    const { host, button, instance, onClose } = mount();
-    await flush();
-    button('账号与安全').click();
-    await flush();
-    button('个人装扮').click();
-    button('修改密码').click();
-    input(host.querySelector('input')!, '未保存的昵称');
-    input(host.querySelector('textarea')!, '未保存的简介');
-    await nextTick();
-    expect(host.querySelector('[aria-label="个人装扮"]')).not.toBeNull();
-    expect(host.querySelector('[aria-label="密码"]')).not.toBeNull();
-    button('使用测试头像').click();
-    await nextTick();
-    expect(actions.update).not.toHaveBeenCalled();
+    expect(user.alias).toBe('新账号');
     expect(actions.saveCommunity).not.toHaveBeenCalled();
-    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('未保存的昵称');
-    expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('未保存的简介');
-    expect(user.headPicture).toBe('new-avatar');
-    instance.requestClose();
-    expect(actions.alert).toHaveBeenCalledWith(
-      expect.objectContaining({ onOk: expect.any(Function), onCancel: expect.any(Function) }),
-    );
-    expect(onClose).not.toHaveBeenCalled();
-    actions.alert.mock.calls[0][0].onOk();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
-  it('仅独立更新头像不会让资料表单出现未保存状态', async () => {
-    const { host, button, instance, onClose } = mount();
+  it('关闭页面后忽略迟到的保存结果', async () => {
+    const { name, click, type, onSaved } = await mount();
+    await type(name(), '已离开');
+    const pending = deferred<{ status: number }>();
+    actions.update.mockReturnValueOnce(pending.promise);
+    await click('保存');
+    cleanup?.();
+    cleanup = undefined;
+    pending.resolve({ status: 200 });
     await flush();
-    host.querySelector<HTMLButtonElement>('[aria-label="选择头像"]')!.click();
-    await nextTick();
-    expect(host.querySelector('[aria-label="个人装扮"]')).not.toBeNull();
-    button('使用测试头像').click();
-    await nextTick();
-    expect(button('保存修改').disabled).toBe(true);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(actions.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('编辑资料：装扮的获取', () => {
+  it('试穿积分装扮不算修改；确认后只兑换一次并直接使用', async () => {
+    const { host, instance, bar, click, pick, onClose, onSaved } = await mount('background');
+    await pick('晴空来信');
+    expect(host.querySelector('.editor-stage [data-background="background_sky"]')).not.toBeNull();
+    expect(bar()!.textContent).toContain('兑换后永久拥有');
     instance.requestClose();
+    expect(onClose).toHaveBeenCalledOnce();
     expect(actions.alert).not.toHaveBeenCalled();
+
+    await click('800兑换并使用');
+    expect(actions.buy).not.toHaveBeenCalled();
+    actions.buy.mockImplementationOnce(async () => ({ status: 200, data: { ok: true } }));
+    const { content, onOk } = actions.alert.mock.calls[0][0];
+    expect(content).toContain('剩余 200 积分');
+    await onOk();
+    await flush();
+    expect(actions.buy).toHaveBeenCalledExactlyOnceWith('background_sky', { economyVersion: 'v1', expectedCost: 800 });
+    expect(actions.equipBackground).toHaveBeenCalledExactlyOnceWith('background_sky');
+    expect(onSaved).toHaveBeenCalledOnce();
+    expect(bar()).toBeNull();
+  });
+
+  it('兑换成功但没用上时改为保存，不会再扣一次积分', async () => {
+    const { bar, click, pick } = await mount('background');
+    await pick('晴空来信');
+    await click('800兑换并使用');
+    actions.buy.mockResolvedValueOnce({ status: 200, data: { ok: true } });
+    actions.equipBackground.mockResolvedValueOnce({ status: 500 });
+    await actions.alert.mock.calls[0][0].onOk();
+    await flush();
+    expect(actions.warning).toHaveBeenCalledOnce();
+    expect(bar()!.textContent).toContain('背景换成「晴空来信」');
+    await click('保存');
+    expect(actions.buy).toHaveBeenCalledOnce();
+    expect(bar()).toBeNull();
+  });
+
+  it('确认期间换了选择就不兑换；价格已变时不扣积分', async () => {
+    const { click, pick } = await mount('background');
+    await pick('晴空来信');
+    await click('800兑换并使用');
+    await pick('默认背景');
+    await actions.alert.mock.calls[0][0].onOk();
+    expect(actions.buy).not.toHaveBeenCalled();
+    await pick('晴空来信');
+    await click('800兑换并使用');
+    actions.buy.mockResolvedValueOnce({ status: 409, data: { refresh: true } });
+    await actions.alert.mock.calls[1][0].onOk();
+    await flush();
+    expect(actions.warning).toHaveBeenCalledOnce();
+    expect(actions.equipBackground).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['background', '灵感之泉', '还差 500 积分', '去赚积分', '/growth?section=tasks'],
+    ['background', '金舟渡月', '开通永久会员即可使用', '查看会员', '/membership'],
+    ['frame', '金舟渡月', '开通永久会员即可使用', '查看会员', '/membership'],
+    ['frame', '星河', 'Lv.9 可兑换，现在 Lv.7', '去升级', '/growth'],
+  ] as const)('%s「%s」说明还缺什么，并给出去处', async (tab, name, hint, action, path) => {
+    const { bar, click, pick, find, onNavigate } = await mount(tab);
+    await pick(name);
+    expect(bar()!.textContent).toContain(hint);
+    expect(find('保存')).toBeUndefined();
+    await click(action);
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
+  it('「凌云之巅」只看成就、不看会员；达成后领取并使用，也能换回默认', async () => {
+    shop.value.memberActive = true;
+    const achievement = { key: 'rank_streak', bubbleId: SUMMIT_CHAT_BUBBLE_ID, cur: 1, target: 4, claimable: false };
+    dashboard.value = { achievements: [achievement] };
+    const { bar, click, pick } = await mount('bubble');
+    await pick('凌云之巅');
+    expect(bar()!.textContent).toContain('已完成 1/4');
+    dashboard.value = { achievements: [{ ...achievement, cur: 4, claimable: true }] };
+    await flush();
+    actions.claim.mockResolvedValueOnce({ status: 200, data: { ok: true } });
+    await click('领取并使用');
+    expect(actions.claim).toHaveBeenCalledExactlyOnceWith('rank_streak');
+    expect(actions.equipBubble).toHaveBeenLastCalledWith(SUMMIT_CHAT_BUBBLE_ID);
+    await pick('默认气泡');
+    await click('保存');
+    expect(actions.equipBubble).toHaveBeenLastCalledWith(null);
+  });
+
+  it('会员气泡只有会员能用', async () => {
+    const { bar, find, click, pick } = await mount('bubble');
+    await pick('金舟渡月');
+    expect(find('查看会员')).toBeDefined();
+    shop.value.memberActive = true;
+    await flush();
+    expect(bar()!.textContent).toContain('聊天气泡换成「金舟渡月」');
+    await click('保存');
+    expect(actions.equipBubble).toHaveBeenCalledExactlyOnceWith(MEMBER_CHAT_BUBBLE_ID);
+  });
+
+  it('装扮加载失败时可重试，昵称和头像仍能修改', async () => {
+    shop.value = null;
+    shopError.value = true;
+    const { host, name, bar, click, type } = await mount('frame');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('装扮没有加载出来');
+    actions.loadShop.mockClear();
+    await click('重新加载');
+    expect(actions.loadShop).toHaveBeenCalledOnce();
+    await type(name(), '新名字');
+    expect(bar()!.textContent).toContain('修改了昵称');
+  });
+});
+
+describe('编辑资料：离开与权限', () => {
+  it('有未保存修改时，关闭和跳转都先确认', async () => {
+    const { instance, name, click, type, onClose, onNavigate } = await mount();
+    await type(name(), '新名字');
+    const onStay = vi.fn();
+    instance.requestClose(onStay);
+    await click('账号与安全');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+    const [close, leave] = actions.alert.mock.calls.map(([options]) => options);
+    expect(close.content).toContain('昵称还没保存');
+    close.onCancel();
+    expect(onStay).toHaveBeenCalledOnce();
+    leave.onOk();
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/settings?section=account');
+    close.onOk();
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('从 VIP 徽标前往会员中心时先确认放弃资料草稿', async () => {
-    growth.value.memberActive = true;
-    const { host, onNavigate } = mount();
-    await flush();
-    const badge = host.querySelector<HTMLButtonElement>('button[aria-label="VIP · 会员中心"]')!;
-    const nickname = host.querySelector<HTMLInputElement>('input')!;
-    input(nickname, '未保存的昵称');
-    await nextTick();
-
-    badge.click();
-    expect(actions.alert).toHaveBeenCalledOnce();
-    expect(onNavigate).not.toHaveBeenCalled();
-    expect(nickname.value).toBe('未保存的昵称');
-
-    actions.alert.mock.calls[0][0].onOk();
-    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/membership');
-    expect(actions.update).not.toHaveBeenCalled();
-  });
-
-  it('桌面使用普通提交区，游客仅提供登录入口', async () => {
-    mobile.value = false;
-    const { host, button } = mount();
-    await flush();
-    expect(host.querySelector('[role="toolbar"]')).toBeNull();
-    expect(button('保存修改')).toBeDefined();
-    user.role = 'visitor';
-    user.id = '';
-    await nextTick();
-    expect(host.querySelector('.profile-save-footer')).toBeNull();
-    expect(button('个人装扮')).toBeUndefined();
-    expect(host.querySelector('button[aria-label="更换背景"]')).toBeNull();
-    expect(host.querySelector<HTMLInputElement>('input')!.disabled).toBe(true);
-    button('登录 / 注册').click();
+  it('游客不带入示例账号的装扮，只提供登录入口', async () => {
+    Object.assign(user, { id: 'visitor', role: 'visitor', alias: '' });
+    const { host, name, bio, find, click } = await mount('frame');
+    expect(name().disabled).toBe(true);
+    expect(bio()).toBeNull();
+    expect(host.querySelector('.editor-stage [data-frame]')).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('.appearance-option')!.disabled).toBe(true);
+    expect(find('账号与安全')).toBeUndefined();
+    await click('登录/注册');
     expect(bookmark.isShowLogin).toBe(true);
+    expect(actions.loadCommunity).not.toHaveBeenCalled();
   });
 
-  it('等级和社区身份使用正文展示，装扮信息缺失时仍可编辑', async () => {
-    growth.value.equippedFrame = 'unknown-frame';
-    growth.value.equippedBackground = 'unknown-background';
-    const { host, button } = mount();
-    await flush();
-    const identity = host.querySelector('.profile-editor-identity')!;
-    expect(identity.textContent).toContain('Lv.15 文圣');
-    expect(identity.textContent).toContain('轻笺团队');
-    expect(identity.textContent).not.toContain('传说头像框');
-    expect(identity.querySelector('[data-frame]')).toBeNull();
-    expect(identity.classList.contains('is-decorated')).toBe(false);
-    expect(host.querySelector<HTMLButtonElement>('[aria-label="选择头像"]')!.disabled).toBe(false);
-  });
-
-  it('社区读取中显示共享加载提示，资料到达后恢复简介输入', async () => {
-    ownLoading.value = true;
-    const { host, button } = mount();
-    await flush();
-    const status = host.querySelector<HTMLElement>('[role="status"]')!;
-    expect(status).not.toBeNull();
-    expect(status.style.display).toBe('none');
-    await vi.waitFor(() => expect(status.style.display).not.toBe('none'));
-    expect(status.textContent?.trim()).not.toBe('');
-    input(host.querySelector('input')!, '加载时修改的昵称');
-    await nextTick();
-    expect(button('保存修改').disabled).toBe(true);
-    ownLoading.value = false;
-    await nextTick();
-    expect(host.querySelector('textarea')!.value).toBe('原有简介');
-    expect(button('保存修改').disabled).toBe(false);
+  it('管理员代看时只读', async () => {
+    user.adminContext = { subjectUserId: 'someone' };
+    const { name, bar, option } = await mount('frame');
+    expect(name().disabled).toBe(true);
+    expect(option('月白')!.disabled).toBe(true);
+    expect(bar()!.querySelector('button')).toBeNull();
   });
 });

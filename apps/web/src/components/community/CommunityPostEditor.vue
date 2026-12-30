@@ -45,12 +45,14 @@
       </BButton>
     </template>
     <template v-else #header-actions>
-      <span v-if="!isMobile" class="draft-save-state">{{ draftHint }}</span>
+      <span v-if="!isMobile" class="draft-save-state" :class="{ 'is-problem': draftState === 'failed' }" role="status">{{
+        draftHint
+      }}</span>
       <BButton type="text" tone="muted" :disabled="busy" :aria-pressed="preview" @click="preview = !preview">{{
         t(preview ? 'community.feed.continueEditing' : 'community.feed.preview')
       }}</BButton>
       <BButton type="primary" class="editor-submit" :loading="busy" :disabled="Boolean(blocker)" @click="submit">{{
-        t(directPublish ? 'community.feed.publishDirect' : 'community.feed.submit')
+        t(canPublishImmediately ? 'community.feed.publishDirect' : 'community.feed.submit')
       }}</BButton>
     </template>
     <div v-if="isHtml && directPublish" class="html-workspace">
@@ -189,7 +191,8 @@
             <span v-else-if="blocker" :class="{ 'is-problem': !uploading }" role="status">{{
               t('community.feed.' + blocker)
             }}</span>
-            <span v-else>{{ isMobile || preview || !inlineImagesEnabled ? draftHint : t('community.feed.editorImageHint') }}</span>
+            <span v-else-if="isMobile" :class="{ 'is-problem': draftState === 'failed' }" role="status">{{ draftHint }}</span>
+            <span v-else-if="!preview && inlineImagesEnabled">{{ t('community.feed.editorImageHint') }}</span>
             <span class="writing-count" :class="{ 'is-problem': bodyLength > 4000 }">{{ bodyLength }} / 4000</span>
           </div>
         </div>
@@ -287,6 +290,7 @@
   import { onBeforeRouteLeave } from 'vue-router';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import {
+    discardCommunityPostDraft,
     readCommunityPostDraft,
     writeCommunityPostDraft,
     removeCommunityPostDraft,
@@ -734,7 +738,7 @@
   const preview = ref(false);
   const busy = ref(false);
   /** 提交或加图失败后的说明，继续编辑就收起。 */
-  const problem = ref<'' | 'bodyRequired' | 'imageFailure' | 'error'>('');
+  const problem = ref<'' | 'bodyRequired' | 'imageFailure' | 'attachmentChanged' | 'error'>('');
   let submitted = false,
     editorDisposed = false;
   let pristine = '';
@@ -742,6 +746,9 @@
     operation: (() => Promise<any>) | null = null,
     fingerprint = '';
   const directPublish = computed(() => user.role === 'root' && !user.adminContext);
+  const canPublishImmediately = computed(
+    () => directPublish.value && !draft.resources.some((item) => item.mode !== 'public'),
+  );
   const hasContent = computed(() =>
     Boolean(draft.title.trim() || draft.body.trim() || draft.images.length || draft.resources.length),
   );
@@ -804,7 +811,7 @@
         title: props.post?.title || '',
         body: props.post?.body || '',
         topics: (props.post?.topics || []).map((topic: any) => (typeof topic === 'string' ? topic : topic.slug)),
-        resources: props.post?.resources || [],
+        resources: [...(props.post?.resources || [])],
         images: (props.post?.images || []).map((i) => ({ ...i, status: 'ready' })),
         attachmentIds: [],
       });
@@ -891,7 +898,7 @@
     if (clear) {
       for (const image of draft.images) void discardFeedImage(image.uploadId || image.publicId).catch(() => {});
       try {
-        removeCommunityPostDraft(key());
+        discardCommunityPostDraft(key(), draft.resources);
       } catch {}
     }
     onExit();
@@ -999,7 +1006,7 @@
     retryableIds: [...imageFiles.keys()],
     imageCount: activeImages.value.length,
     inlineEnabled: props.inlineImagesEnabled,
-    publishHint: directPublish.value
+    publishHint: canPublishImmediately.value
       ? 'publishDirectHint'
       : props.post?.hasPublishedVersion || props.post?.status === 'published'
         ? 'publishEditHint'
@@ -1090,8 +1097,11 @@
           if (current === generation) emit('saved', result);
         },
       );
-    } catch {
-      if (current === generation) problem.value = 'error';
+    } catch (error: any) {
+      if (current === generation)
+        problem.value = (error?.code || error?.response?.data?.data?.code) === 'COMMUNITY_RESOURCE_UNAVAILABLE'
+          ? 'attachmentChanged'
+          : 'error';
     } finally {
       if (current === generation) busy.value = false;
     }
@@ -1569,6 +1579,7 @@
     line-height: 1.5;
   }
   .writing-count {
+    margin-inline-start: auto;
     flex: none;
     font-variant-numeric: tabular-nums;
   }
@@ -1583,10 +1594,12 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  .draft-save-state:not(.is-problem) {
+    color: var(--desc-color);
+  }
   .draft-save-state {
     margin-inline-end: auto;
     overflow: hidden;
-    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -176,7 +176,9 @@ describe.skipIf(!socketPath)('庄园后台只读、维护并发与统计（隔�
     await expect(game.execute('a', request(2, 'buySeed', ['radish', 1]))).rejects.toMatchObject({
       code: 'MANOR_MAINTENANCE',
     });
-    const caught = await game.execute('a', request(2, 'resolveCast', [cast.state.castId]));
+    const savedTime = clock.getTime();
+    clock.setTime(cast.state.castRound.opensAt);
+    const caught = await game.execute('a', request(2, 'resolveCast', [cast.state.castId])).finally(() => clock.setTime(savedTime));
     expect(caught.result.fish).toBeTruthy();
   });
   it('旧修订不能覆盖设置，成功审计失败会回滚运行模式', async () => {

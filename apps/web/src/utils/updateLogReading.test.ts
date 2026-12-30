@@ -95,6 +95,12 @@ describe('搜索', () => {
     expect(searchUpdateLogs(items, 'secret')).toEqual([]);
     expect(searchUpdateLogs(items, '  ')).toEqual([]);
   });
+  it('完整版本号可带 v 前缀，命中原文数字，普通关键词保留 v', () => {
+    const releases = [log('release', { productVersion: '1.2.1' })];
+    expect(searchUpdateLogs(releases, ' v1.2.1 ')).toEqual(searchUpdateLogs(releases, '1.2.1'));
+    expect(splitHits('1.2.1', 'V1.2.1')).toEqual([{ text: '1.2.1', hit: true }]);
+    expect(searchUpdateLogs(releases, 'v1')).toEqual([]);
+  });
   it('片段从命中处前面一点开始', () => {
     const [{ snippet }] = searchUpdateLogs([log('x', { summary: `${'前'.repeat(40)}目标${'后'.repeat(200)}` })], '目标');
     expect(snippet.startsWith('…')).toBe(true);

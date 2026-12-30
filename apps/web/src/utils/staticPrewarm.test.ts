@@ -207,7 +207,7 @@ describe('统一静态预热', () => {
     await advance();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it('移动端控制资源范围；核心资源连续完成，非计费网络确认后自动补齐扩展包', async () => {
+  it('手机网络未知时连预热清单也不下载，确认非计费后才开始', async () => {
     mobile = true;
     window.LightNoteAndroid = { postMessage: vi.fn() };
     scheduler.dispose();
@@ -216,8 +216,8 @@ describe('统一静态预热', () => {
     scheduler.submit({ urls: [asset], priority: 1 });
     scheduler.submit({ urls: [second], priority: 2, optional: true });
     await advance();
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/static-prewarm.json', asset]);
-    expect(scheduler.snapshot()).toMatchObject({ mode: 'core', deferred: 1, reason: 'core-complete' });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(scheduler.snapshot()).toMatchObject({ mode: 'paused', reason: 'network-restricted' });
     window.__lightNoteAndroidPrewarmNetwork?.(true);
     await advance();
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/static-prewarm.json', asset, second]);
@@ -424,12 +424,12 @@ it('切后台中止下载，回前台重新等待空闲后恢复', async () => {
 });
 
 it('网络范围不能把 4g 或 Wi-Fi 名称误当成非计费确认', () => {
-  expect(prewarmNetworkMode(true, { effectiveType: '4g' })).toBe('core');
+  expect(prewarmNetworkMode(true, { effectiveType: '4g' })).toBe('paused');
   expect(prewarmNetworkMode(true, { type: 'wifi' })).toBe('core');
   expect(prewarmNetworkMode(false, undefined)).toBe('full');
-  expect(prewarmNetworkMode(false, { type: 'cellular' })).toBe('core');
+  expect(prewarmNetworkMode(false, { type: 'cellular' })).toBe('paused');
   expect(prewarmNetworkMode(true, {}, true)).toBe('full');
-  expect(prewarmNetworkMode(false, {}, false)).toBe('core');
+  expect(prewarmNetworkMode(false, {}, false)).toBe('paused');
   expect(prewarmNetworkMode(true, { saveData: true }, true)).toBe('paused');
 });
 
@@ -733,6 +733,7 @@ it('续页只保留一个在途下载且停止补位，慢续页统一中断，�
 it('核心模式及锁不可用均保持单并发；已缓存的队列没有逐文件50ms延迟', async () => {
   mockOriginLock();
   mobile = true;
+  connection.type = 'wifi';
   const { jobs, urls } = pendingPool();
   await vi.advanceTimersByTimeAsync(1100);
   expect(scheduler.snapshot()).toMatchObject({ concurrency: 1, inFlight: 1 });

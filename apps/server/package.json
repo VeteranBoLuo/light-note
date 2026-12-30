@@ -59,6 +59,7 @@
     "worker:data-exports": "node dataExportWorker.js",
     "check:data-exports": "node scripts/checkDataExportRuntime.js",
     "migrate:public-resources-schema": "node scripts/ensurePublicResourcesSchema.js",
+    "backfill:public-resource-saves": "node scripts/backfillPublicResourceSaves.js",
     "migrate:account-email-health": "node scripts/ensureAccountEmailHealthSchema.js",
     "configure:signup-source-survey": "node scripts/configureSignupSourceSurvey.js",
     "migrate:knowledge-manor": "node scripts/ensureKnowledgeManorSchema.js",

@@ -8,15 +8,15 @@
         ><BButton v-if="!hidden" @click="load">{{ t('common.retry') }}</BButton></div
       >
       <CampaignShowcase v-else :presentation="presentation" @select="select" />
-      <div class="campaign-page__back scene-footnotes"
-        ><BButton class="scene-link" @click="returnToStore">{{ t('autumn.backStore') }}</BButton
-        ><BButton v-if="journey" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton
-        ><EntitlementPurchaseProgress
+      <div class="campaign-page__back scene-footnotes">
+        <BButton class="scene-link" @click="returnToStore">{{ t('autumn.backStore') }}</BButton>
+        <EntitlementPurchaseProgress
           ref="progress"
           @credited="refreshAfterPurchase"
           @cancelled="load"
           @view-orders="router.push({ name: 'entitlementStore', query: { records: 'purchase' } })"
-      /></div>
+        />
+      </div>
     </div>
     <EntitlementCheckoutModal
       v-model:visible="confirmVisible"
@@ -40,7 +40,7 @@
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { readEntitlementJourney, prepareEntitlementReturn } from '@/utils/entitlementJourney';
+  import { readEntitlementJourney } from '@/utils/entitlementJourney';
   import CampaignShowcase from '@/components/support/CampaignShowcase.vue';
   import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
   import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
@@ -117,10 +117,6 @@
   }
   async function refreshAfterPurchase() {
     await Promise.all([load(), refreshQuota({ force: true })]);
-  }
-  function returnToTask() {
-    const target = prepareEntitlementReturn(user.id);
-    if (target) void router.push(target.returnPath);
   }
   useMobileTopBar(['campaign'], {
     title: () => t('autumn.entry'),

@@ -453,6 +453,35 @@ describe('新用户示例数据接入注册流程', () => {
     expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200 }));
   });
 
+  it.each([
+    ['空白昵称', '   ', []],
+    ['超过 20 个字的昵称', '字'.repeat(21), [[[{ alias: '原昵称' }]]]],
+  ])('%s直接拒绝，不写入账号', async (_name, alias, rows) => {
+    query.mockReset();
+    rows.forEach((row) => query.mockResolvedValueOnce(row));
+    const res = mockRes();
+    await saveUserInfo({ user: { id: 'user-1', role: 'user' }, body: { id: 'user-1', alias } }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 400 }));
+    expect(query.mock.calls.some(([sql]) => /^update/i.test(sql))).toBe(false);
+  });
+
+  it('昵称按字数计算，20 个表情可以保存；历史超长昵称原样带回时不影响其他资料', async () => {
+    query.mockReset().mockResolvedValue([{ affectedRows: 1 }]);
+    const emoji = '😀'.repeat(20);
+    await saveUserInfo({ user: { id: 'user-1', role: 'user' }, body: { alias: ` ${emoji} ` } }, mockRes());
+    expect(query).toHaveBeenCalledWith('update user set ? where id=?', [{ alias: emoji }, 'user-1']);
+
+    const legacy = '旧'.repeat(30);
+    query.mockReset().mockResolvedValueOnce([[{ alias: legacy }]]).mockResolvedValue([{ affectedRows: 1 }]);
+    const res = mockRes();
+    await saveUserInfo(
+      { user: { id: 'user-1', role: 'user' }, body: { alias: legacy, location: '杭州' } },
+      res,
+    );
+    expect(query).toHaveBeenCalledWith('update user set ? where id=?', [{ location: '杭州' }, 'user-1']);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200 }));
+  });
+
   it('保存普通偏好时在账号行锁内保留公告已读版本', async () => {
     query
       .mockResolvedValueOnce([

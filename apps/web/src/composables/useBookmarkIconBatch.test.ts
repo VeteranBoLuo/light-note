@@ -37,6 +37,25 @@ describe('useBookmarkIconBatchTracking', () => {
     resetBookmarkIconRuntime();
   });
 
+  it('卸载后完成的初始化不能重启轮询或清掉下一页的待处理批次', async () => {
+    const storage = createStorage();
+    storage.setItem('pending', 'old');
+    const requestStatus = vi.fn();
+    const tracker = useBookmarkIconBatchTracking({
+      bookmarks: ref([]),
+      storageKey: ref('pending'),
+      storage,
+      requestStatus,
+      reloadBookmarks: vi.fn(),
+    });
+    const pending = tracker.readPendingBatch();
+    tracker.stopForUnmount();
+    storage.setItem('pending', 'current');
+    await tracker.start(pending);
+    expect(requestStatus).not.toHaveBeenCalled();
+    expect(storage.getItem('pending')).toBe('current');
+  });
+
   it('应用增量 updates，并在下一次状态请求发送 nextCursor', async () => {
     const bookmarks = ref([{ id: 'bookmark-1', iconUrl: '' }]);
     const requestStatus = vi

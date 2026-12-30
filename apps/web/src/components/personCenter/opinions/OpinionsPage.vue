@@ -114,6 +114,7 @@
   import icon from '@/config/icon';
   import { bookmarkStore, useUserStore } from '@/store';
   import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { restoreScrollTop } from '@/utils/scrollContainer';
   import OpinionCompose from './OpinionCompose.vue';
   import OpinionDetailState from './OpinionDetailState.vue';
   import OpinionRecords from './OpinionRecords.vue';
@@ -148,7 +149,7 @@
   });
   const selected = computed(() => (opinionId.value ? records.find(opinionId.value) : null));
   const hasRecords = computed(() => records.items.value.length > 0);
-  const firstLoading = computed(() => records.loading.value && !hasRecords.value);
+  const firstLoading = computed(() => records.loading.value && !records.loaded.value && !hasRecords.value);
   const needsRecords = computed(() => !isGuest.value && (!isMobile.value || view.value === 'list'));
   const mobileTitle = computed(() => {
     if (view.value === 'detail') return t('personCenter.opinions.detailTitle');
@@ -205,6 +206,7 @@
 
   async function handleSubmitted() {
     if (isGuest.value) return;
+    records.invalidate();
     if (isMobile.value) {
       void navigate({ tab: 'history' }, true);
       return;
@@ -214,12 +216,21 @@
     if (loaded && latest && view.value === 'compose') void navigate({ tab: 'history', opinionId: latest.id });
   }
 
-  // 账号切换先清空，再按新账号读取。
+  // 手机列表和详情共用滚动容器。返回时保留分页，避免首页请求覆盖已经翻到的记录。
+  let listScrollTop = 0;
+  let newReplyWhileReading = false;
   watch(
-    [() => user.id, needsRecords],
-    ([userId], [previousId]) => {
-      if (previousId !== undefined && previousId !== userId) records.reset();
-      if (needsRecords.value) void records.load();
+    [() => user.id, needsRecords, view],
+    ([userId, needed, current], [previousId, wasNeeded, previous]) => {
+      if (userId !== previousId) {
+        if (previousId !== undefined) records.reset();
+        listScrollTop = 0;
+        newReplyWhileReading = false;
+      }
+      if (!needed || (wasNeeded && userId === previousId)) return;
+      const returning = isMobile.value && previous === 'detail' && current === 'list' && hasRecords.value;
+      if (!returning || newReplyWhileReading) void records.load(false, true);
+      newReplyWhileReading = false;
     },
     { immediate: true },
   );
@@ -244,13 +255,19 @@
   watch(
     () => user.unreadOpinionReplyTotal,
     (count, previous) => {
-      if (count <= previous || !needsRecords.value || !records.loaded.value) return;
+      if (count <= previous || !records.loaded.value) return;
+      if (!needsRecords.value) {
+        if (view.value === 'detail') newReplyWhileReading = true;
+        return;
+      }
       if (count > records.items.value.filter(isUnreadReply).length) void records.load();
     },
   );
-  watch([view, opinionId], async () => {
+  watch([view, opinionId], async ([current], [previous]) => {
+    if (isMobile.value && previous === 'list') listScrollTop = scrollRef.value?.scrollTop ?? 0;
+    const top = isMobile.value && previous === 'detail' && current === 'list' ? listScrollTop : 0;
     await nextTick();
-    if (scrollRef.value) scrollRef.value.scrollTop = 0;
+    if (scrollRef.value) restoreScrollTop(scrollRef.value, top);
   });
 </script>
 
@@ -275,7 +292,7 @@
     width: 100%;
     height: 100%;
     max-width: calc(var(--ui-layout-1120, 1120px) + 2 * var(--ui-space-24, 24px));
-    min-height: var(--ui-layout-600, 600px);
+    min-height: var(--ui-layout-580, 580px);
     margin: 0 auto;
     padding: var(--ui-space-20, 20px) var(--ui-space-24, 24px) var(--ui-space-28, 28px);
     box-sizing: border-box;
@@ -303,6 +320,15 @@
     }
     .opinion-panel > .opinion-hero {
       .scene-hero-short();
+    }
+    html[data-density='comfortable'] .opinion-panel {
+      > .opinion-hero {
+        height: var(--ui-layout-88, 88px);
+      }
+      .opinion-main,
+      .opinion-rail {
+        padding-top: var(--ui-space-14, 14px);
+      }
     }
   }
   .opinion-columns {

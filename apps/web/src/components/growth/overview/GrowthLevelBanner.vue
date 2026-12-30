@@ -4,26 +4,25 @@
     <template v-else>
       <header>
         <h2>{{ t('growth.ranks.' + growth.level) }}</h2>
-        <strong :style="{ background: tierGradient(growth.level) }">Lv.{{ growth.level }}</strong>
+        <strong :style="!stats ? { background: tierGradient(growth.level) } : undefined">Lv.{{ growth.level }}</strong>
         <BButton v-if="stats" type="text" size="small" trailing-chevron @click="$emit('levels')">{{
           t('growth.rankModalTitle')
         }}</BButton>
       </header>
       <div class="level-caption">
-        <b>{{
-          growth.isMax
-            ? t('growth.overview.maxReached')
-            : t('growth.overview.levelProgress', { cur: n(current), span: n(span) })
+        <b>{{ growth.isMax
+          ? t('growth.overview.maxReached')
+          : t('growth.overview.levelProgress', { cur: n(current), span: n(span) })
         }}</b>
-        <span v-if="!growth.isMax">{{
-          t('growth.overview.toNextLevel', {
-            n: n(growth.expToNext),
-            lv: growth.level + 1,
-            name: t('growth.ranks.' + (growth.level + 1)),
-          })
-        }}</span>
+        <i18n-t v-if="stats && !growth.isMax" keypath="growth.overview.toNextLevel" tag="span" scope="global">
+          <template #n><strong>{{ n(growth.expToNext) }}</strong></template>
+          <template #lv>{{ growth.level + 1 }}</template>
+          <template #name>{{ t('growth.ranks.' + (growth.level + 1)) }}</template>
+        </i18n-t>
       </div>
       <BProgress
+        :size="stats ? 'small' : undefined"
+        :trail-color="stats ? 'color-mix(in srgb, var(--primary-color) 14%, transparent)' : undefined"
         :percent="growth.isMax ? 100 : Math.min(100, (100 * current) / span)"
         :show-info="false"
         :aria-label="t('growth.rankModalTitle')"
@@ -85,6 +84,18 @@
         mask-image: linear-gradient(to right, transparent 15%, #000 48%);
       }
     }
+    &:not(.preview) {
+      padding-block: var(--ui-space-18, 18px);
+      border: 0;
+      header strong {
+        background: var(--surface-card-bg);
+        color: var(--workspace-purple-text);
+        font-size: var(--ui-font-12, 12px);
+      }
+      footer, .text_btn:not(:hover) {
+        color: var(--desc-color);
+      }
+    }
     &.pending {
       box-sizing: border-box;
       min-height: var(--ui-layout-176, 176px);
@@ -100,8 +111,7 @@
       max-width: 56%;
     }
     header,
-    footer,
-    .level-caption {
+    footer {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
@@ -111,16 +121,21 @@
       margin: 0;
       font-size: var(--ui-font-28, 28px);
     }
-    strong {
+    header strong {
       color: white;
       padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
       border-radius: 8px;
       font-size: var(--ui-font-14, 14px);
     }
     .level-caption {
+      display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
-      margin: var(--ui-space-14, 14px) 0 var(--ui-space-8, 8px);
-      font-size: var(--ui-font-14, 14px);
+      gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+      span { color: var(--desc-color); }
+      strong { color: var(--workspace-purple-text); }
+      margin: var(--ui-space-10, 10px) 0 var(--ui-space-8, 8px);
+      font-size: var(--ui-font-13, 13px);
     }
     footer {
       font-size: var(--ui-font-13, 13px);

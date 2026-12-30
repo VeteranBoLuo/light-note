@@ -52,9 +52,9 @@
         t('collectionForms.clearTag')
       }}</BButton>
       <p v-if="listError" class="collection-error" role="alert"
-        >{{ listError }}<BButton @click="loadList">{{ t('collectionForms.retry') }}</BButton></p
+        >{{ listError }}<BButton @click="loadList()">{{ t('collectionForms.retry') }}</BButton></p
       >
-      <BLoading delayed v-else-if="listLoading && !forms.length" inline loading :title="t('collectionForms.loading')" />
+      <BLoading delayed v-else-if="listLoading && !returning && !forms.length" inline loading :title="t('collectionForms.loading')" />
       <template v-else-if="!forms.length">
         <p class="collection-muted" role="status">
           {{ t(hasListFilters || route.query.tagId ? 'collectionForms.noMatchingForms' : 'collectionForms.emptyForms') }}
@@ -643,13 +643,19 @@
     >
   </main>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const directory = createRecentPageRead<CollectionForm[]>(RESOURCE_ENTRY_MAX_AGE_MS);
+  const tagOptionsEntry = createRecentPageRead<Array<{ id: string; name: string }>>();
+</script>
+
 <script setup lang="ts">
   import { requestUuid } from '@/utils/requestUuid';
   import ToolboxFeedback from '../components/ToolboxFeedback.vue';
   import ToolboxPageHeader from '../components/ToolboxPageHeader.vue';
   import './forms.css';
   import { useI18n } from 'vue-i18n';
-  const { t, locale } = useI18n();
   import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
   import { returnFromToolboxPage } from '@/utils/toolboxNavigation';
   import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
@@ -681,6 +687,8 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useUserStore } from '@/store';
   import { formsApi, statusLabel, typeLabels, type CollectionForm, type Submission } from './api';
+
+  const { t, locale } = useI18n();
 
   function formStatusTone(status: CollectionForm['status']): 'success' | 'pending' | 'neutral' {
     return status === 'collecting' ? 'success' : status === 'paused' ? 'pending' : 'neutral';
@@ -896,23 +904,21 @@
       minute: '2-digit',
       hour12: false,
     });
-  async function loadList() {
+  const returning = ref(false);
+  async function loadList(entry = false) {
     const g = ++listGeneration;
     listController?.abort();
-    listController = new AbortController();
+    // 首屏可由下一次进入复用。筛选、重试和写后刷新仍独立取消。
+    listController = entry ? undefined : new AbortController();
     listLoading.value = true;
     listError.value = '';
     try {
-      const data = await formsApi<CollectionForm[]>(
-        '',
-        'GET',
-        {
-          search: search.value,
-          status: status.value,
-          tagId: route.query.tagId,
-        },
-        listController.signal,
-      );
+      const params = { search: search.value, status: status.value, tagId: route.query.tagId };
+      const key = resourceEntryKey(user, params);
+      const previous = entry ? directory.peek(key) : undefined;
+      returning.value = Boolean(previous);
+      if (previous) forms.value = previous;
+      const data = await directory.read(key, () => formsApi<CollectionForm[]>('', 'GET', params, listController?.signal), !entry);
       if (g === listGeneration) forms.value = data;
     } catch (e) {
       if (g === listGeneration) listError.value = (e as Error).message;
@@ -1242,10 +1248,10 @@
       e.returnValue = '';
     }
   };
-  async function loadTags() {
+  async function loadTags(entry = false) {
     const g = detailGeneration;
     try {
-      const result = await formsApi<{ id: string; name: string }[]>('/tags');
+      const result = await tagOptionsEntry.read(resourceEntryKey(user), () => formsApi<{ id: string; name: string }[]>('/tags'), !entry);
       if (g === detailGeneration) tags.value = result;
     } catch (e) {
       if (g === detailGeneration) error.value = (e as Error).message;
@@ -1260,8 +1266,8 @@
       tags.value = [];
       listGeneration++;
       void loadDetail(true);
-      void loadList();
-      void loadTags();
+      void loadList(true);
+      void loadTags(true);
     },
     { immediate: true },
   );
@@ -1298,6 +1304,7 @@
     // 输入防抖期间也不让旧查询覆盖新筛选结果。
     ++listGeneration;
     listController?.abort();
+    returning.value = false;
     listLoading.value = true;
     listError.value = '';
     clearTimeout(debounce);

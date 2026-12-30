@@ -18,7 +18,7 @@ import AnnualReportEntry from '@/components/growth/annualReport/AnnualReportEntr
 
 /*
  * 年度报告视觉验收：
- * ?state=full|light|empty|upcoming|guest|loading|error&ch=0..8&theme=night&locale=en-US&density=small|large
+ * ?state=full|day|single|light|empty|upcoming|guest|loading|error&ch=0..8&theme=night&locale=en-US&density=small|large
  * ?view=entry 只看入口行（「今日」可关闭 + 成长中心常驻）。
  * 数字为示例，口径与服务端返回结构一致；默认按正式开放日展示入口，?early=1 可结合 role=root|test|user 验收提前预览。
  */
@@ -148,7 +148,7 @@ const LIGHT: AnnualReport = {
   title: { key: 'starter', noun: null, modifier: null, basis: null },
   overview: {
     total: 9,
-    byType: { bookmark: 6, note: 3, file: 0, todo: 0, organize: 0 },
+    byType: { bookmark: 4, note: 2, file: 3, todo: 0, organize: 0 },
     resources: 9,
     batchExcluded: 0,
     first: { type: 'bookmark', id: 'l1', title: '少数派 · 首页', date: '2026-11-02' },
@@ -159,7 +159,7 @@ const LIGHT: AnnualReport = {
   bookmarks: null,
   keywords: null,
   time: null,
-  action: { ...FULL.action!, todos: 0, checkinDays: 2, level: 3, startLevel: 1 },
+  action: { ...FULL.action!, todos: 0, checkinDays: 0, level: 3, startLevel: 1 },
   light: {
     items: [
       ['bookmark', '少数派 · 首页', '2026-11-02'],
@@ -167,17 +167,95 @@ const LIGHT: AnnualReport = {
       ['note', '读书计划', '2026-11-02'],
       ['bookmark', '豆瓣读书', '2026-11-09'],
       ['bookmark', 'MDN Web Docs', '2026-11-09'],
-      ['note', '待买清单', '2026-11-23'],
-      ['bookmark', '即刻', '2026-11-23'],
-      ['bookmark', '小宇宙播客', '2026-12-09'],
+      ['file', '待买清单.txt', '2026-11-23'],
+      ['file', '旅行手帐模板.pdf', '2026-11-23'],
+      ['file', '播客列表.xlsx', '2026-12-09'],
       ['note', '年底要读的书', '2026-12-09'],
-    ].map(([type, title, date], index) => ({ type, id: `l${index}`, title, date }) as any),
+    ].map(([type, title, date], index) => ({ type, id: `l${index + 1}`, title, date }) as any),
     from: 'join',
     weeks: [3, 2, 0, 2, 0, 2, 0],
   },
 };
 
+// 同一天留下多种资料，覆盖独立章节门槛、20 条列表上限与单条纪念海报。
+function oneDay(single: boolean): AnnualReport {
+  const date = '2026-11-06';
+  const titles = [
+    '十一月的阅读清单',
+    '秋日散步，沿着运河往北走',
+    '关于好奇心的几段摘抄',
+    '把书桌移到窗边',
+    '下次想去的地方',
+  ];
+  const items: NonNullable<AnnualReport['light']>['items'] = single
+    ? [{ id: 'n1', type: 'note', date, title: titles[0] }]
+    : Array.from({ length: 21 }, (_, index) => {
+        if (index === 10) return { id: 'f1', type: 'file', date, title: '旅行手帐模板.pdf' };
+        if ((index % 2 === 0 && index !== 0) || index === 9) {
+          const n = index === 9 ? 6 : (22 - index) / 2;
+          return { id: 'n' + n, type: 'note', date, title: titles[n - 1] || '读书随记 ' + n };
+        }
+        return {
+          id: 'b' + index,
+          type: 'bookmark',
+          date,
+          title: index === 0 ? '山野之间 · 徒步路线图' : '城市漫游指南 ' + index,
+        };
+      });
+  const total = items.length;
+  return {
+    ...LIGHT,
+    dataEnd: '2026-12-29',
+    chapters: single ? LIGHT.chapters : ['cover', 'overview', 'notes', 'bookmarks', 'poster'],
+    profile: { joinedDay: date, joinDays: 55, level: 1, levelName: null },
+    overview: {
+      total,
+      resources: total,
+      batchExcluded: 0,
+      byType: { bookmark: single ? 0 : 10, note: single ? 1 : 10, file: single ? 0 : 1, todo: 0, organize: 0 },
+      first: items[0],
+      last: items[total - 1],
+    },
+    rhythm: {
+      activeDays: 1,
+      days: Array.from({ length: 363 }, (_, k) => (k === 309 ? total : 0)),
+      months: Array.from({ length: 12 }, (_, k) => (k === 10 ? total : 0)),
+      monthActive: Array.from({ length: 12 }, (_, k) => Number(k === 10)),
+      longestStreak: { days: 1, start: date, end: date },
+      busiestDay: { date, count: total },
+      busiestMonth: { month: 11, count: total },
+    },
+    notes: single
+      ? null
+      : {
+          count: 10,
+          chars: 3620,
+          avgChars: 362,
+          perMonth: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0],
+          longest: { id: 'n2', title: titles[1], chars: 928 },
+          mostRevised: { id: 'n1', title: titles[0], versions: 6 },
+          highlights: [
+            { id: 'n1', title: titles[0], versions: 6, chars: 526 },
+            { id: 'n2', title: titles[1], versions: null, chars: 928 },
+          ],
+        },
+    bookmarks: single
+      ? null
+      : {
+          count: 10,
+          busiestDay: { date, count: 10 },
+          domains: ['douban.com', 'dili360.com', 'dpm.org.cn', 'xiaoyuzhoufm.com', 'nlc.cn'].map((domain, k) => ({
+            domain,
+            count: [4, 2, 1, 1, 1][k],
+          })),
+        },
+    light: { items: items.slice(-20), from: 'join', weeks: [total, 0, 0, 0, 0, 0, 0, 0, 0] },
+    action: { ...LIGHT.action!, checkinDays: 0, todos: 0, level: 1 },
+  };
+}
+
 function reportFor(): AnnualReport {
+  if (state === 'day' || state === 'single') return oneDay(state === 'single');
   if (state === 'light') return LIGHT;
   if (state === 'empty') return { year: 2026, available: true, tier: 'empty', chapters: [], phase: 'preview' };
   if (state === 'upcoming' || (early && role === RoleEnum.USER)) {
@@ -196,7 +274,7 @@ request.defaults.adapter = async (config) => {
   } else if (url.includes('/api/growth/annual-report/status')) {
     data = { year: 2026, available: true, eligible: true, entryActive: true };
   } else if (url.includes('/api/growth/annual-report/complete')) {
-    data = { key: 'annual_review_2026', newlyUnlocked: true };
+    data = { key: 'annual_review_2026', newlyUnlocked: params.get('celebrate') !== '0' };
   } else if (url.includes('/api/growth/annual-report')) {
     if (state === 'loading') return new Promise<never>(() => {});
     if (state === 'error' && failures++ === 0) throw new Error('VISUAL_ANNUAL_REPORT_LOAD_FAILED');
@@ -266,15 +344,16 @@ if (params.get('reduce') === '1') {
   document.head.append(style);
 }
 
-// ?ch=N：报告就绪后翻到第 N 页（桌面用方向键，手机用读屏翻页按钮）。
+// ?ch=N：报告就绪后翻到第 N 页（桌面用方向键，手机用翻页按钮）。
 const chapter = Number(params.get('ch') || 0);
 if (chapter > 0) {
+  let step = 0;
   const timer = window.setInterval(() => {
+    if (document.querySelector('.ar-poster')) return window.clearInterval(timer);
     if (!document.querySelector('.ard-body, .arm-story')) return;
-    window.clearInterval(timer);
-    for (let index = 0; index < chapter; index++) {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
-      document.querySelector<HTMLElement>('.arm-sr .b_btn:last-child')?.click();
-    }
+    if (mobile) {
+      document.querySelector<HTMLElement>('.cover-cta .pill, .arm-turn .b_btn:last-child')?.click();
+    } else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    if (++step >= chapter) window.clearInterval(timer);
   }, 50);
 }

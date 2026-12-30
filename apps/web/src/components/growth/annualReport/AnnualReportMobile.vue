@@ -1,5 +1,5 @@
 <template>
-  <div class="ar-mobile" :class="{ 'is-report': ready }">
+  <div class="ar-mobile" :class="{ 'is-report': ready, 'is-cover': ready && isFirst }">
     <template v-if="ready">
       <div class="arm-top">
         <div class="arm-progress" aria-hidden="true">
@@ -15,7 +15,7 @@
             {{ t('annualReport.pager', { n: index + 1, total: chapters.length }) }}</span
           >
           <BButton type="text" icon-only class="arm-close" :aria-label="t('annualReport.close')" @click="emit('back')">
-            <SvgIcon :src="icon.common.close" size="18" />
+            <SvgIcon :src="icon.common.close" size="22" />
           </BButton>
         </div>
       </div>
@@ -34,19 +34,26 @@
           :chapter="current"
           variant="immersive"
           :display-name="displayName"
-          :avatar-src="avatarSrc"
           @next="emit('next')"
           @poster="emit('poster')"
           @details="sheetOpen = true"
         />
-        <span class="arm-sr">
-          <BButton :disabled="isFirst" @click.stop="emit('prev')">{{ t('annualReport.prev') }}</BButton>
-          <BButton @click.stop="emit('next')">{{ t('annualReport.next') }}</BButton>
-        </span>
+      </div>
+      <div v-if="!isFirst && !isLast" class="arm-turn">
+        <BButton type="text" :leading-icon="icon.arrow_left" @click="emit('prev')">{{
+          t('annualReport.prev')
+        }}</BButton>
+        <BButton type="primary" trailing-chevron @click="emit('next')">
+          {{
+            chapters[index + 1] === 'poster'
+              ? t('annualReport.directPoster')
+              : t('annualReport.next') + ' · ' + t('annualReport.chapters.' + chapters[index + 1])
+          }}
+        </BButton>
       </div>
 
       <AnnualFinal
-        v-else
+        v-if="isLast"
         :key="ownerKey + year"
         mobile
         :report="report!"
@@ -61,7 +68,7 @@
       <BDrawer
         :open="sheetOpen && Boolean(current) && current !== 'poster'"
         placement="bottom"
-        height="min(62vh, var(--ui-layout-520, 520px))"
+        height="min(63vh, var(--ui-layout-540, 540px))"
         :aria-label="t('annualReport.viewDetails')"
         show-handle
         @close="sheetOpen = false"
@@ -171,7 +178,7 @@
 </script>
 
 <style scoped lang="less">
-  /* 移动端沉浸页：独占整屏、唯一滚动容器在各自区域内；故事与海报固定深色。 */
+  /* 移动端沉浸页：独占整屏、唯一滚动容器在各自区域内；封面使用浅色信笺。 */
   .ar-mobile {
     position: fixed;
     inset: 0;
@@ -203,13 +210,12 @@
     /* ui-density-fixed: 移动沉浸页专用尺寸 */
     height: 3px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.22);
+    background: currentColor;
+    opacity: 0.25;
   }
-  .arm-progress i.done {
-    background: rgba(255, 255, 255, 0.55);
-  }
+  .arm-progress i.done,
   .arm-progress i.current {
-    background: #fff;
+    opacity: 1;
   }
   .arm-bar {
     display: flex;
@@ -217,18 +223,17 @@
     justify-content: space-between;
     /* ui-density-fixed: 移动沉浸页专用尺寸 */
     margin-top: 6px;
-    /* ui-density-fixed: 移动沉浸页专用尺寸 */
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.8);
+    font-size: var(--ui-font-14, 14px);
+    color: inherit;
   }
-  .arm-close {
+  .arm-top .arm-close {
     /* ui-density-fixed: 移动沉浸页专用尺寸，保证 44px 触控区 */
     width: 44px;
     /* ui-density-fixed: 移动沉浸页专用尺寸，保证 44px 触控区 */
     height: 44px;
     /* ui-density-fixed: 移动沉浸页专用尺寸 */
     margin-right: -10px;
-    color: #fff;
+    color: inherit;
   }
   .arm-story {
     position: relative;
@@ -242,14 +247,30 @@
   .arm-story > .ar-story {
     min-height: 100%;
   }
-  .arm-sr {
-    position: absolute;
-    /* ui-density-fixed: 读屏专用的隐藏翻页按钮 */
-    width: 1px;
-    /* ui-density-fixed: 读屏专用的隐藏翻页按钮 */
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+
+  .arm-turn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-20, 20px)
+      calc(env(safe-area-inset-bottom, 0px) + var(--ui-space-18, 18px));
+    border-top: 1px solid #ffffff20;
+    background: #0c132d;
+    .b_btn {
+      min-height: var(--ui-control-44, 44px);
+      height: auto;
+      border-radius: 12px;
+      white-space: normal;
+    }
+    .b_btn:first-child {
+      flex: none;
+      color: #c5cee5;
+      padding-inline: 0;
+    }
+  }
+  .is-cover .arm-top {
+    background: linear-gradient(#f3f6fd 72%, transparent);
+    color: #25344d;
   }
 </style>

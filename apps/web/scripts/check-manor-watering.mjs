@@ -21,6 +21,7 @@ try {
     const el = selector => f.locator(selector).first();
     const click = selector => el(selector).click();
     const plot = i => click('.farm-plot[data-plot="' + i + '"]');
+    const waterBadge = i => el('.farm-plot[data-plot="' + i + '"] .plot-badge.dry');
     const act = name => click('#dialog [data-action="' + name + '"]');
     const waitWater = water => page.waitForFunction(([k,n]) => JSON.parse(sessionStorage.getItem(k)).state.water === n, [key,water]);
     const read = () => page.evaluate(k => JSON.parse(sessionStorage.getItem(k)).state, key);
@@ -45,12 +46,16 @@ try {
         sessionStorage.setItem(k,JSON.stringify(save));
       }, key);
       await page.reload();
+      assert.equal(await waterBadge(0).textContent(), '浇水 10滴');
+      assert.equal(await waterBadge(1).textContent(), '浇水 8滴');
       await click('[data-action=daily]');
       await el('[data-action=pour-dry]').waitFor();
       assert.match(await el('#dialog .gr-note').innerText(), /消耗 14 滴/);
       await capture('daily');
       await act('pour-dry');
       await waitWater(0);
+      await el('.farm-plot[data-plot="0"] .plot-timer').waitFor();
+      assert.equal(await waterBadge(1).textContent(), '浇水 8滴', '水桶空了仍显示首浇用量');
       assert.deepEqual((await read()).plots.slice(0,3).map(p=>p.watered!==null),[true,false,true]);
       await plot(4);
       await click('[data-bag-item=rice]');
@@ -82,6 +87,7 @@ try {
       await act('water-short');
       await act('claim-water-pour');
       await waitWater(20);
+      assert.equal(await waterBadge(1).textContent(), '浇水 8滴');
       await plot(3);
       await click('[data-mode=water]');
       await act('care-refill');
@@ -94,18 +100,20 @@ try {
       if (mobile) await page.waitForFunction(()=>!history.state?.__lnMobileOverlayId);
       await page.evaluate(k=>{
         const save = JSON.parse(sessionStorage.getItem(k));
-        save.state.water = 0;
+        save.state.water = 6;
         save.state.dailyWaterClaims = [0,0,0];
         Object.assign(save.state.plots[0], { watered:null, next:null });
         sessionStorage.setItem(k,JSON.stringify(save));
       },key);
       await page.reload();
+      assert.equal(await waterBadge(1).textContent(), '浇水 8滴', '缺水时田沿仍显示总用量');
       await plot(1);
       await el('[data-action=claim-water-pour][data-plot="1"]').waitFor();
-      assert.match(await el('#dialog').innerText(),/水稻首浇 8 滴/);
+      assert.match(await el('#dialog').innerText(),/水稻首浇 8 滴，还差 2 滴/);
       await capture('claim');
       await act('claim-water-pour');
-      await waitWater(12);
+      await waitWater(18);
+      assert.equal(await waterBadge(0).textContent(), '浇水 10滴');
       assert.deepEqual((await read()).plots.slice(0,2).map(p=>p.watered!==null),[false,true]);
       assert.deepEqual(errors,[]);
       console.log(width, density, '混种首浇、选种、商店、领取与补水通过');

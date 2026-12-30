@@ -98,7 +98,7 @@ describe('independent profile avatar editing', () => {
     const upload = deferred<string>();
     actions.compress.mockReturnValueOnce(upload.promise);
     const work = avatar.upload(new File(['x'], 'avatar.png', { type: 'image/png' }));
-    avatar.selectDefault();
+    avatar.selectSource('');
     upload.resolve('stale-upload');
     await work;
     expect(avatar.source.value).toBe('');

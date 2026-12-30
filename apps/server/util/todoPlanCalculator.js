@@ -161,6 +161,9 @@ function normalizeTiming(input, timezone, { allowUndated = false, defaultAnchorD
   const startTime = parsePlainTime(timing.startTime, '开始时间', { optional: true });
   const dueTime = parsePlainTime(timing.dueTime, '截止时间', { optional: true });
   const dueDayOffset = Number(timing.dueDayOffset || 0);
+  if (startTime && dueTime && Number.isSafeInteger(dueDayOffset) && dueDayOffset < 0) {
+    throw planError('TODO_PLAN_DUE_BEFORE_START', '截止时间不能早于开始时间');
+  }
   if (!Number.isSafeInteger(dueDayOffset) || dueDayOffset < 0) {
     throw planError('TODO_PLAN_DUE_OFFSET_INVALID', '截止日期偏移必须是非负整数');
   }
@@ -179,7 +182,7 @@ function normalizeTiming(input, timezone, { allowUndated = false, defaultAnchorD
   const anchorDate = parsePlainDate(anchorValue, '首项日期');
   resolveDueDate(anchorDate, dueDayOffset);
   if (startTime && dueTime && dueDayOffset === 0 && Temporal.PlainTime.compare(dueTime, startTime) < 0) {
-    throw planError('TODO_PLAN_DUE_BEFORE_START', '截止时间早于开始时间，请明确选择次日截止');
+    throw planError('TODO_PLAN_DUE_BEFORE_START', '截止时间早于开始时间，请调整时间或选择次日截止');
   }
   return {
     timezone,
@@ -299,7 +302,7 @@ function normalizeReminder(input, timing) {
     if (!Number.isInteger(maxCount) || maxCount < 1 || maxCount > TODO_PLAN_MAX_NUDGES_PER_INSTANCE) {
       throw planError('TODO_REMINDER_MAX_COUNT_INVALID', `每项最多催办 ${TODO_PLAN_MAX_NUDGES_PER_INSTANCE} 次`);
     }
-    if (!['completion_or_due', 'max_count'].includes(stop)) {
+    if (!['completion_or_due', 'max_count', 'same_day'].includes(stop)) {
       throw planError('TODO_REMINDER_STOP_INVALID', '催办停止方式无效');
     }
     nudge = { intervalMinutes, maxCount, stop };
@@ -572,7 +575,7 @@ function scheduledDates(timing, plan, today, options = {}) {
   return { anchor, dates, firstOccurrenceNo: firstOccurrenceNo || occurrenceStart };
 }
 
-function buildOccurrence(date, timing, timezone, warnings, occurrenceNo, nowInstant, pastPolicy) {
+function buildOccurrence(date, timing, timezone, warnings, occurrenceNo, nowInstant, pastPolicy, taskMode) {
   if (!date) {
     return {
       occurrenceNo,
@@ -591,7 +594,8 @@ function buildOccurrence(date, timing, timezone, warnings, occurrenceNo, nowInst
   const startZoned = startTime ? zonedFrom(date, startTime, timezone, warnings) : null;
   const dueDate = resolveDueDate(date, timing.dueDayOffset || 0);
   const dueZoned = dueTime ? zonedFrom(dueDate, dueTime, timezone, warnings) : null;
-  const comparison = dueZoned?.toInstant() || startZoned?.toInstant();
+  // 单条待办可在开始后补录。重复计划仍按开始时间识别错过的无截止实例。
+  const comparison = dueZoned?.toInstant() ?? (taskMode === 'independent' ? startZoned?.toInstant() : null);
   const missed = Boolean(comparison && Temporal.Instant.compare(comparison, nowInstant) <= 0);
   return {
     occurrenceNo,
@@ -626,7 +630,12 @@ function buildReminderMoments(occurrence, reminder, timezone, warnings, nowInsta
   const first = reminderBase(occurrence, reminder, timezone, warnings);
   if (!first) return [];
   const due = occurrence.dueAtUtc ? Temporal.Instant.from(`${occurrence.dueAtUtc.replace(' ', 'T')}Z`) : null;
-  const stopsAtDue = reminder.mode !== 'nudge' || reminder.nudge.stop === 'completion_or_due';
+  const stopsAtDue = reminder.mode !== 'nudge' || reminder.nudge.stop !== 'max_count';
+  // 只约束显式选择当天催办的规则。按实例时区取次日零点，夏令时切换日不一定有 24 小时。
+  const day = reminder.nudge?.stop === 'same_day' ? Temporal.PlainDate.from(occurrence.occurrenceDate) : null;
+  const dayEnd = day?.add({ days: 1 }).toZonedDateTime(timezone).toInstant();
+  const stopAt = dayEnd && due && Temporal.Instant.compare(due, dayEnd) < 0 ? due : dayEnd;
+  if (day && !first.toZonedDateTimeISO(timezone).toPlainDate().equals(day)) return [];
   const moments = [];
   const limit = reminder.mode === 'nudge' ? reminder.nudge.maxCount : 1;
   for (let sequenceNo = 1; sequenceNo <= limit; sequenceNo += 1) {
@@ -635,9 +644,11 @@ function buildReminderMoments(occurrence, reminder, timezone, warnings, nowInsta
     const dueComparison = due ? Temporal.Instant.compare(instant, due) : -1;
     const dueBoundaryReached = reminder.mode === 'nudge' ? dueComparison >= 0 : dueComparison > 0;
     if (stopsAtDue && due && dueBoundaryReached) break;
+    if (dayEnd && Temporal.Instant.compare(instant, dayEnd) >= 0) break;
     const local = instant.toZonedDateTimeISO(timezone);
     moments.push({
       sequenceNo,
+      ...(stopAt ? { stopAtUtc: sqlUtc(stopAt) } : {}),
       scheduledAtUtc: sqlUtc(instant),
       scheduledAtLocal: sqlLocal(local),
       deliverable: Temporal.Instant.compare(instant, nowInstant) > 0,
@@ -916,7 +927,7 @@ export function calculateTodoPlan(input = {}, options = {}) {
   }
   const effectivePastPolicy = normalizedSchedulePlan.pastPolicy || 'keep_overdue';
   const occurrences = occurrenceEntries.map(({ date, occurrenceNo }) =>
-    buildOccurrence(date, normalizedTiming, timezone, warnings, occurrenceNo, nowInstant, effectivePastPolicy),
+    buildOccurrence(date, normalizedTiming, timezone, warnings, occurrenceNo, nowInstant, effectivePastPolicy, inferredTaskMode),
   );
   if (inferredTaskMode === 'single' && input.singleTaskReminder && occurrences[0]) {
     assertSingleRepeatWindow(occurrences[0], reminder, timezone);
@@ -945,6 +956,10 @@ export function calculateTodoPlan(input = {}, options = {}) {
         ? buildSingleTaskReminderMoments(occurrence, reminder, timezone, warnings, nowInstant)
         : buildReminderMoments(occurrence, reminder, timezone, warnings, nowInstant),
   }));
+  // 预览仍返回任务日期供用户修正，创建和编辑必须先解决空提醒窗口。
+  if (['nudge', 'once_per_instance'].includes(reminder.mode) && reminderMoments.some((entry, index) =>
+    occurrences[index].state !== 'skipped' && !entry.moments.length
+  )) requiredChoices.push('reminderWindow');
   const momentCount = reminderMoments.reduce((sum, entry) => sum + entry.moments.length, 0);
   const remindersPerOccurrence =
     inferredTaskMode === 'single' && input.singleTaskReminder
@@ -1037,6 +1052,9 @@ export function calculateTodoPlan(input = {}, options = {}) {
 }
 
 export function assertTodoPlanReady(preview) {
+  if (preview?.requiredChoices?.includes('reminderWindow')) {
+    throw planError('TODO_REMINDER_WINDOW_EMPTY', '没有可用的提醒时刻，请调整提醒或截止时间');
+  }
   if (preview?.requiredChoices?.length) {
     throw planError('TODO_PLAN_CHOICE_REQUIRED', '任务计划仍有需要确认的选项', {
       requiredChoices: preview.requiredChoices,

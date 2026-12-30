@@ -37,9 +37,14 @@ const manageRouter: RouteRecordRaw = {
         try {
           const entryId = await resolveTagSpaceEntryId();
           // 查询期间用户可能已改去别处，此时不再重定向。
-          if (!entryId || !isLatestNavigation(to)) return true;
+          if (!isLatestNavigation(to)) return true;
+          if (!entryId) {
+            to.meta.tagEntryResult = 'empty';
+            return true;
+          }
           return { name: 'tagDetail', params: { id: entryId } };
         } catch {
+          to.meta.tagEntryResult = 'error';
           return true;
         }
       },

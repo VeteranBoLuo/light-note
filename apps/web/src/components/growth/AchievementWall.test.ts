@@ -107,20 +107,21 @@ describe('achievement collection behavior', () => {
       [...host.querySelectorAll('.frame-preview')].every((frame) => frame.getAttribute('data-animated') === 'false'),
     ).toBe(true);
   });
-  it('shows every achievement exactly once across ten distinct families', () => {
+  it('shows every achievement exactly once across eleven distinct families', () => {
     const { host } = mount(ACHIEVEMENT_KEYS.map((key) => achievement(key)));
     expect(host.querySelectorAll('.aw-badge')).toHaveLength(ACHIEVEMENT_KEYS.length);
-    expect(host.querySelectorAll('.aw-group')).toHaveLength(10);
+    expect(host.querySelectorAll('.aw-group')).toHaveLength(11);
     const groups = [...host.querySelectorAll('.aw-group')];
     for (const [label, count] of [
+      ['排行榜', 4],
       ['公开贡献', 5],
       ['书签收藏', 5],
       ['笔记创作', 6],
       ['云端文件', 6],
     ] as const) {
-      expect(
-        groups.find((g) => g.querySelector('.aw-group-title')?.textContent === label)?.querySelectorAll('.aw-badge'),
-      ).toHaveLength(count);
+      const group = groups.find((g) => g.querySelector('.aw-group-title')?.textContent?.trim().startsWith(label));
+      expect(group?.querySelectorAll('.aw-badge')).toHaveLength(count);
+      expect(group?.querySelector('.aw-group-title span')?.textContent).toBe(`${count} / ${count}`);
     }
   });
   it('keeps tiers ascending and same-tier thresholds stable despite claim status, unlock time and progress', async () => {
@@ -163,10 +164,14 @@ describe('achievement collection behavior', () => {
     const badge = { ...achievement('join_30', false), cur: 40, target: 30, currentActiveDays: 3, minActiveDays: 7 };
     const { host, onClaim } = mount([badge], {}, true);
     expect(host.querySelector('.near-detail')?.textContent).toContain('活跃天数 3/7');
+    expect(host.querySelector('.near-detail')?.textContent).toContain('还差 4 个活跃日');
+    expect(host.querySelector('.near-detail [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('43');
     click(host, '.near-detail');
     await flush();
-    expect(host.querySelector('.awd-desc')?.textContent).toContain('加入轻笺满 30 天 · 活跃天数 3/7');
-    expect(host.querySelector('.awd-claim')).toBeNull();
+    const drawer = document.querySelector('.b-drawer-panel--bottom')!;
+    expect(drawer.querySelector('.awd-desc')?.textContent).toContain('加入轻笺满 30 天 · 活跃天数 3/7');
+    expect(drawer.querySelector('.awd-num')?.textContent).toContain('还差 4 个活跃日');
+    expect(drawer.querySelector('.awd-claim')).toBeNull();
     expect(onClaim).not.toHaveBeenCalled();
   });
   it('opens and focuses the mobile claimable filter without claiming a reward', async () => {
@@ -194,6 +199,17 @@ describe('achievement collection behavior', () => {
     await flush();
     expect(host.querySelector('.aw-empty')?.textContent).toContain('60%');
     expect(host.querySelector('.aw-empty button, .aw-category')).toBeNull();
+  });
+  it('桌面待领取在同一行说明两种奖励，只有一次领取操作', async () => {
+    const item = { ...achievement('streak_7'), claimed: false, claimable: true, frameId: 'frame_streak_seed' };
+    const { host, onClaim } = mount([item]);
+    click(host, '.aw-filters [role="tab"]:nth-child(2)');
+    await flush();
+    expect(host.querySelector('.aw-points')?.textContent).toContain('50 积分');
+    expect(host.querySelector('.aw-frame-reward')?.textContent).toContain('头像框');
+    expect(host.querySelectorAll('.aw-claim')).toHaveLength(1);
+    click(host, '.aw-claim');
+    expect(onClaim).toHaveBeenCalledExactlyOnceWith('streak_7');
   });
   it('updates a selected detail after claiming and gives an empty filter a way back', async () => {
     const item = { ...achievement('streak_30'), claimed: false, claimable: true };
@@ -229,7 +245,7 @@ describe('achievement collection behavior', () => {
         expect(host.querySelector('.awd-community')).toBeNull();
         expect(api.get).not.toHaveBeenCalled();
       }
-      expect(host.querySelector('.awd-status.unlocked')).toBeNull();
+      expect(host.querySelector('.awd-status')?.textContent).toContain('待领取');
     },
   );
   it('keeps locked details informational, without claim or community writes', async () => {
@@ -245,9 +261,10 @@ describe('achievement collection behavior', () => {
     const { host } = mount([achievement('streak_1')]);
     click(host, '.aw-badge__main');
     await flush();
-    expect(host.querySelector('.awd-community')?.textContent).toContain('取消社区展示');
+    expect(host.querySelector('.awd-community')?.getAttribute('aria-checked')).toBe('true');
     click(host, '.awd-community');
     await flush();
+    expect(host.querySelector('.awd-community')?.getAttribute('aria-checked')).toBe('false');
     expect(api.update).toHaveBeenCalledWith({
       bio: 'fixture',
       showCommunityTenure: true,
@@ -255,11 +272,32 @@ describe('achievement collection behavior', () => {
       baseRevision: 4,
     });
   });
+  it('retries a failed showcase read without assuming that a slot is free', async () => {
+    api.get.mockRejectedValueOnce(new Error('offline'));
+    const { host } = mount([achievement('streak_1')]);
+    click(host, '.aw-badge__main');
+    await flush();
+    expect(host.querySelector('.awd-community')).toBeNull();
+    click(host, '.awd-showcase button');
+    await flush();
+    expect(host.querySelector('.awd-community')?.getAttribute('aria-checked')).toBe('true');
+    expect(api.update).not.toHaveBeenCalled();
+  });
+  it('shows both best streaks and the bubble while the achievement is locked', async () => {
+    const { host } = mount([{ ...achievement('rank_streak', false), bestStreaks: { week: 3, month: 1 } }]);
+    click(host, '.aw-badge__main');
+    await flush();
+    const bars = host.querySelectorAll('.awd [role="progressbar"]');
+    expect(Array.from(bars, bar => bar.getAttribute('aria-valuenow'))).toEqual(['75', '50']);
+    expect(host.querySelector('.awd-rewards')?.textContent).toContain('凌云之巅');
+    expect(host.querySelector('.awd-status')?.textContent).toContain('未解锁');
+  });
   it('disables adding a fourth featured achievement', async () => {
     const { host } = mount([achievement('level_15')]);
     click(host, '.aw-badge__main');
     await flush();
-    expect((host.querySelector('.awd-community') as HTMLButtonElement).disabled).toBe(true);
+    expect(host.querySelector('.awd-community')?.getAttribute('aria-disabled')).toBe('true');
+    expect(host.textContent).toContain('展示位已满');
     click(host, '.awd-community');
     expect(api.update).not.toHaveBeenCalled();
   });

@@ -18,17 +18,30 @@
       <ul class="member-perks">
         <li>
           <SvgIcon :src="icon.growth.ai" size="18" aria-hidden="true" />
-          <span>{{ t('membership.storeDailyAi') }}</span>
-          <strong>{{ t('membership.aiReward', { amount: memberDailyTokens.toLocaleString(locale) }) }}</strong>
+          <span>{{ t(active && aiClaimed != null ? 'membership.todayAi' : 'membership.storeDailyAi') }}</span>
+          <strong v-if="active && aiClaimed != null" :class="{ 'is-claimed': aiClaimed }">
+            <SvgIcon v-if="aiClaimed" :src="icon.organize.check" size="16" aria-hidden="true" />
+            {{
+              t(aiClaimed ? 'membership.aiCollected' : 'membership.aiToClaim', {
+                amount: memberDailyTokens.toLocaleString(locale),
+              })
+            }}
+          </strong>
+          <strong v-else>{{ t('membership.aiReward', { amount: memberDailyTokens.toLocaleString(locale) }) }}</strong>
         </li>
         <li>
           <SvgIcon :src="icon.resource.bookmark" size="18" aria-hidden="true" />
-          <span>{{ t('membership.bookmarkHighlight') }}</span>
-          <strong>{{ t('membership.uses', { count: memberToolLimits.bookmark }) }}</strong>
+          <span>{{
+            t(active && bookmarkLeft != null ? 'membership.todayBookmarks' : 'membership.bookmarkHighlight')
+          }}</span>
+          <strong v-if="active && bookmarkLeft != null">
+            {{ t('membership.bookmarksLeft', { count: bookmarkLeft, total: memberToolLimits.bookmark }) }}
+          </strong>
+          <strong v-else>{{ t('membership.uses', { count: memberToolLimits.bookmark }) }}</strong>
         </li>
         <li>
           <SvgIcon :src="icon.growth.storage" size="18" aria-hidden="true" />
-          <span>{{ t('membership.storeStorage') }}</span>
+          <span>{{ t(active ? 'membership.extraSpace' : 'membership.storeStorage') }}</span>
           <strong>{{ memberStorage }} MB</strong>
         </li>
       </ul>
@@ -52,7 +65,13 @@
   import icon from '@/config/icon';
   import { memberDailyTokens, memberStorage, memberToolLimits } from './membershipBenefits';
 
-  defineProps<{ showcase?: boolean; active?: boolean; amount?: number | null }>();
+  defineProps<{
+    showcase?: boolean;
+    active?: boolean;
+    amount?: number | null;
+    aiClaimed?: boolean | null;
+    bookmarkLeft?: number;
+  }>();
   const { t, locale } = useI18n();
 </script>
 
@@ -72,7 +91,7 @@
     align-items: flex-start;
     gap: .ui-space(9px) [];
     flex: none;
-    aspect-ratio: 3;
+    aspect-ratio: 3.05;
     min-height: min-content;
     padding: .ui-space(14px) [] .ui-space(22px) [];
     box-sizing: border-box;
@@ -128,6 +147,13 @@
         color: var(--workspace-purple-text);
       }
     }
+    .is-claimed {
+      display: inline-flex;
+      align-items: center;
+      gap: .ui-space(3px) [];
+      color: var(--success-color);
+      font-size: .ui-font(13px) [];
+    }
     strong {
       text-align: end;
       font-weight: 600;
@@ -135,7 +161,7 @@
   }
   .member-showcase .member-entry {
     justify-content: flex-start;
-    min-height: .ui-control(56px) [];
+    min-height: .ui-control(50px) [];
     margin-inline: calc(-1 * .ui-space(8px) []);
     padding-inline: .ui-space(8px) [];
     border: none;
@@ -165,6 +191,14 @@
     }
     &:active {
       color: var(--text-color);
+    }
+  }
+  @media (max-height: 680px) {
+    .member-cover {
+      aspect-ratio: 3.34;
+    }
+    .member-showcase .member-entry {
+      min-height: .ui-control(44px) [];
     }
   }
   .is-tablet .member-showcase {

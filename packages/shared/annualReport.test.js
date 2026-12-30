@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { FEATURE_ANNOUNCEMENTS } from './index.js';
 import {
   ANNUAL_REPORT_CHAPTERS,
-  ANNUAL_REPORT_LIGHT_CHAPTERS,
   getAnnualReportDefinition,
   isAnnualReportEntryWindow,
   isAnnualReportNoticeWindow,
@@ -46,9 +45,8 @@ describe('annual report contract', () => {
   });
 
   it('starts and ends every chapter list with the cover and poster', () => {
-    for (const list of [ANNUAL_REPORT_CHAPTERS, ANNUAL_REPORT_LIGHT_CHAPTERS]) {
-      expect(list[0]).toBe('cover');
-      expect(list.at(-1)).toBe('poster');
-    }
+    expect(ANNUAL_REPORT_CHAPTERS[0]).toBe('cover');
+    expect(ANNUAL_REPORT_CHAPTERS.at(-1)).toBe('poster');
+    expect(new Set(ANNUAL_REPORT_CHAPTERS).size).toBe(ANNUAL_REPORT_CHAPTERS.length);
   });
 });

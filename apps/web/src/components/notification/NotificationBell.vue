@@ -56,6 +56,8 @@
         :aria-label="bellLabel"
         :class="{ 'is-open': open }"
         :aria-expanded="open"
+        @mouseenter="preloadList(activeTab, unreadOnly)"
+        @focus="preloadList(activeTab, unreadOnly)"
         v-click-log="{ module: '通知中心', operation: '打开通知铃铛' }"
       >
         <SvgIcon :src="icon.settings.notification" size="24" aria-hidden="true" />
@@ -81,7 +83,14 @@
         <NotificationCenterPanel v-bind="panelProps" v-on="panelEvents">
           <template #browser-push-prompt><BrowserPushPrompt /><NativeNotificationStatus /></template>
         </NotificationCenterPanel>
-        <BButton class="nt-open-page" type="text" trailing-chevron @click="openNotificationPage">
+        <BButton
+          class="nt-open-page"
+          type="text"
+          trailing-chevron
+          @mouseenter="preloadList()"
+          @focus="preloadList()"
+          @click="openNotificationPage"
+        >
           {{ t('notification.viewAll') }}
         </BButton>
       </div>
@@ -97,7 +106,8 @@
   </template>
   <MobilePageActionsDrawer
     v-model:open="notificationActionsOpen"
-    :object-title="activeNotification ? renderTitle(activeNotification) : t('notification.title')"
+    plain
+    :object-title="activeNotification ? rowTitle(activeNotification) : t('notification.title')"
     :actions="notificationActions"
     @action="handleNotificationAction"
   />
@@ -151,6 +161,7 @@
   import { notificationCategory, type NotificationCategory } from '@lightnote/shared';
   import NotificationCenterPanel from '@/components/notification/NotificationCenterPanel.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import { notificationMeta, notificationRow, reminderAction, reminderId, reminderState } from './notificationRow';
   import { useMobileLayout } from '@/composables/useMobileLayout';
 
   const WeeklyReportModal = defineAsyncComponent({
@@ -194,6 +205,8 @@
   const items = ref<NotificationItem[]>([]);
   const total = ref(0);
   const loading = ref(false);
+  const validating = ref(false);
+  const blockingLoad = computed(() => loading.value && !validating.value);
   const completingTodoId = ref('');
   const notificationActionsOpen = ref(false);
   const activeNotificationId = ref('');
@@ -208,10 +221,9 @@
   if (props.page) useMobileTopBar(['notifications'], { ownTopBar: true, onBack: leaveNotificationPage });
 
   const shortCount = computed(() => (unreadTotal.value > 99 ? '99+' : unreadTotal.value));
-  const mobileTitle = computed(() => {
-    const title = t('notification.title');
-    return unreadTotal.value ? `${title} (${shortCount.value})` : title;
-  });
+  const mobileTitle = computed(() =>
+    unreadTotal.value ? t('notification.mobileTitleWithCount', { count: shortCount.value }) : t('notification.mobileTitle'),
+  );
   const unreadLabel = computed(() => t('notification.unreadCount', { count: unreadTotal.value }));
   const bellLabel = computed(() =>
     [t('notification.title'), unreadTotal.value && unreadLabel.value].filter(Boolean).join(' · '),
@@ -242,9 +254,13 @@
       ? t(scopeUnread.value || markPending.value ? 'notification.markAllRead' : 'notification.allRead')
       : t(scopeUnread.value || markPending.value ? 'notification.markCategoryRead' : 'notification.categoryRead'),
   );
+  // 批量已读针对整个分类，不依赖筛选结果或当前页。并发写入由列表版本校验保护。
   const markDisabled = computed(
     () =>
-      !scopeUnread.value || notificationWrites.value > 0 || loading.value || (loadFailed.value && !items.value.length),
+      !scopeUnread.value ||
+      notificationWrites.value > 0 ||
+      locateState.value === 'loading' ||
+      (loadFailed.value && !items.value.length),
   );
 
   const groupedItems = computed(() => {
@@ -265,18 +281,8 @@
     ].filter((g) => g.items.length);
   });
 
-  function parseMeta(meta: any): any {
-    if (!meta) return {};
-    if (typeof meta === 'object') return meta;
-    try {
-      return JSON.parse(meta) || {};
-    } catch {
-      return {};
-    }
-  }
-  function todoActionState(n: NotificationItem): 'pending' | 'completed' | 'unavailable' {
-    if (!String(parseMeta(n.meta).todoId || '').trim()) return 'unavailable';
-    return n.todoState === 'completed' || n.todoState === 'unavailable' ? n.todoState : 'pending';
+  function rowTitle(item: NotificationItem) {
+    return notificationRow(item, locale.value, t).title;
   }
   function removeVisible(id: string) {
     const index = items.value.findIndex((n) => n.id === id);
@@ -345,7 +351,19 @@
   }
 
   type ListPosition = { top: number; pages: number };
+  function preloadList(type = 'all', onlyUnread = false) {
+    if (!user.id || notificationWrites.value) return;
+    void fetchList(
+      { currentPage: 1, pageSize, type, unreadOnly: onlyUnread },
+      { preload: true, syncUnread: false },
+    ).catch(() => {
+      // 预取失败不打断当前操作，打开时重新请求。
+    });
+  }
+
   async function load(reset = true, restore?: ListPosition) {
+    const mutationVersion = notificationMutationVersion;
+    validating.value = false;
     const generation = ++listGeneration;
     if (reset) clearList();
     loading.value = true;
@@ -357,10 +375,22 @@
     try {
       const page = await fetchList(
         { currentPage: pageNumber, pageSize, type: activeTab.value, unreadOnly: unreadOnly.value },
-        { activity: reset ? 'foreground' : 'incremental', throwOnError: true, syncUnread: false },
+        {
+          activity: reset ? 'foreground' : 'incremental',
+          throwOnError: true,
+          syncUnread: false,
+          onRecent: reset
+            ? (recent) => {
+                validating.value = true;
+                items.value = recent.items.map((item) => ({ ...item }));
+                total.value = recent.total;
+              }
+            : undefined,
+        },
       );
       if (generation !== listGeneration) return;
-      const retained = items.value.slice(0, keep);
+      if (mutationVersion !== notificationMutationVersion) return;
+      const retained = reset ? [] : items.value.slice(0, keep);
       const ids = new Set(retained.map((item) => item.id));
       const incoming = page.items.filter((item) => !ids.has(item.id));
       currentPage.value = pageNumber;
@@ -369,7 +399,7 @@
         visibleRefreshQueued = true;
         return;
       }
-      items.value = retained.concat(incoming);
+      items.value = retained.concat(incoming.map((item) => ({ ...item })));
       total.value = incoming.length < pageSize ? items.value.length : Math.max(0, page.total - skippedItems);
       if (restore && restore.top > 0) {
         await nextTick();
@@ -385,7 +415,7 @@
         } else list.scrollTop = restore.top;
       }
     } catch {
-      if (generation === listGeneration) loadFailed.value = true;
+      if (generation === listGeneration && (!validating.value || !items.value.length)) loadFailed.value = true;
     } finally {
       if (generation === listGeneration) loading.value = false;
     }
@@ -398,6 +428,7 @@
     unreadOnly.value = false;
     targetId.value = id;
     locateState.value = 'loading';
+    validating.value = false;
     loading.value = true;
     activeTab.value = 'all';
     try {
@@ -445,6 +476,7 @@
     }
   }
   function openMobileNotifications() {
+    preloadList();
     void router.push({ name: 'notifications' });
   }
 
@@ -531,7 +563,7 @@
   }
 
   async function onToggleRead(n: NotificationItem) {
-    if (notificationWrites.value || loading.value) return;
+    if (notificationWrites.value || blockingLoad.value) return;
     const id = n.id;
     const isRead = !n.isRead;
     const owner = user.id;
@@ -617,10 +649,10 @@
       filter !== unreadOnly.value
     )
       return;
-    if (n.type === 'todo_reminder' && todoActionState(n) === 'unavailable') {
+    if (n.type === 'todo_reminder' && reminderState(n) === 'unavailable') {
       return showDetail(n, 'notification.todoUnavailableHint');
     }
-    const m = parseMeta(n.meta);
+    const m = notificationMeta(n);
     if (n.type === 'community_feed' && m.kind === 'follow') return;
     // 周报通知:点击弹出周报大图,不跳转
     if (m?.weeklyReport) {
@@ -652,21 +684,23 @@
   async function completeReminderTodo(n: NotificationItem) {
     if (notificationWrites.value) return;
     const owner = user.id;
-    const todoId = getTodoId(n);
-    if (!todoId || completingTodoId.value) return;
+    if (blockingLoad.value || completingTodoId.value || reminderState(n) !== 'pending') return;
+    const todoId = reminderId(n);
+    const focused = document.activeElement?.closest('.nt-todo-action')?.closest('.nt-item');
+    const focusTarget = focused?.querySelector<HTMLButtonElement>('.nt-open');
     completingTodoId.value = todoId;
     await withNotificationWrite(async () => {
       try {
         const res = await completeTodo(todoId, { silent: true });
         if (notificationDisposed || owner !== user.id) return;
         if (res.status === 200) {
-          n.todoState = 'completed';
+          for (const row of items.value) if (reminderId(row) === todoId) row.todoState = 'completed';
           // 通知、顶部导航与移动底栏分别持有通知未读数和待办注意力计数。
           // 完成成功后同步两份权威读模型，不能依赖进入待办页时顺带刷新角标。
           await Promise.all([markNotificationRead(n), inbox.refreshCount()]);
           message.success(t('notification.todoCompleted'));
         } else if (res.status === 404) {
-          n.todoState = 'unavailable';
+          for (const row of items.value) if (reminderId(row) === todoId) row.todoState = 'unavailable';
           await markNotificationRead(n);
           message.warning(t('notification.todoUnavailableHint'));
         } else {
@@ -678,13 +712,30 @@
         completingTodoId.value = '';
       }
     });
+    await nextTick();
+    if (owner === user.id && focusTarget?.isConnected && document.activeElement === document.body) {
+      focusTarget.focus({ preventScroll: true });
+    }
   }
+
+  function deletePrompt(n: NotificationItem) {
+    const { title, content, meta } = notificationRow(n, locale.value, t);
+    if (n.type === 'public_resource' && content) {
+      const description = meta.kind === 'result' && !meta.counts && meta.resourceTitle
+        ? t('notification.resourceTitle', { name: meta.resourceTitle })
+        : content;
+      return [title, description, t('notification.deleteResourceNotice')].map((line) => escapeHtml(line)).join('<br>');
+    }
+    const subject = n.type === 'todo_reminder' ? [content, title].filter(Boolean).join(' · ') : title;
+    return escapeHtml(t('notification.confirmDeleteBody', { title: subject }));
+  }
+
   function onDelete(n: NotificationItem) {
     if (notificationWrites.value) return;
     const owner = user.id;
     Alert.alert({
       title: t('notification.confirmDelete'),
-      content: escapeHtml(t('notification.confirmDeleteBody', { title: renderTitle(n) })),
+      content: deletePrompt(n),
       keyboard: true,
       okType: 'danger',
       okText: t('notification.delete'),
@@ -706,10 +757,6 @@
     });
   }
 
-  function getTodoId(n: NotificationItem) {
-    return String(parseMeta(n.meta).todoId || '');
-  }
-
   async function closePanelThen(next: () => void | Promise<unknown>) {
     if (props.page) {
       await next();
@@ -720,13 +767,20 @@
   }
 
   const notificationActions = computed<MobilePageActionItem[]>(() => [
+    ...(activeNotification.value
+      ? reminderAction(
+          activeNotification.value,
+          t('notification.todoComplete'),
+          blockingLoad.value || notificationWrites.value > 0,
+        )
+      : []),
     {
       key: 'toggle-read',
       label: t(activeNotification.value?.isRead ? 'notification.markUnread' : 'notification.markRead'),
       icon: activeNotification.value?.isRead
         ? icon.settings.notificationMarkUnread
         : icon.settings.notificationMarkRead,
-      disabled: notificationWrites.value > 0 || loading.value,
+      disabled: notificationWrites.value > 0 || blockingLoad.value,
     },
     {
       key: 'delete',
@@ -744,6 +798,7 @@
   }
 
   function handleNotificationAction(action: MobilePageActionItem) {
+    if (action.key === 'complete-todo' && activeNotification.value) void completeReminderTodo(activeNotification.value);
     if (action.key === 'toggle-read' && activeNotification.value) void onToggleRead(activeNotification.value);
     if (action.key === 'delete' && activeNotification.value) void onDelete(activeNotification.value);
   }
@@ -920,18 +975,15 @@
     activeTab: activeTab.value,
     unreadOnly: unreadOnly.value,
     total: total.value,
-    loading: loading.value,
+    loading: blockingLoad.value,
+    validating: loading.value && validating.value,
     loadFailed: loadFailed.value,
     completingTodoId: completingTodoId.value,
     readStatePendingId: readStatePendingId.value,
     readStateDisabled: notificationWrites.value > 0,
     targetId: locateState.value === 'found' ? targetId.value : '',
     locateState: locateState.value,
-    renderTitle,
-    renderContent,
     formatTime: fmtTime,
-    todoId: getTodoId,
-    todoActionState,
   }));
   const panelEvents = {
     retryLocate: () => locateNotification(targetId.value),
@@ -993,9 +1045,6 @@
     min-height: 0;
     color: var(--text-color);
   }
-  .nt-popover-content {
-    height: min(calc(100vh - var(--ui-space-96, 96px)), var(--ui-layout-540, 540px));
-  }
   .nt-popover-content .nt-open-page {
     border-radius: 0;
     border-top: 1px solid var(--surface-border-color);
@@ -1021,7 +1070,7 @@
     padding: var(--ui-space-10, 10px) var(--ui-space-20, 20px) var(--ui-space-4, 4px);
     gap: var(--ui-space-9, 9px);
     min-height: var(--ui-space-40, 40px);
-    font-size: var(--ui-font-16, 16px);
+    font-size: var(--ui-font-17, 17px);
   }
   .nt-head .nt-markall {
     margin-left: auto;
@@ -1047,8 +1096,8 @@
     white-space: nowrap;
   }
   .nt-heading-icon {
-    width: var(--ui-space-44, 44px);
-    height: var(--ui-space-44, 44px);
+    width: var(--ui-space-40, 40px);
+    height: var(--ui-space-40, 40px);
     border: 1px solid var(--surface-border-color);
     border-radius: var(--ui-space-12, 12px);
   }
@@ -1067,7 +1116,7 @@
   .nt-page.is-desktop-page {
     max-width: calc(var(--ui-layout-1040, 1040px) + var(--ui-space-48, 48px));
     margin: auto;
-    padding: var(--ui-space-28, 28px) var(--ui-space-24, 24px);
+    padding: var(--ui-space-22, 22px) var(--ui-space-24, 24px);
     gap: var(--ui-space-22, 22px);
   }
   .nt-desktop-header {
@@ -1128,7 +1177,33 @@
 </style>
 <style lang="less">
   .b-popover-panel.notification-popover {
-    width: var(--ui-layout-460, 460px);
+    // 短列表按内容收起。标准密度下，视口的 69% 能容纳下一档时再增加一行。
+    width: var(--ui-layout-400, 400px);
+    --nt-max-height: var(--ui-layout-440, 440px);
+    @media (min-width: 1400px) {
+      width: var(--ui-layout-420, 420px);
+      --nt-max-height: var(--ui-layout-500, 500px);
+    }
+    @media (min-width: 1600px) {
+      width: var(--ui-layout-450, 450px);
+    }
+    @media (min-width: 1600px) and (min-height: 812px) {
+      --nt-max-height: var(--ui-layout-560, 560px);
+    }
+    @media (min-width: 1800px) {
+      width: var(--ui-layout-470, 470px);
+    }
+    @media (min-width: 2200px) {
+      width: var(--ui-layout-480, 480px);
+    }
+    @media (min-width: 2200px) and (min-height: 899px) {
+      --nt-max-height: var(--ui-layout-620, 620px);
+    }
+    &:not([hidden]) {
+      display: flex;
+      flex-direction: column;
+    }
+    max-height: min(var(--nt-max-height), 69vh, calc(100vh - var(--ui-space-96, 96px)));
     max-width: calc(100vw - var(--ui-space-24, 24px));
     border-color: var(--surface-border-color);
     background: var(--card-background);

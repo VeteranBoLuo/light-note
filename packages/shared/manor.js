@@ -159,16 +159,24 @@ const commandCatalog = Object.freeze({
   convertBait(s, a) { if (a.length !== 2) invalid(); return model.convertBait(s, key(a[0], model.CROPS), integer(a[1], 1)); },
   buyBait(s, a) { if (a.length !== 1) invalid(); return model.buyBait(s, integer(a[0], 1, model.RULES.baitBundleCount)); },
   buyFry(s, a, ctx) { emptyArgs(a); return model.buyFry(s, MANOR_SPECIES, ctx.random); },
-  beginCast(s, a) {
+  beginCast(s, a, ctx) {
     if (a.length > 1) invalid();
     const result = model.beginCast(s, a[0]);
-    if (result) s.castId = crypto.randomUUID();
+    if (result) {
+      if (!model.prepareCast(s, MANOR_SPECIES, ctx.random, new Date(ctx.now).getTime())) invalid();
+      s.castId = crypto.randomUUID();
+    }
     return result;
   },
   resolveCast(s, a, ctx) {
-    if (a.length !== 1 || typeof a[0] !== 'string' || a[0] !== s.castId) invalid();
-    const result = model.resolveCast(s, MANOR_SPECIES, ctx.random);
-    if (result) delete s.castId;
+    const now = new Date(ctx.now).getTime();
+    // 超时清理永远不能变成一次有效收线，即使两端时钟存在误差。
+    const expired = a.length === 2 && a[1] === 'expire' && s.castRound && now >= s.castRound.opensAt + model.RULES.reelWindowMs;
+    if ((a.length !== 1 && !expired) || typeof a[0] !== 'string' || a[0] !== s.castId) invalid();
+    const result = model.resolveCast(s, MANOR_SPECIES, ctx.random, now);
+    if (!result) invalid();
+    if (result.running) s.castId = crypto.randomUUID();
+    else delete s.castId;
     return result;
   },
   selectBait(s, a) { if (a.length !== 1 || typeof a[0] !== 'string') invalid(); return model.selectBait(s, a[0]); },
@@ -231,13 +239,17 @@ const commandCatalog = Object.freeze({
 
 export const MANOR_COMMANDS = Object.freeze(Object.keys(commandCatalog));
 
+// 等鱼时仍可进行场景中的即时操作，不允许更换鱼饵、出售或再开一竿。
+const castActions = new Set(['resolveCast', 'readAtlasEntry', 'claimAllDailyWater',
+  'water', 'harvest', 'pickPoop', 'pickBirdSeed', 'deliverBirdSeed', 'claimPurifier', 'collect', 'collectSlot']);
+
 /** Only this boundary mutates authoritative saves. No client clock, RNG, reward or state input. */
 export function executeManorCommand(saved, command, context) {
   if (!command || !Object.hasOwn(commandCatalog, command.action) || !Array.isArray(command.args)) invalid();
   if (command.args.length > 3) invalid();
   const state = projectManor(saved, context);
   if (!state.adopted && command.action !== 'adopt') throw new ManorError('MANOR_NOT_ADOPTED');
-  if (state.casting && !['resolveCast', 'readAtlasEntry', 'claimAllDailyWater'].includes(command.action)) throw new ManorError('MANOR_CAST_PENDING');
+  if (state.casting && !castActions.has(command.action)) throw new ManorError('MANOR_CAST_PENDING');
   const result = commandCatalog[command.action](state, command.args, context);
   if (!Number.isSafeInteger(state.wallet) || state.wallet < 0 || state.wallet > 2_147_483_647) {
     throw new ManorError('MANOR_POINTS_INVALID');

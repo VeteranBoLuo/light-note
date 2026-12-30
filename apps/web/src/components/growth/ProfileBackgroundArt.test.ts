@@ -189,7 +189,8 @@ describe('个人背景渐进显示与动效', () => {
     expect(host.querySelector('.profile-background-art__motion')).toBeNull();
     props.backgroundId = 'unknown';
     await nextTick();
-    expect(host.querySelector('.profile-background-art')).toBeNull();
+    expect(art().classList.contains('is-default')).toBe(true);
+    expect(host.querySelector('img')).toBeNull();
   });
   it.each(['background_stars', 'background_coast'])('名片与主页 %s 自动播放，卸载时释放观察器', async (id) => {
     const { host, props } = mount(false, true);

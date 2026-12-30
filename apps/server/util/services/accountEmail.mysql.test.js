@@ -134,6 +134,14 @@ describe.skipIf(!socketPath)('邮箱检查与更换（隔离 MySQL）', () => {
     expect(await batch('2026-10', { inspectDomain })).toMatchObject({ notified: 1 });
     expect(inspectDomain).toHaveBeenCalledExactlyOnceWith('qq.com');
   });
+  it('域名夹带路径时直接提醒格式错误，不查询截断后的域名', async () => {
+    await db.query("UPDATE user SET email='owner@example.org/path' WHERE id='owner'");
+    const inspectDomain = vi.fn().mockResolvedValue(null);
+    expect(await batch('2026-10', { inspectDomain })).toMatchObject({ notified: 1 });
+    expect(inspectDomain).toHaveBeenCalledExactlyOnceWith('example.com');
+    const [rows] = await db.query('SELECT user_id, issue_code FROM account_email_health_notices');
+    expect(rows).toEqual([{ user_id: 'owner', issue_code: 'INVALID_FORMAT' }]);
+  });
   it('巡检不误报标准 IP 邮箱，也不向其发起 DNS 或网络探测', async () => {
     await db.query(
       "UPDATE user SET email='name@[192.0.2.1]' WHERE id='owner'; UPDATE user SET email='name@[IPv6:2001:db8::1]' WHERE id='other'",

@@ -15,7 +15,8 @@ import { fetchFaviconFromApi, normalizeOrigin, isRetryableError, isPermanentErro
 import path from 'path';
 import fsP from 'fs/promises';
 import { createHash, randomUUID } from 'crypto';
-import { resolveBookmarkIconUploadDir, resolveStoredBookmarkIcon } from './bookmarkIconStorage.js';
+import { isBitmapIcon, publishIcon } from './bookmarkIconMedia.js';
+import { DEFAULT_UPLOAD_DIR, resolveBookmarkIconUploadDir, resolveStoredBookmarkIcon } from './bookmarkIconStorage.js';
 
 // ── 环境变量 ──────────────────────────────────────────────
 const BOOKMARK_ICON_AFTER_SAVE_COOLDOWN_MS = 60 * 60 * 1000;
@@ -221,6 +222,17 @@ export async function saveIconToDisk(bookmark, fetchResult) {
       await fsP.rename(tempPath, finalPath);
     }
 
+    // Never publish local/test uploads. The original stays authoritative when OBS or conversion fails.
+    if (process.env.LIGHTNOTE_RUNTIME_ENV === 'production' && process.env.LIGHTNOTE_LOCAL_TEST !== '1' &&
+        process.env.OBS_BUCKET_NAME === 'light-note-files' &&
+        BOOKMARK_ICON_UPLOAD_DIR === DEFAULT_UPLOAD_DIR && isBitmapIcon(fileName)) {
+      try {
+        const { obsClient } = await import('./obsClient.js');
+        await publishIcon(obsClient, fileName, fetchResult.buffer);
+      } catch {
+        console.warn('[bookmark-icon] preview unavailable, serving original');
+      }
+    }
     const imageUrl = `/uploads/${fileName}`;
 
     return {

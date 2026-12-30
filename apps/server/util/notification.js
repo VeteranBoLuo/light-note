@@ -105,6 +105,7 @@ export async function createNotification(
     sourceId = null,
     id = null,
     inAppOnly = false,
+    createTime = null,
   },
   conn = null,
 ) {
@@ -123,6 +124,7 @@ export async function createNotification(
     isRead: 0,
   });
   if (id) row.id = id;
+  if (createTime) row.create_time = createTime;
   row.browser_push_pending = !inAppOnly && !INBOX_ONLY_NOTIFICATION_TYPES.includes(type) &&
     ((type !== 'community_feed' && browserPushEnabled()) || huaweiPushEnabled()) ? 1 : 0;
   // Use a database microsecond timestamp, shared with subscription eligibility.

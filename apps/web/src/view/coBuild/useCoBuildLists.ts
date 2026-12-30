@@ -4,6 +4,8 @@ import {
   listAdminFeatureRequests,
   listMyFeatureRequests,
   type FeatureAdminGroup,
+  type PersonalScope,
+  type PersonalRequest,
   type FeatureBoardItem,
   type FeatureRequestItem,
 } from '@/api/featureRequestApi';
@@ -30,8 +32,14 @@ export function createList<T extends { id: string }>(
   let generation = 0;
   let appending = false;
 
-  function reset() {
+  function invalidate() {
     generation += 1;
+    state.loading = false;
+    state.failed = false;
+  }
+
+  function reset() {
+    invalidate();
     page = 0;
     Object.assign(state, empty());
   }
@@ -69,7 +77,7 @@ export function createList<T extends { id: string }>(
   }
   /** 重做失败的那一步：刷新失败就重新刷新，续页失败就继续续页。 */
   const retry = () => load(appending);
-  return { state, load, retry, reset };
+  return { state, load, retry, reset, invalidate };
 }
 
 export type CoBuildView = 'board' | 'mine' | 'all';
@@ -82,6 +90,7 @@ const emptyBrowsing = () => ({
   earlierOpen: false,
   declinedOpen: false,
   requestsOpen: false,
+  personalScope: 'mine' as PersonalScope,
   adminGroup: '' as FeatureAdminGroup | '',
   adminKeyword: '',
   adminFinding: false,
@@ -94,9 +103,17 @@ const adminCounts = reactive<Record<FeatureAdminGroup, number>>({ pending: 0, pu
 
 const board = createList<FeatureBoardItem>(() => getFeatureRequestBoard());
 const results = createList<FeatureBoardItem>(() => getFeatureRequestBoard(browsing.keyword.trim()));
-const mine = createList<FeatureRequestItem>((currentPage) =>
-  listMyFeatureRequests({ currentPage, pageSize: PAGE_SIZE }),
+const personalCounts = reactive<Partial<Record<PersonalScope, number>>>({});
+const mine = createList<PersonalRequest>(
+  (currentPage) => listMyFeatureRequests({ currentPage, pageSize: PAGE_SIZE, scope: browsing.personalScope }),
+  (data) => Object.assign(personalCounts, data?.counts ?? { [browsing.personalScope]: data?.total }),
 );
+function selectScope(scope: PersonalScope) {
+  if (scope === browsing.personalScope) return;
+  browsing.personalScope = scope;
+  browsing.requestsOpen = false;
+  mine.reset();
+}
 const pending = createList<FeatureRequestItem>((currentPage) =>
   listAdminFeatureRequests({ currentPage, pageSize: PAGE_SIZE, filters: { group: 'pending' } }),
 );
@@ -119,12 +136,15 @@ function claim(userId: string, role: string) {
   owner = next;
   lists.forEach((list) => list.reset());
   Object.assign(browsing, emptyBrowsing());
+  delete personalCounts.mine;
+  delete personalCounts.supported;
   Object.assign(adminCounts, { pending: 0, public: 0, closed: 0 });
   return true;
 }
 
 /** 重新进入页面时从头开始看；已读过的列表先显示，再静默刷新。 */
 function resetBrowsing() {
+  selectScope('mine');
   Object.assign(browsing, emptyBrowsing());
   results.reset();
   admin.reset();
@@ -141,9 +161,9 @@ async function search() {
 }
 
 /** 重新读取看板；正在搜索时一并更新结果。 */
-function refreshBoard() {
-  void board.load();
-  if (browsing.applied) void results.load();
+function refreshBoard(entry = false) {
+  if (!entry || !board.state.loading) void board.load();
+  if (browsing.keyword.trim() || browsing.applied) void search();
 }
 
 /** 打开「全部建议」：有待审核的先看待审核，否则看已公开。 */
@@ -165,14 +185,22 @@ function patchVote(id: string, vote: { viewerVoted: boolean; voteCount: number }
     if (row) Object.assign(row, vote);
   }
 }
-function restartReading() {
-  for (const list of [board, results]) if (list.state.loading) void list.load();
+function restartReading(voteDelta: number) {
+  if (board.state.loading) void board.load();
+  if (results.state.loading) void search();
+  if (!voteDelta) return;
+  if (personalCounts.supported != null)
+    personalCounts.supported = Math.max(0, Number(personalCounts.supported) + voteDelta);
+  // 刷新可见的投票记录，不能只在当前页删行，否则下一页会跳过一条。
+  if (mine.state.loading || (browsing.personalScope === 'supported' && mine.state.loaded)) void mine.load();
 }
 
 export function useCoBuildLists() {
   return {
     browsing,
     adminCounts,
+    personalCounts,
+    selectScope,
     board,
     results,
     mine,

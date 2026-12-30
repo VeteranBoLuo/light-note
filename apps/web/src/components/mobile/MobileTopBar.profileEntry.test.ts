@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import zhCN from '@/i18n/locales/zh-CN';
-import { AVATAR_FRAME_ARTWORK } from '@/config/avatarFrameArtwork';
-
-const topBarSource = readFileSync(resolve(process.cwd(), 'src/components/mobile/MobileTopBar.vue'), 'utf8');
 
 const release = { versionName: '1.0.1', downloadPath: '/downloads/android/light-note-1.0.1.apk', released: true };
 let userAgent = '';
@@ -53,9 +48,6 @@ vi.mock('@/composables/useManorAttention', async () => {
 });
 vi.mock('@/components/notification/NotificationBell.vue', () => ({
   default: { name: 'NotificationBellStub', template: '<span class="notification-bell-stub" />' },
-}));
-vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({
-  default: { name: 'AvatarFramePreviewStub', template: '<span class="avatar-frame-stub" />' },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<i />' },
@@ -113,13 +105,19 @@ describe('移动顶栏 · 头像入口', () => {
     expect(loadGrowth).toHaveBeenCalledTimes(1);
   });
 
-  it('在 44px 点击区内保留头像主体，并让最高档外饰完整落入 56px 顶栏', () => {
-    expect(topBarSource).toContain(':size="26"');
-    expect(topBarSource).toContain('layout-mode="slot"');
-    expect(topBarSource).toContain('profileAvatarSource" size="36"');
-    expect(topBarSource).toMatch(/\.mobile-top-bar__profile\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/u);
-    const maxOuterSize = Math.max(...Object.values(AVATAR_FRAME_ARTWORK).map((item) => item.outerSize));
-    expect((maxOuterSize * 26) / 64).toBeLessThanOrEqual(51);
+  it('未佩戴头像框时保留 36px 头像', () => {
+    const host = mount();
+    expect(host.querySelector('.mobile-top-bar__profile-avatar')?.getAttribute('size')).toBe('36');
+  });
+
+  it.each([
+    ['frame_mint', 28],
+    ['frame_celestial', (51 * 64) / 124],
+  ] as const)('佩戴 %s 时头像按 28px 展示，超大外饰等比收进 51px', (equippedFrame, size) => {
+    growth.value = { equippedFrame };
+    const host = mount();
+    const portrait = host.querySelector('.mobile-top-bar__profile .avatar-frame__portrait i');
+    expect(Number(portrait?.getAttribute('size'))).toBeCloseTo(size);
   });
 
   it('左侧使用头像入口并导航到个人中心', async () => {
@@ -171,12 +169,6 @@ describe('移动顶栏 · 头像入口', () => {
     const label = host.querySelector('.mobile-top-bar__profile-dot')?.getAttribute('aria-label') || '';
     expect(label).toContain(zhCN.growth.levelUpTitle);
     expect(label).toContain('1.0.1');
-  });
-
-  it('继续展示用户已经佩戴的成长头像框', () => {
-    growth.value = { equippedFrame: 'frame_mint' };
-    const host = mount();
-    expect(host.querySelector('.avatar-frame-stub')).toBeTruthy();
   });
 
   it('普通手机浏览器且没有成长提醒时不显示红点', () => {

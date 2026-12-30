@@ -9,6 +9,7 @@
  * - 每次占位都有服务端请求键，结算使用数据库状态机保证跨进程幂等。
  * - 配额存储异常时失败关闭，Provider 不会在无保护状态下继续调用。
  */
+import { holdBudget, settleBudget } from './memberBudget.js';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { AI_QUOTA_ERROR_CODES } from '@lightnote/shared/ai-quota-protocol';
@@ -229,6 +230,7 @@ function normalizeStoredSubjects(value) {
       walletReserved: Math.max(0, Number(item.walletReserved || 0)),
       walletBalance: Math.max(0, Number(item.walletBalance || 0)),
       walletEnforced: item.walletEnforced === true,
+      ...(Number.isSafeInteger(item.automationRevision) ? { automationRevision: item.automationRevision } : {}),
       walletPolicy: item.walletPolicy ?? AI_QUOTA_WALLET_POLICY_VERSION,
     }))
     .filter((item) => item.type && item.key && (item.quota > 0 || item.type === 'user'));
@@ -305,7 +307,7 @@ function normalizeReserveTokens(value) {
   return Math.min(MAX_RESERVE_TOKENS, Math.max(1, Math.floor(parsed)));
 }
 
-async function reserveSubjectsAtomic(subjects, pk, quotaReservationKey, requestedReserveTokens, { linkReservation }) {
+async function reserveSubjectsAtomic(subjects, pk, quotaReservationKey, requestedReserveTokens, { linkReservation, automation }) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -379,6 +381,11 @@ async function reserveSubjectsAtomic(subjects, pk, quotaReservationKey, requeste
         const walletEnforced = ENFORCE && subject.type === 'user';
         const walletReserved = walletEnforced ? Math.max(0, reservedTokens - dailyReserved) : 0;
         Object.assign(subject, { dailyAvailable, reservedTokens, dailyReserved, walletReserved, walletEnforced });
+        if (automation) {
+          if (!walletEnforced || dailyReserved || walletReserved !== reservedTokens)
+            throw createQuotaError('MEMBERSHIP_DAILY_LIMIT', '自动整理等待额度', 409);
+          subject.automationRevision = await holdBudget(connection, subject.key, automation, reservedTokens);
+        }
         if (walletEnforced) subject.walletPolicy = SPLIT_WALLET_POLICY;
         const [updateResult] = await connection.query(
           `UPDATE ai_token_usage
@@ -475,6 +482,7 @@ async function reconcileQuotaInTransaction(connection, handle, actualTokens) {
       }
     }
     if (subject.type === 'user' && subject.walletEnforced) {
+      if (subject.automationRevision != null) await settleBudget(connection, subject, reserved, actual);
       const walletActual = Math.max(0, actual - subject.dailyAvailable);
       const walletDelta = walletActual - Math.max(0, Number(subject.walletReserved || 0));
       if (walletDelta > 0) {
@@ -620,6 +628,10 @@ export async function correctReconciledReservation(handle, actualTokens, { datab
         });
       }
     }
+    for (const subject of subjects) {
+      if (subject.automationRevision != null && previousActual > nextActual)
+        await settleBudget(connection, subject, 0, nextActual - previousActual);
+    }
     const [reservationUpdate] = await connection.query(
       `UPDATE ai_token_reservations
           SET actual_tokens = ?, updated_at = CURRENT_TIMESTAMP
@@ -671,7 +683,12 @@ export async function reserve(req, ctx = {}) {
     const subjects = resolveSubjects(req, ctx);
     const visitor = subjects.some((item) => item.type.startsWith('visitor_'));
     const quotaType = visitor ? 'fingerprint' : subjects[0]?.type || 'user';
-    if (!visitor) subjects[0].quota = await userDailyQuota(ctx.userId, ctx.userRole);
+    if (ctx.automation) {
+      // 自动整理只可动用明确授权的永久余额，不借用手动通用日额度。
+      if (!ENFORCE || subjects.length !== 1 || subjects[0].type !== 'user' || subjects[0].key !== ctx.automation.user_id)
+        throw createQuotaError('MEMBERSHIP_DAILY_LIMIT', '自动整理等待额度', 409);
+      subjects[0].quota = 0;
+    } else if (!visitor) subjects[0].quota = await userDailyQuota(ctx.userId, ctx.userRole);
     const pk = dayKey();
     const quotaReservationKey = reservationKey(ctx, subjects, pk);
     const requestedReserveTokens = normalizeReserveTokens(ctx.reserveTokens);

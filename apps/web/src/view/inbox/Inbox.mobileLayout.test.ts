@@ -191,10 +191,8 @@ describe('移动端待办页签布局', () => {
     expect(mobileTodoTemplate).not.toContain('v-if="todoView === \'list\'"');
   });
 
-  it('移动端两组页签均使用原型的品牌紫色与固定高度', () => {
+  it('移动端视图栏保留品牌紫色与固定高度', () => {
     expect(inboxSource).toContain('--todo-navigation-color: #655cff');
-    expect(inboxSource).toMatch(/\.inbox-toolbar--todo-primary :deep\(\.tab-container\)[\s\S]*?min-height:\s*40px/);
-    expect(inboxSource).toMatch(/\.inbox-toolbar--todo-primary :deep\(\.tab-container\)[\s\S]*?padding:\s*3px/);
     expect(inboxSource).toMatch(
       /\.inbox-page--mobile-todo \.todo-workspace-toolbar__views :deep\(\.tab\.is-active\)[\s\S]*?color:\s*var\(--todo-navigation-color\)/,
     );
@@ -215,9 +213,6 @@ describe('移动端待办页签布局', () => {
     );
     expect(inboxSource).toMatch(
       /\.inbox-toolbar__todo-tabs\s*\{[\s\S]*?display:\s*flex[\s\S]*?gap:\s*clamp\(22px, 2vw, 32px\)/,
-    );
-    expect(inboxSource).toMatch(
-      /\.inbox-toolbar \.inbox-toolbar__todo-status\s*\{[\s\S]*?width:\s*max-content;[\s\S]*?min-width:\s*max-content;[\s\S]*?flex:\s*0 0 auto;/,
     );
     expect(inboxSource).toMatch(
       /\.inbox-toolbar__todo-views :deep\(\.tab\.is-active\)[\s\S]*?color:\s*var\(--todo-accent-color\)/,

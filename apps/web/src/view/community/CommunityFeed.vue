@@ -2,8 +2,21 @@
   <PublicResourceModeration v-if="isPublicModeration" :section-options="managementOptions" @section="changeModerationSection"/>
   <main v-else ref="surface" v-auto-scrollbar class="community-feed community-surface" :class="{ 'has-split-feed': splitFeed }">
     <MobileTopBar v-if="mobileProfile" />
+    <CommunityPublicationDialog
+      v-if="discovery.selected"
+      :key="discovery.selected.publicId"
+      :item="discovery.selected"
+      :actions="discovery"
+    />
+    <ResourceTagsModal
+      v-if="discovery.tagging"
+      :visible="true"
+      type="bookmark"
+      :resource-id="discovery.tagging"
+      @update:visible="discovery.tagging = ''"
+      @saved="discovery.tagsSaved"
+    />
     <CommunityLayout
-      ref="communityLayout"
       :split-feed="splitFeed"
       class="feed-container"
       :class="{
@@ -19,7 +32,7 @@
             ref="mobileSearch"
             v-model:value="filters.q"
             clearable
-            :placeholder="t('community.feed.searchPosts')"
+            :placeholder="searchPlaceholder"
             @enter="filterChanged"
             ><template #prefix><SvgIcon :src="icon.navigation.phone_search" size="16" aria-hidden="true" /></template
           ></BInput>
@@ -32,7 +45,7 @@
               type="text"
               tone="muted"
               class="feed-search-open"
-              :aria-label="t('community.feed.searchPosts')"
+              :aria-label="searchPlaceholder"
               @click="openSearch"
               ><SvgIcon :src="icon.navigation.phone_search" size="20" aria-hidden="true"
             /></BButton>
@@ -74,23 +87,39 @@
               :topic="activeTopic"
               @claimed="load"
             />
-            <div ref="streamPanel" :class="{ 'keep-stream-height': keepStreamHeight }">
-              <section ref="toolbar" class="feed-filters" :aria-label="t('community.feed.filters')">
+            <div ref="streamPanel" class="feed-stream-scroll" :class="{ 'keep-stream-height': !splitFeed && keepStreamHeight }">
+              <section
+                ref="toolbar"
+                class="feed-filters"
+                :lang="locale"
+                :class="{ 'has-discovery': discoveryEnabled }"
+                :aria-label="t('community.feed.filters')"
+              >
                 <BTabs
                   class="feed-tabs"
                   variant="line"
                   v-model:active-tab="filters.stream"
                   :options="streamOptions"
                   @change="filterChanged"
-                />
+                >
+                  <template #label="{ tab }">
+                    <span class="feed-tab-label" :data-label="tab.label">{{ tab.label }}</span>
+                  </template>
+                </BTabs>
                 <BSelect
                   class="feed-topic-select"
+                  variant="compact"
+                  :highlighted="Boolean(filters.topic)"
                   :value="filters.topic || 'all'"
                   :options="[{ value: 'all', label: t('community.feed.allTopics') }, ...topicSelectOptions]"
                   :aria-label="t('community.feed.topicFilter')"
                   dropdown-width="content"
                   @change="(topic) => chooseTopic(topic === 'all' ? '' : String(topic))"
                 >
+                  <template v-if="discoveryEnabled" #selected-label>
+                    <span class="feed-all-topics">{{ t('community.feed.allTopics') }}</span>
+                    <span class="feed-topic-symbol" aria-hidden="true">#</span>
+                  </template>
                   <template v-if="user.role === 'root'" #dropdown-footer>
                     <BButton type="text" class="feed-topic-manage" @click="topicManager = true">{{
                       t('community.feed.topicActivities')
@@ -102,7 +131,7 @@
                   v-model:value="filters.q"
                   class="feed-search"
                   clearable
-                  :placeholder="t('community.feed.searchPosts')"
+                  :placeholder="searchPlaceholder"
                   @enter="filterChanged"
                   ><template #prefix
                     ><SvgIcon :src="icon.navigation.phone_search" size="16" aria-hidden="true" /></template
@@ -116,14 +145,14 @@
               <div class="feed-loading-region feed-stream-region" :aria-busy="loading && !loadingMore">
                 <CommunityFeedLoading v-if="feedHint" :refreshing="posts.length > 0" :label="feedHint" />
                 <BButton v-if="newAvailable" class="feed-new" @click="filterChanged()">{{
-                  t('community.feed.newAvailable')
+                  t(discoveryEnabled ? 'community.feed.newContent' : 'community.feed.newAvailable')
                 }}</BButton>
                 <BVirtualList
                   ref="feedList"
                   class="feed-list"
                   :inert="(loading && !loadingMore) || undefined"
                   :key="splitFeed ? 'column' : 'page'"
-                  :items="posts"
+                  :items="discovery.rows"
                   item-key="publicId"
                   dynamic-height
                   :item-height="180"
@@ -145,9 +174,13 @@
                       :like-pending="liking.has(item.publicId)"
                       :like-failed="likeErrors.has(item.publicId)"
                       @like="togglePostLike"
-                  /></template>
+                      @open-resource="discovery.open(item)"
+                    >
+                      <CommunityPublicationContent v-if="isPublication(item)" :item="item" :actions="discovery" />
+                    </CommunityPostItem>
+                  </template>
                 </BVirtualList>
-                <p v-if="!loading && posts.length && !cursor" class="feed-end">{{ t('community.feed.feedEnd') }}</p>
+                <p v-if="!loading && posts.length && !cursor" class="feed-end">{{ feedEnd }}</p>
                 <div v-if="moreFailed" role="alert" class="feed-error">
                   {{ t('community.feed.loadError') }}
                   <BButton @click="loadMore">{{ t('community.feed.retry') }}</BButton>
@@ -166,6 +199,11 @@
                         t('community.feed.clearSearch')
                       }}</BButton></p
                     >
+                  </section>
+                  <section v-else-if="filters.stream === 'resources'" class="feed-empty" aria-live="polite">
+                    <h2>{{ t('community.feed.emptyResources') }}</h2>
+                    <p>{{ t('community.feed.emptyResourcesHint') }}</p>
+                    <BButton type="primary" @click="filters.stream = 'latest'; filterChanged()">{{ t('community.feed.backLatest') }}</BButton>
                   </section>
                   <CommunityFollowSuggestions
                     v-else-if="filters.stream === 'following' && authenticated && !preview"
@@ -331,8 +369,9 @@
         </template>
         <template v-if="mode === 'profile'">
           <h1 v-if="!mobileProfile && !profile">{{ t('community.feed.profile') }}</h1
-          ><BLoading class="feed-loading-region" :loading="!!feedHint" :title="feedHint" :content-inert="loading && !loadingMore"
-            ><template v-if="profile"
+          ><BLoading class="feed-loading-region" :loading="!!feedHint && !profile" :title="feedHint" :content-inert="loading && !loadingMore">
+            <BLoading v-if="profile && feedHint" inline loading class="is-refreshing profile-refresh" :title="feedHint" />
+            <template v-if="profile"
               ><div class="public-profile-card"
                 ><ChatUserProfileContent
                   :profile="displayProfile"
@@ -374,18 +413,18 @@
                       <CommunityProfileActionButton
                         v-if="canChangeProfileBackground && !mobileProfile"
                         action="background"
-                        @click="appearanceOpen = true"
+                        @click="openAccountEditor('background')"
                       />
                       <CommunityProfileActionButton
                         v-if="profile.isOwn"
                         action="edit"
-                        @click="accountEditorOpen = true"
+                        @click="openAccountEditor('avatar')"
                       />
                       <BActionMenu
                         v-if="canChangeProfileBackground && mobileProfile"
                         placement="bottom-right"
                         :items="[{ key: 'background', label: t('profileBackgrounds.change'), icon: icon.toolbox.image }]"
-                        @select="appearanceOpen = true"
+                        @select="openAccountEditor('background')"
                       >
                         <BButton type="text" size="small" :aria-label="t('community.feed.contentMore')" class="profile-more">
                           <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
@@ -502,15 +541,7 @@
         @close="topicManager = false"
         @saved="load"
       />
-      <MyInfo v-model:visible="accountEditorOpen" />
-      <ProfileAppearanceStudio
-        v-if="appearanceOpen && displayProfile && profile?.isOwn && !preview"
-        v-model:open="appearanceOpen"
-        :profile="displayProfile"
-        initial-tab="background"
-        @saved="refreshPublicProfile"
-        @navigate="(destination) => go(destination === 'growth' ? '/growth' : '/growth?section=' + destination)"
-      />
+      <MyInfo v-model:visible="accountEditorOpen" :initial-tab="accountEditorTab" />
       <BModal
         v-if="profileEditSection"
         :visible="true"
@@ -601,6 +632,22 @@
   </main>
 </template>
 <script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+
+  const capabilityEntry = createRecentPageRead<{
+    feedEnabled: boolean;
+    writesEnabled: boolean;
+    imagesEnabled: boolean;
+    inlineImagesEnabled: boolean;
+    resourcesEnabled: boolean;
+    publicResourcesEnabled: boolean;
+    commentResourcesEnabled: boolean;
+  }>();
+  const topicEntry = createRecentPageRead<any[]>();
+  const profileOptionsEntry = createRecentPageRead<Record<string, any>>();
+  const profileEntry = createRecentPageRead<PublicCommunityProfile>();
+
   // Changing between the two application shells remounts the route. Hand off only
   // the open editor, for this render cycle. Draft files stay in the account store.
   let resizingHtmlEditor: {
@@ -634,7 +681,11 @@
   import CommunityFeedLoading from '@/components/community/CommunityFeedLoading.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BBackToTop from '@/components/base/BasicComponents/BBackToTop.vue';
-  import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+  import { useCommunityDiscovery } from '@/composables/useCommunityDiscovery';
+  import { isPost, isPublication } from '@/utils/communityDiscovery';
+  import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
+  import CommunityPublicationContent from '@/components/community/CommunityPublicationContent.vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
@@ -644,6 +695,7 @@
     feedOperation,
     relationKinds,
     type FeedPost,
+    type FeedEntry,
     type FeedPage,
     type FeedTopic,
     type PublicCommunityProfile,
@@ -655,7 +707,7 @@
   import icon from '@/config/icon';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import MyInfo from '@/components/personCenter/myInfo/MyInfo.vue';
-  import ProfileAppearanceStudio from '@/components/growth/ProfileAppearanceStudio.vue';
+  import type { ProfileEditorTab } from '@/composables/useProfileAppearance';
   import CommunityProfileEditor from '@/components/community/CommunityProfileEditor.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import CommunityPostResources from '@/components/community/CommunityPostResources.vue';
@@ -672,6 +724,10 @@
   import { restoreCommunityFeed } from '@/utils/communityFeedRestore';
   import ChatUserProfileContent from '@/components/communityChat/ChatUserProfileContent.vue';
 
+  const CommunityPublicationDialog = defineAsyncComponent(
+    () => import('@/components/community/CommunityPublicationDialog.vue'),
+  );
+  const ResourceTagsModal = defineAsyncComponent(() => import('@/components/tag/ResourceTagsModal.vue'));
   const { preview } = useCommunityPreview();
   const { t, locale } = useI18n(),
     route = useRoute(),
@@ -695,10 +751,11 @@
       imagesEnabled: false,
       inlineImagesEnabled: false,
       resourcesEnabled: false,
+      publicResourcesEnabled: false,
       commentResourcesEnabled: false,
     }),
     canWrite = computed(() => authenticated.value && caps.value.writesEnabled);
-  const posts = ref<FeedPost[]>([]),
+  const posts = ref<FeedEntry[]>([]),
     detail = ref<FeedPost | null>(null),
     profile = ref<PublicCommunityProfile | null>(null),
     managed = ref<any[]>([]),
@@ -716,9 +773,27 @@
   }
   const feedList = ref<InstanceType<typeof BVirtualList>>();
   const moreFailed = ref(false);
-  const streamOptions = computed(() =>
-    ['latest', 'following'].map((key) => ({ key, label: t('community.feed.' + key) })),
-  );
+  const discoveryEnabled = computed(() => Boolean(
+    mode.value === 'feed' && caps.value.feedEnabled && caps.value.publicResourcesEnabled &&
+    authenticated.value && !user.adminPreview && !route.params.slug,
+  ));
+  const postsOnly = computed(() => !discoveryEnabled.value || filters.stream === 'posts');
+  const searchPlaceholder = computed(() => {
+    if (postsOnly.value) return t('community.feed.searchPosts');
+    return t(filters.stream === 'resources' ? 'community.feed.searchResources' : 'community.feed.searchAll');
+  });
+  const feedEnd = computed(() => {
+    if (postsOnly.value) return t('community.feed.feedEnd');
+    return t(filters.stream === 'resources' ? 'community.feed.endResources' : 'community.feed.endContent');
+  });
+  const feedParams = () => ({
+    ...appliedFilters,
+    ...(discoveryEnabled.value && appliedFilters.stream !== 'posts' ? { discovery: '1' } : {}),
+  });
+  const streamOptions = computed(() => {
+    const keys = discoveryEnabled.value ? ['latest', 'following', 'posts', 'resources'] : ['latest', 'following'];
+    return keys.map((key) => ({ key, label: t('community.feed.' + key) }));
+  });
   function chooseTopic(topic: string) {
     go(topic ? '/community/topics/' + encodeURIComponent(topic) : '/community/feed');
   }
@@ -822,13 +897,12 @@
     reportReason = ref('other'),
     relationsOpen = ref(false),
     relationKind = ref<RelationKind>('followers');
-  const communityLayout = ref<InstanceType<typeof CommunityLayout>>();
   const splitFeed = computed(() => mode.value === 'feed' && !isMobile.value);
-  const scrollSurface = computed(() => splitFeed.value ? communityLayout.value?.content : surface.value);
   const feedHint = useLoadingHint(() => loading.value && !loadingMore.value, 'community.feed.loading');
   const moreHint = useLoadingHint(() => loadingMore.value, 'community.feed.loading');
   const streamPanel = ref<HTMLElement>(),
     toolbar = ref<HTMLElement>();
+  const scrollSurface = computed(() => splitFeed.value ? streamPanel.value : surface.value);
   const keepStreamHeight = ref(false);
   watch(scrollSurface, (scroller, _, onCleanup) => {
     scroller?.addEventListener('scroll', rememberScroll, { passive: true });
@@ -855,6 +929,17 @@
     operationKey = '',
     timer: ReturnType<typeof setInterval> | null = null;
   const owner = computed(() => `${user.id}|${user.role}|${user.adminContext?.id || ''}`);
+  const discovery = useCommunityDiscovery(posts, discoveryEnabled, owner);
+  useForegroundRefresh({
+    staleMs: 0,
+    canRefresh: () => discoveryEnabled.value && !discovery.selected && !discovery.saving && !discovery.tagging &&
+      !loading.value && !editor.value && !loadFailed.value,
+    refresh: async () => {
+      // 只重读已提交的筛选，不碰输入框草稿，不打断用户正在进行的切换、翻页和收藏。
+      rememberScroll();
+      await readPage(false, true, true);
+    },
+  });
   const scrollKey = (scope = appliedFilters) => `community-feed-scroll:${owner.value}:${JSON.stringify(scope)}`;
   function clearScrollMemory() {
     try {
@@ -974,7 +1059,7 @@
   );
   const profileRegularPosts = computed(() => {
     const featured = new Set((profile.value?.featuredPostItems || []).map((post: FeedPost) => post.publicId));
-    return posts.value.filter((post) => !featured.has(post.publicId));
+    return posts.value.filter(isPost).filter((post) => !featured.has(post.publicId));
   });
   const canOpenModerated = (item: any) =>
     managementTab.value === 'posts'
@@ -991,11 +1076,14 @@
         : {}),
     },
   });
-  async function readPage(more = false, restorePosition = true) {
+  async function readPage(more = false, restorePosition = true, background = false) {
     const current = generation;
+    const previous = posts.value;
+    const isCurrent = () => current === generation && (!background ||
+      (posts.value === previous && !loading.value && !discovery.saving && !discovery.selected && !discovery.tagging));
     const params: any =
       mode.value === 'feed'
-        ? { ...appliedFilters }
+        ? feedParams()
         : mode.value === 'profile'
           ? { author: profile.value?.userPublicId || route.params.id }
           : mode.value === 'moderation'
@@ -1010,14 +1098,19 @@
           : 'moderation/queue';
     const data =
       mode.value === 'feed' && !more
-        ? await restoreCommunityFeed<FeedPost>(
-            (before) => feedGet<FeedPage<FeedPost>>(path, { ...params, ...(before ? { before } : {}) }),
+        ? await restoreCommunityFeed<FeedEntry>(
+            (before) => feedGet<FeedPage<FeedEntry>>(path, { ...params, ...(before ? { before } : {}) },
+              background ? { activity: 'background' } : undefined),
             restorePosition ? scrollMemory() : null,
-            () => current === generation,
+            isCurrent,
           )
         : await feedGet<FeedPage<any>>(path, params, { activity: more ? 'incremental' : 'foreground' });
-    if (current !== generation || !data) return;
-    if ('restoreFailed' in data && data.restoreFailed) moreFailed.value = true;
+    if (!isCurrent() || !data) return;
+    if ('restoreFailed' in data && data.restoreFailed) {
+      if (background) return;
+      moreFailed.value = true;
+    }
+    if (background) newAvailable.value = false;
     if (mode.value === 'moderation')
       managed.value = more ? [...managed.value, ...data.items] : data.items;
     else if (more) {
@@ -1036,7 +1129,7 @@
   function load() {
     return loadPage(true);
   }
-  async function loadPage(restorePosition: boolean) {
+  async function loadPage(restorePosition: boolean, entry = false) {
     if(isPublicModeration.value){loading.value=false;return;}
 
     if (
@@ -1060,19 +1153,29 @@
     loading.value = true;
     error.value = false;
     loadFailed.value = false;
-    if (mode.value === 'profile') profile.value = null;
     try {
-      const capabilities = await feedGet('feed/capabilities');
+      const key = resourceEntryKey(user, preview.value);
+      const capabilities = await capabilityEntry.read(key, () => feedGet('feed/capabilities'), !entry);
       if (current !== generation) return;
       caps.value = capabilities;
+      if (!discoveryEnabled.value && ['resources', 'posts'].includes(filters.stream)) {
+        filters.stream = appliedFilters.stream = 'latest';
+      }
       if (!capabilities.feedEnabled && mode.value === 'feed') {
         posts.value = [];
         cursor.value = null;
       }
       rememberCommunityLayout(owner.value, Boolean(capabilities.feedEnabled));
-      const [topics, own] = await Promise.all([
-        caps.value.feedEnabled ? feedGet<any[]>('topics') : Promise.resolve([]),
-        authenticated.value ? feedGet('profiles/options/me').catch(() => null) : Promise.resolve(null),
+      const profileId = mode.value === 'profile' ? route.params.id : null;
+      const readProfile = (id: string) => profileEntry.read(
+        resourceEntryKey(user, preview.value, id),
+        () => feedGet<PublicCommunityProfile>('profiles/' + encodeURIComponent(id)),
+        !entry,
+      );
+      const [topics, own, directProfile] = await Promise.all([
+        caps.value.feedEnabled ? topicEntry.read(key, () => feedGet<any[]>('topics'), !entry) : Promise.resolve([]),
+        authenticated.value ? profileOptionsEntry.read(key, () => feedGet('profiles/options/me'), !entry).catch(() => null) : Promise.resolve(null),
+        profileId ? readProfile(String(profileId)) : null,
       ]);
       if (current !== generation) return;
       topicRows.value = topics;
@@ -1096,7 +1199,8 @@
         const result = await feedGet<FeedPost>('posts/' + route.params.id);
         if (current === generation) detail.value = result;
       } else if (mode.value === 'profile') {
-        const result = await feedGet<PublicCommunityProfile>('profiles/' + (route.params.id || own?.userPublicId));
+        if (!directProfile && !own?.userPublicId) throw new Error('Missing community profile');
+        const result = directProfile || await readProfile(own.userPublicId);
         if (current !== generation) return;
         profile.value = result;
         posts.value = result.posts.items;
@@ -1109,6 +1213,7 @@
         error.value = !unavailable;
         loadFailed.value = !unavailable;
         detail.value = null;
+        if (mode.value === 'profile') profile.value = null;
         if (['feed', 'profile'].includes(mode.value)) posts.value = [];
       }
     } finally {
@@ -1117,7 +1222,7 @@
         await nextTick();
         if (current === generation) {
           if (mode.value === 'feed' && scrollSurface.value && memory && restorePosition) {
-            const index = posts.value.findIndex((post) => post.publicId === memory.anchor);
+            const index = discovery.rows.findIndex((post) => post.publicId === memory.anchor);
             if (index >= 0) {
               // 交给虚拟列表维护行键与行内偏移，后续高度测量也沿用同一个阅读锚点。
               feedList.value?.restoreScrollAnchor({
@@ -1156,9 +1261,10 @@
       const stickyTop = (toolbar.value && parseFloat(getComputedStyle(toolbar.value).top)) || 0;
       const panelTop =
         streamPanel.value.getBoundingClientRect().top - scroller.getBoundingClientRect().top - stickyTop;
-      keepStreamHeight.value = scroller.scrollTop > 0;
+      keepStreamHeight.value = !splitFeed.value && scroller.scrollTop > 0;
       // Keep the toolbar at its clicked height while replacing the list with a short or empty stream.
-      if (panelTop < 0) scroller.scrollTop = Math.max(0, scroller.scrollTop + panelTop);
+      if (splitFeed.value) scroller.scrollTop = 0;
+      else if (panelTop < 0) scroller.scrollTop = Math.max(0, scroller.scrollTop + panelTop);
       const previousOffset = scrollMemory(filters)?.offset;
       void loadPage(panelTop <= 0 && typeof previousOffset === 'number' && previousOffset <= 0);
       return;
@@ -1277,7 +1383,11 @@
     }
   }
   const accountEditorOpen = ref(false);
-  const appearanceOpen = ref(false);
+  const accountEditorTab = ref<ProfileEditorTab>('avatar');
+  function openAccountEditor(tab: ProfileEditorTab) {
+    accountEditorTab.value = tab;
+    accountEditorOpen.value = true;
+  }
   const profileEditSection = ref<'achievements' | 'posts' | null>(null);
   const profileEditor = ref<InstanceType<typeof CommunityProfileEditor>>();
   function closeProfileEditor() {
@@ -1330,7 +1440,7 @@
       if (current !== generation) return;
       const matches = new Set<FeedPost>([
         post,
-        ...posts.value.filter((p) => p.publicId === id),
+        ...posts.value.filter(isPost).filter((p) => p.publicId === id),
         ...(profile.value?.featuredPostItems || []).filter((p: FeedPost) => p.publicId === id),
       ]);
       for (const item of matches) {
@@ -1380,10 +1490,12 @@
       restoringScroll = true;
       if (scrollSurface.value) scrollSurface.value.scrollTop = 0;
       if (timer) clearInterval(timer);
-      posts.value = [];
+      if (currentOwner !== previousOwner || mode.value !== 'profile') {
+        posts.value = [];
+        profile.value = null;
+      }
       managed.value = [];
-      profile.value = null;
-      appearanceOpen.value = false;
+      accountEditorOpen.value = false;
       profileEditSection.value = null;
       loadedTopic.value = null;
       // 同一账号切换话题时保留话题列表，右栏不闪，键盘焦点也留在刚点的话题上。
@@ -1405,14 +1517,15 @@
       searching.value = false;
       // 审核结果通知仍从这个地址进来。
       recordsOpen.value = mode.value === 'manage' && route.query.tab === 'results';
-      void load();
+      void loadPage(true, true);
+      if (mode.value !== 'feed') return;
       timer = setInterval(async () => {
         if (mode.value !== 'feed' || !caps.value.feedEnabled || document.hidden || loading.value) return;
         const current = generation;
         if (headCheckGeneration === current) return;
         headCheckGeneration = current;
         try {
-          const data = await feedGet<FeedPage<FeedPost>>('posts', { ...appliedFilters, order: 'recent', limit: 1 });
+          const data = await feedGet<FeedPage<FeedEntry>>('posts', { ...feedParams(), order: 'recent', limit: 1 }, { activity: 'background' });
           if (current === generation)
             newAvailable.value = hasNewCommunityPost(
               data.items[0],
@@ -1506,22 +1619,6 @@
       color: var(--desc-color);
       font-size: var(--ui-font-13, 13px);
     }
-    .feed-comment {
-      padding: var(--ui-space-16, 16px) 0;
-      border-bottom: 1px solid var(--surface-border-color);
-    }
-    .feed-comment .feed-meta {
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-      font-weight: 600;
-    }
-    .feed-replies {
-      margin: var(--ui-space-12, 12px) 0 0 var(--ui-space-24, 24px);
-      padding: 0 var(--ui-space-14, 14px);
-      border-left: 2px solid var(--surface-border-color);
-      border-radius: 8px;
-      background: var(--card-background);
-    }
     // 行底色比文字外扩一点，文字仍与页签和标题对齐。
     .feed-list {
       margin-inline: calc(-1 * var(--ui-space-14, 14px));
@@ -1567,9 +1664,6 @@
     @media (max-width: 767px) {
       .feed-main-column > h1 {
         font-size: 21px;
-      }
-      .feed-replies {
-        margin-left: 8px;
       }
       .feed-list {
         margin-inline: 0;
@@ -1702,15 +1796,37 @@
   .feed-column {
     min-width: 0;
   }
+  .has-split-feed .feed-main-column,
+  .has-split-feed .feed-column {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .has-split-feed .feed-page {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .has-split-feed .feed-hero {
+    flex: none;
+  }
+  .has-split-feed .feed-stream-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    /* 保留帖子悬停底色向两侧外扩的空间。 */
+    margin-inline: calc(-1 * var(--ui-space-14, 14px));
+    padding: 0 var(--ui-space-14, 14px) var(--ui-space-24, 24px);
+  }
   .feed-page > .community-context {
-    position: sticky;
-    top: var(--community-content-top);
-    /* 留出话题选中底色外扩的位置，内容超过一屏时在栏内滚动。 */
-    max-height: calc(var(--community-available-height, 100vh) - var(--community-content-top));
+    min-height: 0;
     margin-inline: calc(-1 * var(--ui-space-10, 10px));
     padding-inline: var(--ui-space-10, 10px);
     overflow-y: auto;
-    scrollbar-width: none;
   }
   .feed-filters {
     position: sticky;
@@ -1724,6 +1840,20 @@
     border-bottom: 1px solid var(--workspace-divider);
     background: var(--workspace-open-canvas);
   }
+  /* 预留选中时的字宽，英文页签切换时相邻操作保持原位。 */
+  .feed-tab-label {
+    display: inline-block;
+    text-align: center;
+  }
+  .feed-tab-label::after {
+    content: attr(data-label);
+    display: block;
+    font-weight: 700;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .feed-topic-symbol { display: none; }
   .feed-search {
     width: var(--ui-layout-248, 248px);
     margin-inline-start: auto;
@@ -1810,30 +1940,40 @@
       height: var(--ui-control-48, 48px);
       margin-top: 0;
     }
-    /* 手机上话题是页签右侧的文字入口，不再画一层输入框。 */
+    .has-discovery .feed-tabs.tab-container {
+      gap: var(--ui-space-20, 20px);
+    }
     .feed-topic-select {
       min-width: 0;
       max-width: 56%;
     }
     .feed-topic-select :deep(.select-trigger) {
-      height: 44px;
-      padding-inline-end: var(--ui-space-22, 22px);
-      border-color: transparent;
-      background: transparent;
-      color: var(--desc-color);
-      box-shadow: none;
-    }
-    .feed-topic-select :deep(.select-text) {
-      color: var(--desc-color);
-      font-size: var(--ui-font-13, 13px);
-    }
-    .feed-topic-select :deep(.select-suffix) {
-      right: 0;
+      min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
     }
     .feed-search-open.b_btn,
     .feed-mobile-search .b_btn {
       min-width: 44px;
       height: var(--ui-control-44, 44px);
+    }
+  }
+  @media (max-width: 400px) {
+    .has-discovery .feed-tabs.tab-container { gap: var(--ui-space-14, 14px); }
+    .has-discovery.feed-filters { gap: var(--ui-space-4, 4px); }
+  }
+  @media (max-width: 510px) {
+    .has-discovery:lang(en) .feed-tabs.tab-container { gap: var(--ui-space-12, 12px); }
+  }
+  @media (max-width: 440px) {
+    .has-discovery:lang(en) .feed-all-topics { display: none; }
+    .has-discovery:lang(en) .feed-topic-symbol { display: inline; font-weight: 700; }
+    .has-discovery:lang(en) .feed-topic-select { min-width: var(--ui-control-44, 44px); }
+  }
+  @media (max-width: 365px) {
+    .has-discovery:lang(en) .feed-tabs.tab-container {
+      gap: var(--ui-space-8, 8px);
+    }
+    .has-discovery:lang(en) .feed-tabs.tab-container :deep(.tab) {
+      font-size: var(--ui-font-13, 13px);
     }
   }
   .topic-management-entry {
@@ -1872,13 +2012,13 @@
   }
   .public-featured-posts,
   .profile-regular-posts-heading {
-    padding-top: var(--ui-space-8, 8px);
+    padding-top: var(--ui-space-16, 16px);
   }
   .public-featured-posts + .profile-regular-posts-heading {
     border-top: 1px solid var(--workspace-divider);
   }
   .profile-featured-hint {
-    margin: 0 0 var(--ui-space-10, 10px);
+    margin: var(--ui-space-6, 6px) 0 var(--ui-space-16, 16px);
     color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
   }
@@ -1965,6 +2105,10 @@
     height: auto;
     min-height: var(--ui-layout-280, 280px);
     min-height: max(var(--ui-layout-280, 280px), calc(100vh - var(--ui-layout-360, 360px)));
+  }
+  .feed-loading-region .profile-refresh.is-refreshing {
+    top: var(--ui-space-6, 6px);
+    bottom: auto;
   }
   .feed-loading-region :deep(.b-loading-overlay) {
     max-height: max(var(--ui-layout-280, 280px), calc(100vh - var(--ui-layout-360, 360px)));

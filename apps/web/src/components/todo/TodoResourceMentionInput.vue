@@ -2,6 +2,7 @@
   <div ref="fieldRef" class="todo-resource-mention-input">
     <BInput
       ref="inputRef"
+      :disabled="disabled"
       v-model:value="value"
       type="textarea"
       :rows="rows"
@@ -59,8 +60,9 @@
     inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
   };
 
-  withDefaults(
+  const props = withDefaults(
     defineProps<{
+      disabled?: boolean;
       excludeKeys?: string[];
       rows?: number;
       maxlength?: number | string;
@@ -130,7 +132,7 @@
 
   function syncMention(target?: EventTarget | null) {
     const textarea = resolveTextarea(target);
-    if (!textarea || typeof textarea.selectionStart !== 'number') {
+    if (props.disabled || !textarea || typeof textarea.selectionStart !== 'number') {
       closeMention();
       return;
     }
@@ -201,7 +203,7 @@
 
   function applyMentionSelection(item: ResourcePickerItem) {
     const query = mentionQuery.value;
-    if (!query) return;
+    if (props.disabled || !query) return;
     const caret = query.start;
     const nextValue = replaceMentionQuery(value.value, query);
     closeMention();
@@ -220,6 +222,13 @@
     onDismiss: () => closeMention({ dismissed: true }),
     withEscape: false,
   });
+
+  watch(
+    () => props.disabled,
+    (disabled) => {
+      if (disabled) closeMention();
+    },
+  );
 
   // 父表单切换待办或重置说明时，旧 @ 查询不能继续挂在新值上。
   watch(value, () => {

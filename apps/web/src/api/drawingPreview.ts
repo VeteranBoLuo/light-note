@@ -1,3 +1,4 @@
+import { searchIdentityVersion } from '@/api/searchCache';
 import { apiBasePost } from '@/http/request';
 
 interface DrawingPreviewItem {
@@ -18,10 +19,11 @@ const CACHE_LIMIT = 64;
 const CACHE_TTL_MS = 5 * 60_000;
 const EMPTY_CACHE_TTL_MS = 30_000;
 const pending = new Map<string, PendingPreview>();
+const inFlight = new Map<string, PendingPreview>();
 const cache = new Map<string, { content: string; expiresAt: number }>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-const cacheKey = (id: string, revision?: number | null) => `${id}:${Number(revision || 0)}`;
+const cacheKey = (id: string, revision?: number | null) => `${id}:${Number(revision || 0)}:${searchIdentityVersion()}`;
 
 function remember(key: string, content: string) {
   cache.delete(key);
@@ -40,7 +42,10 @@ function scheduleFlush() {
 
 async function flushPending() {
   const batch = [...pending.values()].slice(0, BATCH_LIMIT);
-  batch.forEach((request) => pending.delete(request.key));
+  batch.forEach((request) => {
+    pending.delete(request.key);
+    inFlight.set(request.key, request);
+  });
   if (!batch.length) return;
   try {
     const response = await apiBasePost(
@@ -60,15 +65,18 @@ async function flushPending() {
     );
     batch.forEach((request) => {
       const content = previews.get(request.id) || '';
-      remember(request.key, content);
+      if (inFlight.get(request.key) === request) remember(request.key, content);
       request.resolve(content);
     });
   } catch {
     batch.forEach((request) => {
-      remember(request.key, '');
+      if (inFlight.get(request.key) === request) remember(request.key, '');
       request.resolve('');
     });
   } finally {
+    for (const request of batch) {
+      if (inFlight.get(request.key) === request) inFlight.delete(request.key);
+    }
     if (pending.size) scheduleFlush();
   }
 }
@@ -80,7 +88,7 @@ export function loadDrawingPreview(id: string, revision?: number | null) {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.content);
   if (cached) cache.delete(key);
-  const existing = pending.get(key);
+  const existing = pending.get(key) || inFlight.get(key);
   if (existing) return existing.promise;
 
   let resolvePromise = (_content: string) => {};
@@ -95,6 +103,14 @@ export function loadDrawingPreview(id: string, revision?: number | null) {
 export function invalidateDrawingPreview(id: string) {
   const prefix = `${String(id || '').trim()}:`;
   if (!prefix || prefix === ':') return;
+  for (const [key, request] of pending) {
+    if (!key.startsWith(prefix)) continue;
+    pending.delete(key);
+    request.resolve('');
+  }
+  for (const key of inFlight.keys()) {
+    if (key.startsWith(prefix)) inFlight.delete(key);
+  }
   [...cache.keys()].forEach((key) => {
     if (key.startsWith(prefix)) cache.delete(key);
   });
@@ -103,6 +119,7 @@ export function invalidateDrawingPreview(id: string) {
 export function resetDrawingPreviewCacheForTests() {
   cache.clear();
   pending.clear();
+  inFlight.clear();
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = null;
 }

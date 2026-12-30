@@ -12,9 +12,10 @@ export async function getMembershipCenter(userId, { db = pool, env = process.env
   const [[membership]] = await db.query('SELECT activated_at FROM lifetime_memberships WHERE user_id=?', [userId]);
   const feature = getSupportPackageFeatureState(env);
   const providers = [];
+  const alipay = getSupportAlipayConfig(env);
   // 会员对全部登录账号开放，能否付款只由各支付渠道的开放范围决定。
   if (!membership) {
-    if (feature.grantEnabled && canOpenAlipayCheckout(getSupportAlipayConfig(env), userId)) providers.push('alipay');
+    if (feature.grantEnabled && canOpenAlipayCheckout(alipay, userId)) providers.push('alipay');
     if (feature.checkoutEnabled && readAfdianPackageProducts(env).has(feature.catalogVersion + '/' + MEMBER_PACKAGE.skuId)) providers.push('afdian');
   }
   const { dayKey, timezone } = await getGrowthCalendarContext(userId, { db });
@@ -25,6 +26,7 @@ export async function getMembershipCenter(userId, { db = pool, env = process.env
   const [[appearance]] = await db.query('SELECT equipped_frame, equipped_background FROM user_growth WHERE user_id=?', [userId]);
   return {
     active: Boolean(membership), activatedAt: membership?.activated_at || null, dayKey, timezone,
+    alipayWapAvailable: providers.includes('alipay') && alipay.wapEnabled,
     amount: MEMBER_PACKAGE.amount, skuId: MEMBER_PACKAGE.skuId, catalogVersion: feature.catalogVersion, providers,
     aiClaimed: Boolean(claimed), remaining: membership ? await remainingMemberUses(db, userId, dayKey) : null,
     frame: appearance?.equipped_frame || null, background: appearance?.equipped_background || null,

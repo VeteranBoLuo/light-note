@@ -15,10 +15,17 @@
   </main>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const planConfig = createRecentPageRead<Awaited<ReturnType<typeof getTodoPlanV2Config>>>();
+</script>
+
 <script setup lang="ts">
   import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import useTodoStore from '@/store/todo';
-  import { onMounted, ref } from 'vue';
+  import { useUserStore } from '@/store';
+  import { onMounted, onBeforeUnmount, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter, onBeforeRouteLeave } from 'vue-router';
   import { confirmTodoDiscard } from '@/components/todo/confirmTodoDiscard';
@@ -38,9 +45,25 @@
   const { t } = useI18n();
   const router = useRouter();
   const saving = ref(false);
-  const formRef = ref<{ isDirty: () => boolean } | null>(null);
+  const formRef = ref<{ isDirty: () => boolean; refreshPreview: () => void } | null>(null);
   let saved = false;
-  onBeforeRouteLeave(() => saved || (!saving.value && confirmTodoDiscard(Boolean(formRef.value?.isDirty()), t)));
+  let confirming = false;
+  let approvedBack = false;
+  async function mayLeave() {
+    if (saving.value || confirming) return false;
+    confirming = true;
+    try {
+      return await confirmTodoDiscard(Boolean(formRef.value?.isDirty()), t);
+    } finally {
+      confirming = false;
+    }
+  }
+  onBeforeRouteLeave(() => {
+    if (saved) return true;
+    if (!approvedBack) return mayLeave();
+    approvedBack = false;
+    return true;
+  });
   const initialValues = (router.options.history.state.todoInitialValues || {}) as TodoCreateInitialValues;
   const todoPlanFeatures = ref<TodoPlanFeatureState>({
     enabled: true,
@@ -51,9 +74,14 @@
     quickReminderPresetsEnabled: true,
   });
 
+  const user = useUserStore();
+  let disposed = false;
+  onBeforeUnmount(() => { disposed = true; });
   onMounted(async () => {
+    const key = resourceEntryKey(user);
     try {
-      const response = await getTodoPlanV2Config();
+      const response = await planConfig.read(key, getTodoPlanV2Config);
+      if (disposed || key !== resourceEntryKey(user)) return;
       if (response.status === 200 && response.data) {
         todoPlanFeatures.value = { ...todoPlanFeatures.value, ...(response.data as Partial<TodoPlanFeatureState>) };
       }
@@ -64,8 +92,10 @@
 
   useMobileTopBar(['todoCreate'], { ownTopBar: true, onBack: leave });
 
-  function leave() {
-    if (saving.value) return;
+  async function leave() {
+    // 页头返回先确认，再移动历史位置。浏览器手势则由离开守卫处理。
+    if (approvedBack || !(await mayLeave()) || disposed) return;
+    approvedBack = true;
     if (typeof router.options.history.state.back === 'string') {
       router.back();
       return;
@@ -79,16 +109,25 @@
     }
     saving.value = true;
     try {
-      const response = await createTodoPlanV2(submission.payload);
+      const response = await createTodoPlanV2(submission.payload, { silent: true });
+      if (response.status === 409 && response.data?.errorCode === 'TODO_PREVIEW_STALE') {
+        formRef.value?.refreshPreview();
+        return;
+      }
       if (response.status !== 200) throw new Error(response.msg || t('inbox.todoSaveFailed'));
       useTodoStore().organizationEpoch++;
       message.success(t('inbox.todoSaved'));
       saved = true;
+      const { fromTodoWorkspace, back } = router.options.history.state;
+      if (fromTodoWorkspace && typeof back === 'string') {
+        router.back();
+        return;
+      }
       await router.replace({ name: 'inbox', query: { tab: 'todo' } });
     } catch (error: any) {
       message.error(error?.message || t('inbox.todoSaveFailed'));
     } finally {
-      saving.value = false;
+      if (!saved) saving.value = false;
     }
   }
 </script>

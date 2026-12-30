@@ -95,6 +95,7 @@ describe('communityChatProfileService', () => {
           expect(params).toEqual([messagePublicId, 'general', 'viewer-1', 'viewer-1']);
           return [[authorRow()], []];
         }
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) return [[], []];
         if (text.includes('FROM leaderboard_results r')) {
           expect(params[0]).toBe('user-2');
@@ -147,6 +148,7 @@ describe('communityChatProfileService', () => {
       query: vi.fn(async (sql) => {
         const text = String(sql);
         if (text.includes('JOIN community_chat_rooms room')) return [[authorRow({ authorHasAvatar: 0 })], []];
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) return [[], []];
         if (text.includes('FROM points_log')) return [[{ ref: 'streak_7', latestId: 2 }], []];
         throw new Error(`unexpected query: ${sql}`);
@@ -187,6 +189,7 @@ describe('communityChatProfileService', () => {
             [],
           ];
         }
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) return [[], []];
         if (text.includes('FROM points_log')) return [[{ ref: 'streak_7', latestId: 2 }], []];
         throw new Error(`unexpected query: ${sql}`);
@@ -224,6 +227,7 @@ describe('communityChatProfileService', () => {
         if (text.includes('SELECT account.role AS authorAccountRole')) {
           return [[{ authorAccountRole: 'root', authorExp: 50_000 }], []];
         }
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) return [[], []];
         if (text.includes('FROM points_log')) return [[{ ref: 'streak_7', latestId: 2 }], []];
         if (text.includes('INSERT INTO community_chat_member_profiles')) return [{ affectedRows: 1 }, []];
@@ -249,6 +253,7 @@ describe('communityChatProfileService', () => {
             [],
           ];
         }
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) return [[], []];
         if (text.includes('FROM points_log')) return [[{ ref: 'streak_7', latestId: 2 }], []];
         throw new Error(`unexpected pool query: ${sql}`);
@@ -280,6 +285,7 @@ describe('communityChatProfileService', () => {
         const text = String(sql);
         queries.push(text);
         if (text.includes('JOIN community_chat_rooms room')) return [[authorRow({ authorExp: 0 })], []];
+        if (text.includes('FROM leaderboard_periods')) return [[], []];
         if (text.includes('FROM user_achievements')) {
           return [[{ ref: 'streak_7', latestId: 100 }], []];
         }
@@ -335,8 +341,9 @@ describe('communityChatProfileService', () => {
     expect(connection.release).toHaveBeenCalledTimes(1);
   });
 
-  it('简介按 Unicode 字素限制、归一化控制符和连续空白', () => {
-    expect(__test__.normalizeBio('  Ａ\n\tB  ')).toBe('A B');
+  it('简介按 Unicode 字素限制、归一化控制符和连续空白，保留全角标点', () => {
+    expect(__test__.normalizeBio('  A\n\tB  ')).toBe('A B');
+    expect(__test__.normalizeBio('慢慢收集，常常想起！（真的）')).toBe('慢慢收集，常常想起！（真的）');
     expect(() => __test__.normalizeBio('好'.repeat(61))).toThrowError(/60/);
     expect(__test__.parseFeaturedAchievements('[]')).toEqual([]);
     expect(__test__.parseFeaturedAchievements(null)).toBeNull();

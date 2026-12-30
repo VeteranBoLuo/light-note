@@ -16,29 +16,25 @@
         :class="{ 'person-menu-scroll--mobile': bookmark.isMobile, 'no-scrollbar': bookmark.isMobile }"
       >
         <div class="profile-cover" :class="{ 'is-default': !cover, 'is-light': cover && !cover.dark }">
-          <ProfileBackgroundArt
-            v-if="cover"
-            :background-id="identityProfile.backgroundId"
-            :paused="appearanceOpen === true"
-          />
-          <ProfileCoverAction v-if="!isGuest" @change="openBackground" />
+          <ProfileBackgroundArt :background-id="identityProfile.backgroundId" />
+          <ProfileCoverAction v-if="!isGuest" @change="goToProfileModule('/myInfo?tab=background')" />
         </div>
         <section class="profile-card">
           <div class="profile-card__identity">
             <BButton
               class="profile-card__avatar"
               :class="{ 'profile-card__avatar--framed': equippedFrameId }"
-              :aria-label="t('personCenter.viewAvatar')"
-              @click="zoomImage"
+              :aria-label="t(avatarPreviewSrc ? 'personCenter.viewAvatar' : 'myInfo.title')"
+              @click="openAvatar"
             >
               <AvatarFramePreview
                 v-if="equippedFrameId"
                 :frame-id="equippedFrameId"
-                :src="user.headPicture || icon.navigation.user"
+                :src="avatarSrc"
                 :size="dimension(48, 'icon')"
                 :decorative="false"
               />
-              <svg-icon v-else img-id="viewUserImg" size="68" :src="user.headPicture || icon.navigation.user" />
+              <svg-icon v-else img-id="viewUserImg" size="68" :src="avatarSrc" />
             </BButton>
             <div class="profile-card__copy">
               <div class="profile-card__name">
@@ -242,14 +238,6 @@
         </BButton>
       </div>
     </div>
-    <ProfileAppearanceStudio
-      v-if="appearanceOpen !== null && !isGuest"
-      v-model:open="appearanceOpen"
-      :profile="identityProfile"
-      initial-tab="background"
-      @navigate="(destination) => goToProfileModule(destination === 'growth' ? '/growth' : '/growth?section=' + destination)"
-      @avatar-saved="loadGrowthTasks(true)"
-    />
     <CommunityRelations v-if="relationKind" :kind="relationKind" :counts="counts" own @close="relationKind = null" />
     <ActionCardModal
       v-if="updateModalVisible"
@@ -268,7 +256,7 @@
   import NotificationBell from '@/components/notification/NotificationBell.vue';
   import ProfileBackgroundArt from '@/components/growth/ProfileBackgroundArt.vue';
   import ProfileCoverAction from '@/components/personCenter/ProfileCoverAction.vue';
-  import { useProfileCoverStudio } from '@/composables/useOwnAppearanceProfile';
+  import { useOwnAppearanceProfile } from '@/composables/useOwnAppearanceProfile';
   import { useCampaignEntry } from '@/composables/useCampaignEntry';
   import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
   import router from '@/router';
@@ -308,7 +296,6 @@
     type PersonCenterEntry,
   } from '@/config/personCenterEntries';
 
-  const ProfileAppearanceStudio = defineAsyncComponent(() => import('@/components/growth/ProfileAppearanceStudio.vue'));
   const CommunityRelations = defineAsyncComponent(() => import('@/components/community/CommunityRelations.vue'));
   const ActionCardModal = defineAsyncComponent(() => import('@/components/base/ActionCardModal.vue'));
 
@@ -339,9 +326,8 @@
   function syncHeader() {
     scrolled.value = (menuScrollElement.value?.scrollTop || 0) > dimension(32, 'layout');
   }
-  const { growth: growthInfo, loading: growthLoading, load: loadGrowth, loadGrowthTasks } = useGrowth();
-  const { isGuest, cover, equippedFrameId, identityProfile, appearanceOpen, openBackground } =
-    useProfileCoverStudio();
+  const { growth: growthInfo, loading: growthLoading, load: loadGrowth } = useGrowth();
+  const { isGuest, cover, equippedFrameId, avatarSrc, avatarPreviewSrc, identityProfile } = useOwnAppearanceProfile();
   const isLifetimeMember = computed(() => !isGuest.value && growthInfo.value?.memberActive);
   const isAndroidApp = isLightNoteAndroidApp();
   const appUpdate = useAndroidAppUpdate();
@@ -479,8 +465,9 @@
     }
   }
 
-  function zoomImage() {
-    bookmark.refreshViewer(user.headPicture || icon.navigation.user);
+  function openAvatar() {
+    if (!avatarPreviewSrc.value) return goToProfileModule('/myInfo');
+    bookmark.refreshViewer(avatarPreviewSrc.value);
   }
 </script>
 
@@ -545,35 +532,14 @@
       pointer-events: none;
       background: linear-gradient(180deg, rgba(20, 10, 25, 0.55), transparent 48%);
     }
+    // 默认背景本身很浅，标题跟随主题色即可看清。
+    &.is-default::after {
+      background: none;
+    }
     &.is-light::after {
       background:
         linear-gradient(90deg, var(--card-background), transparent 90%),
         linear-gradient(0deg, var(--card-background), transparent 52%);
-    }
-  }
-  // 未装备时只展示基础底纹，避免把积分商店的装扮当作默认封面。
-  .profile-cover.is-default {
-    height: var(--ui-layout-120, 120px);
-    overflow: hidden;
-    background: linear-gradient(115deg, var(--surface-panel-bg), var(--workspace-purple-selected));
-    &::before,
-    &::after {
-      content: '';
-      position: absolute;
-      pointer-events: none;
-      top: 40%;
-      right: -8%;
-      width: 65%;
-      height: 125%;
-      border-radius: 24px;
-      background: var(--card-background);
-      opacity: 0.38;
-      transform: rotate(-21deg);
-    }
-    &::after {
-      top: 65%;
-      right: 15%;
-      transform: rotate(15deg);
     }
   }
   [data-theme='night'] .profile-cover.is-light::after {

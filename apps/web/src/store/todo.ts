@@ -116,7 +116,7 @@ export default defineStore('todo', {
       return {
         ...state.filters,
         tagIds: [...(state.filters.tagIds || [])],
-        status: presentation === 'agenda' || presentation === 'calendar' ? 'all' : state.status,
+        status: presentation === 'agenda' ? state.filters.status ?? 'all' : presentation === 'calendar' ? 'all' : state.status,
         keyword: state.keyword,
         sort: state.sort,
         ...(state.seriesPresentation ? { presentation: 'series' as const } : {}),
@@ -326,6 +326,26 @@ export default defineStore('todo', {
           this.loadFailed = true;
           return false;
         }
+        // 日历的日期明细、四象限的系列代表和计数都依赖完整结果。写入后的刷新也要走同一路径。
+        const completeRange = query.presentation === 'matrix' || query.presentation === 'calendar';
+        const items: TodoItem[] = Array.isArray(res.data?.items) ? [...res.data.items] : [];
+        let cursor = res.data?.nextCursor || null;
+        if (completeRange && cursor) {
+          const cursors = new Set<string>();
+          const ids = new Set(items.map((item) => item.id));
+          while (cursor) {
+            if (cursors.has(cursor)) throw new Error('Repeated todo workspace cursor');
+            cursors.add(cursor);
+            const page = await getTodoWorkspace({ ...query, cursor });
+            if (requestId !== this.requestId) return false;
+            if (page.status !== 200 || !Array.isArray(page.data?.items)) throw new Error('Invalid todo workspace page');
+            for (const item of page.data.items as TodoItem[]) {
+              if (!ids.has(item.id)) items.push(item);
+              ids.add(item.id);
+            }
+            cursor = page.data.nextCursor || null;
+          }
+        }
         if (query.presentation === 'series') {
           const preserve = sameWorkspaceQuery(this.appliedQuery, query);
           const groups: WorkspaceGroupPage[] = (res.data.groups || []).map((group: TodoWorkspaceGroup) => ({
@@ -381,7 +401,7 @@ export default defineStore('todo', {
           this.syncGroupItems();
         } else {
           this.groups = [];
-          this.items = Array.isArray(res.data?.items) ? res.data.items : [];
+          this.items = items;
         }
         this.appliedQuery = this.workspaceEnabled ? query : null;
         if (this.workspaceEnabled) {
@@ -390,7 +410,7 @@ export default defineStore('todo', {
           this.navigationCounts = res.data?.navigationCounts || {};
           this.groupCounts = res.data?.groupCounts || {};
           this.statusTotals = res.data?.statusTotals || { pending: 0, completed: 0, all: 0 };
-          this.nextCursor = res.data?.nextCursor || null;
+          this.nextCursor = cursor;
         }
         this.total = query.presentation === 'series'
           ? this.groups.reduce((total, group) => total + group.instanceCount, 0)
@@ -407,14 +427,14 @@ export default defineStore('todo', {
         }
       }
     },
-    async setCompleted(item: TodoItem, completed: boolean) {
+    async setCompleted(item: TodoItem, completed: boolean, { refreshWorkspace = true } = {}) {
       const owner = this.ownerId;
       const res = completed ? await completeTodo(item.id) : await reopenTodo(item.id);
       if (owner !== this.ownerId) return false;
       const result = resolveTodoMutationResult(res, res.status === 200);
       if (result !== true) return result;
       this.organizationEpoch++;
-      await this.refreshList();
+      if (refreshWorkspace) await this.refreshList();
       return true;
     },
     async loadMore() {

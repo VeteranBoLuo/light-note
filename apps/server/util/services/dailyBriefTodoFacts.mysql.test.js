@@ -70,6 +70,12 @@ describe.skipIf(!socketPath)('日报待办与今日新增 SQL（隔离 MySQL）'
   };
   const read = (c = calendar) => compileBriefTodoFacts(db, 'owner', c, definitions);
   const entries = (facts) => facts.flatMap((f) => f.entries);
+  it('无截止时间的单条待办只在开始当天算作安排，不按开始日期计入到期或逾期', async () => {
+    await add('started', { start_at: '2026-10-21 09:00:00', occurrence_date: '2026-10-21' });
+    expect(entries(await read())).toEqual([]);
+    await add('today', { start_at: '2026-10-22 09:00:00', occurrence_date: '2026-10-22' });
+    expect((await read()).find((fact) => fact.id === 'todo_scheduled_today')?.count).toBe(1);
+  });
   it('今日新增按账号自然日统计，排除软删除、其他账号和次日数据', async () => {
     for (const [table, owner] of [
       ['bookmark', 'user_id'],

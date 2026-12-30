@@ -1,3 +1,4 @@
+import { readPodiums, streakAt } from './leaderboardStreaks.js';
 import pool from '../../db/index.js';
 import { POINTS_ACCOUNT_ELIGIBLE, POINTS_ACCOUNT_NOT_BANNED } from '../pointsAudienceEligibility.js';
 import {
@@ -128,7 +129,7 @@ export async function readWeeklyLeaderboardRank(participantId, { db = pool, now 
   return accounts.has(participantId) ? ahead.filter((id) => accounts.has(id)).length + 1 : null;
 }
 
-export async function readProfileLeaderboardHonors(userId, { db = pool, env = process.env, now = new Date() } = {}) {
+export async function readProfileLeaderboardHonors(userId, { db = pool, env = process.env, now = new Date(), podiums } = {}) {
   try {
     const config = getLeaderboardConfig(env);
     if (!userId || !leaderboardOpen(config, now)) return [];
@@ -150,7 +151,11 @@ export async function readProfileLeaderboardHonors(userId, { db = pool, env = pr
       [userId, config.openWeek, ranges.week.start, LEADERBOARD_HONOR_LIMITS.week,
         ranges.month.start, LEADERBOARD_HONOR_LIMITS.month, userId],
     );
-    return rows.map(({ board, position }) => ({ board, rank: Number(position), range: ranges[board] }));
+    const history = rows.some(row => Number(row.position) === 1) ? await (podiums ?? readPodiums(db, userId)) : null;
+    return rows.map(({ board, position }) => ({
+      board, rank: Number(position), range: ranges[board],
+      ...(Number(position) === 1 && streakAt(history, board, ranges[board].start)),
+    }));
   } catch (error) {
     // The community card also runs on installations without the optional leaderboard.
     if (error.code === 'ER_NO_SUCH_TABLE' || error.code === 'LEADERBOARD_SCHEDULE_INVALID') return [];
@@ -296,18 +301,34 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
       [range.start],
     );
     mode = period && period.state !== 'open' ? period.mode : leaderboardWeekMode(range.start, config);
-    if (previousAvailable) {
-      const [previousTopThree] = await db.query(
-        `SELECT user_id AS userId, position FROM leaderboard_results
-          WHERE board = 'week' AND period_key = ? AND position BETWEEN 1 AND ?`,
-        [last.start, LEADERBOARD_HONOR_LIMITS.week],
-      );
-      for (const { userId, position } of previousTopThree) previousWeekRanks.set(userId, Number(position));
-    }
   } else if (board === 'month') {
     if (ownMonth) mode = 'reward';
     else opensOn = nextMonth?.periodKey ?? null;
   }
+  const honors = new Map();
+  if (previousAvailable && board !== 'total') {
+    const [podium] = await db.query(
+      `SELECT r.user_id AS userId, r.position FROM leaderboard_results r
+         JOIN leaderboard_periods p ON p.board=r.board AND p.period_key=r.period_key
+        WHERE r.board=? AND r.period_key=? AND p.state IN ('frozen','complete')
+          AND r.position BETWEEN 1 AND ?`,
+      [board, last.start, board === 'week' ? LEADERBOARD_HONOR_LIMITS.week : 1],
+    );
+    for (const { userId, position } of podium) {
+      const rank = Number(position);
+      if (board === 'week') previousWeekRanks.set(userId, rank);
+      if (rank === 1) {
+        honors.set(userId, {
+          ...(board === 'month' && { previousMonthChampion: true }),
+          ...streakAt(await readPodiums(db, userId), board, last.start),
+        });
+      }
+    }
+  }
+  const liveRow = row => ({
+    ...publicRow(row, profiles.get(row.userId), participantId, rules, previousWeekRanks.get(row.userId)),
+    ...honors.get(row.userId),
+  });
   if (mode) {
     const { qualifiedCount, awards } = leaderboardAwards(ranked, mode, board);
     rewards = { mode, qualifiedCount, slots: awards.size, paidSlots: 0 };
@@ -323,11 +344,12 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
   }
   const own = ranked.find((row) => row.userId === participantId);
   const mine = own ? {
-    ...publicRow(own, profiles.get(participantId), participantId, rules, previousWeekRanks.get(own.userId)),
+    ...liveRow(own),
     sources: own.sources,
+    ...(board === 'total' && own.rank > 1 ? { gapToPrevious: ranked[own.rank - 2].score - own.score } : {}),
   } : null;
   const rows = ranked.slice(0, LEADERBOARD_LIMIT)
-    .map((row) => publicRow(row, profiles.get(row.userId), participantId, rules, previousWeekRanks.get(row.userId)));
+    .map(liveRow);
   let registrationSummary = {};
   if (board === 'total') {
     const [[{ count }]] = await db.query(`SELECT COUNT(*) AS count FROM user u WHERE ${POINTS_ACCOUNT_ELIGIBLE}`);

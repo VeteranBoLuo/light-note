@@ -15,7 +15,7 @@
         v-model:active-tab="activeFilter"
         v-click-log="{ module: '成长', operation: '筛选成就墙' }"
         class="aw-filters"
-        :variant="mobile ? 'pill' : 'line'"
+        variant="pill"
         :options="filterOptions"
         @select="categories = false"
       />
@@ -24,6 +24,10 @@
         v-if="!mobile && available.length > 1"
         v-model:value="chosen"
         class="aw-category"
+        variant="compact"
+        :leading-icon="icon.cloudSpace.filter"
+        :highlighted="chosen !== 'all'"
+        dropdown-width="content"
         :aria-label="t('growth.achievementCategory')"
         :options="categoryOptions"
       />
@@ -38,10 +42,13 @@
         <span>{{ items.filter(a => a.unlocked).length }}/{{ items.length }}</span>
         <SvgIcon :src="icon.arrow_right" size="14" />
       </BButton>
-      <div v-else-if="mobile || (activeFilter === 'all' && chosen === 'all')" class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
+      <div v-else-if="mobile || (activeFilter === 'all' && chosen === 'all')" class="aw-group-title">
+        {{ t(`growth.achievementFamily.${g}`) }}
+        <span v-if="!mobile">{{ items.filter(a => a.unlocked).length }} / {{ items.length }}</span>
+      </div>
       <template v-if="!mobile || !categories || family === g">
       <p v-if="g === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
-      <div class="aw-grid">
+      <div class="aw-grid" :class="{ 'aw-grid--claims': claimList }">
         <div
           v-for="a in items"
           :key="a.key"
@@ -52,31 +59,38 @@
           <BButton class="aw-badge__main" :title="conditionOf(a)" @click="openDetail(a)">
             <div class="aw-medal">
               <AchievementEmblem
-                :size="dimension(80, 'layout')"
+                :size="dimension(mobile || claimList ? 80 : 94, 'layout')"
                 :animated="animated"
                 :achievement-key="a.key"
                 :group="a.group"
                 :locked="!a.unlocked"
               />
               <span v-if="!a.unlocked" class="aw-lock">
-                <SvgIcon :src="icon.growth.lock" size="11" />
+                <SvgIcon :src="icon.growth.lock" :size="mobile ? 11 : 15" />
               </span>
             </div>
             <div class="aw-copy">
-              <small class="aw-tier">{{
+              <small v-if="!claimList" class="aw-tier">{{
                 achievementVisualFor(a.key, a.group).apex
                   ? t('growth.achievementApex')
                   : t('growth.achievementTier', { n: achievementVisualFor(a.key, a.group).tier })
               }}</small>
               <div class="aw-name">{{ t(`growth.achName.${a.key}`) }}</div>
-              <div class="aw-condition">{{ conditionOf(a) }}</div>
+              <div class="aw-condition">
+                {{ conditionOf(a) }}
+                <span v-if="claimList">{{ unlockedOn(a) }}</span>
+              </div>
             </div>
           </BButton>
+          <span v-if="claimList && a.reward" class="aw-points">
+            <SvgIcon :src="icon.growth.coin" color="var(--warning-color)" size="16" />{{ t('growth.mobileGrowth.points', { n: a.reward }) }}
+          </span>
+          <div v-if="a.bubbleId" class="aw-frame-reward">{{ t('growth.claimRewards.bubble') }}</div>
           <div v-if="a.frameId" class="aw-frame-reward">
             <AvatarFramePreview
               :frame-id="a.frameId"
               :src="icon.navigation.user"
-              :size="dimension(30, 'layout')"
+              :size="dimension(mobile || claimList ? 30 : 22, 'layout')"
               :animated="animated"
               pause-when-offscreen
             />
@@ -88,27 +102,31 @@
               <BButton
                 v-if="a.claimable"
                 class="aw-claim"
-                type="secondary"
+                :type="claimList ? 'primary' : 'secondary'"
                 size="small"
                 :disabled="readOnly || Boolean(claimingKey)"
                 :loading="claimingKey === a.key"
                 :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
                 :aria-label="
+                  a.bubbleId ? t('growth.leaderboard.claimBubble', { n: a.reward }) :
                   a.frameId ? t('growth.achClaimWithFrame', { n: a.reward }) : t('growth.achClaim', { n: a.reward })
                 "
                 @click.stop="onClaim(a)"
               >
-                <SvgIcon :src="a.frameId ? icon.growth.reward : icon.growth.coin" size="12" />
-                {{ t('growth.achClaim', { n: a.reward }) }}
+                <template v-if="claimList">{{ t('growth.questClaim') }}</template>
+                <template v-else>
+                  <SvgIcon :src="a.frameId || a.bubbleId ? icon.growth.reward : icon.growth.coin" size="12" />
+                  {{ t('growth.achClaim', { n: a.reward }) }}
+                </template>
               </BButton>
               <div v-else class="aw-got">
                 <SvgIcon :src="icon.filterPanel.check" size="11" /> {{ t('growth.achClaimed') }}
               </div>
             </template>
             <div v-else class="aw-mini">
-              <div class="aw-mini-progress">
-                <div class="aw-mini-bar"><div class="aw-mini-fill" :style="{ width: prog(a) + '%' }"></div></div>
-                <span class="aw-mini-num">{{ Math.min(a.cur, a.target) }}/{{ a.target }}</span>
+              <div class="aw-mini-progress" :class="{ remaining: meters[a.key].pending }">
+                <div class="aw-mini-bar"><div class="aw-mini-fill" :style="{ width: meters[a.key].percent + '%' }"></div></div>
+                <span class="aw-mini-num">{{ meters[a.key].label }}</span>
               </div>
               <div v-if="a.minLevel || a.reward" class="aw-mini-meta">
                 <span
@@ -150,101 +168,31 @@
     </template>
 
     <!-- 成就详情 -->
-    <BModal
+    <AchievementDetail
       v-if="detail"
       v-model:visible="detailVisible"
-      :title="t('growth.achievementDetailTitle')"
-      :show-footer="false"
-      width="var(--ui-layout-460, 460px)"
-      :mask-closable="true"
-    >
-      <div class="awd" :style="achievementVisualStyle(detail.key, detail.group)">
-        <span class="awd-tier">{{
-          achievementVisualFor(detail.key, detail.group).apex
-            ? t('growth.achievementApex')
-            : t('growth.achievementTier', { n: achievementVisualFor(detail.key, detail.group).tier })
-        }}</span>
-        <AchievementEmblem
-          v-if="detailVisible"
-          :key="detail.key"
-          :animated="animated"
-          :achievement-key="detail.key"
-          :group="detail.group"
-          :size="dimension(200, 'layout')"
-          :locked="!detail.unlocked"
-        />
-        <div class="awd-name">{{ t(`growth.achName.${detail.key}`) }}</div>
-        <div class="awd-desc">{{ conditionOf(detail) }}</div>
-        <p v-if="!mobile && activeFilter !== 'all' && chosen === 'all' && achievementVisualFor(detail.key, detail.group).family === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
-        <div v-if="detail.reward" class="awd-reward">
-          {{ t('growth.achRewardLabel') }} <SvgIcon :src="icon.growth.coin" size="14" /> {{ detail.reward }}
-        </div>
-        <div v-if="detail.frameId" class="awd-frame-reward">
-          <AvatarFramePreview
-            :frame-id="detail.frameId"
-            :src="icon.navigation.user"
-            :size="dimension(46, 'layout')"
-            :animated="animated"
-            pause-when-offscreen
-          />
-          <span>{{ t('growth.achFrameReward', { name: frameName(detail.frameId) }) }}</span>
-        </div>
-        <BButton
-          v-if="detail.claimable"
-          class="awd-claim"
-          type="primary"
-          size="small"
-          :disabled="readOnly || Boolean(claimingKey)"
-          :loading="claimingKey === detail.key"
-          :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
-          @click="onClaim(detail)"
-        >
-          {{
-            detail.frameId
-              ? t('growth.achClaimWithFrame', { n: detail.reward })
-              : t('growth.achClaim', { n: detail.reward })
-          }}
-        </BButton>
-        <BButton
-          v-if="detail.unlocked && !readOnly"
-          class="awd-community"
-          size="small"
-          :loading="communitySaving || communityLoading"
-          :disabled="
-            communitySaving ||
-            communityLoading ||
-            (!isCommunityFeatured(detail.key) && communityFeaturedKeys.length >= 3)
-          "
-          @click="toggleCommunityFeatured(detail.key)"
-        >
-          {{
-            isCommunityFeatured(detail.key)
-              ? t('growth.achievementRemoveCommunity')
-              : t('growth.achievementShowCommunity')
-          }}
-        </BButton>
-        <InlineReceipt v-if="result?.key === detail.key" v-model="result" />
-        <div v-else-if="detail.unlocked && !detail.claimable" class="awd-status unlocked">
-          <SvgIcon :src="icon.filterPanel.check" size="13" /> {{ t('growth.achClaimed') }}
-        </div>
-        <div v-if="!detail.unlocked" class="awd-status">
-          <div class="awd-bar"><div class="awd-fill" :style="{ width: prog(detail) + '%' }"></div></div>
-          <span class="awd-num">{{ Math.min(detail.cur, detail.target) }} / {{ detail.target }}</span>
-        </div>
-      </div>
-    </BModal>
+      v-model:result="result"
+      :detail="detail"
+      :sheet="mobile"
+      v-on="mobile ? { afterClose: restoreDetailFocus } : {}"
+      :show-sharing-hint="!mobile && activeFilter !== 'all' && chosen === 'all'"
+      :claiming-key="claimingKey"
+      :animated="animated"
+      :read-only="readOnly"
+      @claim="emit('claim', $event)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+  import AchievementDetail from './AchievementDetail.vue';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
-  import { achievementCondition } from '@/utils/growthOverview';
+  import { achievementCondition, achievementMeter } from '@/utils/growthOverview';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { Achievement } from '@/composables/useGrowth.ts';
   import type { AchievementFamily } from '@/config/achievements.ts';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -253,14 +201,7 @@
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
   import { achievementVisualFor, achievementVisualStyle } from '@/config/achievements.ts';
   import icon from '@/config/icon.ts';
-  import {
-    getCommunityChatOwnProfile,
-    updateCommunityChatOwnProfile,
-    type CommunityChatOwnProfile,
-  } from '@/api/communityChatApi.ts';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
-  import { findScrollContainer } from '@/utils/scrollContainer';
-  import { recordOperation } from '@/api/commonApi.ts';
+  import { findScrollContainer, restoreScrollTop } from '@/utils/scrollContainer';
 
   const props = withDefaults(
     defineProps<{
@@ -278,31 +219,39 @@
   );
   const result = defineModel<(Receipt & { key: string }) | null>('result', { default: null });
   const emit = defineEmits<{ (e: 'claim', key: string): void }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { dimension } = useUiDensity();
 
   type AchievementFilter = 'all' | 'claimable' | 'near' | 'unlocked';
   const activeFilter = ref<AchievementFilter>('all');
+  const claimList = computed(() => !props.mobile && activeFilter.value === 'claimable');
+  function unlockedOn(item: Achievement) {
+    const time = item.unlockedAt ? Date.parse(item.unlockedAt) : NaN;
+    if (!Number.isFinite(time)) return '';
+    const date = new Date(time).toLocaleDateString(locale.value, { month: 'short', day: 'numeric' });
+    return ' · ' + t('growth.overview.unlockedOn', { date });
+  }
   const categories = ref(false);
   const family = ref<AchievementFamily | 'all' | null>(null);
   const summary = computed(() => props.mobile && activeFilter.value === 'all' && !categories.value);
   watch(activeFilter, () => { categories.value = false; });
   const filterOptions = computed(() => [
     { key: 'all', label: t('growth.achFilterAll') },
-    { key: 'claimable', label: props.mobile && props.claimableCount ? t('growth.achViewClaimableN', { n: props.claimableCount }) : t('growth.achFilterClaimable') },
+    { key: 'claimable', label: (props.mobile || !props.showHeading) && props.claimableCount ? t('growth.achViewClaimableN', { n: props.claimableCount }) : t('growth.achFilterClaimable') },
     { key: 'near', label: t('growth.achFilterNear') },
     { key: 'unlocked', label: t('growth.achFilterUnlocked') },
   ]);
   const detail = ref<Achievement | null>(null);
   const detailVisible = ref(false);
-  const communityProfile = ref<CommunityChatOwnProfile | null>(null);
-  const communitySaving = ref(false);
-  const communityLoading = ref(false);
-  const communityFeaturedKeys = computed(() => communityProfile.value?.featuredAchievementKeys || []);
+  let detailTrigger: HTMLElement | null = null;
+  function restoreDetailFocus() {
+    if (detailTrigger?.isConnected) detailTrigger.focus({ preventScroll: true });
+    detailTrigger = null;
+  }
   function openDetail(a: Achievement) {
+    if (props.mobile && document.activeElement instanceof HTMLElement) detailTrigger = document.activeElement;
     detail.value = a;
     detailVisible.value = true;
-    if (a.unlocked && !props.readOnly) void ensureCommunityProfile().catch(() => {});
   }
   function onClaim(a: Achievement) {
     if (props.readOnly || props.claimingKey || !a.unlocked || !a.claimable) return;
@@ -334,6 +283,7 @@
     'file',
     'sharing',
     'community',
+    'leaderboard',
     'todo',
     'organize',
     'level',
@@ -359,16 +309,19 @@
     // A filtered wall is one continuous grid, preserving family and tier order.
     return [{ key: 'all' as const, items: list.flatMap(group => group.items) }];
   });
-  // 滚到筛选栏后切换到短列表时，只保留当前视口内的高度，避免浏览器回收滚动距离。
+  // 筛选栏吸顶后，从新列表的第一行开始。短列表只补足当前可见高度，避免空白或回弹。
   const wallMinHeight = ref<string>();
   watch([activeFilter, chosen], () => {
     const wall = wallRoot.value;
     if (!wall || props.mobile) return;
     const scroller = findScrollContainer(wall);
-    wallMinHeight.value = scroller.scrollTop > 0
-      ? Math.ceil(scroller.getBoundingClientRect().bottom - wall.getBoundingClientRect().top) + 'px'
-      : undefined;
+    const top = wall.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (top < 0) restoreScrollTop(scroller, scroller.scrollTop + top);
+    const bottom = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+    const remaining = scroller.clientHeight - Math.max(0, top) - bottom;
+    wallMinHeight.value = scroller.scrollTop > 0 && remaining > 0 ? remaining + 'px' : undefined;
   });
+  watch(() => props.mobile, () => { wallMinHeight.value = undefined; });
   const pct = computed(() =>
     props.totalAchievements ? Math.round((props.unlockedCount / props.totalAchievements) * 100) : 0,
   );
@@ -390,6 +343,9 @@
         return tier || left.target - right.target || left.key.localeCompare(right.key);
       });
   }
+  const meters = computed(() => Object.fromEntries(
+    props.achievements.map(item => [item.key, achievementMeter(item, t)]),
+  ));
   function prog(a: Achievement) {
     return a.target ? Math.min(100, Math.round((a.cur / a.target) * 100)) : 0;
   }
@@ -405,59 +361,6 @@
     return t(key);
   }
 
-  function isCommunityFeatured(key: string) {
-    return communityFeaturedKeys.value.includes(key);
-  }
-
-  let profileRequest: Promise<CommunityChatOwnProfile> | undefined;
-  async function ensureCommunityProfile() {
-    if (communityProfile.value) return communityProfile.value;
-    if (profileRequest) return profileRequest;
-    communityLoading.value = true;
-    profileRequest = (async () => {
-      const response = await getCommunityChatOwnProfile();
-      if (response?.status !== 200 || !response.data) throw new Error('COMMUNITY_PROFILE_LOAD_FAILED');
-      communityProfile.value = response.data as CommunityChatOwnProfile;
-      return communityProfile.value;
-    })();
-    try {
-      return await profileRequest;
-    } finally {
-      communityLoading.value = false;
-      profileRequest = undefined;
-    }
-  }
-
-  async function toggleCommunityFeatured(key: string) {
-    if (props.readOnly || communitySaving.value || !props.achievements.some((a) => a.key === key && a.unlocked)) return;
-    communitySaving.value = true;
-    try {
-      const current = await ensureCommunityProfile();
-      if (!current.featuredAchievementKeys.includes(key) && current.featuredAchievementKeys.length >= 3) {
-        message.info(t('growth.achievementCommunityUnavailable'));
-        return;
-      }
-      const featured = current.featuredAchievementKeys.includes(key)
-        ? current.featuredAchievementKeys.filter((item) => item !== key)
-        : [...current.featuredAchievementKeys, key];
-      const response = await updateCommunityChatOwnProfile({
-        bio: current.bio,
-        showCommunityTenure: current.showCommunityTenure,
-        featuredAchievementKeys: featured,
-        baseRevision: current.revision,
-      });
-      if (response?.status !== 200 || !response.data) throw new Error('COMMUNITY_PROFILE_UPDATE_FAILED');
-      communityProfile.value = response.data as CommunityChatOwnProfile;
-      message.success(t('growth.achievementCommunitySaved'));
-      recordOperation({ module: '成长', operation: '更新社区展示成就成功' });
-    } catch (error) {
-      console.warn('更新社区精选成就失败:', error);
-      message.info(t('growth.achievementCommunityUnavailable'));
-      communityProfile.value = null;
-    } finally {
-      communitySaving.value = false;
-    }
-  }
 </script>
 
 <style scoped lang="less">
@@ -492,7 +395,7 @@
   .aw-bar {
     height: var(--ui-space-4, 4px);
     margin-top: calc(-1 * var(--ui-space-10, 10px));
-    background: var(--card-border-color);
+    background: var(--surface-divider-color);
     border-radius: 999px;
     overflow: hidden;
   }
@@ -709,6 +612,12 @@
     border-radius: inherit;
     background: var(--primary-color);
   }
+  .aw-mini-progress.remaining {
+    flex-wrap: wrap;
+    .aw-mini-fill { background: var(--warning-color); }
+    .aw-mini-num { color: var(--warning-color); font-size: .ui-font(12px)[]; }
+    .aw-mini-bar { min-width: .ui-layout(40px)[]; }
+  }
   .aw-mini-num {
     flex-shrink: 0;
     font-size: var(--ui-font-10, 10px);
@@ -794,6 +703,7 @@
   }
 
   @import (reference) './mobile.less';
+  @import (reference) './growthSegments.less';
   .aw.aw--mobile {
     gap: .ui-space(12px)[];
     .aw-filters {
@@ -836,23 +746,32 @@
 
   .aw:not(.aw--mobile) {
     .aw-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 3;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--ui-space-12, 12px);
-      border-bottom: 1px solid var(--surface-divider-color);
+      gap: .ui-space(12px)[];
+      min-height: .ui-control(56px)[];
+      padding-inline: .ui-space(15px)[];
+      border: 1px solid var(--surface-divider-color);
+      border-radius: 14px;
+      box-shadow: var(--surface-card-shadow);
+      background: var(--surface-card-bg);
     }
-    .aw-filters {
-      align-self: stretch;
-      // 分类选择器只在多个分类时出现，始终为它的高度和底部间距留位。
-      min-height: calc(var(--ui-control-32, 32px) + var(--ui-space-6, 6px));
-      box-sizing: border-box;
-      border-bottom: 0;
-      margin: 0;
+    .aw-filters.tab-container { align-self: center; }
+    .aw-filters.tab-container :deep(.tab) {
+      padding: .ui-space(5px)[] .ui-space(16px)[];
+      .growth-pill-tab();
     }
-    .aw-category {
-      flex: 0 0 var(--ui-layout-148, 148px);
-      margin-bottom: var(--ui-space-6, 6px);
+    .aw-category { flex: 0 0 .ui-layout(140px)[]; }
+    .aw-group-title {
+      display: flex;
+      align-items: center;
+      gap: .ui-space(12px)[];
+      font-size: .ui-font(17px)[];
+      span { color: var(--desc-color); font-size: .ui-font(13px)[]; font-weight: 400; }
     }
     .aw-empty {
       display:grid;
@@ -866,105 +785,90 @@
       p {margin:0}
       :deep(svg) {color:var(--workspace-purple-text);margin-bottom:var(--ui-space-4, 4px)}
     }
-    .aw-badge {background:radial-gradient(ellipse 65% 50% at 50% 25%,color-mix(in srgb,var(--primary-color) 8%,transparent), transparent),var(--workbench-subcard-bg)}
-    .aw-badge.unlocked {background:radial-gradient(ellipse 65% 50% at 50% 25%,color-mix(in srgb,var(--warning-color) 14%,transparent),transparent),var(--workbench-subcard-bg)}
-    .aw-grid {grid-template-columns:repeat(auto-fill,minmax(var(--ui-layout-220, 220px),1fr));gap:var(--ui-space-16, 16px)}
+    .aw-badge:not(:hover, :focus-within) {
+      border-color: var(--surface-divider-color);
+      box-shadow: var(--surface-card-shadow);
+    }
+    .aw-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, .ui-layout(210px)[]), 1fr));
+      gap: .ui-space(14px)[];
+    }
+    .aw-grid:not(.aw-grid--claims) {
+      .aw-badge {
+        position: relative;
+        gap: .ui-space(8px)[];
+        min-height: .ui-layout(228px)[];
+        padding-inline: .ui-space(16px)[];
+        border-radius: 17px;
+        background: linear-gradient(var(--surface-panel-bg), var(--surface-card-bg) 65%);
+        scroll-margin-top: .ui-control(64px)[];
+        &.unlocked {
+          background: radial-gradient(ellipse 100% 55% at 50% 0%,
+            color-mix(in srgb, var(--achievement-secondary) 14%, var(--surface-card-bg)), var(--surface-card-bg));
+        }
+      }
+      .aw-badge__main.b_btn {
+        position: static;
+        display: flex;
+        flex-direction: column;
+        text-align: center;
+        overflow: visible;
+      }
+      .aw-medal { position: static; width: 100%; height: .ui-layout(94px)[]; }
+      .aw-tier, .aw-lock {
+        position: absolute;
+        top: .ui-space(14px)[];
+        color: var(--desc-color);
+      }
+      .aw-tier { left: .ui-space(15px)[]; font-size: .ui-font(12px)[]; }
+      .aw-lock { right: .ui-space(14px)[]; bottom: auto; border: none; background: transparent; }
+      .aw-copy { width: 100%; overflow-wrap: anywhere; }
+      .aw-name { font-size: .ui-font(16px)[]; font-weight: 600; }
+      .aw-condition { font-size: .ui-font(13px)[]; }
+      .aw-frame-reward {
+        justify-content: center;
+        padding: 0;
+        font-size: .ui-font(12px)[];
+        border: 0;
+      }
+      .aw-footer { min-height: .ui-control(36px)[]; justify-content: center; }
+      .aw-got { color: var(--desc-color); font-size: .ui-font(12px)[]; background: none; }
+      .aw-mini-bar { background: var(--surface-divider-color); }
+      .aw-mini-num, .aw-reward-hint { font-size: .ui-font(12px)[]; }
+      .aw-claim.b_btn { scroll-margin-top: .ui-control(64px)[]; }
+    }
+    .aw-grid--claims {
+      grid-template-columns: minmax(0, 1fr);
+      .aw-badge {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .ui-space(12px)[] .ui-space(24px)[];
+        padding: .ui-space(18px)[] .ui-space(22px)[];
+        background: var(--surface-card-bg);
+      }
+      .aw-badge__main { flex: 0 1 min(100%, .ui-layout(380px)[]); gap: .ui-space(18px)[]; }
+      .aw-name { font-size: .ui-font(16px)[]; }
+      .aw-condition { font-size: .ui-font(13px)[]; }
+      .aw-points, .aw-frame-reward {
+        display: flex;
+        align-items: center;
+        gap: .ui-space(8px)[];
+        font-size: .ui-font(13px)[];
+        color: var(--text-color);
+        padding: 0;
+        border: 0;
+      }
+      .aw-footer { margin: 0 0 0 auto; }
+      .aw-claim.b_btn {
+        min-height: .ui-control(36px)[];
+        padding-inline: .ui-space(24px)[];
+        font-size: .ui-font(13px)[];
+        color: #fff;
+        background: var(--button-primary-bg);
+        &:hover:not(:disabled) { background: var(--button-primary-hover); }
+      }
+    }
   }
 
-</style>
-
-<style scoped lang="less">
-  .awd {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-22, 22px) var(--ui-space-20, 20px) var(--ui-space-8, 8px);
-    text-align: center;
-  }
-  .awd-tier {
-    color: var(--achievement-accent);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .awd-name {
-    font-size: var(--ui-font-17, 17px);
-    font-weight: 700;
-    color: var(--text-color);
-  }
-  .awd-desc {
-    font-size: var(--ui-font-13, 13px);
-    color: var(--desc-color);
-    line-height: 1.5;
-  }
-  .awd-status {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-    width: 100%;
-    margin-top: var(--ui-space-4, 4px);
-  }
-  .awd-status.unlocked {
-    flex-direction: row;
-    justify-content: center;
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 700;
-    color: var(--workspace-purple-text, var(--primary-color));
-  }
-  .awd-reward {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
-    color: var(--warning-color);
-  }
-  .awd-frame-reward {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    border: 1px solid var(--primary-color);
-    border-radius: 12px;
-    color: var(--workspace-purple-text, var(--primary-color));
-    background: var(--background-color);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 700;
-  }
-  .awd-claim.b_btn {
-    height: var(--ui-control-32, 32px);
-    line-height: 1.2;
-    margin-top: var(--ui-space-6, 6px);
-    padding: 0 var(--ui-space-16, 16px);
-    border-radius: 8px;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
-    color: #fff;
-    background: var(--primary-color);
-  }
-  .awd-community {
-    width: 100%;
-    min-height: var(--ui-control-32, 32px);
-    margin-top: var(--ui-space-8, 8px);
-    border: 1px solid var(--primary-color);
-    color: var(--workspace-purple-text, var(--primary-color));
-  }
-  .awd-bar {
-    width: 80%;
-    height: var(--ui-space-6, 6px);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--card-border-color) 45%, transparent);
-    overflow: hidden;
-  }
-  .awd-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--primary-color);
-    transition: width 0.4s ease;
-  }
-  .awd-num {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-    font-variant-numeric: tabular-nums;
-  }
 </style>

@@ -2,7 +2,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import crypto from 'node:crypto';
 import { listTodoPage } from './todoService.js';
 import { organizationError, todoOrganizationFilters } from './todoOrganizationService.js';
-import { todoDueSql } from './todoAttentionSql.js';
+import { todoDueSql, todoOccurrenceDueSql } from './todoAttentionSql.js';
 import { nextTodoReminderAtSql, todoReminderPauseJoinSql } from './todoReminderSql.js';
 
 const stamp = (sql) => `COALESCE(DATE_FORMAT(${sql}, '%Y%m%d%H%i%s'), '99991231235959')`;
@@ -149,7 +149,7 @@ export function workspaceNodeQuery(userId, raw, clocks = []) {
     : '';
   const now = clocks.length ? 'COALESCE(clock.localNow, NOW())' : 'NOW()';
   const at = 'COALESCE(i.occurrence_date, i.start_at, i.due_at)';
-  const overdue = `(i.status = 'pending' AND (i.due_at < ${now} OR (i.due_at IS NULL AND DATE(${at}) < DATE(${now}))))`;
+  const overdue = `(i.status = 'pending' AND (i.due_at < ${now} OR (i.due_at IS NULL AND ${todoOccurrenceDueSql('i')} AND DATE(${at}) < DATE(${now}))))`;
   const rank = `CASE WHEN DATE(${at}) = DATE(${now}) AND ${overdue} THEN 0 WHEN DATE(${at}) = DATE(${now}) THEN 1 WHEN ${overdue} THEN 2 WHEN ${at} IS NOT NULL THEN 3 ELSE 4 END`;
   const representative = `CONCAT(${rank}, ${stamp(`IF(${overdue}, COALESCE(i.due_at, ${at}), ${at})`)}, '|', i.id)`;
   const members = `SELECT i.id, ${group} AS groupKey, ${node} AS nodeKey,

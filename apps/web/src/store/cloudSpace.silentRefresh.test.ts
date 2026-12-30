@@ -97,6 +97,38 @@ describe('queryFieldList 的静默模式', () => {
     expect(cloud.fileList).toEqual([file('new')]);
   });
 
+  it('回访同一范围不遮挡，正在更新第一页时不续页，换目录后旧响应失效', async () => {
+    const cloud = cloudSpaceStore();
+    const page = { status: 200, data: { items: [file('a')], page: 1, total: 2, hasMore: true } };
+    apiQueryPost.mockResolvedValueOnce(page);
+    await cloud.queryFieldList();
+    cloud.prepareFileEntry('all');
+    expect(cloud.loading).toBe(false);
+    expect(cloud.fileList).toEqual([file('a')]);
+    apiQueryPost.mockResolvedValueOnce(page);
+    const pending = cloud.queryFieldList({ silent: true });
+    const more = cloud.loadMoreFiles();
+    cloud.prepareFileEntry('elsewhere');
+    expect(cloud.fileList).toEqual([]);
+    expect(cloud.fileTotal).toBe(0);
+    expect(cloud.loading).toBe(true);
+    expect(await pending).toBe(false);
+    expect(await more).toBe(false);
+    expect(apiQueryPost).toHaveBeenCalledTimes(2);
+    expect(cloud.fileList).toEqual([]);
+  });
+
+  it('快速回访复用在途目录读取，重置身份后重新读取', async () => {
+    const cloud = cloudSpaceStore();
+    const one = cloud.loadEntryFolders();
+    const two = cloud.loadEntryFolders();
+    expect(apiBasePost).toHaveBeenCalledTimes(1);
+    cloud.reset();
+    const three = cloud.loadEntryFolders();
+    expect(apiBasePost).toHaveBeenCalledTimes(2);
+    expect(await Promise.all([one, two, three])).toEqual([false, false, true]);
+  });
+
   it('静默刷新失败时保留旧文件列表', async () => {
     const cloud = cloudSpaceStore();
     apiQueryPost.mockResolvedValueOnce({ status: 200, data: { items: [file('a'), file('b')], page: 1, total: 2 } });

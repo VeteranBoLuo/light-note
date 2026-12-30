@@ -3,7 +3,11 @@ import opinionApi from '@/api/opinionApi';
 import { useUserStore } from '@/store';
 import { isUnreadReply, type OpinionRecord } from './opinionTypes';
 
+import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+
 const PAGE_SIZE = 20;
+const initialRecords = createRecentPageRead<Awaited<ReturnType<typeof opinionApi.getOpinionList>>>(RESOURCE_ENTRY_MAX_AGE_MS);
 
 /** 当前账号自己的反馈：列表分页、按编号补取和已读标记。 */
 export function useOpinionRecords() {
@@ -32,6 +36,7 @@ export function useOpinionRecords() {
     });
 
   function reset() {
+    initialRecords.clear();
     generation += 1;
     items.value = [];
     detached.value = null;
@@ -42,7 +47,7 @@ export function useOpinionRecords() {
   }
 
   /** 返回 false 表示失败，或结果已被账号切换、后续请求取代。 */
-  async function load(append = false): Promise<boolean> {
+  async function load(append = false, entry = false): Promise<boolean> {
     if (append && (loading.value || !hasMore.value)) return false;
     const current = ++generation;
     const nextPage = append ? page + 1 : 1;
@@ -50,7 +55,13 @@ export function useOpinionRecords() {
     appending.value = append;
     failed.value = appendFailed.value = false;
     try {
-      const res = await query(nextPage, PAGE_SIZE);
+      const key = resourceEntryKey(user);
+      const recent = entry && !append ? initialRecords.peek(key) : undefined;
+      // 仅延续已确认的空列表，避免用旧回复触发自动选中及已读写入。
+      if (recent?.status === 200 && recent.data?.items?.length === 0) loaded.value = true;
+      const res = append
+        ? await query(nextPage, PAGE_SIZE)
+        : await initialRecords.read(key, () => query(1, PAGE_SIZE), !entry);
       if (current !== generation) return false;
       if (res.status !== 200) throw new Error('OPINION_LIST_FAILED');
       const rows: OpinionRecord[] = res.data?.items || [];
@@ -100,6 +111,7 @@ export function useOpinionRecords() {
     try {
       const res = await opinionApi.markOpinionReplyViewed({ ids: [item.id] });
       if (user.id !== userId || res.status !== 200) return;
+      initialRecords.clear();
       const row = find(item.id);
       if (row) Object.assign(row, { status: 'viewed', replyViewed: 1 });
       user.unreadOpinionReplyTotal = Math.max(0, user.unreadOpinionReplyTotal - Number(res.data?.affectedRows || 0));
@@ -122,6 +134,7 @@ export function useOpinionRecords() {
     appendFailed,
     hasMore,
     reset,
+    invalidate: initialRecords.clear,
     load,
     find,
     refreshOne,

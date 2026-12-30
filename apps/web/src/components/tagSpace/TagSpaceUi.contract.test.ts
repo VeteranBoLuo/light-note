@@ -71,12 +71,10 @@ describe('统一标签模块交互契约', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     const entry = read('components/tagSpace/TagSpaceEntry.vue');
     const routes = read('router/modules/manage.ts');
-    const navigation = read('utils/tagSpaceNavigation.ts');
     const settings = read('view/settings/Settings.vue');
     expect(detail).toMatch(/<BButton\s+v-if="!isReadOnly"[\s\S]*?@click="editTag\(\)"/u);
     expect(detail).toContain("blockGuestWrite('edit-tag')");
     expect(entry).toContain('resolveTagSpaceEntryId');
-    expect(entry).toContain('router.replace(`/tag/${entryId}`)');
     expect(entry).not.toContain('<ResourcePageShell');
     expect(entry).not.toContain('TagSpaceIndex');
     expect(existsSync(resolve(process.cwd(), 'src/view/manage/TagMg.vue'))).toBe(false);
@@ -84,8 +82,6 @@ describe('统一标签模块交互契约', () => {
     expect(routes).not.toContain('view/manage/TagMg.vue');
     expect(routes).toContain('beforeEnter: async (to) =>');
     expect(routes).toContain('await resolveTagSpaceEntryId()');
-    expect(navigation).toContain('await fetchTagSpace(rememberedId, 1)');
-    expect(navigation).toContain("fetchTagSpaces({ sort: 'recent', includeEmpty: true, page: 1, pageSize: 1 })");
     expect(settings).not.toContain('tagManageView');
   });
 
@@ -168,7 +164,7 @@ describe('统一标签模块交互契约', () => {
     expect(detail).not.toContain('tag-switching-overlay');
     expect(detail).toContain('(switchingTagId || displayedTagId) === sidebarTag.id');
     expect(detail).toContain('const tags = new Map(sidebarTags.value.map');
-    expect(detail).toContain('if (!sidebarTags.value.length) void loadSidebarTags()');
+    expect(detail).toContain('if (!sidebarTags.value.length && !sidebarLoading.value) void loadSidebarTags()');
   });
 
   it('标签详情呈现独立知识空间，而不是复刻标签管理卡片', () => {
@@ -212,7 +208,6 @@ describe('统一标签模块交互契约', () => {
   it('标签目录支持悬停与右键操作，标签元信息通过弹框编辑', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     const dialog = read('components/manage/tagEditMg/TagEditorDialog.vue');
-    const form = read('components/manage/tagEditMg/TagEditorForm.vue');
     const directoryRow = read('components/tagSpace/TagDirectoryRow.vue');
     expect(detail).toContain("const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu']");
     expect(detail).toContain('<BActionMenu');
@@ -226,15 +221,7 @@ describe('统一标签模块交互契约', () => {
     expect(dialog).toContain('fullscreen-mobile');
     expect(dialog).toContain('@update:visible="handleModalVisibleUpdate"');
     expect(dialog).toContain('if (!nextVisible && visible.value) requestCancel()');
-    expect(form).toContain("$t('tagManage.tagDescription')");
-    expect(form).toContain('v-model:value="tag.description"');
-    expect(form).toContain(':maxlength="500"');
-    expect(form).not.toContain('type="textarea"');
-    expect(form).not.toContain(':rows="3"');
-    expect(form).not.toContain('.tag-field--description :deep(.b-textarea)');
-    expect(dialog).toContain(':can-delete="handleType === \'edit\'"');
-    expect(form).toContain("$t('tagManage.deleteTag')");
-    expect(form).toContain('@click="emit(\'delete\')"');
+    expect(dialog).toContain('<BActionMenu');
   });
 
   it('标签编辑器通过专用轻量读模型初始化，不再串联四个业务列表接口', () => {

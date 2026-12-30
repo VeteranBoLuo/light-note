@@ -17,7 +17,7 @@
         <BTabs :active-tab="filter" :options="filters" variant="pill" @update:active-tab="changeFilter" />
         <span>{{ t('toolbox.taskList.order') }}</span>
       </div>
-      <BLoading delayed v-if="loading && !items.length" loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading && !returning && !items.length" loading :title="t('common.loading')" />
       <div v-else-if="failed && !items.length" class="task-list-state" role="alert">
         <span>{{ t('toolbox.home.loadFailed') }}</span
         ><BButton @click="reload">{{ t('common.retry') }}</BButton>
@@ -59,7 +59,7 @@
         </article>
       </div>
       <div class="task-list-foot" role="status">
-        <BLoading delayed v-if="loading && items.length" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading && !returning && items.length" inline loading :title="t('common.loading')" />
         <template v-else-if="failed && items.length"
           ><span>{{ t(failedAppend ? 'toolbox.taskList.appendFailed' : 'toolbox.taskList.refreshFailed') }}</span
           ><BButton type="text" @click="failedAppend ? loadMore() : reload()">{{
@@ -71,6 +71,12 @@
     </div>
   </main>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const taskEntry = createRecentPageRead<Awaited<ReturnType<typeof fetchToolboxTaskPage>>>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
@@ -145,15 +151,22 @@
     remember();
     void router.push(`/toolbox/task/${encodeURIComponent(job.id)}`);
   }
-  async function read(sequence: number, append: boolean) {
+  const returning = ref(false);
+  async function read(sequence: number, append: boolean, entry = false) {
     if (disposed || sequence !== generation) return;
     loading.value = true;
     failed.value = false;
     try {
-      const result = await fetchToolboxTaskPage({
+      const params = {
         filter: filter.value,
         ...(append && nextCursor.value ? { cursor: nextCursor.value } : {}),
-      });
+      };
+      const key = resourceEntryKey(user, params);
+      const previous = entry ? taskEntry.peek(key) : undefined;
+      returning.value = Boolean(previous);
+      if (previous) items.value = previous.items;
+      const load = () => fetchToolboxTaskPage(params);
+      const result = append ? await load() : await taskEntry.read(key, load, !entry);
       if (sequence !== generation || disposed) return;
       const known = new Set((append ? items.value : []).map((job) => job.id));
       const fresh = result.items.filter((job) => !known.has(job.id));
@@ -207,7 +220,7 @@
       const saved = window.history.state?.toolboxTaskPages;
       const restorePages =
         saved?.owner === identity.value && saved?.filter === filter.value ? Math.max(1, Number(saved.pages) || 1) : 1;
-      await read(sequence, false);
+      await read(sequence, false, true);
       while (sequence === generation && !failed.value && nextCursor.value && pages < restorePages)
         await read(sequence, true);
       if (sequence !== generation) return;

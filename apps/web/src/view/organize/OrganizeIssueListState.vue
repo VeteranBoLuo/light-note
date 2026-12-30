@@ -1,5 +1,6 @@
 <template>
-  <BLoading delayed :loading="loading" :title="t('organize.loading')" class="organize-list-state">
+  <div class="organize-list-state" :aria-busy="loading">
+    <BLoading v-if="loading" delayed :inline="!empty" :class="{ 'is-refreshing': !empty }" loading :title="t('organize.loading')" />
     <div v-if="error && empty" class="organize-state organize-state--error" role="alert">
       <strong>{{ t('organize.loadFailedTitle') }}</strong>
       <span>{{ t('organize.loadFailedDescription') }}</span>
@@ -12,13 +13,13 @@
       <strong>{{ emptyTitle }}</strong>
       <span>{{ emptyDescription }}</span>
     </div>
-    <div v-else class="organize-list-state__content">
+    <div v-else-if="!empty" class="organize-list-state__content" :inert="loading || undefined">
       <div v-if="error" class="organize-inline-warning is-error" role="status">
         {{ t('organize.partialListError') }}
       </div>
       <slot />
     </div>
-  </BLoading>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -54,6 +55,7 @@
 
 <style scoped lang="less">
   .organize-list-state {
+    position: relative;
     min-height: var(--ui-layout-240, 240px);
     flex: 1 1 auto;
   }

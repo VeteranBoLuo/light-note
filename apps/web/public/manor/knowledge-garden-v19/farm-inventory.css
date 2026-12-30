@@ -32,7 +32,8 @@
   color:#73451d;box-shadow:inset 0 0 0 .1em #fff7c9ab,0 .16em #b47b3c;
   min-height:2.85em;padding:.3em .5em;white-space:nowrap;
 }
-.inventory-dialog .sat-btn[aria-pressed=true] {
+.inventory-dialog .sat-btn[aria-pressed=true],
+.inventory-dialog .sat-btn[data-action="plant-repeat"]:enabled {
   background:var(--wheat-button);border-color:#bb7922;color:#623609;
   box-shadow:inset 0 0 0 .12em #fff3a6,0 .18em #af7020;
 }
@@ -40,7 +41,7 @@
   background:var(--leaf-button);border-color:#548027;box-shadow:inset 0 0 0 .11em #ceec7c,0 .2em #436819;
   color:#fffce1;text-shadow:0 .1em .12em #376324;
 }
-.inventory-dialog .sat-actions :disabled,.inventory-dialog .sat-qty :disabled {opacity:.62;filter:grayscale(.7)}
+.inventory-dialog :is(.sat-actions,.care-actions,.sat-qty) :disabled {opacity:.62;filter:grayscale(.7)}
 .inventory-dialog :is(.sat-btn,.sat-slot):hover:not(:disabled) {filter:brightness(1.045)}
 .inventory-dialog :is(.sat-btn,.sat-slot):active:not(:disabled) {transform:translateY(.13em)}
 .inventory-dialog .sat-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55em}

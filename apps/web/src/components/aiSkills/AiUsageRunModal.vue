@@ -50,7 +50,8 @@
         </BButton>
         <p v-if="!data.items.length">{{ t('settings.ai.usage.emptyTitle') }}</p>
         <BPagination
-          v-if="data.pagination.total > pageSize"
+          v-if="showAiUsagePagination(data.pagination.total, pageSize)"
+          standard-size-panel
           :current="page"
           :page-size="pageSize"
           :total="data.pagination.total"
@@ -76,6 +77,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import AiUsageDetailModal from './AiUsageDetailModal.vue';
+  import { DEFAULT_AI_USAGE_PAGE_SIZE, showAiUsagePagination } from './aiUsagePagination';
   type Call = NonNullable<InstanceType<typeof AiUsageDetailModal>['$props']['execution']>;
   const props = defineProps<{
     visible: boolean;
@@ -85,7 +87,7 @@
   const emit = defineEmits<{ (e: 'update:visible', value: boolean): void }>();
   const visible = computed({ get: () => props.visible, set: (value) => emit('update:visible', value) });
   const { t, locale } = useI18n();
-  const pageSize = ref(20);
+  const pageSize = ref(DEFAULT_AI_USAGE_PAGE_SIZE);
   const page = ref(1),
     loading = ref(false),
     error = ref(false),

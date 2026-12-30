@@ -18,26 +18,32 @@
           />
           <b>{{ t(`growth.achName.${a.key}`) }}</b>
           <small>{{ t(`growth.achDesc.${a.key}`) }}</small>
+          <span v-if="pending.length > 1" class="medals__reward">
+            {{ t('growth.mobileGrowth.points', { n: a.reward }) }}
+            <template v-if="a.frameId"> + {{ t('growth.shopFramesShort') }}</template>
+            <template v-if="a.bubbleId"> + {{ t('growth.achievementBubble') }}</template>
+          </span>
         </BButton>
         <BButton
           class="medals__claim"
-          type="soft"
+          :aria-label="pending.length > 1 ? t('growth.questClaim') + ' · ' + t(`growth.achName.${a.key}`) : undefined"
+          :type="pending.length === 1 ? 'primary' : 'soft'"
           size="small"
-          :aria-label="t(a.frameId ? 'growth.achClaimWithFrame' : 'growth.achClaim', { n: a.reward })"
           :disabled="readOnly || !!claimingKey"
           :loading="claimingKey === a.key"
           @click="emit('claim', a)"
         >
-          {{ t('growth.achClaim', { n: a.reward }) }}
-          {{ t('growth.overview.pointsLabel') }}
+          <template v-if="pending.length > 1">{{ t('growth.questClaim') }}</template>
+          <template v-else-if="a.frameId || a.bubbleId">{{ t(a.bubbleId ? 'growth.leaderboard.claimBubble' : 'growth.overview.claimWithFrame', { n: a.reward }) }}</template>
+          <template v-else>{{ t('growth.achClaim', { n: a.reward }) }} {{ t('growth.overview.pointsLabel') }}</template>
         </BButton>
       </div>
     </div>
   </section>
-  <section v-if="near" class="close-to-goal">
+  <section v-if="near && meter" class="close-to-goal">
     <header>
       <h3>{{ t('growth.achFilterNear') }}</h3>
-      <BButton v-if="progress >= 60" type="text" size="small" trailing-chevron @click="emit('filter', 'near')">{{
+      <BButton v-if="near.target && near.cur / near.target >= 0.6" type="text" size="small" trailing-chevron @click="emit('filter', 'near')">{{
         t('growth.achFilterAll')
       }}</BButton>
     </header>
@@ -51,9 +57,9 @@
       />
       <span class="near-detail__text">
         <span
-          ><b>{{ t(`growth.achName.${near.key}`) }}</b> {{ Math.min(near.cur, near.target) }}/{{ near.target }}</span
+          ><b>{{ t(`growth.achName.${near.key}`) }}</b> <small :class="{ remaining: meter.pending }">{{ meter.label }}</small></span
         >
-        <BProgress :percent="progress" size="small" :show-info="false" :aria-label="t(`growth.achName.${near.key}`)" />
+        <BProgress :percent="meter.percent" :stroke-color="meter.pending ? 'var(--warning-color)' : undefined" size="small" :show-info="false" :aria-label="t(`growth.achName.${near.key}`)" />
         <small>
           {{ achievementCondition(near, t) }}
           <template v-if="near.reward"> · +{{ t('growth.mobileGrowth.points', { n: near.reward }) }}</template>
@@ -117,7 +123,7 @@
   import icon from '@/config/icon';
   import type { Achievement, StreakMilestone } from '@/composables/useGrowth';
   import { useUiDensity } from '@/composables/useUiDensity';
-  import { achievementCondition, pickNextStreakMilestone, rankAchievements } from '@/utils/growthOverview';
+  import { achievementCondition, achievementMeter, pickNextStreakMilestone, rankAchievements } from '@/utils/growthOverview';
   import AchievementEmblem from './AchievementEmblem.vue';
   import MilestoneLadder from './MilestoneLadder.vue';
 
@@ -142,9 +148,7 @@
   const ranked = computed(() => rankAchievements(props.achievements));
   const near = computed(() => ranked.value.near[0]);
   const recent = computed(() => ranked.value.recent);
-  const progress = computed(() =>
-    near.value?.target ? Math.min(100, Math.round((100 * near.value.cur) / near.value.target)) : 0,
-  );
+  const meter = computed(() => near.value && achievementMeter(near.value, t));
   const next = computed(() => pickNextStreakMilestone(props.milestones, props.currentStreak));
 </script>
 
@@ -173,6 +177,7 @@
   }
   .medals__items {
     display: flex;
+    gap: .ui-space(12px)[];
   }
   .medals__item {
     flex: 1;
@@ -182,32 +187,31 @@
     flex-direction: column;
     align-items: center;
     &:only-child {
-      flex-direction: row;
-      align-items: center;
-      gap: .ui-space(6px) [];
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: .ui-space(10px)[];
       .medals__detail {
         display: grid;
-        grid-template-columns: 38% 1fr;
+        grid-template-columns: 34% minmax(0, 1fr);
         text-align: left;
       }
       .medals__detail > :first-child {
         grid-row: span 2;
         max-width: 100%;
       }
-      .medals__detail b {
-        align-self: end;
-      }
-      .medals__detail small {
-        align-self: start;
-      }
+      .medals__detail b { align-self: end; }
+      .medals__detail small { align-self: start; }
       .medals__claim {
-        padding-inline: .ui-space(12px) [];
+        min-height: .ui-control(40px)[];
         margin-top: 0;
       }
     }
-    & + & {
-      border-left: 1px solid var(--surface-divider-color);
-    }
+  }
+  .medals__reward {
+    margin-top: auto;
+    font-size: .ui-font(12px)[];
+    font-weight: 600;
+    color: var(--warning-color);
   }
   .medals__detail,
   .near-detail,
@@ -233,9 +237,13 @@
   .medals__claim {
     padding-inline: .ui-space(12px) [];
     margin-top: .ui-space(12px) [];
-    min-height: .ui-control(36px) [];
-    color: var(--workspace-purple-text);
+    min-height: .ui-control(38px) [];
+    width: 100%;
+    height: auto;
+    white-space: normal;
+    padding-block: .ui-space(6px)[];
   }
+  .remaining { color: var(--warning-color); }
   .near-detail__text {
     flex: 1;
     min-width: 0;

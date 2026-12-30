@@ -11,11 +11,12 @@ import {
   assertCommunityChatMessagingAccess,
   assertCommunityChatReadAccess,
 } from './communityChatAccessService.js';
+import { readPodiums } from './leaderboardStreaks.js';
 import { readProfileLeaderboardHonors } from './leaderboardRead.js';
 
 const MAX_BIO_GRAPHEMES = 60;
 const MAX_FEATURED_ACHIEVEMENTS = 3;
-const GROUP_ORDER = Object.freeze(['level', 'tenure', 'checkin', 'create', 'action', 'organize']);
+const GROUP_ORDER = Object.freeze(['level', 'tenure', 'checkin', 'create', 'action', 'organize', 'leaderboard']);
 const MESSAGE_PUBLIC_ID_PATTERN = /^[A-Za-z0-9-]+$/;
 const KNOWN_ACHIEVEMENTS = new Map(ACHIEVEMENTS.map((achievement) => [achievement.key, achievement]));
 
@@ -38,7 +39,8 @@ function graphemeLength(value) {
 
 function normalizeBio(value) {
   const bio = String(value ?? '')
-    .normalize('NFKC')
+    // 只合并组合字符：NFKC 会把“，！（）”改成半角，用户保存后标点就变了。
+    .normalize('NFC')
     .replace(/[\u0000-\u001F\u007F-\u009F]/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim();
@@ -178,12 +180,13 @@ function resolveFeaturedAchievements(unlockedAchievements, storedValue) {
     .slice(0, MAX_FEATURED_ACHIEVEMENTS);
 }
 
-async function loadUnlockedAchievements(db, userId, level) {
+async function loadUnlockedAchievements(db, userId, level, podiums = readPodiums(db, userId)) {
   // 两张历史表的字符排序规则并不一致：旧 points_log.ref 使用
   // utf8mb4_general_ci，新 user_achievements.achievement_key 使用
   // utf8mb4_unicode_ci。不要在 SQL 中 UNION 两列，否则既有数据库会因
   // ER_CANT_AGGREGATE_NCOLLATIONS 让整张社区名片读取失败。
-  const [[achievementRows], [legacyRows]] = await Promise.all([
+  const [history, [achievementRows], [legacyRows]] = await Promise.all([
+    podiums,
     db.query(
       `SELECT achievement_key AS ref, UNIX_TIMESTAMP(unlocked_at) AS latestId
          FROM user_achievements
@@ -208,6 +211,7 @@ async function loadUnlockedAchievements(db, userId, level) {
   }
   const unlockedKeys = new Set(latestIds.keys());
   for (const achievement of ACHIEVEMENTS) {
+    if (achievement.group === 'leaderboard' && history[achievement.metric] >= achievement.target) unlockedKeys.add(achievement.key);
     if (achievement.group === 'level' && level >= achievement.target) unlockedKeys.add(achievement.key);
   }
   return ACHIEVEMENTS.filter((achievement) => unlockedKeys.has(achievement.key)).map((achievement) => ({
@@ -248,9 +252,10 @@ function publicFrame(frameId) {
 
 export async function buildProfilePayload({ db, author, avatarPath, locale, includeLeaderboardHonors = false, env = process.env }) {
   const growth = publicGrowthProfile(author);
+  const podiums = readPodiums(db, author.authorUserId);
   const [unlocked, leaderboardHonors] = await Promise.all([
-    loadUnlockedAchievements(db, author.authorUserId, growth.level),
-    includeLeaderboardHonors ? readProfileLeaderboardHonors(author.authorUserId, { db, env }) : null,
+    loadUnlockedAchievements(db, author.authorUserId, growth.level, podiums),
+    includeLeaderboardHonors ? readProfileLeaderboardHonors(author.authorUserId, { db, env, podiums }) : null,
   ]);
   const featured = resolveFeaturedAchievements(unlocked, author.featuredAchievements);
   return {

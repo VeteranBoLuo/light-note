@@ -1,66 +1,137 @@
 <template>
-  <div class="tl">
+  <div class="tl" :class="{ 'tl--dialog': weekExp != null, 'tl--mobile': mobile }">
     <template v-if="weekExp != null">
       <header class="tl-summary">
-        <span
-          >{{ t('growth.guide.week') }}<b>+{{ n(weekExp) }} EXP</b></span
-        >
-        <span v-if="dailyExp != null"
-          >{{ t('growth.taskTodayExperience') }}<b>+{{ n(dailyExp) }} EXP</b></span
-        >
+        <span>{{ t('growth.guide.week') }} <b>+{{ n(weekExp) }}</b></span>
+        <span v-if="dailyExp != null">{{ t('growth.taskTodayExperience') }} <b>+{{ n(dailyExp) }}</b></span>
       </header>
-      <BTabs v-model:active-tab="active" :options="filters" variant="segment" />
-    </template>
-    <div v-else class="tl-head">{{ t('growth.dashTimeline') }}</div>
-    <div v-if="!filtered.length" class="tl-empty">{{ t('growth.timelineEmpty') }}</div>
-    <div v-else class="tl-list">
-      <div v-for="(it, i) in filtered" :key="i" class="tl-row" :class="'event-' + it.source">
-        <span class="tl-dot" :class="`src-${it.source}`"></span>
-        <span class="tl-icon"><SvgIcon :src="iconOf(it)" size="16" /></span>
-        <span class="tl-label">
-          <span class="tl-kind">{{ labelOf(it) }}</span>
-          <span v-if="it.name" class="tl-name">{{ it.name }}</span>
+      <BTabs v-model:active-tab="active" class="growth-segments" :options="filters" variant="segment" />
+      <div class="tl-count" role="status">
+        <span>{{ t('growth.guide.recentCount', { n: items.length }, items.length) }}
+          <template v-if="active !== 'all'"> · {{ t('growth.guide.matches', { n: filtered.length }, filtered.length) }}</template>
         </span>
-        <span v-if="it.amount > 0" class="tl-exp">+{{ it.amount }}</span>
-        <span class="tl-time" :title="String(it.time)">{{ fmtTime(it.time) }}</span>
+        <span>{{ t('growth.guide.recentLimit') }}</span>
+      </div>
+    </template>
+    <h3 v-else>{{ t('growth.dashTimeline') }}</h3>
+    <div v-if="!filtered.length" class="tl-empty">
+      <template v-if="active === 'milestone'">
+        <SvgIcon :src="icon.growth.level" size="32" />
+        <strong>{{ t('growth.guide.noLevel') }}</strong>
+        <span v-if="growth">Lv.{{ growth.level }} {{ t('growth.ranks.' + growth.level) }} ·
+          {{ growth.isMax ? t('growth.overview.maxReached') : t('growth.overview.toNextLevel',
+            { n: n(growth.expToNext), lv: growth.level + 1, name: t('growth.ranks.' + (growth.level + 1)) }) }}
+        </span>
+        <BButton size="small" @click="$emit('levels')">{{ t('growth.viewAllRanks') }}</BButton>
+      </template>
+      <template v-else>{{ t(active === 'all' ? 'growth.timelineEmpty' : 'growth.guide.noMatch') }}</template>
+    </div>
+    <div v-else :key="active" ref="list" class="tl-list">
+      <div v-for="row in rows" :key="row.index" class="tl-row">
+        <span v-if="!mobile" class="tl-date">{{ row.date }}</span>
+        <GrowthTaskIcon :task-key="iconKey(row.item.source)" compact />
+        <div class="tl-label">
+          <span class="tl-kind" :class="{ alone: !row.item.name }">{{ labelOf(row.item) }}</span>
+          <BPopover v-if="row.item.name" class="tl-name" trigger="click" placement="top-left">
+            <BButton type="text" size="small" :aria-label="row.item.name"><span>{{ row.item.name }}</span></BButton>
+            <template #content><div class="tl-full">{{ row.item.name }}<small>{{ row.timestamp }}</small></div></template>
+          </BPopover>
+          <BButton v-if="row.count > 1" class="tl-toggle" type="text" size="small"
+            :aria-expanded="expanded.has(row.index)" @click="toggle(row.index)">
+            {{ expanded.has(row.index) ? t('common.collapse') : t('growth.guide.groupCount', { n: row.count }) }}
+            <SvgIcon class="tl-chevron" :src="icon.arrow_right" size="13" />
+          </BButton>
+          <b v-if="row.item.amount > 0" class="tl-exp">+{{ row.item.amount }}</b>
+        </div>
+        <time :datetime="row.item.time" :title="row.timestamp">{{ row.time }}</time>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import type { TimelineItem } from '@/composables/useGrowth.ts';
+  import type { Growth, TimelineItem } from '@/composables/useGrowth.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
 
-  import { ref, computed } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
+  import GrowthTaskIcon from './GrowthTaskIcon.vue';
+  import { aggregateTimeline } from '@/utils/growthOverview';
+  import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
-  const props = defineProps<{ items: TimelineItem[]; weekExp?: number; dailyExp?: number }>();
+  const props = defineProps<{
+    items: TimelineItem[];
+    weekExp?: number;
+    dailyExp?: number;
+    growth?: Growth | null;
+    mobile?: boolean;
+  }>();
+  defineEmits<{ levels: [] }>();
+  const list = ref<HTMLElement | null>(null);
+  useDensityScrollAnchor(list);
   const { t, te, locale, n } = useI18n();
   const active = ref('all');
+  const expanded = ref(new Set<number>());
+  watch([active, () => props.items], () => expanded.value.clear());
+  function toggle(index: number) {
+    if (expanded.value.has(index)) expanded.value.delete(index);
+    else expanded.value.add(index);
+  }
   const filters = computed(() =>
     ['all', 'milestone', 'note', 'bookmark', 'file'].map((key, i) => ({
       key,
-      label: t('growth.guide.' + ['recent', 'levels', 'notes', 'bookmarks', 'files'][i]),
+      label: t('growth.guide.' + [props.mobile ? 'recentShort' : 'recent', props.mobile ? 'levelsShort' : 'levels',
+        'notes', 'bookmarks', 'files'][i]),
     })),
   );
   const filtered = computed(() =>
     active.value === 'all' ? props.items : props.items.filter((item) => item.source === active.value),
   );
 
-  const ICONS: Record<string, string> = {
-    checkin: icon.growth.checkin,
-    bookmark: icon.resource.bookmark,
-    note: icon.resource.note,
-    file: icon.resource.file,
-    first_own_resource: icon.growth.create,
-    milestone: icon.growth.level,
-    profile_done: icon.navigation.user,
-    manual: icon.growth.reward,
-  };
-  function iconOf(it: TimelineItem) {
-    return ICONS[it.source] || icon.growth.level;
+  // 只在最近记录中折叠同日相邻的文件。筛选页始终逐条展示，匹配数按原记录计算。
+  const rows = computed(() => {
+    const items = filtered.value;
+    const groups = active.value === 'all' && props.weekExp != null ? aggregateTimeline(items) : [];
+    const batches = new Map<number, number>();
+    let start = 0;
+    for (const group of groups) {
+      if (group.source === 'file' && group.count > 1) batches.set(start, group.count);
+      start += group.count;
+    }
+    const clock = new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false });
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const result = [];
+    let previous = '';
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index];
+      const count = batches.get(index) || 1;
+      const date = new Date(String(item.time).replace(' ', 'T'));
+      const valid = !Number.isNaN(date.getTime());
+      const day = date.toDateString();
+      const label = !valid ? '' : day === today.toDateString() ? t('growth.guide.today')
+        : day === yesterday.toDateString() ? t('growth.guide.yesterday')
+        : date.toLocaleDateString(locale.value, {
+            year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric',
+          });
+      const time = valid ? clock.format(date) : item.time;
+      result.push({
+        item, index, count,
+        date: day === previous ? '' : label,
+        time: props.mobile ? label + ' ' + time : time,
+        timestamp: valid ? date.toLocaleString(locale.value) : item.time,
+      });
+      previous = day;
+      if (!expanded.value.has(index)) index += count - 1;
+    }
+    return result;
+  });
+  function iconKey(source: string) {
+    return ({ bookmark: 'first_bookmark', note: 'first_note', file: 'first_file' } as Record<string, string>)[source] || 'level';
   }
   function labelOf(it: TimelineItem): string {
     if (it.source === 'milestone') {
@@ -71,177 +142,102 @@
     const key = `growth.timelineSrc.${it.source}`;
     return te(key) ? t(key) : t('growth.timelineSrc.default');
   }
-  function fmtTime(ts: string): string {
-    if (!ts) return '';
-    const d = new Date(String(ts).replace(' ', 'T'));
-    if (isNaN(d.getTime())) return String(ts);
-    const diffSec = Math.round((d.getTime() - Date.now()) / 1000);
-    const abs = Math.abs(diffSec);
-    try {
-      const rtf = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' });
-      if (abs < 60) return rtf.format(Math.round(diffSec), 'second');
-      if (abs < 3600) return rtf.format(Math.round(diffSec / 60), 'minute');
-      if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), 'hour');
-      if (abs < 2592000) return rtf.format(Math.round(diffSec / 86400), 'day');
-    } catch {
-      /* ignore */
-    }
-    return d.toLocaleDateString();
-  }
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
+  @import './growthSegments.less';
+
   .tl {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-12, 12px);
-  }
-  .tl-head {
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 700;
-  }
-  .tl-empty {
-    font-size: var(--ui-font-12_5, 12.5px);
-    color: var(--desc-color);
-    text-align: center;
-    padding: var(--ui-space-12, 12px) 0;
-  }
-  .tl-list {
-    display: flex;
-    flex-direction: column;
-  }
-  .tl-row {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-2, 2px);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .tl-row + .tl-row {
-    border-top: 1px dashed color-mix(in srgb, var(--card-border-color) 30%, transparent);
-  }
-  .tl-dot {
-    flex: 0 0 auto;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--card-border-color);
-  }
-  .tl-dot.src-milestone {
-    background: #fb923c;
-  }
-  .tl-dot.src-checkin {
-    background: #22c55e;
-  }
-  .tl-dot.src-bookmark {
-    background: var(--resource-bookmark-color, #615ced);
-  }
-  .tl-dot.src-note {
-    background: var(--resource-note-color, #00a884);
-  }
-  .tl-dot.src-file {
-    background: var(--resource-file-color, #ff8a00);
-  }
-  .tl-icon {
-    flex: 0 0 auto;
-    display: grid;
-    place-items: center;
-  }
-  .tl-label {
-    flex: 1 1 auto;
     min-width: 0;
+    gap: .ui-space(14px)[];
+    color: var(--text-color);
+    font-size: .ui-font(13px)[];
+    h3 { margin: 0; }
+  }
+  .tl--dialog { height: min(62vh, var(--ui-layout-540, 540px)); }
+  .tl--dialog.tl--mobile {
+    height: 100%;
+    padding: .ui-space(16px)[] .ui-space(14px)[] max(env(safe-area-inset-bottom), .ui-space(12px)[]);
+    box-sizing: border-box;
+  }
+  .tl-summary, .tl-count {
     display: flex;
     align-items: baseline;
-    gap: var(--ui-space-6, 6px);
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .tl-kind {
-    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: .ui-space(4px)[] .ui-space(28px)[];
     color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
   }
-  .tl-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    color: var(--text-color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .tl-exp {
-    flex: 0 0 auto;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 700;
-    color: var(--primary-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .tl-time {
-    flex: 0 0 auto;
-    font-size: var(--ui-font-11, 11px);
-    color: var(--desc-color);
-    opacity: 0.85;
-    min-width: var(--ui-layout-52, 52px);
-    text-align: right;
-  }
-
   .tl-summary {
+    font-size: .ui-font(14px)[];
+    b { margin-left: .ui-space(4px)[]; color: var(--text-color); font-size: .ui-font(18px)[]; }
+  }
+  .tl-count { justify-content: space-between; gap: .ui-space(4px)[]; font-size: .ui-font(12px)[]; }
+  .tl-list, .tl-empty { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .tl-empty {
     display: flex;
-    gap: var(--ui-space-48, 48px);
-    padding: var(--ui-space-20, 20px);
-    border-radius: 12px;
-    background: linear-gradient(110deg, var(--workspace-purple-selected), var(--surface-card-bg));
-    font-size: var(--ui-font-13, 13px);
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: .ui-space(12px)[];
+    padding: .ui-space(42px)[] .ui-space(10px)[];
     color: var(--desc-color);
-    b {
-      display: block;
-      color: var(--text-color);
-      font-size: var(--ui-font-24, 24px);
-      margin-top: var(--ui-space-6, 6px);
-    }
+    strong { color: var(--text-color); font-size: .ui-font(16px)[]; }
   }
   .tl-row {
-    position: relative;
-    gap: var(--ui-space-14, 14px);
-    padding: var(--ui-space-12, 12px);
-    --accent: var(--workspace-purple-text);
-    &.event-note {
-      --accent: var(--resource-note-color);
-    }
-    &.event-file {
-      --accent: var(--resource-file-color);
-    }
-    &.event-milestone {
-      background: var(--workspace-purple-selected);
-      border-radius: 10px;
-      .tl-kind {
-        color: var(--workspace-purple-text);
-        font-weight: 600;
-      }
-    }
-    .tl-icon {
-      width: var(--ui-layout-36, 36px);
-      height: var(--ui-layout-36, 36px);
-      color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 10%, var(--surface-card-bg));
-      border-radius: 10px;
-    }
-    .tl-label {
-      flex-direction: column;
-      gap: var(--ui-space-2, 2px);
-    }
-    .tl-kind {
-      white-space: normal;
-    }
-    .tl-name {
+    display: grid;
+    grid-template-columns: .ui-layout(88px)[] auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .ui-space(12px)[];
+    min-height: .ui-layout(54px)[];
+    time { font-size: .ui-font(12px)[]; font-variant-numeric: tabular-nums; color: var(--desc-color); }
+  }
+  .tl-date { font-weight: 550; }
+  .tl-label { display: flex; align-items: center; gap: .ui-space(10px)[]; min-width: 0; }
+  .tl-kind { color: var(--desc-color); flex: none; min-width: .ui-layout(64px)[]; }
+  .tl-kind.alone { flex: 1; min-width: 0; color: var(--text-color); font-weight: 600; }
+  .tl-label .tl-name {
+    min-width: 0;
+    flex: 1;
+    display: block;
+    .b_btn {
       max-width: 100%;
+      padding: 0;
+      color: var(--text-color);
       font-weight: 600;
-      font-size: var(--ui-font-14, 14px);
+      font-size: .ui-font(14px)[];
+      &:hover { color: var(--workspace-purple-text); }
+      span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     }
-    .tl-time {
-      order: -1;
-      text-align: start;
-      min-width: var(--ui-layout-80, 80px);
-      font-size: var(--ui-font-13, 13px);
+  }
+  .tl-full {
+    max-width: min(75vw, .ui-layout(360px)[]);
+    padding: .ui-space(10px)[] .ui-space(14px)[];
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    font-size: .ui-font(14px)[];
+    small { display: block; color: var(--desc-color); }
+  }
+  .tl-toggle.b_btn { flex: none; padding: 0 .ui-space(4px)[]; }
+  .tl-toggle .tl-chevron { transform: rotate(90deg); }
+  .tl-toggle[aria-expanded=true] .tl-chevron { transform: rotate(-90deg); }
+  .tl-exp { color: var(--workspace-purple-text); }
+  .tl--mobile {
+    .tl-summary { justify-content: space-between; gap: .ui-space(6px)[]; font-size: .ui-font(13px)[]; }
+    .tl-row {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      gap: 0 .ui-space(10px)[];
+      padding: .ui-space(10px)[] 0;
+      & + .tl-row { border-top: 1px solid var(--surface-divider-color); }
+      > :first-child { grid-row: 1 / 3; }
+      time { grid-area: 1 / 2; justify-self: end; }
     }
+    .tl-label { grid-area: 1 / 2 / 3; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .ui-space(6px)[]; }
+    .tl-kind { grid-column: 1 / -1; padding-right: 48%; font-size: .ui-font(12px)[]; }
+    .tl-kind.alone { grid-row: 2; padding: 0; font-size: .ui-font(14px)[]; }
+    .tl-name { grid-row: 2; }
   }
 </style>

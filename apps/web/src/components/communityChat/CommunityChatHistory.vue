@@ -90,6 +90,7 @@
       </div>
 
       <BDateTimePicker
+        filter-panel
         v-if="period === 'custom'"
         v-model:open="datePickerOpen"
         v-model:value="startDate"

@@ -331,6 +331,8 @@
 </style>
 
 <style lang="less">
+  @import (reference) './dropdownSurface.less';
+
   /* 非 scoped:面板 Teleport 到 body/自定义容器,scoped 选择器命不中 */
   .b-popover-panel {
     z-index: 800;
@@ -355,6 +357,10 @@
       0 10px 24px rgba(0, 0, 0, 0.5),
       0 2px 8px rgba(0, 0, 0, 0.4);
   }
+  .b-popover-panel.b-popover-panel--dropdown {
+    .dropdown-surface();
+  }
+
   .b-popover-fade-enter-active,
   .b-popover-fade-leave-active {
     transition:

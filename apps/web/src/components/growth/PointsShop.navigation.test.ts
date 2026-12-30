@@ -103,12 +103,57 @@ function locate() {
   [...host.querySelectorAll('button')].find((button) => button.textContent === '定位目标')!.click();
 }
 describe('积分目标商品定位', () => {
+  it('桌面道具按用途并列，保留各档价格和限兑状态，未知类型仍可见', async () => {
+    state.model.shop.value.items.push(
+      { ...item('ai_pack_small'), effect: 'ai_pack', cost: 60, limitReached: true },
+      { ...item('other_item'), effect: 'other' },
+      { ...item('ai_pack_medium'), effect: 'ai_pack', cost: 240 },
+    );
+    await mount();
+    const small = host.querySelector('[data-shop-item-id="ai_pack_small"]')!;
+    const medium = host.querySelector('[data-shop-item-id="ai_pack_medium"]')!;
+    const group = small.closest('.ps-product-group');
+    expect(group?.contains(medium)).toBe(true);
+    expect(group?.querySelector('[data-shop-item-id="storage_2g"]')).toBeNull();
+    expect(small.querySelector('.ps-item-cost')?.textContent).toContain('60');
+    expect(small.querySelector('button')?.disabled).toBe(true);
+    expect(medium.querySelector('.ps-item-cost')?.textContent).toContain('240');
+    expect(medium.querySelector('button')?.disabled).toBe(false);
+    expect(host.querySelectorAll('[data-shop-item-id="other_item"]')).toHaveLength(1);
+  });
+
+  it('手机分类入口把焦点和滚动位置交给对应货架，不触发兑换', async () => {
+    state.model.shop.value.items.push({ ...item('background_mountains'), type: 'cosmetic', effect: 'background' });
+    await mount({ embedded: true });
+    const buttons = host.querySelectorAll<HTMLButtonElement>('.ps-shortcuts button');
+    expect(buttons).toHaveLength(3);
+    for (const [i, key] of ['items', 'background', 'frame'].entries()) {
+      buttons[i].click();
+      await flush();
+      const target = vi.mocked(scrollIntoContainer).mock.calls.at(-1)?.[1];
+      expect(target?.dataset.shopShelf).toBe(key);
+      expect(document.activeElement).toBe(target);
+    }
+    const filter = host.querySelectorAll<HTMLElement>('.ps-frame-filters [role="tab"]')[1];
+    filter.click();
+    await flush();
+    host.querySelector<HTMLButtonElement>('[data-shop-shelf="frame"] .ps-return')!.click();
+    await flush();
+    expect(document.activeElement).toBe(host.querySelector('.ps-shortcuts'));
+    expect(vi.mocked(scrollIntoContainer).mock.calls.at(-1)?.[1]).toBe(document.activeElement);
+    buttons[2].click();
+    await flush();
+    expect(filter.getAttribute('aria-selected')).toBe('true');
+    expect(state.model.buyItem).not.toHaveBeenCalled();
+  });
+
   it('热门兑换沿用实际价格，跳至对应商品，不自动购买或推荐已达上限的商品', async () => {
     state.model.shop.value.items.unshift(
       { ...item('makeup_card'), effect: 'makeup_card', cost: 123 },
       { ...item('ai_pack_small'), limitReached: true },
     );
     await mount({ embedded: true });
+    expect(host.querySelectorAll('.ps-shortcuts button')).toHaveLength(2);
     const buttons = host.querySelectorAll<HTMLButtonElement>('.ps-shortcut');
     expect(buttons).toHaveLength(2);
     expect(buttons[0].textContent).toContain('123 积分');

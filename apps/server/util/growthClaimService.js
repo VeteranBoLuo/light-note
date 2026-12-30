@@ -77,6 +77,7 @@ function addReceipt(receipts, summary, receipt) {
   summary.points += Number(receipt.reward?.points || 0);
   summary.exp += Number(receipt.reward?.exp || 0);
   summary.water += Number(receipt.reward?.water || 0);
+  if (receipt.reward?.bubbleId) summary.bubbleId = receipt.reward.bubbleId;
   if (receipt.reward?.frameId) summary.frames.push(receipt.reward.frameId);
 }
 
@@ -303,23 +304,24 @@ export async function claimGrowthRewards(userId, input = {}, { userRole = null }
           policyVersion: snapshotPolicyVersion,
           meta: { achievementKey: achievement.key, frameId },
         });
-        if (gotPoints && frameId) {
-          await conn.query('INSERT IGNORE INTO user_cosmetics (user_id, cosmetic_id) VALUES (?, ?)', [userId, frameId]);
+        const cosmeticId = frameId || achievement.bubbleId;
+        if (gotPoints && cosmeticId) {
+          await conn.query('INSERT IGNORE INTO user_cosmetics (user_id, cosmetic_id) VALUES (?, ?)', [userId, cosmeticId]);
         }
         await conn.query(
           `UPDATE user_achievements
-              SET claimed_at = COALESCE(claimed_at, NOW()),
-                  reward_points_snapshot = COALESCE(reward_points_snapshot, ?),
+              SET reward_points_snapshot = IF(achievement_key = 'rank_podium' AND claimed_at IS NULL, ?, COALESCE(reward_points_snapshot, ?)),
+                  claimed_at = COALESCE(claimed_at, NOW()),
                   reward_frame_id_snapshot = COALESCE(reward_frame_id_snapshot, ?),
                   policy_version = COALESCE(policy_version, ?)
            WHERE user_id = ? AND achievement_key = ?`,
-          [rewardPoints, frameId, snapshotPolicyVersion, String(userId), achievement.key],
+          [rewardPoints, rewardPoints, frameId, snapshotPolicyVersion, String(userId), achievement.key],
         );
         addReceipt(receipts, summary, {
           type: 'achievement',
           key: achievement.key,
           status: gotPoints ? 'claimed' : 'already',
-          reward: gotPoints ? { points: rewardPoints, exp: 0, frameId } : {},
+          reward: gotPoints ? { points: rewardPoints, exp: 0, frameId, ...(achievement.bubbleId && { bubbleId: achievement.bubbleId }) } : {},
         });
       }
     }

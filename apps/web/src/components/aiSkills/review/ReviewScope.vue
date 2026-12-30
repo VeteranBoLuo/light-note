@@ -1,12 +1,16 @@
 <template>
   <header class="scope" :class="{ tagCover: tagName, resourceCover: surface === 'search' }">
+    <template v-if="tagName">
+      <img class="scopeArt" src="@/assets/tagSpace/landscape.webp" alt="" />
+      <span class="scopeIcon"><SvgIcon :src="tagIcon || icon.resource.tag" size="26" aria-hidden="true" /></span>
+    </template>
     <div class="scopeText">
-      <small class="scopeType">
+      <small v-if="!tagName" class="scopeType">
         <SvgIcon
-          :src="tagName ? icon.resource.tag : multi ? icon.ai.materials : icon.resource[items[0]?.type || 'note']"
+          :src="multi ? icon.ai.materials : icon.resource[items[0]?.type || 'note']"
           size="16"
         />
-        {{ t(tagName ? 'materialReview.tag' : multi ? 'materialReview.selected' : 'materialReview.current') }}
+        {{ t(multi ? 'materialReview.selected' : 'materialReview.current') }}
       </small>
       <h2 :title="title">{{ title }}</h2>
       <div class="sourceMeta">
@@ -23,7 +27,7 @@
         </BButton>
         <span class="scopeSummary">{{
           tagName
-            ? t('materialReview.count', { count })
+            ? t('materialReview.tag') + ' · ' + t('materialReview.count', { count })
             : multi
               ? items.map((i) => i.title).join('、')
               : items[0] && t('resourceOutcome.type.' + items[0].type)
@@ -51,6 +55,7 @@
     surface: string;
     items: readonly ResourceOutcomeResource[];
     tagName?: string;
+    tagIcon?: string;
     count?: number;
   }>();
   const { t } = useI18n();

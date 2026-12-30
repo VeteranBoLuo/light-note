@@ -19,20 +19,20 @@
           <BButton type="text" tone="muted" :leading-icon="icon.arrow_left" :disabled="busy" @click="emit('prev')">{{
             t('annualReport.prev')
           }}</BButton>
-          <BButton type="text" trailing-chevron :disabled="busy" @click="panel = 'settings'">{{
+          <BButton type="text" :leading-icon="icon.settings.general" :disabled="busy" @click="panel = 'settings'">{{
             label('settings')
           }}</BButton>
         </div>
-        <h2 v-else>{{ label('poster') }}</h2>
-        <p v-if="!mobile">{{ label('privacy') }}</p>
+        <h2 v-else>{{ label('settings') }}</h2>
         <AnnualPosterOptions
           v-if="!mobile"
           v-model:show-name="showName"
           v-model:show-keywords="showKeywords"
           :year="report.year"
-          :light="hideTags"
+          :has-keywords="hasKeywords"
           :disabled="busy"
         />
+        <p v-if="!mobile" class="privacy"><SvgIcon :src="icon.growth.lock" size="14" />{{ label('privacy') }}</p>
         <div class="buttons">
           <BButton
             type="secondary"
@@ -46,7 +46,14 @@
             t('annualReport.share.share')
           }}</BButton>
         </div>
-        <BButton type="primary" block :loading="saving" :disabled="busy" @click="save">
+        <BButton
+          type="primary"
+          block
+          :leading-icon="icon.resource.cloud"
+          :loading="saving"
+          :disabled="busy"
+          @click="save"
+        >
           {{ t('annualReport.share.saveToCloud') }}
         </BButton>
         <p v-if="error" role="alert">{{ error }}</p>
@@ -63,7 +70,7 @@
             v-model:show-name="showName"
             v-model:show-keywords="showKeywords"
             :year="report.year"
-            :light="hideTags"
+            :has-keywords="hasKeywords"
           />
           <AnnualShare
             v-else-if="panel === 'share'"
@@ -97,6 +104,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { archiveAnnualReport } from '@/api/growthApi';
   import { useAnnualPosterExport } from '@/composables/useAnnualReport';
@@ -124,7 +132,7 @@
   const scale = ref(0.85);
   const panel = ref<'settings' | 'share' | null>(null);
   const post = shallowRef<PostMaterials | null>(null);
-  const hideTags = computed(() => props.report.tier !== 'full' || !props.report.keywords?.top.length);
+  const hasKeywords = computed(() => Boolean(props.report.keywords?.top.length));
   const sending = ref(false);
   const saving = ref(false);
   const error = ref('');
@@ -165,7 +173,7 @@
     const style = getComputedStyle(area);
     const width = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const height = area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    scale.value = Math.min(width / 400, props.mobile ? Math.min(1, height / 640) : 0.875);
+    scale.value = Math.max(0, Math.min(1, width / 400, height / 640));
   }
   onMounted(() => {
     resize();
@@ -242,23 +250,45 @@
   }
 </script>
 <style scoped lang="less">
-  .annual-final {
-    display: grid;
-    grid-template-columns: minmax(0, 47fr) minmax(0, 53fr);
-    background: var(--workspace-content);
-    border: 1px solid var(--workspace-border);
-    border-radius: 22px;
-    overflow: hidden;
+  .annual-final:not(.mobile) {
+    /* 海报与设置沿用故事和明细的两条网格轨道，翻页时中心线不动。 */
+    display: contents;
+    .tools {
+      grid-column: -2/-1;
+      grid-row: -3/-2;
+      border-radius: 16px;
+      border: 1px solid var(--workspace-border);
+      background: var(--workspace-content);
+    }
+    .well {
+      grid-column: -3/-2;
+      grid-row: -3/-2;
+      padding-inline: var(--report-inset);
+      height: 100%;
+      min-height: 0;
+    }
+    .fit {
+      box-shadow: 0 14px 30px -12px #0c153b55;
+      border-radius: 20px;
+    }
   }
   .well {
     display: grid;
     place-items: center;
-    padding: var(--ui-space-26, 26px) var(--ui-space-20, 20px);
-    background: linear-gradient(140deg, var(--workspace-purple-selected), var(--workspace-canvas));
     min-width: 0;
-    align-self: stretch;
+    box-sizing: border-box;
+  }
+  .privacy {
+    display: flex;
+    gap: var(--ui-space-8, 8px);
+    align-items: flex-start;
+    > :first-child {
+      flex: none;
+      margin-top: var(--ui-space-3, 3px);
+    }
   }
   .fit {
+    overflow: hidden;
     position: relative;
     flex: none;
   }
@@ -276,14 +306,14 @@
     color: var(--text-color);
   }
   .tools {
-    padding: var(--ui-space-30, 30px) clamp(var(--ui-space-20, 20px), 3vw, var(--ui-space-40, 40px));
-    margin-block: auto;
-    max-height: var(--ui-layout-620, 620px);
+    padding: var(--ui-space-22, 22px);
+    align-self: start;
+    max-height: var(--report-height);
     box-sizing: border-box;
     overflow: auto;
   }
   .tools h2 {
-    font-size: var(--ui-font-22, 22px);
+    font-size: var(--ui-font-17, 17px);
     margin: 0;
   }
   .tools p,
@@ -319,22 +349,40 @@
     border: none;
     border-radius: 0;
     overflow: auto;
-    background: #0d1738;
+    background: radial-gradient(ellipse at center, #222745, #080e27 75%);
   }
   .mobile .well {
     padding: calc(env(safe-area-inset-top, 0px) + var(--ui-space-78, 78px)) 0 var(--ui-space-20, 20px);
     background: none;
-    padding-inline: var(--ui-space-16, 16px);
+    padding-inline: var(--ui-space-19, 19px);
     box-sizing: content-box;
-    min-height: var(--ui-layout-440, 440px);
+    min-height: var(--ui-layout-280, 280px);
     flex: 1 0 0;
   }
   .mobile .tools {
-    background: var(--workspace-content);
+    width: 100%;
+    color: white;
     flex: none;
+    .row .b_btn {
+      color: #d4ddf6;
+    }
+    .buttons .b_btn {
+      background: #ffffff0d;
+      border-color: #ffffff42;
+      color: white;
+    }
+    .buttons .b_btn:hover {
+      background: #ffffff1c;
+    }
+    .b_btn {
+      border-radius: 12px;
+    }
+    [role='alert'] {
+      color: #ffb6bc;
+    }
     padding: var(--ui-space-14, 14px) var(--ui-space-20, 20px)
       calc(env(safe-area-inset-bottom, 0px) + var(--ui-space-20, 20px));
-    border-radius: 20px 20px 0 0;
+
     gap: var(--ui-space-10, 10px);
     max-height: none;
   }

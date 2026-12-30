@@ -1,3 +1,4 @@
+import { discoveryEnabled } from '../util/communityFeed/discovery.js';
 import { readHtmlPost } from '../util/communityFeed/htmlPosts.js';
 import { savedPostResources } from '../util/communityFeed/saved.js';
 import * as resources from '../util/communityFeed/resources.js';
@@ -65,10 +66,11 @@ export function handle(service, extra = () => ({}), previewRead = false) {
   };
 }
 const readHandle = (service, extra) => handle(service, extra, true);
-export const feedCapabilities = readHandle(async ({ previewReadOnly }) => {
+export const feedCapabilities = readHandle(async ({ user, previewReadOnly }) => {
   const imagesEnabled = await images.imagesReady().catch(() => false);
   return {
     ...(await capabilities()),
+    publicResourcesEnabled: await discoveryEnabled(pool, user, previewReadOnly),
     ...(previewReadOnly ? { writesEnabled: false } : {}),
     imagesEnabled,
     inlineImagesEnabled: imagesEnabled,

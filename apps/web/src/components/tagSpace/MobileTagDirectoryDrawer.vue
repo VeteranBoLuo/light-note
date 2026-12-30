@@ -23,7 +23,7 @@
     </template>
     <div class="mobile-tag-directory">
       <div class="mobile-tag-directory__toolbar">
-        <BInput v-model:value="keyword" :disabled="busy" clearable height="var(--ui-control-42, 42px)" :placeholder="t('tagSpace.searchPlaceholder')">
+        <BInput variant="search" v-model:value="keyword" :disabled="busy" clearable height="var(--ui-control-42, 42px)" :placeholder="t('tagSpace.searchPlaceholder')">
           <template #prefix>
             <SvgIcon :src="icon.navigation.search" size="17" aria-hidden="true" />
           </template>
@@ -99,7 +99,9 @@
               :class="{ 'is-active': activeTagId === String(tagItem.id) }"
               :aria-current="activeTagId === String(tagItem.id) ? 'page' : undefined"
               :aria-label="
-                t('tagSpace.openSpaceBreakdownAria', {
+                !tagItem.counts.total && tagItem.todoCounts?.total
+                  ? tagItem.name + ' · ' + t('tagSpace.taskBadge', { count: tagItem.todoCounts.total })
+                  : t('tagSpace.openSpaceBreakdownAria', {
                   name: tagItem.name,
                   total: tagItem.counts.total,
                   bookmark: tagItem.counts.bookmark,
@@ -116,7 +118,10 @@
                 <span class="mobile-tag-directory__row-title">
                   <strong>{{ tagItem.shortName || tagItem.name }}</strong>
                 </span>
-                <span class="mobile-tag-directory__metrics" aria-hidden="true">
+                <span v-if="!tagItem.counts.total && tagItem.todoCounts?.total" class="mobile-tag-directory__metrics" aria-hidden="true">
+                  {{ t('tagSpace.mobileTodos') }}
+                </span>
+                <span v-else class="mobile-tag-directory__metrics" aria-hidden="true">
                   <span
                     class="mobile-tag-directory__metric mobile-tag-directory__metric--bookmark"
                     :class="{ 'is-zero': !tagItem.counts.bookmark }"
@@ -137,7 +142,10 @@
                   </span>
                 </span>
               </span>
-              <strong class="mobile-tag-directory__row-total">{{ tagItem.counts.total }}</strong>
+              <strong class="mobile-tag-directory__row-total">
+                <SvgIcon v-if="!tagItem.counts.total && tagItem.todoCounts?.total" :src="icon.todoWorkspace.checkSquare" size="14" />
+                {{ tagItem.counts.total || tagItem.todoCounts?.total || 0 }}
+              </strong>
             </BButton>
           </TagDirectoryBranch>
         </DirectoryRows>
@@ -342,10 +350,14 @@
     min-width: 0;
     overflow: hidden;
     flex: 0 1 auto;
-    font-size: 14px;
+    font-size: var(--ui-font-14, 14px);
     font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .mobile-tag-directory__metrics {

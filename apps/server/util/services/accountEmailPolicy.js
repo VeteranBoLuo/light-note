@@ -28,6 +28,8 @@ export function parseAccountEmail(value, { healthCheck = false } = {}) {
     }
     return null;
   }
+  // domainToASCII 按 URL 主机解析，会截断路径、查询和片段，或解码百分号转义。
+  if (/[\\/?#%]/.test(domainPart)) return null;
   const domain = domainToASCII(domainPart).toLowerCase();
   if (!domain || domain.length > 253 || (!healthCheck && !domain.includes('.'))) return null;
   if (!domain.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return null;

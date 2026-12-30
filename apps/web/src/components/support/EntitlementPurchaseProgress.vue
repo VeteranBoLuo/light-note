@@ -80,12 +80,13 @@
           {{ t('entitlementStore.layout.resumeFailed') }}
         </p>
         <p v-if="showAfdianPayment">{{ t('entitlementStore.layout.paymentInstructions') }}</p>
-        <p v-if="paymentProvider === 'alipay' && !alipayDesktop && status?.status === 'pending'">
+        <p v-if="showWapPayment || showAfdianPayment">{{ t('entitlementStore.layout.returnAfterPayment') }}</p>
+        <p v-if="paymentProvider === 'alipay' && !alipayDesktop && !alipayWap && status?.status === 'pending'">
           {{ t('entitlementStore.layout.alipayDesktopHint') }}
         </p>
         <p v-if="status?.status === 'review'">{{ t('entitlementStore.layout.paymentReview') }}</p>
         <p v-if="status?.status === 'cancelled'">{{ t('entitlementStore.layout.orderCancelledHint') }}</p>
-        <p v-else-if="!showAlipayQr && (status?.status === 'pending' || status?.status === 'processing')">
+        <p v-else-if="!showAlipayQr && !showWapPayment && !showAfdianPayment && (status?.status === 'pending' || status?.status === 'processing')">
           {{ t(isDonation ? 'entitlementStore.sponsor.pending' : 'autumn.paymentHint') }}
         </p>
         <div
@@ -95,6 +96,12 @@
           <BButton v-if="pendingLimit" type="primary" @click="openRecords">
             {{ t('entitlementStore.layout.historyAction') }}
           </BButton>
+          <BButton
+            v-if="showWapPayment"
+            type="primary"
+            :disabled="cancelling"
+            @click="openAlipayWapCheckout(paymentUrl, intentId)"
+          >{{ t('entitlementStore.layout.alipayWapAction') }}</BButton>
           <BButton
             v-if="showAfdianPayment"
             type="primary"
@@ -148,6 +155,8 @@
   import {
     normalizeAfdianPackageCheckoutUrl,
     normalizeAlipayQrCheckoutUrl,
+    normalizeAlipayWapCheckoutUrl,
+    openAlipayWapCheckout,
     openAfdianPackageCheckout,
   } from '@/config/support';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -158,7 +167,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { formatStorePackageBenefit, getStorePackageTier } from '@/utils/storePackagePresentation';
-  const props = defineProps<{ hideTrigger?: boolean; alipayDesktop?: boolean }>();
+  const props = defineProps<{ hideTrigger?: boolean; alipayDesktop?: boolean; alipayWap?: boolean }>();
   const emit = defineEmits<{ credited: []; cancelled: []; 'view-orders': [] }>();
   const { t, locale } = useI18n();
   const user = useUserStore();
@@ -191,6 +200,11 @@
       Boolean(paymentUrl.value) &&
       (!status.value || status.value.status === 'pending'),
   );
+  const alipayMode = computed(() => props.alipayDesktop ? 'pc' : props.alipayWap ? 'wap' : null);
+  const showWapPayment = computed(() =>
+    alipayMode.value === 'wap' && paymentProvider.value === 'alipay' &&
+    status.value?.status === 'pending' && Boolean(paymentUrl.value),
+  );
   const isAlipayPendingDesktop = computed(
     () => props.alipayDesktop && paymentProvider.value === 'alipay' && status.value?.status === 'pending',
   );
@@ -199,7 +213,7 @@
   );
   const isDonation = computed(() => status.value?.intentType === 'donation');
   const dialogTitle = computed(() => {
-    if (status.value?.skuId === 'lifetime-member' && status.value.status === 'credited') return '永久会员已开通';
+    if (status.value?.skuId === 'lifetime-member' && status.value.status === 'credited') return t('membership.purchaseSuccess');
     if (isDonation.value && status.value?.status === 'credited') return t('entitlementStore.sponsor.thanks');
     if (isDonation.value && isAlipayPendingDesktop.value) return t('entitlementStore.sponsor.scanTitle');
     if (isAlipayPendingDesktop.value) return t('entitlementStore.layout.alipayScanAction');
@@ -207,7 +221,7 @@
   });
   const packageName = computed(() => {
     if (isDonation.value) return t('entitlementStore.sponsor.title');
-    if (status.value?.skuId === 'lifetime-member') return '轻笺永久会员';
+    if (status.value?.skuId === 'lifetime-member') return t('membership.title');
     const tier = getStorePackageTier(status.value?.skuId);
     return tier ? t(`entitlementStore.tiers.${tier}`) : '';
   });
@@ -233,11 +247,21 @@
     clearTimeout(timer);
     timer = undefined;
   }
-  function normalizePaymentUrl(url: string) {
-    return paymentProvider.value === 'alipay'
-      ? normalizeAlipayQrCheckoutUrl(url)
-      : normalizeAfdianPackageCheckoutUrl(url);
+  function normalizePaymentUrl(url: string, id: string) {
+    if (paymentProvider.value === 'afdian') return normalizeAfdianPackageCheckoutUrl(url);
+    if (alipayMode.value === 'pc') return normalizeAlipayQrCheckoutUrl(url);
+    return alipayMode.value === 'wap' ? normalizeAlipayWapCheckoutUrl(url, id) : '';
   }
+  // 设备切换或目录迟到时，仅重新签发本人原订单的对应入口。
+  watch(alipayMode, () => {
+    if (paymentProvider.value !== 'alipay') return;
+    paymentUrl.value = '';
+    resumeError.value = false;
+    if (!intentId.value || !visible.value || cancelling.value || creating.value) return;
+    ++generation;
+    querying.value = false;
+    void refresh();
+  });
   async function refresh() {
     if (!intentId.value || querying.value || cancelling.value || document.hidden || !visible.value) return;
     const id = intentId.value,
@@ -267,12 +291,14 @@
         !paymentUrl.value &&
         !resumeError.value &&
         visible.value &&
-        (paymentProvider.value !== 'alipay' || props.alipayDesktop)
+        (paymentProvider.value !== 'alipay' || alipayMode.value)
       ) {
         try {
-          const destination = await resumeCheckoutIntent(id);
+          const destination = paymentProvider.value === 'alipay' && alipayMode.value === 'wap'
+            ? await resumeCheckoutIntent(id, 'wap')
+            : await resumeCheckoutIntent(id);
           if (owner !== user.id || gen !== generation) return;
-          const url = normalizePaymentUrl(destination);
+          const url = normalizePaymentUrl(destination, id);
           paymentUrl.value = url;
           resumeError.value = !url;
         } catch {
@@ -320,7 +346,7 @@
     resumeError.value = false;
     cancelError.value = false;
     attempts = 0;
-    if (showAlipayQr.value) paymentUrl.value = '';
+    if (paymentProvider.value === 'alipay') paymentUrl.value = '';
     return refresh();
   }
   function confirmCancellation() {
@@ -381,12 +407,19 @@
     }
   }
   function start(skuId: string, version: string, flowId?: string, provider: CheckoutPaymentProvider = 'afdian') {
+    if (provider === 'afdian') return startCheckout(provider, () => createCheckoutIntent(skuId, version, flowId));
+    if (!alipayMode.value) return;
     return startCheckout(provider, () =>
-      provider === 'alipay' ? createCheckoutIntent(skuId, version, flowId, provider) : createCheckoutIntent(skuId, version, flowId),
+      alipayMode.value === 'wap'
+        ? createCheckoutIntent(skuId, version, flowId, provider, 'wap')
+        : createCheckoutIntent(skuId, version, flowId, provider),
     );
   }
   function startDonation(amount: number) {
-    return startCheckout('alipay', () => createDonationCheckout(amount));
+    if (!alipayMode.value) return;
+    return startCheckout('alipay', () =>
+      alipayMode.value === 'wap' ? createDonationCheckout(amount, 'wap') : createDonationCheckout(amount),
+    );
   }
   async function startCheckout(provider: CheckoutPaymentProvider, create: () => ReturnType<typeof createCheckoutIntent>) {
     if (creating.value) return;
@@ -394,13 +427,20 @@
     paymentProvider.value = provider;
     fromRecords.value = false;
     const gen = generation,
+      mode = alipayMode.value,
       owner = user.id;
     visible.value = true;
     creating.value = true;
     try {
       const result = await create();
       if (gen !== generation || owner !== user.id) return;
-      const fixedProductUrl = normalizePaymentUrl(result.url);
+      if (provider === 'alipay' && mode !== alipayMode.value) {
+        // 下单期间旋转屏幕，保留新订单，按当前设备续付。
+        intentId.value = result.intentId;
+        void refresh();
+        return;
+      }
+      const fixedProductUrl = normalizePaymentUrl(result.url, result.intentId);
       if (!fixedProductUrl) {
         error.value = true;
         return;

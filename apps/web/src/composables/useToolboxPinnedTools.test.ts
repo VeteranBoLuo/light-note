@@ -16,6 +16,25 @@ beforeEach(() => {
   localStorage.clear();
 });
 describe('account/local pinned tools', () => {
+  it('回访复用同一账号的在途读取，保存中返回时等待最新置顶列表', async () => {
+    const read = vi.mocked(fetchToolboxPinnedTools).mockResolvedValue({ initialized: true, toolIds: ['pdf'] });
+    const first = setup();
+    const loading = first.refresh();
+    first.stop();
+    const again = setup();
+    await Promise.all([loading, again.refresh()]);
+    expect(read).toHaveBeenCalledOnce();
+    expect(again.toolIds.value).toEqual(['pdf']);
+    vi.mocked(saveToolboxPinnedTools).mockResolvedValue({ initialized: true, toolIds: ['image', 'pdf'] });
+    const saving = again.toggle('image');
+    again.stop();
+    const last = setup();
+    await Promise.all([saving, last.refresh()]);
+    expect(read).toHaveBeenCalledOnce();
+    expect(last.toolIds.value).toEqual(['image', 'pdf']);
+    last.stop();
+  });
+
   it('migrates only the current account legacy pins on first use', async () => {
     toggleToolboxPinnedTool({ id: 'owner', role: 'user' }, 'pdf');
     toggleToolboxPinnedTool({ id: 'other', role: 'user' }, 'image');

@@ -19,7 +19,8 @@
         v-if="equippedFrameId"
         :frame-id="equippedFrameId"
         :src="profileAvatarSource"
-        :size="26"
+        :size="28"
+        :max-outer-size="51"
         layout-mode="slot"
         aria-hidden="true"
       />
@@ -212,7 +213,7 @@
     box-shadow: none;
     border-bottom: 1px solid var(--surface-divider-color);
     height: var(--ui-layout-56, 56px);
-    padding: 0 var(--ui-space-8, 8px) 0 var(--ui-space-12, 12px);
+    padding: 0 var(--ui-space-12, 12px);
     box-sizing: border-box;
     display: flex;
     align-items: center;

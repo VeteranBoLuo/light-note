@@ -158,6 +158,31 @@ describe('tiers, chapters and titles', () => {
     expect(classifyAnnualTier({ total: 10, activeDays: 7 })).toBe('full');
   });
 
+  it('uses each chapter threshold independently of the starter title', () => {
+    expect(selectAnnualChapters('light', { total: 21, activeDays: 1, notes: 10, bookmarks: 10 })).toEqual([
+      'cover',
+      'overview',
+      'notes',
+      'bookmarks',
+      'poster',
+    ]);
+    expect(selectAnnualChapters('light', { total: 7, activeDays: 7, keywordTags: 3, checkinDays: 1 })).toEqual([
+      'cover',
+      'overview',
+      'rhythm',
+      'keywords',
+      'action',
+      'poster',
+    ]);
+    expect(selectAnnualChapters('light', { total: 30, activeDays: 1, todos: 1 })).toEqual([
+      'cover',
+      'overview',
+      'time',
+      'action',
+      'poster',
+    ]);
+  });
+
   it('skips chapters below their thresholds', () => {
     expect(selectAnnualChapters('light')).toEqual(['cover', 'overview', 'poster']);
     expect(selectAnnualChapters('empty')).toEqual([]);

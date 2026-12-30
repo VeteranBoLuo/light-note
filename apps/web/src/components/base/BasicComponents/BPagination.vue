@@ -35,7 +35,8 @@
     <BSelect
       v-if="showSizeSelector"
       class="bpagination__sizer"
-      dropdown-class-name="bpagination__sizer-dropdown"
+      :standard-panel="standardSizePanel"
+      :dropdown-class-name="standardSizePanel ? '' : 'bpagination__sizer-dropdown'"
       dropdown-width="content"
       :value="pageSize"
       :options="sizeOptions"
@@ -62,6 +63,7 @@
     pageSize: { type: Number, default: 10 },
     total: { type: Number, default: 0 },
     showSizeSelector: { type: Boolean, default: true },
+    standardSizePanel: { type: Boolean, default: false },
   });
 
   const emit = defineEmits<{

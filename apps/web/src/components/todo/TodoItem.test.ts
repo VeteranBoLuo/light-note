@@ -115,7 +115,7 @@ function mountTodoItem(
         'zh-CN': {
           common: { more: '更多', noMatch: '无匹配项', pleaseSelect: '请选择', searchPlaceholder: '搜索' },
           todoWorkspace: {
-            timeKind: { due: '截止时间', scheduled: '计划日期', overdue: '已逾期', scheduledOverdue: '计划已逾期' },
+            timeKind: { start: '开始', due: '截止', scheduled: '计划日期', overdue: '已逾期', scheduledOverdue: '计划已逾期' },
             nextReminder: '下次提醒',
             reminderLabel: '提醒',
             reminderState: { paused: '已暂停', past: '时间已过', unscheduled: '无后续提醒' },
@@ -240,7 +240,7 @@ describe('TodoItem card preview', () => {
     expect(host.querySelector('.todo-item__time-value')?.textContent).toContain('今天');
     expect(host.querySelector('.todo-item__meta.is-today')).not.toBeNull();
     expect(host.querySelector('.todo-item__reminder-time')?.textContent).toContain('今天');
-    expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('截止时间');
+    expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('截止');
     await vi.advanceTimersByTimeAsync(61_000);
     expect(host.querySelector('.todo-item__meta.is-today')).toBeNull();
     expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('已逾期');
@@ -254,7 +254,7 @@ describe('TodoItem card preview', () => {
     expect(parts).not.toContain('（周四）');
     expect(parts).toContain('18:00');
     expect(host.querySelectorAll('.todo-item__meta .todo-time-text')).toHaveLength(1);
-    expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('截止时间');
+    expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('截止');
   });
 
   it.each([
@@ -265,7 +265,15 @@ describe('TodoItem card preview', () => {
     [{ occurrenceDate: '2026-11-05' }, ['计划日期', '明天'], false, false],
     [{ dueAt: '2026-11-05 18:00:00', occurrenceDate: '2026-11-03' }, ['截止', '明天'], false, false],
     [{ occurrenceDate: '2026-11-03', status: 'completed' }, ['计划日期', '11月3日'], false, false],
-    [{ startAt: '2026-11-04 09:00:00' }, ['—'], false, false],
+    [{ startAt: '2026-11-04 09:00:00' }, ['今天', '09:00', '开始'], false, false],
+    [{ startAt: '2026-11-05 08:00:00' }, ['明天', '08:00', '开始'], false, false],
+    [{ startAt: '2026-11-03 08:00:00', dueAt: '2026-11-05 18:00:00' }, ['截止', '明天', '18:00'], false, false],
+    [
+      { startAt: '2026-11-03 08:00:00', occurrenceDate: '2026-11-03', seriesId: 'series' },
+      ['计划已逾期', '11月3日'],
+      false,
+      true,
+    ],
   ])('时间区正确区分截止、安排与关注状态：%j', (patch, expected, todayState, overdueState) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-04T12:00:00'));
@@ -278,7 +286,7 @@ describe('TodoItem card preview', () => {
     expect(host.querySelector('.todo-item__title')?.textContent?.trim()).toBe(todo.title);
   });
 
-  it('任务行直达详情，子事项、时间和提醒各自独立', async () => {
+  it('时间和提醒只展示信息，点击不进入编辑或详情，正文仍可打开详情', async () => {
     const { host, onPreview, onEdit, onToggleComplete } = mountTodoItem(
       {
         ...todo,
@@ -290,14 +298,30 @@ describe('TodoItem card preview', () => {
     click('.todo-subitems__toggle');
     await nextTick();
     expect(host.querySelector('.todo-subitems__panel')?.textContent).toContain('校对一遍');
+    expect(host.querySelector('.todo-item__meta')?.textContent).toBe('—');
+    expect(host.querySelector('.todo-item__next-reminder')?.childElementCount).toBe(0);
     click('.todo-item__meta');
     click('.todo-item__next-reminder');
-    expect(onEdit.mock.calls).toEqual([['time'], ['reminder']]);
+    expect(host.querySelector('.todo-item__timing button')).toBeNull();
+    expect(onEdit).not.toHaveBeenCalled();
     expect(onPreview).not.toHaveBeenCalled();
     click('.todo-item');
     expect(onPreview).toHaveBeenCalledOnce();
     expect(host.querySelector('.todo-subitems__toggle')?.getAttribute('aria-expanded')).toBe('true');
     expect(onToggleComplete).not.toHaveBeenCalled();
+  });
+
+  it.each(['completed', 'disabled', 'readonly', 'selectable'])('%s 状态下时间和提醒不会进入编辑', async (mode) => {
+    const { host, onEdit, onSelect } = mountTodoItem(
+      { ...todo, status: mode === 'completed' ? 'completed' : 'pending', dueAt: '2099-10-13 18:00:00' },
+      { workspace: true, disabled: mode === 'disabled', selectable: mode === 'selectable' },
+    );
+    if (mode === 'readonly') useUserStore().adminContext = { id: 'preview', mode: 'readonly' } as any;
+    await nextTick();
+    expect(host.querySelector('.todo-item__timing button')).toBeNull();
+    host.querySelector<HTMLElement>('.todo-item__meta')!.click();
+    expect(onEdit).not.toHaveBeenCalled();
+    if (mode === 'selectable') expect(onSelect).toHaveBeenCalledWith(true);
   });
 
   it('省略显示的标题仍保留完整内容和详情入口', async () => {
@@ -330,25 +354,26 @@ describe('TodoItem card preview', () => {
     expect(host.querySelector('.todo-item__next-reminder')?.textContent).toContain('今天 11:30');
     expect(host.querySelector('.todo-item__reminder-state')).toBeNull();
     expect(host.querySelector('.todo-item__meta')?.textContent).toBe('—');
+    expect(host.querySelector('.todo-item__next-reminder .icon-base64')).not.toBeNull();
     expect(host.querySelector('.todo-reminder-summary')).toBeNull();
     expect(host.querySelector('.todo-item')?.classList.contains('is-overdue')).toBe(false);
   });
 
-  it('工作区时间列展示实例安排日期，不把开始时刻当成截止时间', () => {
+  it('历史单条待办有开始时间和计划日期时，显示开始时刻且不标逾期', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-04T12:00:00'));
     const { host } = mountTodoItem(
-      { ...todo, startAt: '2099-10-13 08:00:00', occurrenceDate: '2099-10-13' },
+      { ...todo, startAt: '2026-10-13 08:00:00', occurrenceDate: '2026-10-13' },
       { workspace: true },
     );
-    expect(host.querySelector('.todo-start-label')).toBeNull();
-    const time = host.querySelector('.todo-item__meta')?.textContent;
-    expect(time).toContain('计划日期');
-    expect(time).toContain('10月13日');
-    expect(time).not.toContain('截止');
-    expect(time).not.toContain('08:00');
+    expect(host.querySelector('.todo-item__time-value')?.textContent).toContain('10月13日');
+    expect(host.querySelector('.todo-item__time-value')?.textContent).toContain('08:00');
+    expect(host.querySelector('.todo-item__time-kind')?.textContent).toBe('开始');
+    expect(host.querySelector('.todo-item.is-overdue')).toBeNull();
   });
 
-  it('提醒与截止保留各自语义，同时位于同一个时间区', () => {
-    const { host } = mountTodoItem(
+  it('有截止时间及提醒时，点击时间文本也不触发跳转', () => {
+    const { host, onEdit, onPreview } = mountTodoItem(
       {
         ...todo,
         dueAt: '2099-10-13 18:00:00',
@@ -359,6 +384,10 @@ describe('TodoItem card preview', () => {
     const timing = host.querySelector('.todo-item__timing')!;
     expect(timing.querySelector('.todo-item__meta')?.textContent).toContain('18:00');
     expect(timing.querySelector('.todo-item__next-reminder')?.textContent).toContain('16:00');
+    timing.querySelector<HTMLElement>('.todo-item__time-value')!.click();
+    timing.querySelector<HTMLElement>('.todo-item__reminder-time')!.click();
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onPreview).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -385,6 +414,7 @@ describe('TodoItem card preview', () => {
       { workspace: true },
     );
     const cell = host.querySelector('.todo-item__next-reminder')!;
+    expect(cell.querySelector('.icon-base64')).toBeNull();
     if (expected) expect(cell.textContent).toContain(expected);
     else expect(cell.textContent).toBe('');
     expect(cell.textContent).not.toContain('14:00');
@@ -663,6 +693,22 @@ describe('TodoItem card preview', () => {
     expect(host.querySelector('.todo-item')?.classList.contains('is-overdue')).toBe(false);
     expect(host.querySelector('.todo-reminder-summary')?.classList.contains('is-past')).toBe(true);
     expect(host.querySelector('.todo-reminder-summary__past')?.textContent).toContain('提醒时间已过：今天 10:30');
+  });
+
+  it('移动工作区将稍后提醒收进更多菜单，切换到预设时保持抽屉打开', async () => {
+    const { host } = mountTodoItem(todo, { workspace: true });
+    const actions = host.querySelectorAll<HTMLButtonElement>('.todo-item__actions--mobile button');
+    expect(actions).toHaveLength(1);
+    actions[0]!.click();
+    await nextTick();
+    const snooze = Array.from(document.querySelectorAll<HTMLButtonElement>('.mobile-page-actions__item')).find(
+      (button) => button.textContent?.includes('稍后'),
+    );
+    expect(snooze).toBeTruthy();
+    snooze!.click();
+    await nextTick();
+    expect(document.querySelectorAll('.mobile-page-actions__item')).toHaveLength(4);
+    expect(document.querySelector('.mobile-page-actions')?.textContent).toContain('10 分钟后');
   });
 
   it('稍后提醒仅展示四个相对时间预设', async () => {

@@ -10,7 +10,14 @@
     <slot />
     <div v-if="featured.length" class="shelf-grid">
       <BButton v-for="item in featured" :key="item.type + item.id" class="shelf-card" @click="emit('preview', item)">
-        <SearchArtwork :item="item" class="art" />
+        <span v-if="item.type === 'todo'" class="art todo-art">
+          <TodoSearchMeta compact :item="item" />
+          <span
+            >{{ t('resourceCenter.todo.priority') }} ·
+            {{ t(`resourceCenter.todo.priority${item.priority ?? 1}`) }}</span
+          >
+        </span>
+        <SearchArtwork v-else :item="item" class="art" />
         <span class="caption">
           <SearchArtwork :item="item" badge />
           <span class="copy">
@@ -35,11 +42,7 @@
           <SearchArtwork :item="item" badge />
           <span class="copy">
             <strong>{{ item.title }}</strong>
-            <small>{{
-              [getSearchTypeLabel(t, item.type), item.tagNames.find((tag) => tags.has(tag)) || item.tagNames[0]]
-                .filter(Boolean)
-                .join(' · ')
-            }}</small>
+            <small>{{ getSearchTypeLabel(t, item.type) }} · {{ recommendation(item) }}</small>
           </span>
           <SvgIcon class="chevron" :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
         </BButton>
@@ -53,6 +56,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import TodoSearchMeta from './TodoSearchMeta.vue';
   import SearchArtwork from './SearchArtwork.vue';
   import { getSearchTypeLabel } from './searchMeta';
   import type { DisplaySearchItem } from './searchUtils';
@@ -67,13 +71,27 @@
   const related = computed(
     () => props.historyCount && suggested.value.some((item) => item.tagNames.some((tag) => tags.value.has(tag))),
   );
-  function stamp(item: DisplaySearchItem) {
-    const at = props.historyCount
-      ? props.visits.find((v) => v.key === item.type + '-' + item.id)?.at
-      : item.updatedAtMs;
+  function recommendation(item: DisplaySearchItem) {
+    const tag = props.historyCount && item.tagNames.find((name) => tags.value.has(name));
+    return tag
+      ? t('resourceCenter.discover.sharedTag', { tag })
+      : stamp(item, true) || t('resourceCenter.sort.updated');
+  }
+  function stamp(item: DisplaySearchItem, updated = false) {
+    const at =
+      props.historyCount && !updated
+        ? props.visits.find((v) => v.key === item.type + '-' + item.id)?.at
+        : item.updatedAtMs;
     if (!at) return '';
     const age = Math.max(0, Date.now() - at);
-    if (age >= 86400000) return new Date(at).toLocaleDateString(locale.value);
+    if (age >= 86400000) {
+      const date = new Date(at);
+      return date.toLocaleDateString(locale.value, {
+        year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+    }
     const relative = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' });
     return age < 60000
       ? relative.format(0, 'second')
@@ -122,6 +140,21 @@
   }
   .browse.b_btn:hover {
     color: var(--workspace-purple-text);
+  }
+  .todo-art {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-inline: var(--ui-space-16, 16px);
+    gap: var(--ui-space-8, 8px);
+    background: linear-gradient(115deg, var(--chip-todo-bg), var(--workspace-canvas));
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .chevron {
+    margin-left: auto;
   }
   .chevron,
   .browse :last-child {
@@ -227,6 +260,15 @@
     }
     .art {
       height: var(--ui-layout-75, 75px);
+    }
+    .todo-art {
+      padding-inline: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-11, 11px);
+      gap: var(--ui-space-4, 4px);
+      .todo-search-meta {
+        gap: var(--ui-space-3, 3px);
+        font-size: inherit;
+      }
     }
     .shelf-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));

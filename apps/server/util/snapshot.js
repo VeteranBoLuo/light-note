@@ -134,7 +134,7 @@ export async function archiveBookmark(userId, bookmarkId, { signal, persist = tr
   }
   const title = (meta.title || rows[0].name || '').slice(0, 512);
   const u = String(url).slice(0, 2048);
-  if (!persist) return { ok: true, content, title, url, source: meta.source, charCount: content.length };
+  if (!persist) return { ok: true, content, title, url, finalUrl: meta.url, source: meta.source, charCount: content.length };
   const [saved] = await pool.query(
     `INSERT INTO bookmark_snapshot (bookmark_id, user_id, url, title, content, char_count, source)
      SELECT ?, ?, ?, ?, ?, ?, ? FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0 AND BINARY url = BINARY ?

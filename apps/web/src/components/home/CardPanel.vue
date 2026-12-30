@@ -173,7 +173,7 @@
       @action="activeItem && rightMenuClick($event.key, activeItem)"
     />
     <BookmarkSnapshotModal v-if="snapId" v-model:visible="snapVisible" :bookmark-id="snapId" />
-    <BLoading v-if="hint && !(skeleton && showGrid)" class="both-center is-refreshing" loading :title="hint" />
+    <BLoading v-if="hint && !(skeleton && showGrid)" :inline="!skeleton" :class="skeleton ? 'both-center' : 'is-refreshing'" loading :title="hint" />
     <div
       v-show="bookmark.bookmarkHasMore || bookmark.bookmarkLoadingMore"
       ref="loadMoreSentinel"

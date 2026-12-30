@@ -3,7 +3,7 @@
     v-model:open="open"
     trigger="click"
     placement="bottom-left"
-    overlay-class-name="b-datetime-popover"
+    :overlay-class-name="filterPanel ? 'b-datetime-popover b-popover-panel--dropdown' : 'b-datetime-popover'"
     :disabled="disabled"
   >
     <BButton class="b-datetime-trigger" :disabled="disabled">
@@ -125,6 +125,7 @@
       placeholder?: string;
       disabled?: boolean;
       showTime?: boolean;
+      filterPanel?: boolean;
       startRangeEmpty?: boolean;
       /** 可选日期范围，YYYY-MM-DD，含首尾两天。 */
       min?: string;

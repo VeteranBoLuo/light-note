@@ -5,6 +5,7 @@
       class="community-chat-page"
       :class="{
         'is-desktop': bookmark.isDesktop,
+        'is-direct': !!selectedPeer,
         'has-header-navigation': !preview && (bootstrapLoading || (messagingReady && access)),
       }"
     >
@@ -80,12 +81,19 @@
   </div>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { getCommunityChatRooms } from '@/api/communityChatApi';
+
+  const directoryRead = createRecentPageRead<Awaited<ReturnType<typeof getCommunityChatRooms>>>();
+</script>
+
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useCommunityPreview } from '@/composables/useCommunityPreview';
   import { useRouter, useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';
-  import { getCommunityChatRooms, type CommunityChatAccess, type CommunityChatRoom, type CommunityChatRoomDirectory } from '@/api/communityChatApi';
+  import type { CommunityChatAccess, CommunityChatRoom, CommunityChatRoomDirectory } from '@/api/communityChatApi';
   import type { DirectPeer } from '@/api/communityDirectApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -166,7 +174,12 @@
     if (!background) bootstrapLoading.value = true;
     const requestToken = communityUnread.captureDirectorySyncToken();
     try {
-      const response = await getCommunityChatRooms({ activity: background ? 'background' : 'incremental' });
+      // 仅复用同一身份、已读状态和私聊偏好下尚未完成的首屏请求，权限变化和轮询必须读取最新目录。
+      const response = await directoryRead.read(
+        JSON.stringify([identity.value, requestToken]),
+        () => getCommunityChatRooms({ activity: background ? 'background' : 'incremental' }),
+        background,
+      );
       if (generation !== directoryGeneration) return;
       const directory = response.data as CommunityChatRoomDirectory;
       access.value = directory?.access || null;
@@ -249,6 +262,25 @@
       min-height: var(--ui-layout-24, 24px);
     }
   }
+  @media (min-width: 768px) {
+    .community-chat-page {
+      --chat-received-bg: var(--surface-panel-bg);
+
+      html[data-theme='night'] & {
+        --chat-received-bg: var(--surface-card-bg);
+      }
+
+      :deep(.chat-text-bubble:not(.is-standalone-card, .is-member-bubble, .is-summit-bubble)) {
+        padding: var(--ui-space-7, 7px) var(--ui-space-13, 13px);
+        font-size: var(--ui-font-15, 15px);
+      }
+
+      :deep(article:not(.is-own) .chat-text-bubble:not(.is-standalone-card, .is-member-bubble, .is-summit-bubble)) {
+        border-color: transparent;
+        background: var(--chat-received-bg);
+      }
+    }
+  }
   @media (min-width: 1400px) {
     .community-chat-page {
       // 通道尽量使用记录展开后的可用宽度，给消息列表的滚动条槽留出空间。
@@ -262,6 +294,20 @@
         calc(var(--ui-space-120, 120px) - (var(--chat-lane-available) - var(--chat-lane-width)) / 2)
       );
       --chat-lane-closed-start: calc((100% - var(--chat-lane-width)) / 2 - var(--chat-lane-shift));
+    }
+  }
+  .community-chat-page.is-desktop.is-direct {
+    // 私聊按当前会话区居中，收起记录时不预留右栏。标题栏保持全宽。
+    --chat-lane-closed-start: auto;
+    --chat-lane-gutter: var(--ui-space-48, 48px);
+
+    :deep(.community-workspace.has-history) {
+      --chat-lane-gutter: var(--ui-space-34, 34px);
+    }
+
+    .community-chat-bootstrap__conversation,
+    :deep(.community-workspace__conversation) {
+      --chat-lane-width: calc(var(--ui-layout-1152, 1152px) + 2 * var(--chat-lane-gutter));
     }
   }
   .community-chat-page :deep(.has-text-bubble) {

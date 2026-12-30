@@ -200,6 +200,18 @@ describe('todoPlanning', () => {
     ).toBe('2026-08-02 09:00:00');
   });
 
+  it('历史单条待办的开始日期保留在日历，不作为逾期、今天到期或需关注的依据', () => {
+    const item = { status: 'pending', startAt: '2026-07-29 09:00:00', occurrenceDate: '2026-07-29' } as const;
+    const current = new Date('2026-07-30T12:00:00');
+    expect(isTodoOverdue(item, current)).toBe(false);
+    expect(todoAttentionState(item, current)).toBeNull();
+    expect(todoAttentionState(item, new Date('2026-07-29T12:00:00'))).toBeNull();
+    expect(todoGroupKey(item, current)).toBe('today');
+    expect(todoCalendarAt(item)).toBe(item.startAt);
+    expect(isTodoOverdue({ ...item, seriesId: 'series' }, current)).toBe(true);
+    expect(isTodoOverdue({ ...item, dueAt: '2026-07-30 11:30:00' }, current)).toBe(true);
+  });
+
   it('提醒 Job 已投递后仍能从实例规则还原已过提醒时间，但不把它冒充截止时间', () => {
     const item = {
       status: 'pending',

@@ -26,7 +26,7 @@
               <b>{{ t('landing.devices.android.title') }}</b>
               <p>{{ t('landing.devices.android.desc', { version: ANDROID_RELEASE.minAndroidVersion }) }}</p>
             </div>
-            <a class="landing-link" href="/download/android" @click="actions.leaveByLink">{{
+            <a class="landing-link" href="/download/android" target="_blank" rel="noopener noreferrer">{{
               t('landing.devices.android.action')
             }}</a>
           </li>
@@ -160,8 +160,7 @@
       font-weight: 700;
 
       &:hover {
-        text-decoration: underline;
-        text-underline-offset: 4px;
+        color: var(--landing-ink);
       }
     }
   }

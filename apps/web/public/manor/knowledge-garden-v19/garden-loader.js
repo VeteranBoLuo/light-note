@@ -159,9 +159,8 @@ const GardenStartup=(()=>{
   // Start only the visible variants while fixed assets are decoding. These
   // requests share URLs with the DOM and GL. sources() still checks the actual
   // rendered frame (also after a viewport change or a growth stage boundary).
-  function prepareState(state){
-    if(!boot||!state?.adopted)return;
-    const mobile=manorMobileLayout(),base=FarmArt.BASE;
+  function gardenImages(state,mobile){
+    const base=FarmArt.BASE;
     const selected=new Set();
     state.plots.forEach((plot,i)=>{
       const status=GardenModel.plotState(state,i);
@@ -172,30 +171,71 @@ const GardenStartup=(()=>{
     if(!state.guide){
       const compost=GardenModel.composterStatus(state);
       selected.add(base+"composter-"+(compost.owned?"lv"+compost.level:"sealed")+"-r68.webp");
-      if(!mobile)selected.add(base+(state.beehive?"hive-built-r33.webp":"hive-states-r53.webp"));
+      if(mobile)for(const path of FarmFacilities.mobileImages('garden',state))selected.add(path);
+      else selected.add(base+(state.beehive?"hive-built-r33.webp":"hive-states-r53.webp"));
     }
-    if(!mobile)for(const slot of [...state.fishSlots,...(state.showSlots||[])]){
-      const fish=GardenModel.farmFish(state,slot);
-      if(!fish)continue;
-      // GL and the SVG fallback share the direct, original image URL.
-      const path="knowledge-garden-v19/"+(FISH_SPRITES[fish.kind]?.file||"creature-"+fish.kind+".webp");
-      image(path).catch(()=>images.delete(new URL(path,document.baseURI).href));
-    }
+    return [...selected];
+  }
+  function prepareState(state){
+    if(!boot||!state?.adopted)return;
+    const mobile=manorMobileLayout();
+    if(!mobile)for(const path of residentImages(state))prepareResident(path);
     // A state change can supersede these predictions. The rendered frame is
     // authoritative and can retry a missing prediction on its normal URL.
-    return loadAssets([...selected]).catch(()=>{});
+    return loadAssets(gardenImages(state,mobile)).catch(()=>{});
   }
-  function prepareArea(area,background=false){
-    if(area!=='garden'&&area!=='bay')return null;
-    // The automatic trip preview runs inside the iframe, independently of
-    // host prewarming. A tap on the sign must always be allowed through.
-    if(background){
-      const connection=navigator.connection;
-      if(document.hidden||navigator.onLine===false||connection?.saveData||connection?.type==='cellular'||
-        ['slow-2g','2g','3g'].includes(connection?.effectiveType))return Promise.resolve(false);
+  // The SVG fallback and WebGL both use the original sprite URL. Several
+  // residents may share a sheet, and a failed prediction must be retryable.
+  function residentImages(state){
+    const paths=new Set();
+    for(const slot of [...(state?.fishSlots||[]),...(state?.showSlots||[])]){
+      const fish=GardenModel.farmFish(state,slot);
+      if(fish)paths.add("knowledge-garden-v19/"+(FISH_SPRITES[fish.kind]?.file||"creature-"+fish.kind+".webp"));
     }
+    return [...paths];
+  }
+  function prepareResident(path,background=false){
+    return image(path,background).catch(()=>{});
+  }
+  function mayPreview(){
+    const connection=navigator.connection;
+    return !document.hidden&&navigator.onLine!==false&&!connection?.saveData&&connection?.type!=='cellular'&&
+      !['slow-2g','2g','3g'].includes(connection?.effectiveType)&&!assetController?.signal.aborted;
+  }
+  function prepareArea(area,background=false,state,canContinue=()=>true){
+    if(area!=='garden'&&area!=='bay')return null;
     const paths=boot?.[area==='bay'?'mobileBay':'mobile'];
-    return paths?loadAssets([...paths,...(boot.curtain||[])].map(entry=>background?{...entry,priority:'low'}:entry)).then(()=>true,()=>false):null;
+    if(!paths)return null;
+    if(background&&(!mayPreview()||!canContinue()))return Promise.resolve(false);
+    // Re-evaluate the destination on every trip. A crop can advance a stage
+    // or a craft can finish while the other area is visible.
+    const scene=[...(boot.curtain||[]),...paths];
+    if(state?.adopted){
+      const active=area==='garden'?gardenImages(state,true):
+        state.guide?[]:FarmFacilities.mobileImages('bay',state);
+      for(const src of active)scene.push({src});
+    }
+    if(background){
+      const residents=area==='bay'?residentImages(state):[];
+      // Only dispatch more work while idle. A foreground trip can join the
+      // same downloads and start all remaining assets without waiting its turn.
+      const queue=scene.map(entry=>()=>loadAssets([{...entry,priority:'low'}]));
+      for(const path of residents)queue.push(()=>prepareResident(path,true));
+      // Decorative layers never block a trip or compete with visible machines.
+      if(area==='bay')for(const path of boot.mobileBayExtras||[])queue.push(()=>image(path,true).catch(()=>{}));
+      const next=async()=>{
+        while(queue.length){
+          if(!mayPreview()||!canContinue())return false;
+          await queue.shift()();
+        }
+        return true;
+      };
+      return Promise.all([next(),next(),next()]).then(results=>results.every(Boolean),()=>false);
+    }
+    return loadAssets(scene).then(()=>true,()=>false);
+  }
+  function prepareResidents(state){
+    return Promise.all(residentImages(state).map(path=>prepareResident(path)));
   }
   function tick(){
     const progress=total?completed/total:0;
@@ -204,15 +244,19 @@ const GardenStartup=(()=>{
     el.setAttribute('aria-valuenow',String(percent));
     notify('progress',{percent});
   }
-  function image(url){
+  function image(url,background=false){
     const path=new URL(assetUrl(url),document.baseURI).href;
     if(images.has(path))return images.get(path);
     const promise=new Promise((resolve,reject)=>{
       const img=new Image();img.decoding='async';
+      if(background)img.fetchPriority='low';
       img.onload=()=>{(img.decode?img.decode():Promise.resolve()).then(()=>resolve(img),reject);};
       img.onerror=()=>reject(Error('scene image'));img.src=path;
     });
-    images.set(path,promise);return promise;
+    images.set(path,promise);
+    // 失败的请求不能挡住下一次加载，也不能误删启动结束后新建的同地址请求。
+    promise.catch(()=>{if(images.get(path)===promise)images.delete(path);});
+    return promise;
   }
   function assetUrl(path){
     return assetUrls.get(new URL(path,document.baseURI).href)||path;
@@ -293,6 +337,6 @@ const GardenStartup=(()=>{
     };
     if(finished)schedule();else if(!failed)deferred.push(schedule);
   }
-  return {image,url:assetUrl,html,assetsReady,bindingsReady,prepareState,prepareArea,afterReady,mounted:()=>{mounted=true;},track:promise=>{if(!finished&&!failed)work.push(promise);return promise;},ready,fail};
+  return {image,url:assetUrl,html,assetsReady,bindingsReady,prepareState,prepareArea,prepareResidents,afterReady,mounted:()=>{mounted=true;},track:promise=>{if(!finished&&!failed)work.push(promise);return promise;},ready,fail};
 })();
 if(typeof module!=='undefined')module.exports=GardenStartup;

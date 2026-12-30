@@ -52,7 +52,7 @@
             <template v-else>
               <h2>{{ t('membership.claimTitle') }}</h2>
               <div class="gift ai-gift">
-                <SvgIcon :src="icon.growth.ai" size="26" aria-hidden="true" />
+                <SvgIcon :src="icon.growth.ai" :size="device.isMobile ? 19 : 26" aria-hidden="true" />
                 <div>
                   <i18n-t keypath="membership.aiReward" tag="strong" scope="global">
                     <template #amount
@@ -62,11 +62,11 @@
                   <small v-if="center.aiClaimed && !giftClaimed" class="is-claimed">
                     <SvgIcon :src="icon.organize.check" size="14" aria-hidden="true" />{{ t('membership.claimed') }}
                   </small>
-                  <small v-else>{{ t('membership.aiHint') }}</small>
+                  <small v-else>{{ t(device.isMobile ? 'membership.aiHintShort' : 'membership.aiHint') }}</small>
                 </div>
               </div>
               <div class="gift manor-gift">
-                <SvgIcon :src="icon.growth.tenure" size="26" aria-hidden="true" />
+                <SvgIcon :src="icon.growth.tenure" :size="device.isMobile ? 19 : 26" aria-hidden="true" />
                 <div>
                   <strong>{{ t('membership.manorSupply') }}</strong>
                   <small v-if="manor && !manor.state.adopted">
@@ -106,8 +106,7 @@
             </span>
           </section>
         </BCard>
-        <MembershipAutoCheck />
-        <BCard as="section" :padding="device.isMobile ? '16px' : '22px 26px 24px'" aria-labelledby="member-uses-title">
+        <BCard class="member-wide" as="section" :padding="device.isMobile ? '16px' : '20px 26px'" aria-labelledby="member-uses-title">
           <header class="panel-heading">
             <h2 id="member-uses-title">{{ t('membership.usedTitle') }}</h2>
             <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">
@@ -124,7 +123,7 @@
               <span class="ring"><SvgIcon :src="row.icon" size="20" aria-hidden="true" /></span>
               <div>
                 <strong>{{ t(row.label) }}</strong>
-                <small>{{ t(`membership.${row.key}Rule`) }}</small>
+                <small>{{ t(row.key === 'bookmark' ? 'membership.bookmarkShared' : `membership.${row.key}Rule`) }}</small>
               </div>
               <span class="left">
                 <span v-if="row.remaining === 0">{{ t('membership.exhausted') }}</span>
@@ -133,10 +132,11 @@
             </li>
           </ul>
         </BCard>
+        <MemberServices :key="user.id" :claimed="center.aiClaimed" @bookmark-remaining="bookmarkRemaining = $event" />
         <BCard
           as="section"
           class="member-perks"
-          :padding="device.isMobile ? '16px 16px 18px' : '22px 28px 24px'"
+          :padding="device.isMobile ? '16px' : '18px 28px 20px'"
           radius="var(--ui-space-18, 18px)"
           aria-labelledby="member-perks-title"
         >
@@ -174,44 +174,57 @@
             </figure>
             <div class="offer-copy">
               <h2>{{ t('membership.title') }}</h2>
+              <p class="offer-pitch">{{ t("membership.autoPitch") }}</p>
               <p class="offer-price">
                 <strong v-if="price">{{ price }}</strong>
                 <span>{{ t('membership.terms') }}</span>
               </p>
-              <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
-              <BButton
-                v-else-if="offerAction"
-                ref="heroBuy"
-                class="hero-buy"
-                type="primary"
-                :disabled="!preview && !canBuy"
-                @click="startOffer"
-              >
-                {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
-              </BButton>
-              <p v-else-if="!error" class="hero-meta" role="status">
-                {{
-                  t(
-                    center?.providers.includes('alipay')
-                      ? 'entitlementStore.layout.desktopPayment'
-                      : 'entitlementStore.layout.noPayment',
-                  )
-                }}
-              </p>
+              <div class="offer-actions">
+                <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
+                <BButton
+                  v-else-if="offerAction"
+                  ref="heroBuy"
+                  class="hero-buy"
+                  type="primary"
+                  :disabled="!preview && !canBuy"
+                  @click="startOffer"
+                >
+                  {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+                </BButton>
+                <p v-else-if="!error" class="hero-meta" role="status">
+                  {{
+                    t(
+                      center?.providers.includes('alipay')
+                        ? 'entitlementStore.layout.desktopPayment'
+                        : 'entitlementStore.layout.noPayment',
+                    )
+                  }}
+                </p>
+                <BButton type="text" class="jump" @click="track('membership_details');comparison?.showBenefits()">
+                  {{ t('membership.viewAll') }}
+                  <SvgIcon class="jump-arrow" :src="icon.arrow_right" size="16" aria-hidden="true" />
+                </BButton>
+              </div>
             </div>
           </section>
           <ul class="offer-highlights" :aria-label="t('membership.highlights')">
             <li v-for="item in highlights" :key="item.title">
-              <span class="reward-icon"><SvgIcon :src="item.icon" size="24" aria-hidden="true" /></span>
+              <span class="reward-icon"
+                ><SvgIcon :src="item.icon" :size="device.isMobile ? 19 : 24" aria-hidden="true"
+              /></span>
               <div>
-                <strong>{{ item.title }}</strong>
+                <i18n-t :keypath="item.title" tag="strong" scope="global">
+                  <template #n
+                    ><b>{{ item.value }}</b></template
+                  >
+                </i18n-t>
                 <small>{{ item.hint }}</small>
               </div>
             </li>
           </ul>
         </BCard>
-        <MembershipShowcase :avatar="user.headPicture" />
-        <MembershipBenefitsComparison class="member-wide" :guide="guideTarget">
+        <MembershipShowcase :key="user.id" :personal="!!center && !preview" :avatar="user.headPicture" />
+        <MembershipBenefitsComparison ref="comparison" class="member-wide" :guide="guideTarget">
           <template v-if="offerAction && !device.isMobile" #action>
             <BButton class="hero-buy" type="primary" block :disabled="!preview && !canBuy" @click="startOffer">
               {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
@@ -225,6 +238,7 @@
         ref="progress"
         hide-trigger
         :alipay-desktop="desktop"
+        :alipay-wap="center.alipayWapAvailable"
         @credited="reload"
         @view-orders="router.push('/store?records=purchase')"
       />
@@ -273,12 +287,19 @@
         :account-name="name"
         :expected-benefit="{ aiTokens: 0, storageMb: memberStorage }"
         :providers="providers"
+        :alipay-wap="!desktop"
         :can-confirm="canBuy"
         @confirm="pay"
       />
     </template>
   </CommercePageShell>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const memberEntry = createRecentPageRead<MembershipCenterData>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import { useTransientClaimReceipt } from '@/composables/useGrowthClaimFeedback';
@@ -320,7 +341,8 @@
   import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
   import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
   import MembershipAppearanceScene from './MembershipAppearanceScene.vue';
-  import MembershipAutoCheck from './MembershipAutoCheck.vue';
+  import MemberServices from './MemberServices.vue';
+  import { recordEntitlementEvent, type EntitlementEvent } from '@/api/entitlementEvents';
   import MembershipChatPreview from './MembershipChatPreview.vue';
   import MembershipShowcase from './MembershipShowcase.vue';
   import { useGuideArticles } from '@/components/personCenter/help/guideArticles';
@@ -360,7 +382,7 @@
   const wearing = reactive({ frame: false, background: false, bubble: false });
   const desktop = computed(() => !device.isMobile && !device.isMobileDevice && !device.isTablet);
   const providers = computed(
-    () => center.value?.providers.filter((p) => p === 'afdian' || (p === 'alipay' && desktop.value)) ?? [],
+    () => center.value?.providers.filter((p) => p === 'afdian' || (p === 'alipay' && (desktop.value || center.value?.alipayWapAvailable))) ?? [],
   );
   const canBuy = computed(
     () =>
@@ -376,7 +398,17 @@
     if (preview.value) return 'membership.signIn';
     return providers.value.length ? 'membership.activate' : null;
   });
+  let flowId = '';
+  function track(event:EntitlementEvent) {
+    if(preview.value || !center.value || center.value.active || user.adminContext || !user.id)return;
+    if (!globalThis.crypto?.randomUUID) return;
+    flowId ||= crypto.randomUUID();
+    const origin=router.currentRoute.value.query?.from;
+    const source=typeof origin==='string'&&['organize','bookmark','tags','archive','store'].includes(origin)?origin:'membership';
+    recordEntitlementEvent(event,{flowId,source,skuId:center.value.skuId});
+  }
   function startOffer() {
+    track('membership_start');
     if (preview.value) device.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath);
     else checkout.value = true;
   }
@@ -385,6 +417,7 @@
   const buyBar = computed(
     () => device.isMobile && center.value?.active === false && offerAction.value === 'membership.activate',
   );
+  const comparison = ref<InstanceType<typeof MembershipBenefitsComparison>>();
   const heroBuy = ref<InstanceType<typeof BButton>>();
   const heroBuyVisible = ref(true);
   watch(
@@ -412,12 +445,17 @@
     return t('membership.activeSince', { date });
   });
   const toolIcons = { bookmark: icon.resource.bookmark, workshop: icon.toolbox.home, resource: icon.ai.organize };
+  // 自动整理会在页面停留期间用掉次数。复用看板的刷新结果，重新读取会员信息时以新快照为准。
+  const bookmarkRemaining = ref<number>();
+  watch(center, () => {
+    bookmarkRemaining.value = undefined;
+  });
   const toolRows = computed(() =>
     (['bookmark', 'resource', 'workshop'] as const).map((key) => ({
       key,
       label: 'membership.' + key,
       limit: memberToolLimits[key],
-      remaining: center.value?.remaining?.[key],
+      remaining: key === 'bookmark' ? (bookmarkRemaining.value ?? center.value?.remaining?.bookmark) : center.value?.remaining?.[key],
       icon: toolIcons[key],
     })),
   );
@@ -435,27 +473,19 @@
     { n: 1, unit: 'perkCards', label: t('membership.perkCard') },
   ]);
   const highlights = computed(() => [
-    {
-      icon: icon.growth.ai,
-      title: t('membership.aiHighlight', { n: dailyAmount.value }),
-      hint: t('membership.aiHighlightHint'),
-    },
-    {
-      icon: icon.bookmarkManage.healthCheck,
-      title: t('membership.autoCheck'),
-      hint: t('membership.autoCheckEveryWeek'),
-    },
+    {icon:icon.bookmarkManage.healthCheck,title:'membership.serviceHighlight',value:'',hint:t('membership.serviceHint')},
+    {icon:icon.growth.ai,title:'membership.aiHighlight',value:dailyAmount.value,hint:t('membership.aiHighlightHint')},
     {
       icon: icon.growth.storage,
-      title: t('membership.storageHighlight', { n: memberStorage }),
+      title: 'membership.storageHighlight',
+      value: memberStorage,
       hint: t('membership.storageHighlightHint'),
     },
     {
       icon: icon.ai.organize,
-      title: t('membership.freeHighlight', {
-        n: Object.values(memberToolLimits).reduce((sum, limit) => sum + limit, 0),
-      }),
-      hint: t('membership.freeHighlightHint'),
+      title: 'membership.freeHighlight',
+      value: Object.values(memberToolLimits).reduce((sum, limit) => sum + limit, 0),
+      hint: t('membership.freeHighlightHint', memberToolLimits),
     },
   ]);
   const supplies = computed(() => memberSupplies(manor.value?.state));
@@ -506,17 +536,24 @@
   const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
   watch([() => center.value?.dayKey, () => center.value?.active], clearReceipt);
   let generation = 0;
-  async function reload() {
+  function reload() {
+    return readMembership(false);
+  }
+  async function readMembership(entry: boolean) {
     const seq = ++generation;
     error.value = '';
     if (preview.value) return false;
     loadingBenefits.value = true;
     try {
-      const data = await getMembershipCenter();
+      const key = resourceEntryKey(user);
+      if (entry) center.value = memberEntry.peek(key) ?? null;
+      const data = await memberEntry.read(key, getMembershipCenter, !entry);
       if (seq !== generation) return false;
       center.value = data;
+      if(!flowId) track('membership_view');
     } catch {
       if (seq === generation) {
+        if (entry) center.value = null;
         checkout.value = false;
         error.value = t('membership.loadFailed');
         loadingBenefits.value = false;
@@ -547,12 +584,13 @@
     [() => user.id, () => user.role, () => user.adminContext],
     () => {
       clearReceipt();
+      flowId = '';
       loadingBenefits.value = false;
       center.value = null;
       manor.value = null;
       checkout.value = false;
       appearance.value = false;
-      void reload();
+      void readMembership(true);
     },
     { immediate: true },
   );
@@ -659,13 +697,13 @@
       },
       () => {
         if (user.id === owner && center.value === c && canBuy.value && providers.value.includes(provider))
-          progress.value?.start(c.skuId, c.catalogVersion, undefined, provider);
+          progress.value?.start(c.skuId, c.catalogVersion, flowId || undefined, provider);
       },
     );
   }
   async function saveAppearance() {
     const c = center.value;
-    if (!c?.active || busy.value || user.adminContext) return;
+    if (!c?.active || busy.value || loadingBenefits.value || user.adminContext) return;
     busy.value = true;
     const owner = user.id;
     const current = () => owner === user.id && !user.adminContext && center.value?.active;
@@ -689,6 +727,8 @@
 
 <style scoped lang="less">
   .member-link {
+    min-height: var(--ui-control-36, 36px);
+    margin-block: calc(-1 * var(--ui-space-6, 6px));
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
@@ -713,11 +753,12 @@
     color: var(--error-color);
   }
   .membership-page:not(.is-mobile) :deep(.commerce-page__heading) {
-    margin-bottom: var(--ui-space-24, 24px);
+    margin-bottom: var(--ui-space-18, 18px);
   }
   .membership-page :deep(.commerce-page__content) {
     /* ui-density-fixed: 会员中心版心随视口收窄，宽松档也不放大双区布局。 */
     max-width: 1120px;
+    padding-top: var(--ui-space-21, 21px);
   }
   .member-layout {
     display: grid;
@@ -725,8 +766,12 @@
     gap: var(--ui-space-14, 14px);
   }
   .member-layout--wide {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
     gap: var(--ui-space-18, 18px);
+  }
+  .member-layout.is-active {
+    overflow-anchor: none;
+    row-gap: var(--ui-space-16, 16px);
   }
   @media (min-width: 1024px) {
     .member-layout.is-active {
@@ -764,6 +809,8 @@
   }
   .membership-page {
     --pass-gold: #885429;
+    --highlight-title: #57394b;
+    --highlight-hint: #645e6e;
     --pass-border: #ecddc9;
     --pass-paper: linear-gradient(115deg, #fff9f0, #fffdfb);
     --pass-gold-bg: #fae8c9;
@@ -779,6 +826,8 @@
   }
   html[data-theme='night'] .membership-page {
     --pass-gold: #f3cc98;
+    --highlight-title: #ffe2bd;
+    --highlight-hint: #c7c1cc;
     --pass-border: #614750;
     --pass-paper: linear-gradient(115deg, #3b3036, #302932);
     --pass-gold-bg: #4a3a35;
@@ -798,12 +847,12 @@
     isolation: isolate;
     background: #27162f;
     color: #fff9eb;
-    min-height: var(--ui-layout-220, 220px);
+    min-height: var(--ui-layout-224, 224px);
     display: grid;
     box-sizing: border-box;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--ui-space-16, 16px) var(--ui-space-24, 24px);
-    padding: var(--ui-space-24, 24px) var(--ui-space-36, 36px);
+    padding: var(--ui-space-21, 21px) var(--ui-space-36, 36px);
     align-content: center;
     align-items: center;
     .pass-art {
@@ -830,7 +879,7 @@
     --b-card-border-color: var(--vip-edge);
     --b-card-background: #27162f;
     --b-card-shadow: none;
-    --stage-image: var(--ui-layout-260, 260px);
+    --stage-image: var(--ui-layout-228, 228px);
     position: relative;
     isolation: isolate;
     overflow: hidden;
@@ -862,8 +911,8 @@
     align-items: center;
     gap: var(--ui-space-26, 26px);
     box-sizing: border-box;
-    min-height: var(--ui-layout-236, 236px);
-    padding: var(--ui-space-20, 20px) var(--ui-space-36, 36px) var(--ui-space-18, 18px) var(--ui-space-30, 30px);
+    min-height: var(--ui-layout-200, 200px);
+    padding: var(--ui-space-14, 14px) var(--ui-space-36, 36px) var(--ui-space-14, 14px) var(--ui-space-30, 30px);
   }
   .stage-copy {
     min-width: 0;
@@ -871,10 +920,10 @@
 
     h2 {
       overflow: hidden;
-      margin: var(--ui-space-6, 6px) 0 0;
+      margin: var(--ui-space-3, 3px) 0 0;
       color: #fff4e1;
       font:
-        700 var(--ui-font-34, 34px)/1.25 'Songti SC',
+        700 var(--ui-font-31, 31px)/1.25 'Songti SC',
         'Noto Serif SC',
         Georgia,
         serif;
@@ -897,7 +946,7 @@
     }
   }
   .stage-since {
-    margin: var(--ui-space-6, 6px) 0 0;
+    margin: var(--ui-space-4, 4px) 0 0;
     color: #e9d3c4;
     font-size: var(--ui-font-13, 13px);
     line-height: 1.6;
@@ -907,7 +956,7 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-12, 12px);
-    margin-top: var(--ui-space-14, 14px);
+    margin-top: var(--ui-space-10, 10px);
     color: #f1d8b3;
     font-size: var(--ui-font-13, 13px);
     text-shadow: 0 1px 4px #240d22;
@@ -938,7 +987,7 @@
     align-items: center;
     gap: 0 var(--gift-pad);
     box-sizing: border-box;
-    min-height: var(--ui-layout-82, 82px);
+    min-height: var(--ui-layout-76, 76px);
     margin: 0 var(--ui-space-16, 16px) var(--ui-space-16, 16px);
     padding: var(--ui-space-12, 12px) var(--ui-space-18, 18px) var(--ui-space-12, 12px) var(--ui-space-24, 24px);
     border: 1px solid #a98457;
@@ -955,6 +1004,7 @@
     }
     .claim.b_btn {
       min-width: var(--ui-layout-116, 116px);
+      font-size: var(--ui-font-15, 15px);
 
       &:disabled {
         background: #f2d9a9;
@@ -1072,9 +1122,6 @@
   }
   // 未开通时沿用会员卡，主视觉换成价格、装扮和四项核心权益。
   .member-offer {
-    .identity {
-      min-height: var(--ui-layout-240, 240px);
-    }
     .identity h2 {
       color: #fff4e1;
       font-size: var(--ui-font-34, 34px);
@@ -1085,12 +1132,14 @@
       line-height: 1.6;
     }
   }
+  .offer-pitch{margin:var(--ui-space-8,8px) 0 0;font-size:var(--ui-font-14,14px);line-height:1.6}
+  @media(min-width:1024px){.member-layout .uses{grid-template-columns:repeat(3,minmax(0,1fr))}}
   .offer-price {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
-    margin: var(--ui-space-12, 12px) 0 var(--ui-space-18, 18px);
+    margin: var(--ui-space-10, 10px) 0 var(--ui-space-17, 17px);
     color: #f1d8b3;
     font-size: var(--ui-font-14, 14px);
     text-shadow: 0 1px 4px #240d22;
@@ -1102,6 +1151,32 @@
       line-height: 1.1;
       letter-spacing: -0.01em;
     }
+  }
+  .offer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-4, 4px) var(--ui-space-22, 22px);
+  }
+  .jump.b_btn {
+    min-height: var(--ui-control-44, 44px);
+    gap: var(--ui-space-6, 6px);
+    padding: 0;
+    color: #ffebca;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 500;
+    &:hover,
+    &:focus-visible {
+      color: #fff;
+      background: transparent;
+    }
+    &:focus-visible {
+      outline: 2px solid #f6d9a7;
+      outline-offset: 2px;
+    }
+  }
+  .jump-arrow {
+    transform: rotate(90deg);
   }
   .offer-look {
     display: flex;
@@ -1131,17 +1206,20 @@
   }
   .offer-highlights {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--ui-space-16, 16px);
+    grid-template-columns: 1fr 1.04fr 1fr 1.14fr;
     margin: 0;
-    padding: var(--ui-space-20, 20px) var(--ui-space-28, 28px);
+    padding: var(--ui-space-18, 18px) var(--ui-space-30, 30px);
     list-style: none;
 
     li {
       display: flex;
       align-items: center;
-      gap: var(--ui-space-12, 12px);
+      gap: var(--ui-space-13, 13px);
       min-width: 0;
+      & + li {
+        padding-left: var(--ui-space-26, 26px);
+        border-left: 1px solid var(--pass-border);
+      }
     }
     div {
       min-width: 0;
@@ -1150,13 +1228,23 @@
     strong {
       display: block;
       font-size: var(--ui-font-15, 15px);
-      line-height: 1.5;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--highlight-title);
+    }
+    b {
+      font-size: var(--ui-font-23, 23px);
+      margin-inline-end: var(--ui-space-4, 4px);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
     }
     small {
       display: block;
-      color: var(--sub-text-color);
-      font-size: var(--ui-font-12, 12px);
-      line-height: 1.6;
+      color: var(--highlight-hint);
+      margin-top: var(--ui-space-3, 3px);
+      font-size: var(--ui-font-13, 13px);
+      line-height: 1.4;
     }
   }
   // 窄窗口右侧的船和月亮离文字更近：长标题先换行，再窄时价格说明也换行，四项亮点两两一行。
@@ -1167,10 +1255,16 @@
   }
   @media (max-width: 899px) {
     .offer-copy {
+      text-shadow: 0 1px 4px #240d22;
       max-width: var(--ui-layout-236, 236px);
     }
     .offer-highlights {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: var(--ui-space-16, 16px);
+      li:nth-child(odd) {
+        padding-left: 0;
+        border: 0;
+      }
     }
   }
   .panel-heading {
@@ -1192,13 +1286,13 @@
     width: var(--ui-layout-44, 44px);
     height: var(--ui-layout-44, 44px);
     border-radius: var(--ui-space-14, 14px);
-    color: #946324;
-    background: #fae8c9;
+    color: var(--pass-gold);
+    background: var(--pass-gold-bg);
   }
   .uses {
     display: grid;
-    gap: var(--ui-space-14, 14px);
-    margin: var(--ui-space-16, 16px) 0 0;
+    gap: var(--ui-space-22, 22px);
+    margin: var(--ui-space-21, 21px) 0 0;
     padding: 0;
     list-style: none;
 
@@ -1277,8 +1371,8 @@
     }
     p {
       margin: 0;
-      color: #cdb5b8;
-      font-size: var(--ui-font-13, 13px);
+      color: #cbb9c9;
+      font-size: var(--ui-font-12, 12px);
       line-height: 1.6;
     }
     .member-link {
@@ -1293,7 +1387,7 @@
     dl {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
-      margin: var(--ui-space-18, 18px) 0 0;
+      margin: var(--ui-space-14, 14px) 0 0;
 
       > div {
         display: flex;
@@ -1375,11 +1469,25 @@
     }
   }
   .is-mobile {
+    &.membership-page :deep(.commerce-page__content) {
+      padding-top: var(--ui-space-12, 12px);
+    }
+    .member-layout {
+      gap: var(--ui-space-12, 12px);
+    }
+    .member-link {
+      min-height: var(--ui-control-44, 44px);
+      margin-block: calc(-1 * var(--ui-space-10, 10px));
+    }
+    .uses {
+      gap: var(--ui-space-14, 14px);
+      margin-top: var(--ui-space-16, 16px);
+    }
     .member-stage {
-      --stage-image: var(--ui-layout-180, 180px);
+      --stage-image: var(--ui-layout-164, 164px);
 
       .stage-art {
-        right: calc(-1 * var(--ui-space-34, 34px));
+        right: calc(-1 * var(--ui-space-24, 24px));
         mask-image: linear-gradient(90deg, transparent 22%, #000 66%);
       }
       .stage-art :deep(.profile-background-art__boat) {
@@ -1389,16 +1497,15 @@
     }
     .stage-who {
       gap: var(--ui-space-14, 14px);
-      min-height: var(--ui-layout-166, 166px);
-      padding: var(--ui-space-14, 14px) var(--ui-space-14, 14px) var(--ui-space-12, 12px) var(--ui-space-10, 10px);
+      min-height: var(--ui-layout-152, 152px);
+      padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px) var(--ui-space-12, 12px) var(--ui-space-10, 10px);
     }
     // 文字停在月亮左边，长标题自己换行。
     .stage-copy > :not(.dress) {
       max-width: var(--ui-layout-150, 150px);
     }
     .stage-copy h2 {
-      margin-top: var(--ui-space-3, 3px);
-      font-size: var(--ui-font-24, 24px);
+      font-size: var(--ui-font-22, 22px);
     }
     .stage-kicker {
       gap: var(--ui-space-5, 5px);
@@ -1409,32 +1516,58 @@
       font-size: var(--ui-font-12, 12px);
     }
     .dress {
-      margin-top: var(--ui-space-10, 10px);
+      margin-top: var(--ui-space-7, 7px);
+      .manage.b_btn::before {
+        position: absolute;
+        inset: calc(-1 * var(--ui-space-6, 6px)) 0;
+        content: '';
+      }
     }
     .gifts {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--ui-space-12, 12px);
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--ui-space-9, 9px) var(--ui-space-8, 8px);
+      min-height: 0;
       margin: 0 var(--ui-space-10, 10px) var(--ui-space-10, 10px);
-      padding: var(--ui-space-14, 14px);
-
+      padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px) var(--ui-space-14, 14px);
+      h2 {
+        grid-column: 1;
+        grid-row: 1;
+        font-size: var(--ui-font-16, 16px);
+        white-space: normal;
+      }
       .claim.b_btn {
-        width: 100%;
+        grid-area: 1 / 2;
+        min-width: var(--ui-layout-104, 104px);
         min-height: var(--ui-control-44, 44px);
+        font-size: var(--ui-font-14, 14px);
       }
     }
     .gift {
+      grid-column: 1/-1;
+      gap: var(--ui-space-9, 9px);
       padding: 0;
       border: 0;
+      > div:last-child {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--ui-space-3, 3px) var(--ui-space-6, 6px);
+      }
+      strong {
+        font-size: var(--ui-font-14, 14px);
+      }
+      b {
+        font-size: var(--ui-font-17, 17px);
+      }
+      small {
+        font-size: var(--ui-font-12, 12px);
+      }
     }
     // 领完后收成一行，把位置让给下面的内容。
     .gifts.is-done {
-      grid-template-columns: minmax(0, 1fr) auto;
-      min-height: 0;
       padding-block: var(--ui-space-11, 11px);
-
-      h2 {
-        grid-column: 1;
-      }
       .gift {
         display: none;
       }
@@ -1518,7 +1651,7 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--ui-space-10, 10px);
       min-height: 0;
-      padding: var(--ui-space-20, 20px) var(--ui-space-18, 18px) 28%;
+      padding: var(--ui-space-18, 18px) var(--ui-space-18, 18px) 26%;
       text-shadow: 0 1px 4px #240d22;
     }
     .identity .pass-art {
@@ -1544,7 +1677,7 @@
       max-width: none;
     }
     .offer-price {
-      margin-block: var(--ui-space-8, 8px);
+      margin-block: var(--ui-space-8, 8px) var(--ui-space-9, 9px);
     }
     .offer-price strong {
       font-size: var(--ui-font-28, 28px);
@@ -1562,19 +1695,40 @@
       gap: var(--ui-space-2, 2px);
       font-size: var(--ui-font-13, 13px);
     }
+    .offer-actions {
+      column-gap: var(--ui-space-19, 19px);
+    }
+    .jump.b_btn {
+      font-size: var(--ui-font-13, 13px);
+      gap: var(--ui-space-3, 3px);
+    }
     .offer-highlights {
-      gap: var(--ui-space-16, 16px) var(--ui-space-10, 10px);
-      padding: var(--ui-space-16, 16px) var(--ui-space-14, 14px);
-    }
-    .offer-highlights li {
-      align-items: flex-start;
-      gap: var(--ui-space-8, 8px);
-    }
-    .offer-highlights strong {
-      font-size: var(--ui-font-14, 14px);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: var(--ui-space-13, 13px) var(--ui-space-6, 6px);
+      padding: var(--ui-space-14, 14px) var(--ui-space-12, 12px);
+      li {
+        gap: var(--ui-space-8, 8px);
+      }
+      li + li {
+        padding-left: 0;
+        border: 0;
+      }
+      strong {
+        font-size: var(--ui-font-13, 13px);
+      }
+      b {
+        font-size: var(--ui-font-18, 18px);
+        margin-inline-end: var(--ui-space-3, 3px);
+      }
+      small {
+        font-size: var(--ui-font-12, 12px);
+        line-height: 1.45;
+        margin-top: var(--ui-space-2, 2px);
+        letter-spacing: -0.01em;
+      }
     }
     .reward-icon {
-      width: var(--ui-layout-32, 32px);
+      width: var(--ui-layout-30, 30px);
       height: var(--ui-layout-32, 32px);
       border-radius: var(--ui-space-10, 10px);
     }
@@ -1630,10 +1784,37 @@
   }
   @media (max-width: 379px) {
     .is-mobile .member-stage .stage-art {
-      right: calc(-1 * var(--ui-layout-84, 84px));
+      right: calc(-1 * var(--ui-layout-58, 58px));
     }
     .is-mobile .stage-copy > :not(.dress) {
       max-width: var(--ui-layout-128, 128px);
+    }
+  }
+  @media (max-width: 370px) {
+    .is-mobile .gift > div:last-child {
+      display: block;
+    }
+    .is-mobile .member-offer {
+      .identity {
+        padding-bottom: 30%;
+      }
+      .offer-actions {
+        column-gap: var(--ui-space-12, 12px);
+      }
+      .hero-buy.b_btn {
+        padding-inline: var(--ui-space-15, 15px);
+      }
+      .offer-highlights {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+        gap: var(--ui-space-11, 11px) var(--ui-space-6, 6px);
+        padding: var(--ui-space-13, 13px) var(--ui-space-11, 11px);
+        b {
+          font-size: var(--ui-font-17, 17px);
+        }
+      }
+      .reward-icon {
+        display: none;
+      }
     }
   }
   @media (max-width: 374px) {
@@ -1647,21 +1828,6 @@
       > :nth-child(2n + 1) {
         padding-inline-start: 0;
         border: 0;
-      }
-    }
-  }
-  @media (max-width: 340px) {
-    .is-mobile .member-offer {
-      .identity {
-        padding-bottom: 32%;
-      }
-      .offer-highlights strong {
-        font-size: var(--ui-font-13, 13px);
-      }
-      .reward-icon {
-        width: var(--ui-layout-22, 22px);
-        height: var(--ui-layout-22, 22px);
-        background: none;
       }
     }
   }

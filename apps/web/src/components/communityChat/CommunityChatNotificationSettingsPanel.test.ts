@@ -24,7 +24,7 @@ vi.mock('@/api/communityChatApi', () => ({
 }));
 
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
-  default: { success: mocks.success, error: mocks.error },
+  default: { success: mocks.success, open: mocks.success, error: mocks.error },
 }));
 
 vi.mock('@/composables/useNotification', () => ({
@@ -61,10 +61,10 @@ async function flushAsync() {
   await nextTick();
 }
 
-async function mountPanel(compact = false) {
+async function mountPanel(compact = false, sidebar = false) {
   const host = document.createElement('div');
   document.body.append(host);
-  const app = createApp(CommunityChatNotificationSettingsPanel, { compact });
+  const app = createApp(CommunityChatNotificationSettingsPanel, { compact, sidebar });
   app.use(
     createI18n({
       legacy: false,
@@ -213,4 +213,37 @@ it('never displays the privileged switch to an ordinary user even if a response 
   mocks.getSettings.mockResolvedValue({ data: { ...settings(true), rootAllMessages: true } });
   const host = await mountPanel();
   expect(host.querySelector('[aria-label="订阅聊天室全部新消息"]')).toBeNull();
+});
+
+describe('社区设置弹窗', () => {
+  it('角标范围和通知中心说明同步变化，关闭再开启保留原选择', async () => {
+    const host = await mountPanel(true, true);
+    const master = host.querySelector<HTMLElement>('[role="switch"]')!;
+    const options = () => host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    expect(options()).toHaveLength(4);
+    expect(host.textContent).toContain(zhCN.community.feed.chatCenter_mentions);
+    options()[3].click();
+    await flushAsync();
+    expect(host.textContent).toContain(zhCN.community.feed.chatCenter_all);
+    await vi.waitFor(() => expect(master.hasAttribute('aria-disabled')).toBe(false));
+    master.click();
+    await flushAsync();
+    expect(options()).toHaveLength(0);
+    expect(host.textContent).toContain(zhCN.communityChat.notifications.disabledCompactDescription);
+    await vi.waitFor(() => expect(master.hasAttribute('aria-disabled')).toBe(false));
+    master.click();
+    await flushAsync();
+    expect(options()[3].getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('管理员全量订阅和全站通知关闭优先于一般范围说明', async () => {
+    mocks.user.role = 'root';
+    mocks.getSettings.mockResolvedValueOnce({ data: { ...settings(true), rootAllMessages: true } });
+    const host = await mountPanel(true, true);
+    expect(host.textContent).toContain(zhCN.communityChat.notifications.rootAllMessagesChannel);
+    mocks.user.preferences.notificationsInApp = false;
+    await nextTick();
+    expect(host.textContent).toContain(zhCN.community.feed.chatCenterPaused);
+    expect(host.textContent).not.toContain(zhCN.communityChat.notifications.rootAllMessagesChannel);
+  });
 });

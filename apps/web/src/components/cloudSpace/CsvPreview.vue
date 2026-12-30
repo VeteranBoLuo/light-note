@@ -8,6 +8,7 @@
       row-key="rowNumber"
       fill
       :pagination="rows.length > 100"
+      standard-size-panel
       :total="rows.length"
       :current-page="page"
       :page-size="pageSize"

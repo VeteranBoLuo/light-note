@@ -1,6 +1,6 @@
 // 实现使用函数调用message组件的逻辑
 //   引入 创建虚拟节点 和渲染方法
-import { createVNode, render } from 'vue';
+import { createVNode, isVNode, render, type VNode } from 'vue';
 // 引入信息提示组件
 import modal from './BAlert.vue';
 
@@ -33,7 +33,7 @@ function sendInfo(params) {
     okText,
     okType,
     cancelText,
-    content,
+    content: isVNode(content) ? '' : content,
     footer,
     choices,
     defaultChoice,
@@ -41,7 +41,7 @@ function sendInfo(params) {
     choiceHint,
     keyboard: params.keyboard,
     checkbox: params.checkbox,
-  });
+  }, isVNode(content) ? { default: () => content } : undefined);
   // 把虚拟节点渲染DOM容器中
   render(vNode, div);
 }
@@ -65,7 +65,7 @@ export default {
     okText?: string;
     okType?: 'primary' | 'danger' | 'success' | 'function';
     cancelText?: string;
-    content: string;
+    content: string | VNode;
     choices?: { value: string; label: string; description?: string; confirmText?: string }[];
     defaultChoice?: string;
     choiceLabel?: string;

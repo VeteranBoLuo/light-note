@@ -1,3 +1,4 @@
+import { migratePublicResourceSchema } from '../publicResources/schema.js';
 import { readHtmlPost } from './htmlPosts.js';
 import { ensureMembershipSchema } from '../lifetimeMembership.js';
 import { consumePostReview } from './reviewWorker.js';
@@ -6,7 +7,7 @@ import { taskRewardStates, claimTaskRewards } from './taskRewards.js';
 import { resolveAchievements } from '../growth.js';
 import { POINTS_EARNING_C5_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION } from '../pointsEarningPolicy.js';
 import { listTopics, topicDetail, saveTopic } from './topics.js';
-import { prepareResource, readResource, discardResource, cleanupResources, resourcesReady } from './resources.js';
+import { eligibleResources, prepareResource, readResource, discardResource, cleanupResources, resourcesReady } from './resources.js';
 import { readImage, uploadImage, discardImage, cleanupImages, imagesReady } from './images.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -133,10 +134,10 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     );
     for (const sql of COMMUNITY_CHAT_TABLE_SQL) await db.query(sql);
     await db.query(
-      'CREATE TABLE IF NOT EXISTS note(id varchar(255) PRIMARY KEY,create_by varchar(255),del_flag tinyint DEFAULT 0,title varchar(255),content MEDIUMTEXT,type varchar(20))',
+      'CREATE TABLE IF NOT EXISTS note(id varchar(255) PRIMARY KEY,create_by varchar(255),del_flag tinyint DEFAULT 0,title varchar(255),content MEDIUMTEXT,type varchar(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
     );
     await db.query(
-      'CREATE TABLE IF NOT EXISTS bookmark(id varchar(255) PRIMARY KEY,user_id varchar(255),del_flag tinyint DEFAULT 0,name varchar(255),url TEXT)',
+      'CREATE TABLE IF NOT EXISTS bookmark(id varchar(255) PRIMARY KEY,user_id varchar(255),del_flag tinyint DEFAULT 0,name varchar(255),url TEXT) DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci',
     );
     await db.query(`CREATE TABLE user_growth_preferences(user_id varchar(255) PRIMARY KEY,
       weekly_active_target int,streak_reminder_enabled int,celebration_enabled int,low_pressure_mode int,
@@ -154,6 +155,7 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await db.query(
       'CREATE TABLE IF NOT EXISTS security_account_restrictions(id int PRIMARY KEY,user_id varchar(255),restriction_type varchar(32),scope_json json,reason varchar(255),status varchar(20),expires_at datetime,created_at datetime)',
     );
+    await migratePublicResourceSchema(db);
     await ensureMembershipSchema(db);
     await ensureCommunityFeedSchema(db);
     await ensureCommunityFeedSchema(db);
@@ -182,6 +184,71 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
         `测试成员${u.id}`,
         '{}',
       ]);
+  });
+  it('mixes approved resources with pinned posts using a stable cursor and private copy state', async () => {
+    const pin = await published(ROOT);
+    await run(setPostPinned, ROOT, input({ postId: pin.publicId, pinned: true }));
+    const post = await published();
+    const stamp = '2026-12-01 12:00:00.000001';
+    await db.query('UPDATE community_posts SET published_at=?', [stamp]);
+    const options = { db, user: B, env: { ...env, PUBLIC_RESOURCES_ENABLED: 'true' } };
+    const read = (query = {}, override = {}) =>
+      listPosts({ ...options, input: { discovery: '1', ...query }, ...override });
+    async function publish(kind, time) {
+      const id = randomUUID();
+      if (kind === 'bookmark') {
+        await db.query("INSERT INTO bookmark(id,user_id,name,url) VALUES(?,'a','private','https://example.org')", [id]);
+      } else await db.query("INSERT INTO note(id,create_by,content) VALUES(?,'a','private')", [id]);
+      const [{ insertId }] = await db.query(
+        "INSERT INTO public_resource_publications(public_id,owner_id,kind,source_id,published_at) VALUES(?,'a',?,?,?)",
+        [id, kind, id, time],
+      );
+      const [revision] = await db.query(
+        "INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint,status) VALUES(?,1,'Shared','Example',?,'Public',?,'approved')",
+        [insertId, kind === 'bookmark' ? 'https://example.org' : '', 'a'.repeat(64)],
+      );
+      await db.query('UPDATE public_resource_publications SET published_revision_id=? WHERE id=?', [revision.insertId, insertId]);
+      return id;
+    }
+    const link = await publish('bookmark', stamp);
+    const note = await publish('note', '2026-12-01 12:00:00.000002');
+    const ids = (page) => page.items.map((item) => item.publicId);
+    expect(ids(await read())).toEqual([pin.publicId, note, post.publicId, link]);
+    expect((await read({ limit: 1 })).latest.publicId).toBe(note);
+    const collected = [];
+    let before;
+    do {
+      const result = await read({ limit: 1, before });
+      collected.push(...ids(result));
+      before = result.nextCursor;
+    } while (before && collected.length < 6);
+    expect(collected).toEqual([pin.publicId, note, post.publicId, link]);
+    expect(ids(await read({ stream: 'resources' }))).toEqual([note, link]);
+    expect(ids(await read({ q: 'example.org' }))).toEqual([link]);
+    expect(ids(await read({ topic: 'help' }))).toHaveLength(2);
+    expect(ids(await read({}, { previewReadOnly: true }))).toHaveLength(2);
+    expect(ids(await read({}, { user: null }))).toHaveLength(2);
+    expect(ids(await read({}, { env }))).toHaveLength(2);
+    expect(ids(await read({ stream: 'following' }))).toEqual([]);
+    await db.query("INSERT INTO community_follows(follower_user_id,followee_user_id) VALUES('b','a')");
+    expect(ids(await read({ stream: 'following' }))).toEqual([note, post.publicId, link]);
+    const posts = await read({ stream: 'posts', limit: 1 });
+    expect(ids(posts)).toEqual([pin.publicId]);
+    expect(ids(await read({ stream: 'posts', before: posts.nextCursor }))).toEqual([post.publicId]);
+    expect(ids(await read({ stream: 'posts', q: 'example.org' }))).toEqual([]);
+    await expect(read({ stream: 'explore' })).rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
+    await db.query("INSERT INTO bookmark(id,user_id,name,url,del_flag) VALUES('mine','b','private','https://example.org',1)");
+    expect((await read({ q: 'example.org' })).items[0]).toMatchObject({
+      origin: 'public', title: 'Shared', summary: 'Public', saved: { id: 'mine', inTrash: true },
+    });
+    await db.query('UPDATE public_resource_publications SET withdrawn=1 WHERE public_id=?', [note]);
+    expect(ids(await read({ stream: 'resources' }))).toEqual([link]);
+    await db.query("INSERT INTO community_user_mutes(user_id,target_user_id) VALUES ('b','a')");
+    expect(ids(await read({ stream: 'resources' }))).toEqual([]);
+    await db.query('DELETE FROM community_user_mutes');
+    await db.query("INSERT INTO community_chat_blocks(id,user_id,blocked_user_id) VALUES(UUID(),'a','b')");
+    expect(ids(await read({ stream: 'resources' }))).toEqual([]);
+    await expect(read({ before: 'bad' })).rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
   });
   it('publishes immutable HTML only as Root, with revision-bound access, pinning and idempotent writes', async () => {
     const cover = randomUUID();
@@ -2070,6 +2137,86 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await run(withdrawPost, A, input({ postId: p.publicId, expectedRevision: live.revision }));
     await expect(read()).rejects.toMatchObject({ code: 'COMMUNITY_CONTENT_UNAVAILABLE' });
   });
+  it('references approved material only, follows approved updates and hides withdrawn content', async () => {
+    const { publicId: postId } = await published(A);
+    const opts = { db, env: { ...env, PUBLIC_RESOURCES_ENABLED: 'true' } };
+    await db.query("INSERT INTO note(id,create_by,title,content,type) VALUES('n','a','Private','<img src=\"private\">','html')");
+    await db.query("INSERT INTO bookmark(id,user_id,name,url) VALUES('b','a','Private','https://example.com/')");
+    const [{ insertId: pub }] = await db.query(
+      "INSERT INTO public_resource_publications(public_id,owner_id,kind,source_id,published_at) VALUES(UUID(),'a','note','n',NOW())",
+    );
+    async function approve(n) {
+      const [revision] = await db.query(
+        "INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint,status) VALUES(?,?,?,'Approved body','','',?,'approved')",
+        [pub,n,'Approved '+n,String(n).repeat(64)],
+      );
+      await db.query('UPDATE public_resource_publications SET published_revision_id=? WHERE id=?',[revision.insertId,pub]);
+    }
+    await approve(1);
+    const pick = () => prepareResource({...opts,user:A,input:input({type:'note',id:'n'})});
+    const attach = (...resources) => createComment({...opts,user:A,input:input({postId,resources})});
+    const list = () => listComments({...opts,user:B,input:{postId}});
+    const preview = await pick();
+    expect(preview).toMatchObject({mode:'public',title:'Approved 1'});
+    expect(await eligibleResources({...opts,user:A,input:{items:JSON.stringify([{type:'note',id:'n'}])}})).toEqual({keys:['note:n']});
+    expect((await db.query('SELECT title,body,url FROM community_resource_snapshots'))[0]).toEqual([{title:'',body:'',url:''}]);
+    const comment = await attach(preview.publicId);
+    expect(comment.status).toBe('published');
+    const read = () => readResource({...opts,user:B,id:preview.publicId,input:{postId,commentId:comment.publicId}});
+    expect(await read()).toMatchObject({mode:'public',body:'Approved body',title:'Approved 1'});
+    const copy = await run(prepareResource,A,input({type:'bookmark',id:'b'}));
+    expect((await attach((await pick()).publicId,copy.publicId)).status).toBe('pending_review');
+    const stale = await pick();
+    await approve(2);
+    await expect(attach(stale.publicId)).rejects.toMatchObject({status:409});
+    expect((await read()).title).toBe('Approved 2');
+    expect((await list()).items).toMatchObject([{resources:[{title:'Approved 2'}]}]);
+    await db.query('UPDATE public_resource_publications SET removed=1 WHERE id=?',[pub]);
+    await expect(pick()).rejects.toMatchObject({status:404});
+    await db.query('UPDATE public_resource_publications SET removed=0,withdrawn=1 WHERE id=?',[pub]);
+    expect((await list()).items[0].resources).toMatchObject([{unavailable:true,title:''}]);
+    await expect(read()).rejects.toMatchObject({status:404});
+  });
+  it('binds approved bookmarks to reviewed posts without publishing the private edits', async () => {
+    const opts = { db, env: { ...env, PUBLIC_RESOURCES_ENABLED: 'true' } };
+    await published(A);
+    await db.query("INSERT INTO bookmark(id,user_id,name,url) VALUES('ref','a','Private','https://private.example/')");
+    const [pub] = await db.query(
+      "INSERT INTO public_resource_publications(public_id,owner_id,kind,source_id,published_at) VALUES(UUID(),'a','bookmark','ref',NOW())",
+    );
+    const [approved] = await db.query(
+      "INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint,status) VALUES(?,1,'Docs','','https://docs.example/','Read me',?,'approved')",
+      [pub.insertId, 'a'.repeat(64)],
+    );
+    const [pending] = await db.query(
+      "INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint,status) VALUES(?,2,'Pending','','https://pending.example/','Hidden',?,'pending_review')",
+      [pub.insertId, 'b'.repeat(64)],
+    );
+    await db.query('UPDATE public_resource_publications SET published_revision_id=?,pending_revision_id=? WHERE id=?',
+      [approved.insertId,pending.insertId,pub.insertId]);
+    const pick = (user) => prepareResource({ ...opts,user,input:input({type:'bookmark',id:'ref'}) });
+    await expect(pick(B)).rejects.toMatchObject({status:404});
+    const link = await pick(A);
+    const post = await submitPost({...opts,user:A,input:postInput({resources:[link.publicId]})});
+    expect(post.status).toBe('pending_review');
+    await run(moderatePost, ROOT, input({postId:post.publicId,expectedRevision:post.revision,action:'approve',reason:'OK'}));
+    const detail = await postDetail({...opts,user:B,id:post.publicId});
+    expect(detail.resources).toMatchObject([{title:'Docs',mode:'public'}]);
+    const read = (user, settings = opts.env) => readResource({db,env:settings,user,id:link.publicId,input:detail.resources[0]});
+    expect(await read(B)).toMatchObject({title:'Docs',url:'https://docs.example/',description:'Read me'});
+    await expect(read(B,env)).rejects.toMatchObject({status:404});
+    await expect(read(null)).rejects.toMatchObject({status:404});
+    await db.query("UPDATE bookmark SET del_flag=1 WHERE id='ref'");
+    await expect(read(B)).rejects.toMatchObject({status:404});
+  });
+  it('requires review even for an administrator attaching a private copy', async () => {
+    await db.query("INSERT INTO bookmark(id,user_id,name,url) VALUES('b','root','Title','https://example.com/')");
+    const copy = await run(prepareResource,ROOT,input({type:'bookmark',id:'b'}));
+    expect(copy.mode).toBe('copy');
+    const post = await run(submitPost,ROOT,postInput({resources:[copy.publicId]}));
+    expect(post.status).toBe('pending_review');
+    await expect(postDetail({db,env,user:B,id:post.publicId})).rejects.toMatchObject({status:404});
+  });
   it('shares fixed snapshots in comments and replies with comment-scoped visibility', async () => {
     const post = await published(A);
     await db.query("INSERT INTO bookmark(id,user_id,name,url) VALUES('b1','b','Docs','https://example.com/')");
@@ -2094,6 +2241,10 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     expect(await run(createComment, B, rootInput)).toEqual(root);
     await expect(run(createComment, B, input({ postId, resources: [bookmark.publicId] })))
       .rejects.toMatchObject({ code: 'COMMUNITY_RESOURCE_UNAVAILABLE' });
+    expect(root.status).toBe('pending_review');
+    expect((await comments(A)).items).toEqual([]);
+    await expect(read(A, bookmark.publicId, root.publicId)).rejects.toMatchObject({ status: 404 });
+    await run(moderateComment, ROOT, input({ postId, commentId: root.publicId, expectedRevision: 1, action: 'approve' }));
     const reviewedEnv = { ...env, COMMUNITY_FEED_REVIEW_ALL_WRITES: 'true' };
     const reply = await createComment({
       user: B, db, env: reviewedEnv,
@@ -2117,7 +2268,7 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await db.query('DELETE FROM community_chat_blocks');
     await expect(read(A, bookmark.publicId, reply.publicId)).rejects.toMatchObject({ status: 404 });
     await expect(read(A, bookmark.publicId, root.publicId, randomUUID())).rejects.toMatchObject({ status: 404 });
-    await run(withdrawComment, B, input({ postId, commentId: root.publicId, expectedRevision: 1 }));
+    await run(withdrawComment, B, input({ postId, commentId: root.publicId, expectedRevision: 2 }));
     expect((await comments(A)).items[0]).not.toHaveProperty('resources');
     await expect(read(A, bookmark.publicId, root.publicId)).rejects.toMatchObject({ status: 404 });
     expect((await read(A, note.publicId, reply.publicId)).body).toBe('Original');

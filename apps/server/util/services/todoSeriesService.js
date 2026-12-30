@@ -182,7 +182,9 @@ function previewSummary(preview) {
     const stopLabel =
       reminder.nudge.stop === 'max_count'
         ? `达到 ${reminder.nudge.maxCount} 次后停止`
-        : `最多 ${reminder.nudge.maxCount} 次，完成或截止时停止`;
+        : reminder.nudge.stop === 'same_day'
+          ? `仅当天，最多 ${reminder.nudge.maxCount} 次，完成或截止时停止`
+          : `最多 ${reminder.nudge.maxCount} 次，完成或截止时停止`;
     reminderLabel = `${triggerLabel}，之后每 ${intervalLabel}提醒，${stopLabel} · ${channelLabel}`;
   } else if (reminder.mode === 'once_per_instance') {
     reminderLabel = `${formatReminderTrigger(reminder.trigger, '提醒一次')} · ${channelLabel}`;
@@ -261,7 +263,7 @@ function jobRowsForOccurrence({ userId, todoId, seriesId, rule, occurrence, mome
           originalScheduledAtUtc: moment.scheduledAtUtc,
           scheduledAtUtc: moment.scheduledAtUtc,
           scheduledAtLocal: moment.scheduledAtLocal,
-          stopAtUtc: stopAt,
+          stopAtUtc: moment.stopAtUtc ?? stopAt,
           timezone: occurrence.timezone,
           status: moment.deliverable ? 'pending' : 'skipped',
           cancelReason: moment.skippedReason || null,

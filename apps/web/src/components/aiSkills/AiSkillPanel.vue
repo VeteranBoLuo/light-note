@@ -154,7 +154,9 @@
           >
             {{ t('aiSkills.retry') }}
           </BButton>
-          <BButton v-if="quotaBlocked" @click="openAcquisition">{{ t('entitlementJourney.acquire') }}</BButton>
+          <BButton v-if="quotaBlocked" type="text" trailing-chevron @click="openAcquisition">
+            {{ t('entitlementJourney.acquire') }}
+          </BButton>
           <BButton v-if="error.loginRequired" @click="openLogin">{{ t('auth.login') }}</BButton>
           <BButton
             v-if="autoRunAction && error.retryable && !(resourceConversation && submittedPrompt)"
@@ -753,16 +755,6 @@
           returnPath: window.location.pathname + window.location.search,
           recoveryKey: recoveryKey.value,
           prompt: submittedPrompt.value || prompt.value,
-          task: {
-            title: props.title,
-            showGrounding: props.showGrounding,
-            promptKey: props.showPrompt ? props.promptKey : undefined,
-            skillId,
-            surface: props.surface,
-            input,
-            resourceRefs: [...props.resourceRefs],
-            scopeSelector: props.scopeSelector,
-          },
         });
         recordEntitlementEvent('quota_insufficient', journey);
       }
@@ -958,6 +950,10 @@
     overflow-y: auto;
     max-height: 60vh;
   }
+  .resource-conversation + .prompts {
+    margin-top: var(--ui-space-12, 12px);
+  }
+
   .ai-skill-panel.is-sidebar .resource-conversation { flex: 1; max-height: none; }
   .ai-skill-panel.has-conversation .resource-conversation > :is(.ai-skill-panel__question, .ai-skill-panel__result, .ai-skill-panel__state) {
     flex: none;

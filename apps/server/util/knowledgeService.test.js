@@ -368,6 +368,31 @@ describe('searchPublicHelp（帮助中心搜索框）', () => {
     expect((await searchPublicHelp('火星天气')).items).toEqual([]);
   });
 
+  it('日常说法能找到对应教程，并优先展示主题匹配的文章', async () => {
+    const docs = [
+      row({ id: 'garden', title: '庄园常见问题', content: '庄园支持多端同步。' }),
+      row({ id: 'sync', title: '如何把电脑收藏的网页同步到手机？', content: '在手机上登录同一个账号。' }),
+      row({ id: 'login', title: '注册与登录', content: '使用忘记密码重置密码。' }),
+      row({ id: 'extension', title: '浏览器扩展', content: '从扩展介绍页 https://example.com/extension 安装。' }),
+      row({ id: 'links', title: '链接体检', content: '永久会员开启自动检测后会检查书签。' }),
+      row({ id: 'member', title: '如何开通会员、查看会员价格与权益', content: '请进入会员中心查看永久会员权益。书签自动标签可在自动整理中开启。' }),
+      row({ id: 'annual', title: '年度报告', content: '从成长中心打开。' }),
+      row({ id: 'tags', title: '批量修改标签', content: '可以批量标签编辑。' }),
+      row({ id: 'restore', title: '删除与数据恢复说明', content: '从回收站恢复。' }),
+    ];
+    dbMocks.query.mockResolvedValue([docs]);
+    for (const [term, id] of [
+      ['找回密码', 'login'], ['密码忘了', 'login'], ['安装插件', 'extension'], ['多端同步', 'sync'],
+      ['开通会员', 'member'], ['会员多少钱', 'member'], ['批量打标签', 'tags'], ['笔记丢了', 'restore'],
+      ['VIP 有什么权益', 'member'], ['自动打标签', 'member'], ['年报在哪看', 'annual'],
+    ]) {
+      const { items } = await searchPublicHelp(term);
+      expect(items[0]?.id, term).toBe(id);
+      expect(items[0]?.excerpt).not.toContain('https://');
+    }
+    expect((await retrieveHelpEvidence('密码忘了'))[0]?.id).toBe('login');
+  });
+
   it('同一批文章只读一次库', async () => {
     await searchPublicHelp('书签');
     await searchPublicHelp('主题');

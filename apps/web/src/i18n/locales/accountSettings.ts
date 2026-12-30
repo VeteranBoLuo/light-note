@@ -1,10 +1,6 @@
 export const accountSettingsZh = {
   loginEmail: '登录邮箱',
   loginPassword: '登录密码',
-  passwordSet: '已设置',
-  passwordNotSet: '未设置',
-  passwordUnknown: '待验证',
-  profileUnsaved: '有未保存的修改',
   changeEmail: '更换邮箱',
   changeEmailDesc: '更换登录邮箱时，需要输入发到新邮箱的验证码。',
   currentEmail: '当前邮箱',
@@ -106,10 +102,6 @@ export const accountSettingsZh = {
 export const accountSettingsEn = {
   loginEmail: 'Login email',
   loginPassword: 'Login password',
-  passwordSet: 'Configured',
-  passwordNotSet: 'Not set',
-  passwordUnknown: 'Verification required',
-  profileUnsaved: 'Unsaved changes',
   changeEmail: 'Change email',
   changeEmailDesc: 'To change your sign-in email, enter the code sent to the new address.',
   currentEmail: 'Current email',

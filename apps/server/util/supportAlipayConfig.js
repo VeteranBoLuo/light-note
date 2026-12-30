@@ -31,6 +31,7 @@ export function getSupportAlipayConfig(env = process.env) {
     publicKeyPath,
     siteOrigin: site.origin,
     gateway: sandbox ? 'https://openapi-sandbox.dl.alipaydev.com/gateway.do' : 'https://openapi.alipay.com/gateway.do',
+    wapEnabled: env.SUPPORT_ALIPAY_WAP_ENABLED === 'true' || (sandbox && env.SUPPORT_ALIPAY_WAP_ENABLED == null),
     checkoutEnabled: sandbox || env.SUPPORT_ALIPAY_PRODUCTION_ENABLED === 'true',
     verificationUserId: production ? (env.SUPPORT_ALIPAY_VERIFICATION_USER_ID || '').trim() : '',
     notifyUrl: production ? new URL('/api/support/alipay/notify', site).href : '',

@@ -6,6 +6,7 @@
       ref="inputRef"
       v-model:value="keyword"
       clearable
+      variant="search"
       inputmode="search"
       :height="height"
       :maxlength="100"

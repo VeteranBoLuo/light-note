@@ -46,7 +46,7 @@ const FarmUI = (() => {
     return h ? `${h}小时${m ? `${m}分` : ""}` : `${m}分钟`;
   }
   // 地上是散落的干燥颗粒，拾取后再作为袋装肥料收入背包。
-  const poopArt = () => `<span class="rabbit-droppings" aria-hidden="true">${'<i></i>'.repeat(6)}</span>`;
+  const groundGift = kind => `<img src="knowledge-garden-v19/farm/${kind}-ground-r72.webp" alt="" draggable="false" decoding="async">`;
 
   // ---------- 透视：把叠加图的土面四角投影到地块土面四角 ----------
   function squareToQuad(q) {
@@ -113,11 +113,30 @@ const FarmUI = (() => {
   const plotPollen = (i) => state.plots[i].pollinationPending ? `<span class="plot-pollen" aria-hidden="true">${FarmFacilities.beeArt()}<span>+1</span></span>` : "";
 
   function plotEdgeContent(i, st) {
-    const status = { ripe: ["hand-open", "可收获"], dry: ["tool-can", "待浇水"], empty: ["icon-sprout", "播种"] }[st];
+    const status = st === "dry" ? ["tool-can", `浇水 ${M.firstWaterCost(state.plots[i].crop)}滴`] :
+      { ripe: ["hand-open", "可收获"], empty: ["icon-sprout", "播种"] }[st];
     const badge = st === "growing"
       ? plotTimer(i)
       : status ? `<span class="plot-badge ${st}"><img src="${R2_ART}${status[0]}.webp" alt=""><span>${status[1]}</span></span>` : "";
     return badge + plotPollen(i);
+  }
+  function cropPose(layout, i, growth) {
+    const columns = layout.area === "garden" ? 2 : 4;
+    return FarmArt.cropPlacement(state.plots[i].crop, growth, layout.plots[i], layout.plots[i - columns]);
+  }
+  // 只在地块变化时提取停靠点，使用和贴图相同的原图坐标，不读取屏幕布局。
+  function wildlifePlots() {
+    const layout = cal(), spots = [];
+    if (layout.area === "bay") return spots;
+    layout.plots.forEach((_, i) => {
+      const stage = M.growthStage(state, i);
+      if (stage < 2) return;
+      const key = state.plots[i].crop, flower = C(key).type === "flower";
+      if (flower && stage !== 4) return;
+      const point = FarmArt.cropPerch(key, stage, cropPose(layout, i, stage), flower);
+      spots.push({ i, key, flower, waterable: waterablePlot(i), ...point });
+    });
+    return spots;
   }
   function plotInner(i, st) {
     const layout = cal(), p = layout.plots[i],
@@ -142,8 +161,7 @@ const FarmUI = (() => {
     if (st !== "locked") layers.push(`<svg class="soil-hl" width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}"><polygon points="${opening.map((q) => q.join(",")).join(" ")}"/></svg>`);
     if (plot.crop && st !== "locked") {
       const growth = M.growthStage(state, i);
-      const columns = layout.area === "garden" ? 2 : 4;
-      const pose = FarmArt.cropPlacement(plot.crop, growth, p, layout.plots[i - columns]);
+      const pose = cropPose(layout, i, growth);
       layers.push(`<img class="plot-crop" src="${FarmArt.cropSrc(plot.crop, FarmArt.spriteStage(growth))}" alt="" draggable="false" style="left:${pose.x}px;top:${pose.y}px;width:${pose.size}px;height:${pose.size}px">`);
     }
     const edge = plotEdgeContent(i, st);
@@ -157,7 +175,11 @@ const FarmUI = (() => {
     const bonus = state.plots[i].pollinationPending ? "，已授粉，下次收获多 1 份" : "";
     if (st === "locked") return `${n}，庄园 Lv.${unlockLevel(i)} 开垦`;
     if (st === "empty") return `${n}，空地，点击播种`;
-    if (st === "dry") return `${n}，${c.name}待浇水，需要 ${M.firstWaterCost(state.plots[i].crop)} 滴，点击浇水`;
+    if (st === "dry") {
+      const cost = M.firstWaterCost(state.plots[i].crop);
+      return `${n}，${c.name}待浇水，需要 ${cost} 滴，` +
+        (cost > state.water ? `还缺 ${cost - state.water} 滴，点击查看领水方式` : "点击浇水");
+    }
     if (st === "ripe") return `${n}，${c.name}${c.type === "flower" ? "盛开，点击" + (c.sell === null ? "赏花" : "剪花") : "成熟，点击收获"}${bonus}`;
     if (st === "bloom") return `${n}，${c.name}盛开中`;
     const care = waterablePlot(i) ? "，本轮可补水，点击查看" : "";
@@ -169,13 +191,18 @@ const FarmUI = (() => {
     const sign = d.areaSign ? `<button class="area-road-sign" data-action="area-${d.area === "garden" ? "bay" : "garden"}" style="left:${d.areaSign[0]}px;top:${d.areaSign[1]}px;width:${d.areaSign[2]}px;height:${d.areaSign[3]}px;--sign-angle:${d.areaSignAngle || 0}deg;--sign-font:${d.areaSignFont || 40}px">${d.nativePieces ? `<i class="road-sign-art" aria-hidden="true"><img src="knowledge-garden-v19/${d.asset}" alt="" draggable="false" style="left:${-23 / 174 * 100}%;top:${-478 / 84 * 100}%;width:${919 / 174 * 100}%;height:${1712 / 84 * 100}%"></i>` : ""}<span>${d.area === "garden" ? "去海湾 →" : "← 回菜园"}</span></button>` : "";
     return `<div class="farm-layer" id="farmLayer" data-profile="${FarmStage.profile()}">${sign}${d.area !== "bay" ? `<button class="seed-stall" data-action="stall" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px" aria-label="商店：买种子、鱼饵和淡水鱼苗袋"><span class="stall-sign">商店</span></button>` : ""}${d.area !== "garden" ? `<button class="bait-chest ${baitChestUnseen() ? "unseen" : ""}" data-action="bait" style="left:${d.pier.baitChest[0]}px;top:${d.pier.baitChest[1]}px;width:${d.pier.baitChest[2]}px;height:${d.pier.baitChest[3]}px;--bait-hit:${FarmStage.hitClip(d.pier.baitHit)}" aria-label="打开鱼饵箱，选择鱼饵">${d.pier.baitBaked ? "" : `<img class="bait-chest-art" src="${FarmArt.BASE}${d.pier.baitAsset || "bait-chest-r19.webp"}" alt="" draggable="false">`}<span class="bait-chest-hit" aria-hidden="true"></span></button>` : ""}${Object.entries(d.signs).map(([name, p]) => `<div class="scene-sign ${name}-sign" style="left:${p[0]}px;top:${p[1]}px"><span>${name === "pier" ? "钓鱼区" : "养鱼舱"}</span></div>`).join("")}${(d.area === "bay" ? [] : d.plots).
     map((p, i) => `<button class="farm-plot" data-action="plot" data-plot="${i}" style="left:${p.hitRect[0]}px;top:${p.hitRect[1]}px;width:${p.hitRect[2]}px;height:${p.hitRect[3]}px" data-key=""></button>`).
-    join("")}<button class="poop-spot" id="poopSpot" data-action="poop" style="left:${d.poop[0]}px;top:${d.poop[1]}px" hidden aria-label="拾取兔子肥料，得到 1 份兔子肥" title="兔子肥料 · 点击拾取">${poopArt()}</button><button class="bird-seed-spot scene-gift" id="birdSeedSpot" data-action="bird-seed" hidden aria-label="领取麻雀带回的小萝卜种子 1 包" data-gift-tip="领取麻雀的种子"><span class="bird-seed-packet" aria-hidden="true"><img src="knowledge-garden-v19/farm/seed-ground-r69.webp" alt="" draggable="false"></span></button></div>`;
+    join("")}
+      <button class="poop-spot scene-gift" id="poopSpot" data-action="poop" style="left:${d.poop[0]}px;top:${d.poop[1]}px"
+        hidden aria-label="拾取兔子便便肥 1 份" data-game-tip="兔子便便肥 × 1">${groundGift("rabbit")}</button>
+      <button class="bird-seed-spot scene-gift" id="birdSeedSpot" data-action="bird-seed"
+        hidden aria-label="领取麻雀带回的小萝卜种子 1 包" data-game-tip="小萝卜种子 × 1">${groundGift("seed")}</button></div>`;
   }
   function purifierArt() {const level = M.purifierStatus(state).level;return (level < 2 ? FarmFacilities.nativeSceneArt("purifier", !level) : "") || FarmFacilities.purifierArt(level);}
   function purifierHTML() {
     // The mobile garden has no purifier hit area; its art belongs to the bay.
     if(cal().area==="garden")return "";
-    return `<button id="purifierSpot" class="scene-purifier${cal().nativePieces?.purifier ? " native-purifier" : ""}" data-action="purifier-collect" type="button" hidden><img class="purifier-plinth" src="knowledge-garden-v19/farm/purifier-plinth-r53.webp" alt="" draggable="false"><span class="purifier-art" aria-hidden="true">${purifierArt()}<span class="purifier-water"><i></i><i></i><i></i><i></i><b></b></span></span><span class="purifier-state"></span></button>`;
+    const plinth = cal().area === "bay" ? "" : '<img class="purifier-plinth" src="knowledge-garden-v19/farm/purifier-plinth-r53.webp" alt="" draggable="false">';
+    return `<button id="purifierSpot" class="scene-purifier${cal().nativePieces?.purifier ? " native-purifier" : ""}" data-action="purifier-collect" type="button" hidden>${plinth}<span class="purifier-art" aria-hidden="true">${purifierArt()}<span class="purifier-water"><i></i><i></i><i></i><i></i><b></b></span></span><span class="purifier-state"></span></button>`;
   }
   function syncPurifier() {
     const fixture = $("#purifierSpot");if (!fixture) return;
@@ -204,15 +231,14 @@ const FarmUI = (() => {
     if (wasHidden !== fixture.hidden && typeof FarmStage !== "undefined") FarmStage.layout();
   }
   async function collectPurifier() {
-    const fixture = $("#purifierSpot"),from = fixture?.getBoundingClientRect(),p = M.purifierStatus(state);
+    const session = state,p = M.purifierStatus(session);
     if (!p.owned || !p.ready || state.water >= R.waterCap) {FarmFacilities.open("purifier");return;}
-    const result = await M.claimPurifier(state);
+    const result = await M.claimPurifier(session);
+    if (state !== session) return;
     if (!result) {FarmFacilities.open("purifier");return;}
     update();
-    fixture?.classList.add("is-collecting");
-    const session = state;setTimeout(() => {if (state === session) fixture?.classList.remove("is-collecting");}, 800);
-    if (from) GardenFX.receive(from, [{key:"water", art:FarmArt.ui("water"),count:result.water}]);
-    toast(`清水 +${result.water}${result.left ? ` · 还有 ${result.left} 滴留待领取` : " · 今天已收好"}`);
+    // 水桶和过滤器已分别显示到账量和待领余量。
+    FarmFacilities.collectWaterFX(result.water);
     announce(`收取 ${result.water} 滴清水，水桶现有 ${state.water} 滴`);
   }
   // 舞台缩放变化时调用：换端型就重画；手机矮屏把点击区域撑到至少 44 × 44 CSS 像素（不越过相邻地块）
@@ -295,17 +321,19 @@ const FarmUI = (() => {
     }
     const plot = cal().plots[i], [x,y] = (plot.soilOpening || plot.soil)[1];
     el.insertAdjacentHTML("afterend", `<button type="button" class="dry-shovel" data-action="plot-remove" data-plot="${i}"
-      style="left:${x}px;top:${y}px" aria-label="${label}" title="铲除">${toolIcon("shovel")}</button>`);
+      style="left:${x}px;top:${y}px" aria-label="${label}">${toolIcon("shovel")}</button>`);
   }
   function sync() {
     const layer = $("#farmLayer");
     if (!layer) return;
     if (layer.dataset.profile !== FarmStage.profile()) return relayout();
     syncPurifier();
+    let plotsChanged = false;
     layer.querySelectorAll(".farm-plot").forEach((el) => {
       const i = +el.dataset.plot,
         key = plotKey(i);
       if (el.dataset.key !== key) {
+        plotsChanged = true;
         const st = M.plotState(state, i);
         el.innerHTML = FarmArt.html(plotInner(i, st));
         el.dataset.key = key;
@@ -315,8 +343,8 @@ const FarmUI = (() => {
       el.setAttribute("aria-label", plotLabel(i));
     });
     relayout();
+    if (plotsChanged) GardenCompanions.syncPlots();
     refreshClocks();
-    paintTool();
     syncToolMode();
     $("#poopSpot").hidden = cal().area === "bay" || !M.poopReady(state) || !!state.guide;
     if (cal().area !== "bay" && matchMedia("(prefers-reduced-motion: reduce)").matches) scheduleBirdSeed();
@@ -341,7 +369,7 @@ const FarmUI = (() => {
   const stateKey = () => [...state.plots.keys()].map(plotKey).join(",") + "|" + M.poopReady(state) + "|" + M.birdSeedReady(state) + "|" + FarmFacilities.stateKey();
 
   // ---------- 地块交互 ----------
-  async function onPlot(i) {
+  async function onPlot(i, event) {
     if (isWatering(i) || isFertilizing(i)) return;
     const st = M.plotState(state, i);
     if (!state.guide && activeTool) {
@@ -358,45 +386,42 @@ const FarmUI = (() => {
         if (tool.single || !state.seeds[key] || !plotsIn("empty").length) cancelTool();
         return;
       }
-      if (activeTool.kind === "fert") return await fertilizePlot(i, activeTool.fert);
+      if (activeTool.kind === "fert") return await fertilizePlot(i, activeTool.fert, event);
       if (activeTool.kind === "shovel") return canShovel(i) ? removeConfirm(i) : toast("这块地没有可铲除的作物");
     }
     // 引导只教播种与浇水，随后自由游玩。
     if (state.guide === "plant" && i === 0 && st === "empty") return bagDialog("seeds", i);
-    if (state.guide === "water" && i === 0) return await waterPlots([0]);
+    if (state.guide === "water" && i === 0) return await waterPlots([0], event);
     if (state.guide) return;
     if (st === "locked") return toast(`庄园 Lv.${unlockLevel(i)} 时开垦这块地`);
     if (st === "empty") return bagDialog("seeds", i);
-    if (st === "dry") return await waterPlots([i]);
+    if (st === "dry") return await waterPlots([i], event);
     if (st === "ripe") return await harvestPlots([i]);
     plotCard(i);
   }
-  async function plantAt(i, key) {
+  async function plantAt(i, key, pickerButton) {
     if (state.guide && (state.guide !== "plant" || i !== 0 || key !== "radish")) return false;
     const session = state;
     if (!(await M.plant(session, i, key)) || state !== session) return false;
+    // 等待结算时可以关闭选种框。保留已种的地块，不重新启用连播或关闭随后打开的面板。
+    if (pickerButton && !pickerButton.isConnected && !state.guide) {
+      update();
+      return false;
+    }
     closeDialog(false);
-    const guiding = state.guide === "plant";
-    if (guiding) state.guide = "water";
+    if (state.guide === "plant") state.guide = "water";
     update();
     GardenFX.sow(plotEl(i), FarmArt.packet(key));
     announce(`在第 ${i + 1} 块地种下了${C(key).name}`);
-    if (guiding) return true;
-    const cost = M.firstWaterCost(key);
-    if (state.water >= cost) GardenFX.floatText(plotEl(i), `首浇 ${cost} 滴`, "blue");
-    else toast(`${C(key).name}已播种，首浇还差 ${cost-state.water} 滴`);
     return true;
   }
-  async function waterPlots(list) {
+  async function waterPlots(list, event) {
     const session = state;
     const dry = [...new Set(list)].filter((i) => !isWatering(i) && M.plotState(session, i) === "dry");
     if (!dry.length) return;
     const quote = M.quoteWater(session,dry);
     if (!quote.done.length) return waterShortDialog(dry.length === 1 ? dry[0] : null);
-    const cursor = $("#toolCursor");
-    const preview = dry.length === 1 && toolPlot === dry[0] && cursor?.classList.contains("on") ?
-    cursor.querySelector(".tool-art")?.getBoundingClientRect() : null;
-    const origin = preview?.width > 0 && preview.height > 0 ? preview : null;
+    const origin = dry.length === 1 ? toolOrigin(event, "water") : null;
     const finishingGuide = session.guide === "water";
     const costs = new Map(quote.done.map(i => [i, M.firstWaterCost(session.plots[i].crop)]));
     const done = await M.water(session, quote.done);
@@ -406,17 +431,13 @@ const FarmUI = (() => {
     done.forEach((i) => pending.add(i));
     closeDialog(false);
     update();
-    paintTool();
     try {
       await Promise.all(done.map((i, k) => wait(k * 100).then(async () => {
         if (state !== session) return;
         // 批量浇水错峰播放；场景切换后的缺失目标由动效层忽略。
         await GardenFX.pour(plotEl(i), toolSprite("water"), { origin: k === 0 ? origin : null });
         pending.delete(i);
-        if (state === session) {
-          GardenFX.floatText(plotEl(i), `−${costs.get(i)} 滴`, "blue");
-          paintTool();
-        }
+        if (state === session) GardenFX.floatText(plotEl(i), `−${costs.get(i)} 滴`, "blue");
       })));
       if (state !== session) return;
       update();
@@ -424,16 +445,19 @@ const FarmUI = (() => {
       if (done.length < dry.length) toast(`水滴不够，还有 ${dry.length - done.length} 块地等着浇水`);
     } finally {
       done.forEach((i) => pending.delete(i));
-      if (state === session) {syncToolMode();paintTool();}
+      if (state === session) syncToolMode();
     }
   }
   async function harvestPlots(list) {
     const lvBefore = M.level(state),
       openBefore = open();
     const knewRegrowth = Object.keys(state.cropDex).some(key => C(key)?.type === "multi");
-    const res = await M.harvest(state, list);
-    if (!res.length) return;
+    const session = state;
+    const res = await M.harvest(session, list);
+    if (session !== state || !res.length) return;
     closeDialog(false);
+    const carrot = res.find(r => r.key === "carrot");
+    if (carrot) GardenCritters.act("carrot", cal().plots[carrot.i]?.center);
     const rects = res.map((r) => plotEl(r.i)?.getBoundingClientRect());
     const visuals = res.map((r) => {const image = plotEl(r.i)?.querySelector(".plot-crop");return image?.src ? { rect: image.getBoundingClientRect(), src: image.src } : null;});
     update();
@@ -448,6 +472,10 @@ const FarmUI = (() => {
       GardenFX.floatText(el, `+${r.xp} 经验`, "harvest-xp");
       if (r.item && rects[k]) GardenFX.flyTo(rects[k], bag, FarmArt.icon(r.key), { size: 40, delay: 120 + k * 55, count:r.quantity });
       if (r.fertilizer) GardenFX.flyTo(rects[k], bag, FarmArt.fertilizer(r.fertilizer), { size: 38, delay: 225 + k * 55, count:1 });
+      // 末轮采完会清地或留下观赏花。第三份残枝可能立即投入生产，不能按库存增量判断。
+      if (state.composter && rects[k] && ["empty", "bloom"].includes(M.plotState(state, r.i))) {
+        FarmFacilities.compostFX(rects[k], 240 + k * 55);
+      }
     });
     const firsts = res.filter((r) => r.first).map((r) => C(r.key).name);
     const pollinationBonus = res.reduce((total, item) => total + item.bonus, 0);
@@ -497,7 +525,13 @@ const FarmUI = (() => {
     const { todo, nextTier, claimed } = waterSupply();
     const key = i !== null && M.plotState(state,i) === "dry" ? state.plots[i].crop : null;
     const cost = key ? M.firstWaterCost(key) : 0;
-    const need = key ? `${C(key).name}首浇 ${cost} 滴` : "水桶当前储量";
+    // 领水时另一端可能已经补足水量，不能再显示过期的缺水提示或代为扣水。
+    if (key && state.water >= cost) {
+      closeDialog(false);
+      update();
+      return toast("水量已补足，请重新点击浇水");
+    }
+    const need = key ? `${C(key).name}<span>首浇 ${cost} 滴，</span><span>还差 ${cost - state.water} 滴</span>` : "水桶当前储量";
     const care = `<div class="care-preview">${toolSprite("water")}<div><strong>${state.water} <small>/ ${R.waterCap} 滴</small></strong><p>${need}</p></div></div>`;
     const keep = `<div class="info-box">${key ? "未浇水的种子会留在地里，不会损失。" : "可以先播种再浇水，复收时补水可加快生长。"}</div>`;
     const amount = M.availableDailyWater(state);
@@ -559,9 +593,7 @@ const FarmUI = (() => {
     const wasActive = !!activeTool || toolShelfOpen;
     activeTool = null;
     toolShelfOpen = false;
-    toolPlot = -1;
     syncToolMode();
-    paintTool();
     if (restoreFocus && wasActive) (document.documentElement.classList.contains("light-note-mobile-rendering") ? $('[data-dock="tools"]') : $('[data-tool="hand"]'))?.focus({ preventScroll: true });
   }
   function syncToolMode() {
@@ -590,6 +622,9 @@ const FarmUI = (() => {
     document.querySelectorAll(".farm-plot").forEach((el) => {
       const i = +el.dataset.plot,eligible = toolEligible(i);
       el.dataset.toolEligible = String(eligible);
+      const guided = state.guide && (i !== 0 || !["plant", "water"].includes(state.guide));
+      const tool = guided || isWatering(i) || isFertilizing(i) ? "" : AUTO_TOOLS[M.plotState(state, i)];
+      el.dataset.cursor = tool === "water" && state.water < M.firstWaterCost(state.plots[i].crop) ? "short" : tool || "";
       el.setAttribute("aria-label", activeTool ?
       `第 ${i + 1} 块地，${eligible ? "点击" + toolName() : "当前不能" + toolName()}` :
       plotLabel(i));
@@ -600,6 +635,7 @@ const FarmUI = (() => {
       const hint = kind === "seed" ? (activeTool.single ? "点一块空地播种" : "连续播种 · 每块 1 包") : kind === "fert" ? "点作物施肥" : "点作物，确认后铲除";
       bar.innerHTML = `${toolIcon(kind)}<span><b>${title}</b><small>${hint}</small></span>${kind === "shovel" ? "" : `<button data-action="bag" data-tab="${kind === "seed" ? "seeds" : "fert"}">换一种</button>`}<button data-action="tool-cancel" aria-label="收起农具，Esc">完成</button>`;
     }
+    prepareCursors(scene, bar);
     if (typeof positionFeedback === "function") positionFeedback();
   }
   function selectTool(kind) {
@@ -608,12 +644,9 @@ const FarmUI = (() => {
     if (kind === "fert") return fertDialog();
     activeTool = { kind };
     toolShelfOpen = false;
-    toolPlot = -1;
     syncToolMode();
-    paintTool();
     focusToolTarget();
     announce(`已选择${TOOL_NAMES[kind]}，点击地块使用，按 Escape 取消`);
-    toast("已拿起铲子 · 点作物后确认铲除");
   }
   function focusToolTarget() {
     if (!document.documentElement.classList.contains("kbd-nav")) return;
@@ -626,24 +659,29 @@ const FarmUI = (() => {
     if (typeof setManorArea === "function") setManorArea("garden");
     activeTool = { kind: "fert", fert: kind };
     syncToolMode();
-    paintTool();
     focusToolTarget();
     announce("点一块生长中的土地施肥，按 Escape 取消");
+  }
+  function repeatLimit(key, empty = plotsIn("empty").length) {
+    if (empty < 2) return "连续播种需要至少 2 块空地";
+    if (!(state.seeds[key] >= 2)) return "连续播种需要至少 2 包同种种子";
+    return "";
   }
   function selectSeed(key, single) {
     if (state.guide || !C(key) || !state.seeds[key]) return;
     if (!plotsIn("empty").length) return toast("暂时没有空地，种子先留在背包");
     closeDialog(false);
     if (typeof setManorArea === "function") setManorArea("garden");
+    armSeed(key, single);
+  }
+  function armSeed(key, single) {
     activeTool = { kind: "seed", seed: key, single };
     toolShelfOpen = false;
-    toolPlot = -1;
     syncToolMode();
-    paintTool();
     focusToolTarget();
     announce(`已选择${C(key).name}，${single ? "点一块空地播种" : "连续点空地播种"}，按 Escape 取消`);
   }
-  async function fertilizePlot(i, kind) {
+  async function fertilizePlot(i, kind, event) {
     if (isFertilizing(i) || isWatering(i)) return;
     const st = M.plotState(state, i);
     if (!canFertilize(i)) return toast(st === "dry" ? "先浇水，再施肥" : st === "growing" ? "本轮施肥已达上限" : "请选择生长中的作物");
@@ -655,9 +693,7 @@ const FarmUI = (() => {
       const gain = await M.fertilize(session, i, kind);
       if (state !== session) return;
       if (!gain) {cancelTool();return toast("这种肥料已用完");}
-      const cursor = $("#toolCursor");
-      const preview = toolPlot === i && cursor?.classList.contains("on") ? cursor.querySelector(".tool-art")?.getBoundingClientRect() : null;
-      const origin = preview?.width > 0 && preview.height > 0 ? preview : null;
+      const origin = toolOrigin(event, "fert");
       const plant = session.plots[i];
       cancelTool();
       update();
@@ -669,9 +705,7 @@ const FarmUI = (() => {
       announce(`施肥后缩短了 ${fertilizerTime(gain)}`);
     } finally {
       pending.delete(i);
-      if (state === session) {
-        syncToolMode();paintTool();
-      }
+      if (state === session) syncToolMode();
     }
   }
   function removeConfirm(i) {
@@ -815,17 +849,18 @@ const FarmUI = (() => {
   }
   async function pickBirdSeed(btn) {
     if (!(await M.pickBirdSeed(state))) return;
+    GardenCritters.act("seed");
     const from = btn.getBoundingClientRect();
     update();
     GardenFX.flyTo({ getBoundingClientRect: () => from }, $('[data-dock="bag"]'), FarmArt.packet("radish"), { size: 32 });
-    toast("麻雀的小礼物 · 小萝卜种子 +1");
+    announce("拾取了麻雀带来的 1 包小萝卜种子");
   }
   async function pickPoop(btn) {
     if (!(await M.pickPoop(state))) return;
     const from = btn.getBoundingClientRect();
     GardenFX.flyTo({ getBoundingClientRect: () => from }, fertilizerTarget(), `${FarmArt.fertilizer("rabbit")}`, { size: 34 });
     update();
-    toast("兔子肥 +1 · 已收好");
+    announce("拾取了 1 份兔子便便肥");
   }
   function rewardsHTML() {
     const stock = M.RARE.map(key => `<div data-stock="${key}">${FarmArt.icon(key)}${C(key).name} <b>× ${state.seeds[key] || 0}</b></div>`);
@@ -867,7 +902,7 @@ const FarmUI = (() => {
   }
 
   // ---------- 事件 ----------
-  async function handle(a, b) {
+  async function handle(a, b, event) {
     const i = b.dataset.plot !== undefined ? +b.dataset.plot : null;
     if (b.closest(".care-view") && await FarmCare.handle(a, b)) return true;
     switch (a) {
@@ -878,14 +913,20 @@ const FarmUI = (() => {
         await waterPlots([i]);
         return true;
       case "plot":
-        await onPlot(i);
+        await onPlot(i, event);
         return true;
       case "plot-card":
         plotCard(i);
         return true;
       case "plant-seed":
-        await plantAt(i, b.dataset.seed);
+      case "plant-repeat": {
+        const key = b.dataset.seed, repeat = a === "plant-repeat";
+        if (repeat && (state.guide || repeatLimit(key))) return true;
+        // 选地进入时只给当前地块播种，成功后才接续背包的选地工具。
+        const planted = await plantAt(i, key, b);
+        if (planted && repeat && state.seeds[key] > 0 && plotsIn("empty").length) armSeed(key, false);
         return true;
+      }
       case "bag":
         bagDialog(state.discoveryGuide === "place" ? "fish" : b.dataset.tab);
         return true;
@@ -923,7 +964,7 @@ const FarmUI = (() => {
         closeDialog(false);
         update();
         GardenFX.receive(from, [{key:"water", art:FarmArt.ui("water"), count:reward.water}]);
-        toast(`水滴 +${reward.water} · 已装入水桶`);
+        announce(`已领取 ${reward.water} 滴水`);
         if (i !== null && state.plots[i]?.crop === b.dataset.seed && M.quoteWater(state,[i]).done.length) {
           await waterPlots([i]);
         }
@@ -979,7 +1020,8 @@ const FarmUI = (() => {
           if (active) {
             cancelTool();
             closeDialog(false);
-            if (!GardenFX.uproot(plotEl(i), toolIcon("shovel"))) toast("已铲除，这块地空出来了");
+            GardenFX.uproot(plotEl(i), toolIcon("shovel"));
+            announce(`已铲除第 ${i + 1} 块地的作物`);
           }
           update();
         }
@@ -1008,85 +1050,115 @@ const FarmUI = (() => {
     }
     return false;
   }
-  // ---------- 地块工具指针：播种、浇水、摘取与选定的肥料 ----------
-  // 位图跟随指针；触屏用顶部工具状态，不显示悬浮光标。
-  const TOOL_OF = { empty: "seed", dry: "water", ripe: "harvest" };
-  let toolPlot = -1;
-  let lastPointer = null;
-  function toolFor(i) {
-    if (!$("#modal").hidden) return "";
-    if (state.casting) return "";
-    if (activeTool && lastPointer) {
-      const r = $(".garden-scene").getBoundingClientRect();
-      const { x, y } = lastPointer;
-      const control = document.elementFromPoint?.(x, y)?.closest?.(".game-hud,.game-dock,.farm-tool-mode");
-      if (x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height && !control) return activeTool.kind;
-    }
-    if (i < 0 || isWatering(i) || isFertilizing(i) || !state.plots[i]) return "";
-    if (activeTool) return "";
-    if (state.guide && (i !== 0 || !["plant", "water"].includes(state.guide))) return "";
-    return TOOL_OF[M.plotState(state, i)] || "";
+  // 工具光标由浏览器定位。场景固定 --d=1，热点与浇水、撒肥动效共用同一组 CSS 像素。
+  const AUTO_TOOLS = { empty: "seed", dry: "water", ripe: "harvest" };
+  // 普通手形的图心相对点击点右移 4px、下移 13px。种子和手套共用该偏移，横移时不跳高。
+  const TOOL_SIZE = 36, CURSOR_PAD = 4;
+  const handAnchor = [TOOL_SIZE / 2 - 4, TOOL_SIZE / 2 - 13];
+  const HOTSPOT = { harvest: handAnchor, seed: handAnchor, water: [6, 13], shovel: [25, 30], fert: [18, 31] };
+  function toolOrigin(event, kind) {
+    if (!event?.detail || event.pointerType === "touch" || state.casting) return null;
+    const [x, y] = HOTSPOT[kind];
+    return { left: event.clientX - x, top: event.clientY - y, width: TOOL_SIZE, height: TOOL_SIZE };
   }
-  function toolHTML(tool) {
-    if (tool === "harvest") return `<img class="tool-art" src="${R2_ART}hand-open.webp" alt="">`;
-    if (tool === "fert") return `<span class="tool-art">${FarmArt.fertilizer(activeTool.fert)}</span>`;
-    if (tool === "shovel") return `<img class="tool-art" src="${R2_ART}tool-trowel.webp" alt="" draggable="false">`;
-    if (tool === "seed" && activeTool?.kind === "seed") return `<span class="tool-art seed-tool-art">${FarmArt.packet(activeTool.seed)}</span>`;
-    if (tool === "seed") return `<img class="tool-art" src="${FarmArt.BASE}seed-basic-gift.webp" alt="" draggable="false">`;
-    return `<span class="tool-art">${toolSprite("water")}</span>`;
+  function cursorBitmap(img, kind, blocked, dot, density) {
+    const canvas = document.createElement("canvas");
+    const size = TOOL_SIZE;
+    canvas.width = canvas.height = (size + CURSOR_PAD * 2) * density;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.imageSmoothingQuality = "high";
+    ctx.scale(density, density);
+    ctx.translate(CURSOR_PAD + size / 2, CURSOR_PAD + size / 2);
+    if (kind === "seed") ctx.rotate(-Math.PI / 15);
+    ctx.shadowColor = "#2a1e0e59";
+    // Canvas 阴影不跟随变换矩阵，按实际像素单独缩放。
+    ctx.shadowBlur = 2 * density;
+    ctx.shadowOffsetY = density;
+    if (blocked) ctx.filter = kind === "water" ? "grayscale(70%)" : "grayscale(100%) opacity(65%)";
+    if (kind === "water") {
+      // garden-tools-r53 与 .sprite-water 共用左上格。
+      ctx.drawImage(img, 0, 0, img.naturalWidth / 3, img.naturalHeight / 2, -size / 2, -size / 2, size, size);
+    } else {
+      const scale = size / Math.max(img.naturalWidth, img.naturalHeight);
+      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    }
+    if (dot) {
+      ctx.fillStyle = dot;
+      ctx.strokeStyle = "#fff9df";
+      ctx.beginPath();
+      ctx.arc(size * .32, size * .3, size * .1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    return `url("${canvas.toDataURL()}")`;
   }
-  // 不传坐标时只按当前地块状态刷新（浇完水、收完菜后指针随之变化）
-  function paintTool(x, y) {
-    const cur = $("#toolCursor"),
-      scene = $(".garden-scene");
-    if (!cur || !scene) return;
-    // 动画期间也更新坐标，结束后不会把工具重画在上一块田上。
-    if (x !== undefined) {
-      const r = scene.getBoundingClientRect();
-      cur.style.translate = `${x - r.left}px ${y - r.top}px`;
-    }
-    const tool = toolFor(toolPlot);
-    scene.classList.toggle("tool-active", !!tool);
-    if (!tool) {
-      cur.className = "tool-cursor";
-      return;
-    }
-    const short = activeTool ? toolPlot >= 0 && !toolEligible(toolPlot) : tool === "water" && state.water < M.firstWaterCost(state.plots[toolPlot].crop);
-    const key = tool === "fert" ? `fert-${activeTool.fert}` : tool === "seed" ? `seed-${activeTool?.seed || "auto"}` : tool;
-    if (cur.dataset.key !== key) {
-      cur.innerHTML = toolHTML(tool);
-      cur.dataset.key = key;
-    }
-    cur.className = `tool-cursor on ${tool}${short ? " short" : ""}`;
+  function nativeCursor(img, kind, blocked = false, dot = "") {
+    // 由浏览器按屏幕密度选图，跨屏不重算热点，也不在鼠标移动时绘制。
+    const base = cursorBitmap(img, kind, blocked, dot, 1);
+    if (!base) return "pointer";
+    const retina = CSS.supports("cursor", 'image-set(url("cursor.png") 2x) 0 0, pointer') &&
+      cursorBitmap(img, kind, blocked, dot, 2);
+    const image = retina ? `image-set(${base} 1x, ${retina} 2x)` : base;
+    const [x, y] = HOTSPOT[kind];
+    return `${image} ${x + CURSOR_PAD} ${y + CURSOR_PAD}, pointer`;
   }
-  if (typeof document !== "undefined") {
-    document.addEventListener(
-      "pointermove",
-      (e) => {
-        if (e.pointerType === "touch") return;
-        lastPointer = { x: e.clientX, y: e.clientY };
-        const plot = e.target.closest?.(".farm-plot");
-        toolPlot = plot ? +plot.dataset.plot : -1;
-        paintTool(e.clientX, e.clientY);
-      },
-      { passive: true }
-    );
-    // 指针移出窗口
-    document.addEventListener("pointerout", (e) => {
-      if (e.relatedTarget) return;
-      lastPointer = null;
-      toolPlot = -1;
-      paintTool();
-    });
-    // 按下只处理输入类型。真正执行成功后再反馈，取消 / 无效操作不播放假动作。
-    document.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "touch") {lastPointer = null;toolPlot = -1;paintTool();} else
-      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-        lastPointer = { x: e.clientX, y: e.clientY };
-        paintTool(e.clientX, e.clientY);
+
+  const requested = new Set();
+  function prepareAuto(kind, src) {
+    if (requested.has(kind)) return;
+    requested.add(kind);
+    // 同一种工具只启动一条加载流程。重试与鼠标移动、地块刷新无关。
+    async function load() {
+      for (const delay of [0, 500, 2000]) {
+        if (delay) {
+          await new Promise(resolve => setTimeout(resolve, delay));
+          if (navigator.onLine === false) {
+            await new Promise(resolve => window.addEventListener("online", resolve, { once: true }));
+          }
+        }
+        const img = await GardenStartup.image(src, kind === "seed").catch(() => null);
+        if (!img) continue;
+        const style = document.documentElement.style;
+        style.setProperty(`--${kind}-cursor`, nativeCursor(img, kind));
+        if (kind === "water") style.setProperty("--short-cursor", nativeCursor(img, kind, true));
+        return;
       }
+    }
+    load().catch(() => { /* 画布不可用时保留浏览器手形。 */ });
+  }
+  function prepareCursors(scene, bar) {
+    if (typeof GardenStartup === "undefined" || !matchMedia("(any-pointer: fine)").matches) return;
+    if (!requested.has("harvest") && scene.querySelector('[data-cursor="harvest"]')) prepareAuto("harvest", R2_ART + "hand-open.webp");
+    if (!requested.has("water") && scene.querySelector('[data-cursor="water"],[data-cursor="short"]')) prepareAuto("water", "knowledge-garden-v19/garden-tools-r53.webp");
+    // 有空地时低优先级准备缩略图，不在跨地块时才下载、解码或修改光标。
+    if (!requested.has("seed") && scene.querySelector('[data-cursor="seed"]')) {
+      const bag = FarmArt.BASE + "seed-basic-gift.webp";
+      prepareAuto("seed", FarmArt.catalog?.items[bag] || bag);
+    }
+
+    // 手选工具直接复用提示条的图片。只留当前选择，避免逐个缓存所有种子原图。
+    const tool = activeTool;
+    if (!tool) return;
+    const key = tool.kind + "-" + (tool.seed || tool.fert || "");
+    if (scene.dataset.cursorKey === key) return;
+    const img = bar.querySelector("img");
+    if (!img) return;
+    scene.dataset.cursorKey = key;
+    scene.style.removeProperty("--held-cursor");
+    scene.style.removeProperty("--blocked-cursor");
+    img.decode().then(() => {
+      if (!scene.isConnected || scene.dataset.cursorKey !== key) return;
+      const mark = bar.querySelector(".fert-sack > i");
+      const dot = mark && tool.fert !== "rabbit" ? getComputedStyle(mark).backgroundColor : "";
+      const normal = nativeCursor(img, tool.kind, false, dot);
+      scene.style.setProperty("--held-cursor", normal);
+      scene.style.setProperty("--blocked-cursor", tool.kind === "seed" ? normal : nativeCursor(img, tool.kind, true, dot));
+    }).catch(() => {
+      if (scene.dataset.cursorKey === key) delete scene.dataset.cursorKey;
     });
   }
 
-  return { refreshInventory, birdGiftScenePoint, deliverBirdSeed, needsBirdSeed: () => cal().area !== "bay" && M.birdCanDeliver(state), purchase, dismissDialog, shopDialog, toolsHTML, toolIcon, fertilizerTarget, purifierHTML, layerHTML, sync, relayout, refreshClocks, stateKey, handle, bagDialog, fertDialog, cancelTool, TIER_TEXT, rewardsHTML, plotsIn, open, TYPE_TEXT, harvestRounds, RARE_SOURCE, quadMatrix, coverQuad, rememberPanel, back };
+  return { refreshInventory, wildlifePlots, birdGiftScenePoint, deliverBirdSeed, needsBirdSeed: () => cal().area !== "bay" && M.birdCanDeliver(state), purchase, dismissDialog, shopDialog, toolsHTML, toolIcon, fertilizerTarget, purifierHTML, layerHTML, sync, relayout, refreshClocks, stateKey, handle, bagDialog, fertDialog, cancelTool, TIER_TEXT, rewardsHTML, plotsIn, repeatLimit, open, TYPE_TEXT, harvestRounds, RARE_SOURCE, quadMatrix, coverQuad, rememberPanel, back };
 })();

@@ -17,31 +17,31 @@
           <SvgIcon :src="icon.arrow_left" size="18" aria-hidden="true" />
         </BButton>
         <div class="community-conversation-header__title">
+          <slot v-if="!isDirect && !$slots['header-title']" name="header-navigation">
+            <span aria-hidden="true"><SvgIcon :src="icon.ai.conversations" size="17" /></span>
+          </slot>
           <BButton
             v-if="isDirect && !$slots['header-title']"
             type="text"
-            icon-only
-            class="community-conversation-header__avatar"
+            class="community-conversation-header__peer"
             :disabled="!directPeer"
             :aria-label="t('communityDirect.profile', { name: conversationName })"
+            :title="conversationName"
             @click="directTimeline?.openProfile()"
           >
-            <AvatarFramePreview
-              :src="effectiveDirectPeer?.avatar || icon.communityChat.defaultAvatar"
-              :frame-id="effectiveDirectPeer?.frameId"
-              :size="dimension(32, 'icon')"
-              layout-mode="slot"
-            />
+            <span class="community-conversation-header__icon" aria-hidden="true">
+              <SvgIcon :src="icon.communityChat.directMessage" size="17" />
+            </span>
+            <span class="community-conversation-header__identity">
+              <strong>{{ conversationName }}</strong>
+              <small v-if="effectiveDirectPeer?.communityId">@{{ effectiveDirectPeer.communityId }}</small>
+            </span>
           </BButton>
-          <slot v-else-if="!$slots['header-title']" name="header-navigation">
-            <span aria-hidden="true"><SvgIcon :src="icon.ai.conversations" size="17" /></span>
-          </slot>
-          <div>
+          <div v-else>
             <div class="community-conversation-header__title-line">
-              <slot name="header-title" :title="conversationName"
-                ><strong>{{ conversationName }}</strong></slot
-              >
-              <small v-if="isDirect" class="community-conversation-header__kind">{{ t('communityDirect.title') }}</small>
+              <slot name="header-title" :title="conversationName">
+                <strong>{{ conversationName }}</strong>
+              </slot>
               <BButton
                 v-if="!isDirect && canViewOnlinePresence && realtimeEnabled && onlineCount != null"
                 class="community-conversation-header__online"
@@ -75,7 +75,7 @@
             :disabled="isDirect && !directPeer"
             @click="toggleHistory"
           >
-            <SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" />
+            <SvgIcon :src="icon.navigation.search" :size="bookmark.isMobile ? 20 : 16" aria-hidden="true" />
             <span v-if="!bookmark.isMobile">{{ t('communityChat.history.title') }}</span>
           </BButton>
         </div>
@@ -173,6 +173,7 @@
                 class="community-message"
                 :class="{
                   'is-own': chatMessage.isOwn,
+                  'has-sail-frame': authorFrameId(chatMessage) === 'frame_member_sail',
                   'has-text-bubble': hasTextBubble(chatMessage),
                   'is-focused': chatMessage.publicId === transientFocusedMessagePublicId,
                   'is-recalled': chatMessage.status === 'recalled',
@@ -980,11 +981,8 @@
   import ChatReadReceiptReadersModal from '@/components/communityChat/ChatReadReceiptReadersModal.vue';
   import { useGrowth } from '@/composables/useGrowth';
   import { useCommunityChatProfile } from '@/composables/useCommunityChatProfile';
-  import {
-    useCommunityChatSocket,
-    type CommunityChatOnlineMembersSnapshot,
-    type CommunityChatRealtimeEvent,
-  } from '@/composables/useCommunityChatSocket';
+  import { useCommunityChatWorkspaceSocket } from '@/composables/useCommunityChatWorkspaceSocket';
+  import type { CommunityChatOnlineMembersSnapshot, CommunityChatRealtimeEvent } from '@/composables/useCommunityChatSocket';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
   import { useDirectChatComposer } from '@/composables/useDirectChatComposer';
   import {
@@ -1603,7 +1601,7 @@
     onlineCount,
     requestOnlineMembers,
     status: realtimeStatus,
-  } = useCommunityChatSocket({
+  } = useCommunityChatWorkspaceSocket({
     enabled: realtimeEnabled,
     roomSlug: socketRoomSlug,
     identityKey: realtimeIdentityKey,
@@ -3017,7 +3015,10 @@
     }
   }
 
-  async function loadInitial({ ignoreFocus = false } = {}) {
+  let releaseInitialRead: (() => void) | undefined;
+
+  async function loadInitial({ ignoreFocus = false, waitForSubscription = false } = {}) {
+    releaseInitialRead?.();
     const roomSlug = selectedRoomSlug.value;
     if (!roomSlug) return;
     const identityAtStart = realtimeIdentityKey.value;
@@ -3033,6 +3034,26 @@
     guestNewMessageCount.value = 0;
     nextAfter.value = null;
     try {
+      // 订阅先就绪时，一次首屏读取就能覆盖订阅前的消息。握手慢或失败时不阻塞历史，稍后仍补拉。
+      if (
+        waitForSubscription && !requestedFocus && !isDirect.value && realtimeEnabled.value &&
+        realtimeStatus.value !== 'connected' &&
+        document.visibilityState === 'visible' && navigator.onLine !== false && typeof WebSocket !== 'undefined'
+      ) {
+        await new Promise<void>((resolve) => {
+          const finish = () => {
+            window.clearTimeout(timer);
+            releaseInitialRead = undefined;
+            resolve();
+          };
+          const timer = window.setTimeout(finish, 100);
+          releaseInitialRead = finish;
+        });
+        if (
+          generation !== loadGeneration || roomSlug !== selectedRoomSlug.value ||
+          identityAtStart !== realtimeIdentityKey.value || isUnmounted
+        ) return;
+      }
       const messagePagePromise = (async () => {
         try {
           return await getCommunityChatMessages(
@@ -3331,6 +3352,12 @@
   }
 
   async function handleRealtimeSynchronized() {
+    if (releaseInitialRead) {
+      releaseInitialRead();
+      // 登录用户还需要同步其他房间未读。访客的当前房间权限已在订阅时重新校验。
+      if (props.access.authenticated) emit('accessInvalidated');
+      return;
+    }
     emit('accessInvalidated');
     if (isDirect.value) unread.invalidateDirect();
     await Promise.all([refreshLatest({ force: true }), loadPinnedMessage()]);
@@ -5350,7 +5377,7 @@
 
   watch(
     selectedRoomSlug,
-    (nextRoomSlug) => {
+    (nextRoomSlug, previousRoomSlug) => {
       rememberReadingPosition();
       loadGeneration++;
       resetComposerDragState();
@@ -5401,7 +5428,7 @@
         messageScrollFrame = undefined;
       }
       realtimeAuthorityRefreshPending = false;
-      void loadInitial();
+      void loadInitial({ waitForSubscription: previousRoomSlug === undefined });
     },
     { immediate: true },
   );
@@ -5651,6 +5678,7 @@
   onBeforeUnmount(() => {
     if (!readingPositionCapturedForLeave) rememberReadingPosition();
     isUnmounted = true;
+    releaseInitialRead?.();
     sentImages.value.clear();
     recalledDraftSnapshots.value.clear();
     stopRefocusAfterDuplicateNavigation();
@@ -5821,7 +5849,8 @@
     gap: var(--ui-space-10, 10px);
   }
 
-  .community-conversation-header__title > span {
+  .community-conversation-header__title > span,
+  .community-conversation-header__icon {
     width: var(--ui-layout-30, 30px);
     height: var(--ui-layout-30, 30px);
     flex: 0 0 var(--ui-layout-30, 30px);
@@ -5833,12 +5862,29 @@
     font-weight: 800;
   }
 
-  .community-conversation-header__avatar.b_btn {
-    flex: 0 0 var(--ui-layout-36, 36px);
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
+  .community-conversation-header__peer.b_btn {
     min-width: 0;
+    max-width: 100%;
+    height: var(--ui-layout-40, 40px);
+    gap: var(--ui-space-10, 10px);
     padding: 0;
+    text-align: start;
+    line-height: 1.35;
+    color: var(--text-color);
+  }
+
+  .community-conversation-header__identity {
+    min-width: 0;
+    display: grid;
+    gap: var(--ui-space-2, 2px);
+  }
+
+  .community-conversation-header__peer.b_btn strong {
+    color: inherit;
+  }
+
+  .community-conversation-header__peer.b_btn:focus-visible {
+    color: var(--workspace-purple-text);
   }
 
   .direct-composer__error {
@@ -5879,6 +5925,10 @@
   .community-conversation-header__title small {
     color: var(--desc-color);
     font-size: var(--ui-font-10, 10px);
+  }
+
+  .community-conversation-header__identity small {
+    font-size: var(--ui-font-12, 12px);
   }
 
   .community-conversation-header__online {
@@ -6671,6 +6721,11 @@
       min-width: var(--ui-control-44, 44px);
       min-height: var(--ui-control-44, 44px);
       padding: 0;
+      border: 0;
+      color: var(--text-color);
+      &.is-active {
+        background: transparent;
+      }
     }
 
     .community-pinned-message {
@@ -6694,10 +6749,20 @@
 
     .community-message {
       --community-message-content-width: 94%;
+      --message-avatar-size: var(--ui-layout-38, 38px);
+      --message-avatar-gap: var(--ui-space-7, 7px);
 
       margin-bottom: var(--ui-space-2, 2px);
       padding: var(--ui-space-6, 6px);
-      gap: var(--ui-space-7, 7px);
+      gap: var(--message-avatar-gap);
+    }
+
+    .community-message.has-sail-frame {
+      --message-avatar-gap: var(--ui-space-16, 16px);
+    }
+
+    .community-message.has-sail-frame .is-member-bubble {
+      text-wrap-style: balance;
     }
 
     .community-message.is-recall-compact {
@@ -6706,13 +6771,13 @@
     }
 
     .community-message__body {
-      max-width: calc(var(--community-message-content-width) - 45px);
+      max-width: calc(var(--community-message-content-width) - var(--message-avatar-size) - var(--message-avatar-gap));
     }
 
     .community-message__avatar {
-      width: 38px;
-      height: 38px;
-      flex-basis: 38px;
+      width: var(--message-avatar-size);
+      height: var(--message-avatar-size);
+      flex-basis: var(--message-avatar-size);
     }
 
     .community-message__content {

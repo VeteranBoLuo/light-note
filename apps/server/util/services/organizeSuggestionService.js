@@ -132,7 +132,19 @@ export async function listSuggestionRuns(db = pool, { userId }) {
     `SELECT * FROM organize_suggestion_runs WHERE user_id=? AND status<>'preview' ORDER BY ${visibleOrganizeRunOrderSql} LIMIT 50`,
     [userId],
   );
-  return rows.map(mapRun);
+  const runs = rows.map(mapRun);
+  const latest = runs[0];
+  // 总览只需要最近一轮是否仍有可审核建议。执行中优先展示进度，不额外读取审核结果。
+  if (latest && !['running', 'preparing', 'paused'].includes(latest.status)) {
+    const [pending] = await db.query(
+      `SELECT 1 FROM organize_suggestions s
+       JOIN organize_suggestion_items i ON i.id=s.item_id AND i.user_id=s.user_id AND i.run_id=s.run_id
+       WHERE s.user_id=? AND s.run_id=? AND ${pendingReviewSql()} LIMIT 1`,
+      [userId, latest.id],
+    );
+    latest.hasPendingReview = pending.length > 0;
+  }
+  return runs;
 }
 const resultGroups = ['priority', 'manual', 'analysis', 'unfinished', 'skipped', 'clear', 'expired', 'reviewed'];
 const defaultGroups = ['priority', 'manual', 'unfinished'];

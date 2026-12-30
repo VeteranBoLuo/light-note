@@ -1,3 +1,6 @@
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+import useUserStore from './useUser';
 import { defineStore } from 'pinia';
 import { markRaw, toRaw } from 'vue';
 import type { QuickCaptureShareDraft } from '@/utils/incomingShare';
@@ -28,6 +31,8 @@ function readAttentionCounts(data: any) {
     todoDueWeekTotal: Number(data?.todoDueWeekTotal ?? 0),
   };
 }
+
+const entryCounts = createRecentPageRead<Awaited<ReturnType<typeof countInbox>>>();
 
 export default defineStore('inbox', {
   state: () => ({
@@ -130,11 +135,11 @@ export default defineStore('inbox', {
       this.quickCaptureShare = null;
       return draft ? toRaw(draft) : null;
     },
-    async refreshCount() {
+    async refreshCount(reason?: 'entry') {
       const requestId = ++this.countRequestId;
       this.countLoading = true;
       try {
-        const res = await countInbox();
+        const res = await entryCounts.read(resourceEntryKey(useUserStore()), countInbox, reason !== 'entry');
         if (requestId !== this.countRequestId) return false;
         if (res.status !== 200) {
           this.countFailed = true;

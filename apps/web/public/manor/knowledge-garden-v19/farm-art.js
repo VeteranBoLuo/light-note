@@ -158,12 +158,37 @@ const FarmArt = (() => {
     strawberry: [[132,327,407,488],[130,313,389,488],[63,205,432,488],[61,137,488,472],[49,132,488,479]],
     tomato: [[124,332,396,488],[140,285,382,488],[61,181,435,487],[89,167,449,488],[87,167,445,488]],
   };
+  // 按可见边界选择前排花心或叶丛，给上一块地的状态文字留出翅膀高度。
+  function cropPerch(key, growthStage, {x,y,size}, flower) {
+    const [l, t, r, b] = PREVIEW_BOUNDS[key]?.[spriteStage(growthStage) - 1] || [0, 0, 512, 512];
+    return {
+      x: x + size * (l + (r - l) * (flower ? .74 : .23)) / 512,
+      y: y + size * (t + (b - t) * (flower ? .63 : .67)) / 512,
+    };
+  }
   function cropPreview(key, growthStage) {
     const stage = spriteStage(growthStage);
     const [l, t, r, b] = PREVIEW_BOUNDS[key]?.[stage - 1] || [0, 0, 512, 512];
     const size = (88 * 512 / Math.max(r - l, b - t)).toFixed(3);
     const x = ((l + r) / 1024 * 100).toFixed(3), y = ((t + b) / 1024 * 100).toFixed(3);
     return `<span class="crop-preview" aria-hidden="true" style="--crop-size:${size}%;--crop-x:-${x}%;--crop-y:-${y}%">${img(cropSrc(key, stage), "crop-preview-img")}</span>`;
+  }
+  // 缩略图复用四株贴图。花叶取后排上沿，根茎、低垂果实取前排下沿，避开相邻植株。
+  const LOW_CROPS = new Set(["radish","carrot","sprout","potato","watermelon","cucumber","grape","peanut"]);
+  function cropStage(key, growthStage) {
+    const stage = spriteStage(growthStage);
+    const [l,t,r,b] = PREVIEW_BOUNDS[key]?.[stage-1] || [0,0,512,512];
+    const front = stage === 1 || (stage >= 3 && LOW_CROPS.has(key));
+    const w = r-l, h = b-t;
+    // 土豆发芽时前排叶片伸到后排的土堆，取更浅的窗口。
+    const [cx,cy,width,height] = key === "potato" && stage === 2
+      ? [189,282,114,86]
+      : [l+w*.25,front ? b-h*.215 : t+h*.205,w*.51,h*(stage === 2 ? .46 : front ? .49 : .52)];
+    const scale = [84,88,93,97,100][stage-1]/Math.max(width,height);
+    const frame = `width:${(width*scale).toFixed(2)}%;height:${(height*scale).toFixed(2)}%`;
+    const x = (cx/512*100).toFixed(3), y = (cy/512*100).toFixed(3);
+    const size = (100*512/width).toFixed(3);
+    return `<span class="crop-preview" aria-hidden="true" style="${frame};--crop-size:${size}%;--crop-x:-${x}%;--crop-y:-${y}%">${img(cropSrc(key,stage),"crop-preview-img")}</span>`;
   }
   // 四株共用一张 512px 贴图。依次为成熟冠幅占土面宽度、幼苗/长大/成熟时
   // 后排根土上沿在原图中的 Y。仅根土必须落在框内，枝叶可以越过后沿。
@@ -352,6 +377,6 @@ const FarmArt = (() => {
       cleanups.clear();
     };
   }
-  return { BASE, catalog, html, ui, UI_CROPS, WILDLIFE_IMAGES, wildlife, sceneDetails, cropSrc, spriteStage, packet, giftPack, icon, inventoryArt, fryBag, cropCard, cropPreview, cropPlacement, fertilizerSrc, fertilizer, decorateActions, deferCatalogImages, mountCatalogImages };
+  return { BASE, catalog, html, ui, UI_CROPS, WILDLIFE_IMAGES, wildlife, sceneDetails, cropSrc, spriteStage, packet, giftPack, icon, inventoryArt, fryBag, cropCard, cropPreview, cropStage, cropPlacement, cropPerch, fertilizerSrc, fertilizer, decorateActions, deferCatalogImages, mountCatalogImages };
 })();
 if (typeof module !== "undefined") module.exports = FarmArt;

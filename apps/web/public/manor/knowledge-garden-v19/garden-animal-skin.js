@@ -41,10 +41,10 @@ const GardenAnimalSkin=(()=>{
       let limb=-1,best=Infinity,weights=[];
       limbs.forEach((l,k)=>{let near=Infinity;const scores=[];for(let j=0;j<3;j++){const c=closest(p,l.rest[j],l.rest[j+1]);near=Math.min(near,c.d);scores.push(Math.exp(-c.d*c.d/.0013));}if(near<best){best=near;limb=k;weights=scores;}});
       const sum=weights.reduce((a,b)=>a+b,0)||1;
-      bindings.push({limb,weights:weights.map(n=>n/sum),leg:smooth((v-profile.legStart)/.15)*(1-smooth((best-.045)/.065)),head:smooth((u-profile.headStart)/.16)*(1-smooth((v-.63)/.13))});
+      bindings.push({limb,ear:smooth((.46-v)/.22)*smooth((u-.43)/.14),weights:weights.map(n=>n/sum),leg:smooth((v-profile.legStart)/.15)*(1-smooth((best-.045)/.065)),head:smooth((u-profile.headStart)/.16)*(1-smooth((v-.63)/.13))});
     }
     for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const a=y*(nx+1)+x,b=a+1,c=a+nx+1,d=c+1;if(![a,b,c,d].some(i=>active[i]))continue;index.push(a,c,b,b,c,d,a+count,b+count,c+count,b+count,d+count,c+count);}
-    return {positions,uv,index,bindings,limbs,neck:point(profile.neck),count,kind};
+    return {positions,uv,index,bindings,limbs,neck:point(profile.neck),earBase:point([.62,.41]),count,kind};
   }
   function surface(...args){
     const steps=surfaceSteps(...args);
@@ -108,17 +108,23 @@ const GardenAnimalSkin=(()=>{
       const joints=helpers.ik(root,ankle,a,b,cross>=0?1:-1);joints.push(foot);
       return {...leg,joints,foot,contact:f.contact};
     });
-    return {legs,bodyY:base.bodyY,headAngle:-(state.head||0)*(rabbit?.32:.27),curl:state.curl||0};
+    return {legs,bodyY:base.bodyY,earAngle:-Math.max(0,(state.ears||0)-.03),headAngle:-(state.head||0)*(rabbit?.32:.27),curl:state.curl||0};
   }
   function deform(data,pose,out){
     const transforms=pose.legs.map(leg=>leg.rest.slice(0,3).map((a,s)=>{
       const b=leg.rest[s+1],p=leg.joints[s],q=leg.joints[s+1],angle=Math.atan2(q.y-p.y,q.x-p.x)-Math.atan2(b.y-a.y,b.x-a.x);
       return {a,p,c:Math.cos(angle),s:Math.sin(angle)};
     }));
+    const earCos=Math.cos(pose.earAngle),earSin=Math.sin(pose.earAngle);
     const headCos=Math.cos(pose.headAngle),headSin=Math.sin(pose.headAngle);
     for(let i=0;i<data.positions.length/3;i++){
       const j=i%data.count,b=data.bindings[j],x=data.positions[i*3],y=data.positions[i*3+1],z=data.positions[i*3+2];let px=x,py=y+pose.bodyY;
       if(b.leg>.001){let lx=0,ly=0;for(let s=0;s<3;s++){const t=transforms[b.limb][s],dx=x-t.a.x,dy=y-t.a.y;lx+=(t.p.x+dx*t.c-dy*t.s)*b.weights[s];ly+=(t.p.y+dx*t.s+dy*t.c)*b.weights[s];}px+=(lx-px)*b.leg;py+=(ly-py)*b.leg;}
+      if(pose.earAngle&&b.ear>.001){
+        const dx=x-data.earBase.x,dy=y-data.earBase.y;
+        px+=((earCos-1)*dx-earSin*dy)*b.ear;
+        py+=(earSin*dx+(earCos-1)*dy)*b.ear;
+      }
       if(b.head>.001){const dx=px-data.neck.x,dy=py-data.neck.y-pose.bodyY;const hx=data.neck.x+dx*headCos-dy*headSin-pose.curl*.065,hy=data.neck.y+pose.bodyY+dx*headSin+dy*headCos-pose.curl*.035;px+=(hx-px)*b.head;py+=(hy-py)*b.head;}
       out[i*3]=px;out[i*3+1]=py;out[i*3+2]=z;
     }

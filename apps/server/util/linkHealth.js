@@ -95,7 +95,7 @@ const NEXT_STATUS = `IF(
 export async function saveBookmarkHealthObservation(
   userId,
   bookmark,
-  { db = pool, checkLiveness = checkBookmarkUrl } = {},
+  { db = pool, checkLiveness = checkBookmarkUrl, persist } = {},
 ) {
   let rawResult;
   try {
@@ -106,8 +106,9 @@ export async function saveBookmarkHealthObservation(
   const observation = normalizeObservation(rawResult, bookmark.url);
   const urlHash = createBookmarkExactUrlHash(bookmark.url);
   if (!urlHash) return { saved: false, ...observation };
-  const [result] = await db.query(
-    `INSERT INTO bookmark_health
+  const write = async (connection) => {
+    const [result] = await connection.query(
+      `INSERT INTO bookmark_health
        (bookmark_id, user_id, status, note, checked_at, observed_status, observed_code, checked_url_hash,
         redirect_url, redirect_title, suspect_changed_at)
      SELECT b.id, b.user_id, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?,
@@ -147,20 +148,22 @@ export async function saveBookmarkHealthObservation(
        checked_url_hash = VALUES(checked_url_hash),
        checked_at = CURRENT_TIMESTAMP,
        user_id = VALUES(user_id)`,
-    [
-      observation.status,
-      observation.code,
-      observation.status,
-      observation.code,
-      urlHash,
-      observation.redirectUrl || null,
-      observation.redirectTitle || null,
-      bookmark.id,
-      userId,
-      urlHash,
-    ],
-  );
-  return { saved: Number(result?.affectedRows || 0) > 0, ...observation };
+      [
+        observation.status,
+        observation.code,
+        observation.status,
+        observation.code,
+        urlHash,
+        observation.redirectUrl || null,
+        observation.redirectTitle || null,
+        bookmark.id,
+        userId,
+        urlHash,
+      ],
+    );
+    return { saved: Number(result?.affectedRows || 0) > 0, ...observation };
+  };
+  return persist ? persist(write) : write(db);
 }
 
 export async function recheckBookmarkHealth(userId, bookmarkId) {

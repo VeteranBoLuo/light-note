@@ -3,6 +3,11 @@ import { useUserStore } from '@/store';
 import { feedGet, type RelationCounts, type RelationKind } from '@/api/communityFeedApi';
 import { useCommunityPreview } from './useCommunityPreview';
 
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+
+const relationsRead = createRecentPageRead<RelationCounts>();
+
 export function useOwnRelations(visible: Ref<boolean> = ref(true)) {
   const user = useUserStore();
   const { identity, preview } = useCommunityPreview();
@@ -31,7 +36,9 @@ export function useOwnRelations(visible: Ref<boolean> = ref(true)) {
         current = false;
       });
       try {
-        const summary = await feedGet<RelationCounts>('relations', { scope: 'me', kind: 'summary' });
+        const summary = await relationsRead.read(resourceEntryKey(user), () =>
+          feedGet<RelationCounts>('relations', { scope: 'me', kind: 'summary' }),
+        );
         if (!current) return;
         counts.value = summary;
         unavailable.value = false;

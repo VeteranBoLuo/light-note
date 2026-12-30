@@ -48,6 +48,12 @@
   </nav>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+
+  const badgeRead = createRecentPageRead<boolean>();
+</script>
+
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -158,10 +164,10 @@
   }
 
   watch(
-    () => [user.id, user.role],
-    ([id, role]) => {
+    () => [user.id, user.role, user.adminContext?.id],
+    ([id, role, context]) => {
       if (id && role !== 'visitor') {
-        void inbox.refreshCount();
+        void badgeRead.read(JSON.stringify([id, role, context]), async () => inbox.refreshCount());
       }
     },
     { immediate: true },

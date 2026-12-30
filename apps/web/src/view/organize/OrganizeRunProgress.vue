@@ -31,7 +31,10 @@
           <p>{{ t('organizeProgress.unchangedHint') }}</p>
         </section>
       </div>
-      <div v-if="outcomes" class="outcome-summary">
+      <BButton v-if="canCollapse" type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ t(expanded ? 'organize.summaryView.collapse' : 'organize.summaryView.details') }}
+      </BButton>
+      <div v-if="outcomes" v-show="!canCollapse || expanded" class="outcome-summary">
         <div class="outcome-heading">
           <p class="outcome-title">{{ t('organizeProgress.outcomesTitle', { count: outcomeTotal }) }}</p>
           <p>{{ t('organizeProgress.distributionHint') }}</p>
@@ -66,7 +69,7 @@
       }}</p>
     </div>
 
-    <div class="run-progress" :class="{ legacy: !run.overview, mobile }">
+    <div v-show="!canCollapse || expanded" class="run-progress" :class="{ legacy: !run.overview, mobile }">
       <section class="run-metric">
         <h4
           ><SvgIcon :src="icon.organize.file" size="18" />{{
@@ -162,7 +165,8 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, ref, watch } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { useI18n } from 'vue-i18n';
   import type { OrganizeLaneProgress } from '@lightnote/shared/organize-progress';
   import type { SuggestionRun } from '@/api/organizeSuggestionApi';
@@ -173,6 +177,13 @@
   const props = defineProps<{ run: SuggestionRun; mobile?: boolean }>();
   const { t } = useI18n();
   const lanes = ['direct', 'ai'] as const;
+  const expanded = ref(false);
+  const canCollapse = computed(() => {
+    const overview = props.run.overview;
+    return props.run.status === 'completed' && overview && !overview.inspection.skipped &&
+      !lanes.some((name) => warnings(overview[name]));
+  });
+  watch(() => props.run.id, () => { expanded.value = false; });
   const finished = computed(() => ['completed', 'ended', 'cancelled', 'failed'].includes(props.run.status));
   const stopped = computed(() => ['ended', 'cancelled', 'failed'].includes(props.run.status));
   const checked = computed(

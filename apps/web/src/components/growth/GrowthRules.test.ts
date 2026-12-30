@@ -22,11 +22,31 @@ it('按服务端阶段奖励区分经验、可用积分与榜分，切换示例�
     expect(host.textContent).toContain('120 EXP');
     tabs[2].click();
     await nextTick();
-    expect(numbers()).toEqual(['0', '-100', '0']);
+    expect(numbers()).toEqual(['0', '-60', '0']);
     tabs[3].click();
     await nextTick();
-    expect(numbers()).toEqual(['0', '+10', '0']);
+    expect(numbers()).toEqual(['0', '+3', '0']);
     expect(growth).toEqual({ dailyExp: 80, dailyCap: 200 });
+  } finally {
+    app.unmount();
+  }
+});
+
+it.each([198, 200])('今日已获得 %i EXP 时示例仅截断经验，保留积分和榜分', async (dailyExp) => {
+  const host = document.createElement('div');
+  const app = createApp(GrowthRules, {
+    growth: { dailyExp, dailyCap: 200 },
+    bonus: { stages: [{ required: 2, exp: 5, points: 5 }] },
+  });
+  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.mount(host);
+  try {
+    const numbers = () => Array.from(host.querySelectorAll('.guide-stats strong'), el => el.textContent);
+    const available = dailyExp === 200 ? '0' : '+2';
+    expect(numbers()).toEqual([available, '+5', '+5']);
+    host.querySelectorAll<HTMLElement>('[role="tab"]')[1].click();
+    await nextTick();
+    expect(numbers()).toEqual([available, '0', '0']);
   } finally {
     app.unmount();
   }

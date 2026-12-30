@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import SearchResultItem from './SearchResultItem.vue';
+import * as previews from '@/api/imagePreview';
+import { resetSearchIdentity } from '@/api/searchCache';
 import type { DisplaySearchItem, ResourceView } from './searchUtils.ts';
 
 let cleanup: (() => void) | undefined;
@@ -66,11 +68,47 @@ async function mountItem(view: ResourceView, selectable: boolean, result = item,
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup?.();
   cleanup = undefined;
 });
 
 describe('SearchResultItem', () => {
+  it('只复用同一账号、同一版本已加载且未临近过期的图片', async () => {
+    vi.useFakeTimers();
+    const file = { ...item, id: 'photo', type: 'file' as const, category: 'image', title: 'photo.png' };
+    const resolve = vi.spyOn(previews, 'resolveImagePreviews').mockImplementation(async ([source]) => [
+      { ...source, status: 'ready', url: '/photo.webp', expiresAt: Date.now() + 60_000 },
+    ]);
+    const visit = async (version: number) => {
+      cleanup?.();
+      const { host } = await mountItem('card', false, { ...file, updatedAtMs: version });
+      const image = () => host.querySelector<HTMLImageElement>('.file-cover img');
+      const immediate = !!image();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(image()?.getAttribute('src')).toBe('/photo.webp');
+      image()!.dispatchEvent(new Event('load'));
+      return immediate;
+    };
+    try {
+      expect(await visit(1)).toBe(false);
+      expect(await visit(1)).toBe(true);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(await visit(2)).toBe(false);
+      cleanup?.();
+      cleanup = undefined;
+      await vi.advanceTimersByTimeAsync(56_000);
+      expect(await visit(2)).toBe(false);
+      cleanup?.();
+      cleanup = undefined;
+      resetSearchIdentity();
+      expect(await visit(2)).toBe(false);
+      expect(resolve).toHaveBeenCalledTimes(4);
+    } finally {
+      resolve.mockRestore();
+    }
+  });
+
   it.each(['card', 'list'] as const)('紧凑视图 %s 把文件信息放入可见的副标题', async (view) => {
     const file = { ...item, type: 'file' as const, title: '清单.md', fileMeta: 'MD · 356 B' };
     const { host } = await mountItem(view, false, file, true);
@@ -156,7 +194,12 @@ describe('SearchResultItem', () => {
     expect(onToggleSelect).not.toHaveBeenCalled();
   });
 
-  it('卡片以短日期展示更新时间，保留完整时间和标签', async () => {
+  it.each([
+    [2026, '11月30日'],
+    [2027, '2026-11-30'],
+  ] as const)('卡片按当前年份 %i 缩短日期，跨年保留年份与完整时间', async (year, label) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(year, 11, 1));
     const { host } = await mountItem('card', false, {
       ...item,
       tagNames: ['读书', '写作'],
@@ -165,7 +208,7 @@ describe('SearchResultItem', () => {
       updatedAtText: '2026-11-30 12:36:19',
     });
     expect(host.textContent).toContain('读书 / 写作');
-    expect(host.textContent?.match(/2026-11-30/g)).toHaveLength(1);
-    expect(host.querySelector('[title="2026-11-30 12:36:19"]')?.textContent).toBe('2026-11-30');
+    expect(host.textContent?.split(label)).toHaveLength(2);
+    expect(host.querySelector('[title="2026-11-30 12:36:19"]')?.textContent).toBe(label);
   });
 });

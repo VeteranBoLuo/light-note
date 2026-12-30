@@ -12,11 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(pauseWhenOffscreen: boolean) {
+function mount(pauseWhenOffscreen: boolean, options: { frameId?: string | null; size?: number; maxOuterSize?: number } = {}) {
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({
-    render: () => h(AvatarFramePreview, { src: '', frameId: 'frame_streak_eternal', pauseWhenOffscreen }),
+    render: () => h(AvatarFramePreview, { src: '', frameId: 'frame_streak_eternal', pauseWhenOffscreen, ...options }),
   });
   app.mount(host);
   cleanup = () => {
@@ -25,6 +25,32 @@ function mount(pauseWhenOffscreen: boolean) {
   };
   return host;
 }
+
+describe('头像框外径限制', () => {
+  it.each([
+    [36, 66],
+    [40, 74],
+    [48, 89],
+  ])('头像为 %ipx 时，按比例将头像框外径四舍五入到 %ipx', (size, outer) => {
+    const host = mount(false, { frameId: 'frame_member_sail', size });
+    const { style } = host.querySelector<HTMLElement>('.avatar-frame')!;
+    expect(style.getPropertyValue('--frame-display-outer-size')).toBe(outer + 'px');
+    expect(style.getPropertyValue('--frame-display-avatar-size')).toBe(size + 'px');
+  });
+
+  it.each([
+    { frameId: 'frame_member_sail', maxOuterSize: 44, outer: 44, size: (44 * 64) / 118 },
+    { frameId: 'frame_celestial', maxOuterSize: 40, outer: 40, size: (40 * 64) / 124 },
+    { frameId: null, maxOuterSize: 44, outer: 38, size: 32 },
+    { frameId: 'frame_member_sail', maxOuterSize: undefined, outer: 59, size: 32 },
+  ])('$frameId 外径上限 $maxOuterSize 时保持头像与画布同一比例', ({ frameId, maxOuterSize, outer, size }) => {
+    const host = mount(false, { frameId, size: 32, maxOuterSize });
+    const { style } = host.querySelector<HTMLElement>('.avatar-frame')!;
+    expect(style.getPropertyValue('--frame-display-outer-size')).toBe(outer + 'px');
+    expect(parseFloat(style.getPropertyValue('--frame-display-avatar-size'))).toBeCloseTo(size);
+    expect(parseFloat(style.getPropertyValue('--frame-canvas-scale'))).toBeCloseTo(size / 64);
+  });
+});
 
 describe('头像框素材按可见范围加载', () => {
   it('离屏只留头像，接近后挂载图层，离屏保留图层并暂停动效', async () => {

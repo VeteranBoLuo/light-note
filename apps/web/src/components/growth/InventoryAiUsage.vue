@@ -11,7 +11,7 @@
           <strong>{{ metric.value }} <small v-if="metric.unit">{{ metric.unit }}</small></strong>
           <span v-if="metric.hint">{{ metric.hint }}</span>
         </div>
-        <BButton v-if="canAcquire" class="ai-quota-acquire" type="primary" @click="emit('acquire')">
+        <BButton v-if="canAcquire" class="ai-quota-acquire" type="soft" @click="emit('acquire')">
           {{ t('settings.ai.acquireQuota') }}
         </BButton>
       </div>
@@ -159,6 +159,7 @@
   }
   .ai-quota-acquire {
     justify-self: end;
+    align-self: center;
   }
   .ai-quota-state,
   .ai-quota-settling {
@@ -184,6 +185,7 @@
       align-items: start;
       gap: var(--ui-space-12, 12px);
     }
+    .ai-quota-metric:not(.is-primary) small { display: block; }
     .ai-quota-metric.is-primary {
       grid-column: 1 / -1;
       padding-bottom: var(--ui-space-9, 9px);

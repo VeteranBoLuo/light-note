@@ -13,7 +13,6 @@ vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
   },
 }));
 import Dialog from './AccountPasswordDialog.vue';
-import LegacyDialog from '../personCenter/myInfo/PassConfigDlg.vue';
 let app: ReturnType<typeof createApp>;
 let host: HTMLDivElement;
 const flush = async () => {
@@ -21,12 +20,12 @@ const flush = async () => {
   await Promise.resolve();
   await nextTick();
 };
-async function mount(component = Dialog) {
+async function mount() {
   const visible = ref(true);
   host = document.createElement('div');
   document.body.append(host);
   app = createApp({
-    render: () => h(component, { visible: visible.value, 'onUpdate:visible': (v: boolean) => (visible.value = v) }),
+    render: () => h(Dialog, { visible: visible.value, 'onUpdate:visible': (v: boolean) => (visible.value = v) }),
   });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.component('svg-icon', { render: () => null });
@@ -137,10 +136,5 @@ describe('账号密码验证', () => {
     resolve({ status: 200 });
     await flush();
     expect(mocks.success).not.toHaveBeenCalled();
-  });
-  it('个人中心入口使用相同的首次设置验证流程', async () => {
-    await mount(LegacyDialog);
-    expect(host.querySelector('#account-password-code')).not.toBeNull();
-    expect(host.querySelector('#account-password-current')).toBeNull();
   });
 });

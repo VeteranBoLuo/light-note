@@ -51,10 +51,12 @@ export async function readNotificationStream(
 export function createNotificationRealtime({
   onChange,
   readStream = readNotificationStream,
+  initialSnapshot = true,
   canStream = () => !getAdminContextToken(),
 }: {
   onChange: () => void;
   readStream?: typeof readNotificationStream;
+  initialSnapshot?: boolean;
   canStream?: () => boolean;
 }) {
   let stopped = false;
@@ -141,7 +143,7 @@ export function createNotificationRealtime({
   window.addEventListener('offline', pause);
   // Heartbeats do no SQL; periodic snapshots cover lost Redis hints and older servers.
   const fallback = setInterval(invalidate, 120_000);
-  invalidate();
+  if (initialSnapshot) invalidate();
   connect();
   return () => {
     stopped = true;

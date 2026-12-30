@@ -1,31 +1,44 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { scheduleStaticPrewarm } from './staticPrewarm';
-import { beginManorEntrance, endManorEntrance, prioritizeManorPanel, scheduleManorPrewarm } from './manorPrewarm';
+import { beginManorEntrance, endManorEntrance, prioritizeManorPanel, recentlyVisitedManor, recordManorVisit, scheduleManorPrewarm } from './manorPrewarm';
 vi.mock('./staticPrewarm', () => ({ scheduleStaticPrewarm: vi.fn(() => () => {}) }));
 afterEach(() => {
   endManorEntrance();
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-it('submits only static groups to the shared scheduler', () => {
-  scheduleManorPrewarm(false);
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.critical'], priority: 2, optional: true });
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.atlas', 'manor.starter', 'manor.seeds', 'manor.firstFish'], priority: 4, optional: true });
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.desktop'], priority: 4, optional: true });
-  expect(scheduleStaticPrewarm).toHaveBeenLastCalledWith({ groups: ['manor.catalog'], priority: 5, optional: true });
+it('只为本机最近七天进入过庄园的当前账号预热', () => {
+  vi.useFakeTimers();
+  expect(recentlyVisitedManor('first')).toBe(false);
+  recordManorVisit('first');
+  expect(recentlyVisitedManor('first')).toBe(true);
+  expect(recentlyVisitedManor('second')).toBe(false);
+  recordManorVisit('second');
+  expect(recentlyVisitedManor('first')).toBe(false);
+  vi.advanceTimersByTime(7 * 86400000);
+  expect(recentlyVisitedManor('second')).toBe(false);
+  localStorage.clear();
+});
+
+it.each([false, true])('入场前只准备首屏，就绪后只补常用缩略图与入门素材，mobile=%s', mobile => {
+  const stop = vi.fn();
+  vi.mocked(scheduleStaticPrewarm).mockReturnValue(stop);
+  const groups = () => vi.mocked(scheduleStaticPrewarm).mock.calls.flatMap(([s]) => s.groups);
+  const release = scheduleManorPrewarm(mobile);
+  expect(groups()).toEqual([mobile ? 'manor.mobileCritical' : 'manor.critical']);
+  release();
+  expect(stop).toHaveBeenCalledTimes(1);
   vi.mocked(scheduleStaticPrewarm).mockClear();
-  scheduleManorPrewarm(true);
-  expect(vi.mocked(scheduleStaticPrewarm).mock.calls.flatMap(([s]) => s.groups)).not.toContain('manor.firstFish');
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.mobileCritical'], priority: 2, optional: true });
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.mobile'], priority: 4, optional: true });
-  expect(scheduleStaticPrewarm).toHaveBeenLastCalledWith({ groups: ['manor.catalog'], priority: 5, optional: true });
+  scheduleManorPrewarm(mobile, 'scene');
+  expect(groups()).toEqual(['manor.atlas', 'manor.starter']);
+  expect(vi.mocked(scheduleStaticPrewarm).mock.calls.every(([selection]) => selection.optional)).toBe(true);
 });
 
 it('仅提高已知面板的空闲优先级，不能指定下载地址或绕过网络限制', () => {
-  for (const input of [undefined, {}, '/manor/private', 'constructor', 'catalog']) expect(prioritizeManorPanel(input)).toBeUndefined();
+  for (const input of [undefined, {}, '/manor/private', 'constructor', 'catalog', 'fish', 'creature', 'crops', 'wildlife']) expect(prioritizeManorPanel(input)).toBeUndefined();
   expect(scheduleStaticPrewarm).not.toHaveBeenCalled();
-  prioritizeManorPanel('creature');
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.creature'], priority: -1, optional: true });
+  prioritizeManorPanel('seeds');
+  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.seeds'], priority: -1, optional: true });
 });
 
 it('快速切换入口时旧下载完成不影响新交接，超时释放剩余下载', async () => {

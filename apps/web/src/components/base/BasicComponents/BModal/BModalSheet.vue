@@ -11,6 +11,7 @@
     :close-disabled="closeDisabled"
     @close="visible = false"
   >
+    <template v-if="$slots.title" #title><slot name="title" /></template>
     <div class="b-modal-sheet__body"><slot /></div>
     <slot name="footer" />
   </BDrawer>
@@ -26,6 +27,7 @@
     :show-footer="Boolean($slots.footer)"
     content-class="b-modal-sheet__body"
   >
+    <template v-if="$slots.title" #title><slot name="title" /></template>
     <slot />
     <template #footer><slot name="footer" /></template>
   </BModal>

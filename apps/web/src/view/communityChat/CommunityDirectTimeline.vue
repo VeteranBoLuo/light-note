@@ -43,6 +43,7 @@
           class="direct-message"
           :class="{
             'is-own': item.isOwn,
+            'has-sail-frame': (item.isOwn ? ownFrame : peer?.frameId) === 'frame_member_sail',
             'is-recalled': item.recalledAt,
             'has-text-bubble': hasTextBubble(item),
             'is-selected': selected === item.publicId,
@@ -674,10 +675,15 @@
     margin: var(--ui-space-6, 6px) auto;
   }
   .direct-message {
+    --message-avatar-gap: var(--ui-space-10, 10px);
     display: flex;
-    gap: var(--ui-space-10, 10px);
+    gap: var(--message-avatar-gap);
     align-items: flex-start;
     padding-block-start: var(--ui-space-14, 14px);
+  }
+  .direct-message.has-sail-frame {
+    /* 私聊头像比公共聊天室大，固定槽位更窄。 */
+    --message-avatar-gap: var(--ui-space-18, 18px);
   }
   .direct-message:last-child {
     margin-block-end: var(--ui-space-14, 14px);
@@ -769,7 +775,7 @@
     width: var(--ui-layout-360, 360px);
   }
   .has-text-bubble .direct-message__body {
-    max-width: min(var(--chat-message-max-width), calc(100% - var(--ui-layout-36, 36px) - var(--ui-space-10, 10px)));
+    max-width: min(var(--chat-message-max-width), calc(100% - var(--ui-layout-36, 36px) - var(--message-avatar-gap)));
   }
   .has-text-bubble .direct-message__surface {
     width: fit-content;
@@ -892,6 +898,12 @@
   @media (max-width: 767px) {
     .direct-lane {
       padding-inline: var(--ui-space-8, 8px);
+    }
+    .direct-message.has-sail-frame {
+      padding-inline: var(--ui-space-6, 6px);
+    }
+    .direct-message.has-sail-frame .is-member-bubble {
+      text-wrap-style: balance;
     }
     .has-text-bubble .direct-message__body {
       max-width: 78%;

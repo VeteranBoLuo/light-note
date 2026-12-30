@@ -1,3 +1,4 @@
+import { effectScope } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -52,6 +53,22 @@ function deferred<T>() {
 describe('useBookmarkManage loading state', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('快速重挂复用同一页，只在仍存活的列表上补图标', async () => {
+    const request = deferred<any>();
+    mocks.apiQueryPost.mockReturnValueOnce(request.promise);
+    const first = effectScope();
+    const old = first.run(() => useBookmarkManage().reloadBookmarks({ entry: true }))!;
+    first.stop();
+    const current = useBookmarkManage();
+    const recent = current.reloadBookmarks({ entry: true });
+    expect(mocks.apiQueryPost).toHaveBeenCalledTimes(1);
+    request.resolve({ status: 200, data: { items: [{ id: 'fresh' }] } });
+    expect(await old).toBe(false);
+    expect(await recent).toBe(true);
+    expect(current.bookmarks.value[0].id).toBe('fresh');
+    expect(mocks.loadBookmarkIconsProgressively).toHaveBeenCalledTimes(1);
   });
 
   it('翻页去重，续页失败保留当前页，筛选变化后忽略仍在返回的旧结果', async () => {

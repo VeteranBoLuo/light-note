@@ -19,6 +19,7 @@
         :aria-label="t('serverManagement.eventsPage.outcomeFilterLabel')"
       />
       <BDateTimePicker
+        filter-panel
         v-model:value="startDate"
         v-model:end-value="endDate"
         mode="range"

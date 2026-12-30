@@ -1,6 +1,19 @@
 /* R18 facilities. All inventory, time and limits belong to GardenModel; this module only renders and dispatches. */
 const FarmFacilities = (() => {
   const BASE = "knowledge-garden-v19/farm/";
+  const mobileHive = "hive-states-r18.webp", beeSheet = "bee-r18.webp";
+  const purifierSheet = "purifier-states-r53.webp", sceneBait = "crafted-baits-scene-r1.webp";
+  const machineSrc = kind => `${BASE}mobile-machines-${kind}-r48.webp`;
+  // The workshop and the first purifier level share a sheet only when both
+  // are built or both are sealed. Use the same sources as the scene renderers.
+  function mobileImages(area, snapshot) {
+    if (area === "garden") return snapshot.beehive ? [BASE + mobileHive, BASE + beeSheet] : [BASE + mobileHive];
+    const level = GardenModel.purifierStatus(snapshot).level;
+    const images = new Set([machineSrc(snapshot.workshop ? "built" : "sealed")]);
+    images.add(level >= 2 ? BASE + purifierSheet : machineSrc(level ? "built" : "sealed"));
+    if (GardenModel.workshopStatus(snapshot).phase === "ready") images.add(BASE + sceneBait);
+    return [...images];
+  }
   const keys = ["workshop", "beehive", "composter"];
   let workshopPane = "manual",workshopOrigin = "scene",basicRecipe = "corn",basicCount = 1;
   let recipe = "fruit",batch = 1,flower = "lavender",target = null,pendingBuild = null,
@@ -14,7 +27,7 @@ const FarmFacilities = (() => {
   const compostSignature = c => [c.level,c.phase,c.stock,c.residue,...Object.keys(M.FERT).map(key=>c.stored[key]||0)].join("|");
   function art(key, sealed = false, level = 1, atlas) {
     if(key==="composter")return compostArt(sealed?"sealed":"idle",level);
-    const file = atlas || (typeof FarmStage !== "undefined" ? FarmStage.cal().facilitySprites?.[key] : null) || (key === "workshop" ? "workshop-states-r22.webp" : "hive-states-r18.webp");
+    const file = atlas || (typeof FarmStage !== "undefined" ? FarmStage.cal().facilitySprites?.[key] : null) || (key === "workshop" ? "workshop-states-r22.webp" : mobileHive);
     if (key === "beehive" && file === "hive-states-r53.webp") return `<span class="r18-sprite hive-native-art" data-frame="${sealed ? 1 : 0}" aria-hidden="true">${sealed ? img(file, "hive-sealed-img") : img("hive-built-r33.webp", "hive-built-img")}</span>`;
     return `<span class="r18-sprite${file === "workshop-states-r53.webp" ? " workshop-native-art" : ""}" data-frame="${sealed ? 1 : 0}" aria-hidden="true">${img(file)}</span>`;
   }
@@ -24,19 +37,22 @@ const FarmFacilities = (() => {
     const piece = FarmStage.cal().nativePieces?.[key];if (!piece) return "";
     const frame = (kind, i) => {
       const [l, t, r, b] = piece[kind],w = r - l,h = b - t,sourceH = kind === "built" ? 1712 : 1711;
-      return `<span class="native-prop-frame" data-native-frame="${i}"><img src="${BASE}mobile-machines-${kind}-r48.webp" alt="" draggable="false" style="left:${-l / w * 100}%;top:${-t / h * 100}%;width:${919 / w * 100}%;height:${sourceH / h * 100}%"></span>`;
+      return `<span class="native-prop-frame" data-native-frame="${i}"><img src="${machineSrc(kind)}" alt="" draggable="false" style="left:${-l / w * 100}%;top:${-t / h * 100}%;width:${919 / w * 100}%;height:${sourceH / h * 100}%"></span>`;
     };
     return `<span class="r18-sprite scene-native-prop" data-frame="${sealed ? 1 : 0}" aria-hidden="true">${sealed ? frame("sealed", 1) : frame("built", 0)}</span>`;
   }
   const sceneArt = (key, sealed = false) => nativeSceneArt(key, sealed) || art(key, sealed);
-  const baitArt = (key) => `<span class="r18-sprite bait-jar" data-frame="${key === "herb" ? 1 : 0}" aria-hidden="true">${img("crafted-baits-r18.webp")}</span>`;
-  const beeArt = () => img("bee-r18.webp", "bee-art");
+  const baitArt = (key, scene = false) => `<span class="r18-sprite bait-jar" data-frame="${key === "herb" ? 1 : 0}" aria-hidden="true">${img(scene ? sceneBait : "crafted-baits-r18.webp")}</span>`;
+  const beeArt = () => img(beeSheet, "bee-art");
   function purifierArt(level = 0) {
     const bounds = [[.05263, .11164, .87879, .98086], [.05901, .17225, .78469, .95215], [.11643, .07815, .95375, .9075], [.05742, .00319, .91228, .9362]][level];
     const [l, t, r, b] = bounds,s = Math.min(.88 / (r - l), .79 / (b - t));
-    return `<span class="purifier-grade${level ? "" : " purifier-image"}" data-level="${level}" style="--grade-x:${-(level % 2) * 50}%;--grade-y:${-Math.floor(level / 2) * 50}%;--grade-size:${s * 100}%;--grade-left:${(0.5 - (l + r) / 2 * s) * 100}%;--grade-top:${(.89 - b * s) * 100}%"><span class="purifier-cell">${img("purifier-states-r53.webp")}</span></span>`;
+    return `<span class="purifier-grade${level ? "" : " purifier-image"}" data-level="${level}" style="--grade-x:${-(level % 2) * 50}%;--grade-y:${-Math.floor(level / 2) * 50}%;--grade-size:${s * 100}%;--grade-left:${(0.5 - (l + r) / 2 * s) * 100}%;--grade-top:${(.89 - b * s) * 100}%"><span class="purifier-cell">${img(purifierSheet)}</span></span>`;
   }
-  const craftClock = (hours) => {const m = Math.max(1, Math.ceil(hours * 60));return `${Math.floor(m / 60)}小时${m % 60 ? `${m % 60}分` : ""}`;};
+  const craftClock = (hours) => {
+    const m = Math.max(1, Math.ceil(hours * 60));
+    return m < 60 ? `${m}分钟` : `${Math.floor(m / 60)}小时${m % 60 ? `${m % 60}分` : ""}`;
+  };
   const visible = (key, d = FarmStage.cal()) => !!d.facilities?.[key] && (!d.area || d.area === (key === "workshop" ? "bay" : "garden"));
   function sceneHTML() {
     return keys.map((key) => `<button id="${key}Spot" class="scene-facility ${key}-fixture" data-action="facility-open" data-facility="${key}" type="button" hidden><span class="fixture-art"></span><span class="fixture-hit" aria-hidden="true"></span><span class="facility-bees" aria-hidden="true"></span><span class="fixture-state"></span></button>`).join("");
@@ -63,12 +79,16 @@ const FarmFacilities = (() => {
       if (hit) el.style.setProperty("--fixture-hit", FarmStage.hitClip(hit));
       const artwork = el.querySelector(".fixture-art");
       const compost=key==="composter"?M.composterStatus(state):null;
-      const signature = `${d.asset}:${owned}:${compost?.level||0}:${compost?.stock?"ready":compost?.phase||""}`;
+      const workshop = key === "workshop" ? M.workshopStatus(state) : null;
+      const product = workshop?.phase === "ready" ? workshop.job : null;
+      const signature = `${d.asset}:${owned}:${compost?.level||0}:${product?.recipe||""}`;
       if (artwork.dataset.signature !== signature) {
-        artwork.innerHTML = FarmArt.html(compost?compostArt(!owned?"sealed":compost.stock?"ready":compost.phase,compost.level):sceneArt(key, !owned));artwork.dataset.signature = signature;
+        const machine = compost ? compostArt(owned ? compost.phase : "sealed", compost.level) : sceneArt(key, !owned);
+        artwork.innerHTML = FarmArt.html(machine + (product ? baitArt(product.recipe, true) : ""));
+        artwork.dataset.signature = signature;
       }
       const bees = el.querySelector(".facility-bees");
-      if (key === "beehive" && owned && !bees.children.length) bees.innerHTML = Array.from({length:2},()=>beeArt()).join("");
+      if (key === "beehive" && owned && !bees.children.length) bees.innerHTML = FarmArt.html(Array.from({length:2},()=>beeArt()).join(""));
       artwork.style.left = (pose.rect[0] - site[0]) * scale + "px";artwork.style.top = (pose.rect[1] - site[1]) * scale + "px";
       artwork.style.width = pose.rect[2] * scale + "px";artwork.style.height = pose.rect[3] * scale + "px";
       const target = el.querySelector('.fixture-hit');
@@ -77,9 +97,9 @@ const FarmFacilities = (() => {
       el.classList.toggle("is-sealed", !owned);el.classList.toggle("hide-caption", state.casting);
       let label;
       if (!owned) {el.dataset.state = "sealed";label = M.level(state) < def.gardenLevel ? `Lv.${def.gardenLevel} 解锁` : "待建造";} else
-      if (key === "workshop") {
-        const status = M.workshopStatus(state);el.dataset.state = status.phase;
-        label = status.phase === "ready" ? "成品待领" : status.phase === "crafting" ? craftClock(status.remaining) : def.name;
+      if (workshop) {
+        el.dataset.state = workshop.phase;
+        label = product ? `${product.count} 份待领` : workshop.phase === "crafting" ? craftClock(workshop.remaining) : def.name;
       } else if(key==="composter") {
         el.dataset.state=compost.stock?"ready":compost.phase;
         label=compost.stock?`${compost.stock} 份肥料可领`:compost.remaining?craftClock(compost.remaining):`残枝 ${compost.residue}/3`;
@@ -88,16 +108,62 @@ const FarmFacilities = (() => {
         label = !status.pollinationsRemaining ? "今日授粉已用完" : status.pollen ? `花粉 ${status.pollen}/6` : "补充花粉";
       }
       el.querySelector(".fixture-state").textContent = !owned && native ? M.level(state) < def.gardenLevel ? `Lv.${def.gardenLevel}` : def.name : label;
-      el.setAttribute("aria-label", `${owned ? "" : "封存的"}${def.name}，${label}，点击${owned ? "使用" : "查看建造条件"}`);
+      const description = product ? `${baitName(product.recipe)} ${label}` : label;
+      el.setAttribute("aria-label", `${owned ? "" : "封存的"}${def.name}，${description}，点击${owned ? "使用" : "查看建造条件"}`);
     }
     refreshClocks();
+  }
+  // 只从成功的操作播放，场景同步、切区和离线归来只更新静态状态。
+  function compostFX(from, delay) {
+    if (!GardenFX.enabled() || !$("#modal").hidden) return;
+    const bin = $("#composterSpot:not([hidden]) .composter-art");
+    if (!bin || !bin.firstElementChild) return;
+    const duration = 480;
+    GardenFX.flyTo(from, bin, img("composter-residue-r64.webp", "farm-icon"),
+      { delay, duration, size: 44, lift: 56 });
+    // 沿箱盖接缝裁出贴图上部，保留箱体、透视和点击范围。
+    const lid = bin.firstElementChild.cloneNode();
+    lid.className = "compost-lid";
+    bin.append(lid);
+    const motion = lid.animate([
+      { transform: "none" }, { transform: "translateY(-9%) rotate(-4deg)", offset: .42 }, { transform: "none" }
+    ], { duration: 300, delay: delay + duration - 145, easing: "ease-in-out" });
+    motion.onfinish = motion.oncancel = () => lid.remove();
+  }
+  function collectWaterFX(count, panel = false) {
+    const inDialog = !$("#modal").hidden;
+    if (!GardenFX.enabled() || panel !== inDialog) return false;
+    const machine = $(panel ? "#dialog .machine" : "#purifierSpot:not([hidden]) .purifier-art");
+    const bucket = $(panel ? "#dialog .water-prize .sprite-water" : ".res-pill.water .sprite-water");
+    if (!machine || !bucket) return false;
+    // 手机海湾的一级过滤器朝右，其余贴图的出水口均在左侧。
+    const level = machine.querySelector(".purifier-grade")?.dataset.level;
+    const [x, y] = [[22, 58], [20, 59], [23, 61]][level - 1] || [90, 76];
+    const splash = document.createElement("i");
+    splash.className = "purifier-splash";
+    splash.style.left = x + "%";
+    splash.style.top = y + "%";
+    machine.append(splash);
+    const rect = splash.getBoundingClientRect();
+    if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) {
+      splash.remove();
+      if (panel) GardenFX.bump($("#dialog .bucket b"));
+      return false;
+    }
+    const motion = splash.animate([
+      { transform: "scale(.2)", opacity: 0 }, { transform: "scale(.85)", opacity: 1, offset: .38 },
+      { transform: "translateY(15%) scale(1.3)", opacity: 0 }
+    ], { duration: 400, easing: "ease-out" });
+    motion.onfinish = motion.oncancel = () => splash.remove();
+    GardenFX.flyTo(rect, bucket, FarmArt.ui("water"), { panel, count, size: 42, delay: 95, lift: panel ? 52 : 82 });
+    return true;
   }
   function open(key, origin = "scene") {
     if (![...keys, "purifier"].includes(key)) return;
     // Warm only the mobile built frame the user is about to construct.
     // Its catalog preview has a different angle; the rest of the scene stays idle.
     if (!state[key] && FarmStage.cal().nativePieces?.[key]) {
-      const preview = new Image();preview.decoding = "async";preview.src = `${BASE}mobile-machines-built-r48.webp`;
+      const preview = new Image();preview.decoding = "async";preview.src = machineSrc("built");
     }
     if (key === "workshop") return enterWorkshop(origin);
     if (!state[key]) return detailDialog(key,origin);
@@ -676,16 +742,14 @@ const FarmFacilities = (() => {
       case "purifier-tier":purifierDialog(+button.dataset.tier);break;
       case "upgrade-back":purifierDialog(+$("#dialog").dataset.tier);break;
       case "machine-collect":{
-          const session=state,from=$("#dialog .water-prize").getBoundingClientRect();
+          const session=state;
           const reward=await submitFacility(button, () => M.claimPurifier(session));
           if (session!==state) break;
           const active=button.isConnected&&!$("#modal").hidden;
           update();
           if (!active) break;
           if (!reward) {purifierDialog();toast("水桶容量或待领清水已变化");break;}
-          const bucket=$("#dialog .bucket");
-          GardenFX.receive(from,[{art:FarmArt.ui("water"),target:bucket,count:reward.water}]);
-          GardenFX.pop(bucket?.querySelector("b"),370);
+          collectWaterFX(reward.water, true);
           announce(`已收取 ${reward.water} 滴清水，水桶现有 ${state.water} 滴`);
           break;
         }
@@ -731,8 +795,10 @@ const FarmFacilities = (() => {
           update();
           if (!active) break;
           composterDialog();
-          if(count) GardenFX.receiveFertilizers(from,before,state.fertilizers);
-          toast(count?`肥料 +${count} · 已放入背包`:"肥料状态已变化，请稍后再试");break;
+          if (!count) {toast("肥料状态已变化，请稍后再试");break;}
+          GardenFX.receiveFertilizers(from,before,state.fertilizers);
+          announce(`收集了 ${count} 份催熟肥`);
+          break;
         }
       case "craft-recipe":
         if (M.BAIT_RECIPES[button.dataset.recipe]) {recipe = button.dataset.recipe;batch = 1;receipt = null;}
@@ -824,5 +890,5 @@ const FarmFacilities = (() => {
     return [M.workshopStatus(state).phase, hive.pollen, hive.pollinationsRemaining, compostSignature(M.composterStatus(state))].join("|");
   };
   const dismiss = () => {pendingBuild = null;pendingUpgrade = null;pendingCompostUpgrade = null;};
-  return { art, sceneArt, nativeSceneArt, baitInfo, openBaitRecipe, baitArt, beeArt, purifierArt, sceneHTML, sync, cards, open, handle, back, dismiss, refreshClocks, stateKey };
+  return { mobileImages, art, sceneArt, nativeSceneArt, baitInfo, openBaitRecipe, baitArt, beeArt, purifierArt, sceneHTML, sync, compostFX, collectWaterFX, cards, open, handle, back, dismiss, refreshClocks, stateKey };
 })();

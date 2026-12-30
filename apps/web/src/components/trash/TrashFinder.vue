@@ -2,6 +2,7 @@
   <div class="trash-finder">
     <BInput
       v-model:value="keyword"
+      variant="search"
       class="trash-finder__search"
       clearable
       :placeholder="t('trash.searchPlaceholder')"

@@ -89,8 +89,12 @@ describe('Subitem default and session override', () => {
     await nextTick();
     expect(host.querySelectorAll('.todo-subitems__row')).toHaveLength(5);
   });
-  it('detail shows all subitems regardless of default', () => {
-    const { host } = mount(false, true);
+  it('详情默认展示前五项，可展开完整清单，不改列表偏好', async () => {
+    const { host, store } = mount(false, true);
+    expect(host.querySelectorAll('.todo-subitems__row')).toHaveLength(5);
+    host.querySelector<HTMLButtonElement>('footer button')!.click();
+    await nextTick();
+    expect(store.expandedSubitems.test).toBeUndefined();
     expect(host.querySelectorAll('.todo-subitems__row')).toHaveLength(7);
     expect(host.querySelector('.todo-subitems__toggle')).toBeNull();
   });

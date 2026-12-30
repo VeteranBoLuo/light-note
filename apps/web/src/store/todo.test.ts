@@ -295,6 +295,49 @@ describe('workspace subitem safety', () => {
   });
 });
 
+describe('日历与四象限的完整查询', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+  });
+
+  it.each(['matrix', 'calendar'] as const)('%s 合并续页并去重，后续刷新失败保留上次完整结果', async (presentation) => {
+    const store = useTodoStore();
+    store.workspaceEnabled = true;
+    store.filters = { presentation, tagIds: ['t1'] };
+    const first = { status: 200, data: { items: [{ id: 'a' }], nextCursor: 'second' } };
+    getTodoWorkspace.mockResolvedValueOnce(first).mockResolvedValueOnce({
+      status: 200, data: { items: [{ id: 'a' }, { id: 'b' }] },
+    });
+    expect(await store.refreshList()).toBe(true);
+    expect(getTodoWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ presentation, tagIds: ['t1'], cursor: 'second' }));
+    expect(store.items.map((item) => item.id)).toEqual(['a', 'b']);
+    expect(store.nextCursor).toBeNull();
+    getTodoWorkspace.mockResolvedValueOnce(first).mockResolvedValueOnce({ status: 500 });
+    expect(await store.refreshList()).toBe(false);
+    expect(store.loadFailed).toBe(true);
+    expect(store.items.map((item) => item.id)).toEqual(['a', 'b']);
+  });
+
+  it('后发筛选先返回时，旧象限的续页不能覆盖新结果', async () => {
+    const store = useTodoStore();
+    store.workspaceEnabled = true;
+    store.filters = { presentation: 'matrix' };
+    let finish!: (response: unknown) => void;
+    getTodoWorkspace
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'first' }], nextCursor: 'second' } })
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'new' }] } });
+    const old = store.refreshList({ status: 'pending' });
+    await vi.waitFor(() => expect(getTodoWorkspace).toHaveBeenCalledTimes(2));
+    expect(store.items).toEqual([]);
+    expect(await store.refreshList({ status: 'completed' })).toBe(true);
+    finish({ status: 200, data: { items: [{ id: 'late' }] } });
+    expect(await old).toBe(false);
+    expect(store.items.map((item) => item.id)).toEqual(['new']);
+  });
+});
+
 describe('series workspace pagination', () => {
   beforeEach(() => {
     vi.resetAllMocks();

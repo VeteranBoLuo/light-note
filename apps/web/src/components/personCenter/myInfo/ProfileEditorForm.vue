@@ -1,273 +1,204 @@
 <template>
-  <div class="unified-profile-form" :class="{ 'is-mobile-dialog': mobileDialog }">
-    <div class="profile-form-body">
-      <div
-        class="profile-header"
-        :class="{ 'has-cover': cover, 'is-night': cover?.dark, 'is-sail': cover?.animated === 'sail' }"
-      >
-        <ProfileBackgroundArt v-if="cover" :background-id="identityProfile.backgroundId" />
-        <ProfileCoverAction v-if="cover" :disabled="saving" @change="openAppearance('background')" />
-        <MobilePageHeader
-          v-if="isMobileLayout"
-          class="profile-mobile-toolbar"
-          :title="t('myInfo.title')"
-          :back-disabled="saving"
-          @back="requestClose()"
-        />
-        <div v-else class="profile-toolbar">
-          <h1>{{ t('myInfo.title') }}</h1>
-          <BButton type="text" icon-only :disabled="saving" :aria-label="t('common.close')" @click="requestClose()">
-            <SvgIcon :src="icon.navigation.close" size="18" />
+  <div class="profile-editor">
+    <div class="profile-editor__main">
+      <ProfileEditorStage
+        v-model:name="alias"
+        v-model:bio="bio"
+        :profile="identityProfile"
+        :avatar="avatar.source.value"
+        :frame-id="appearance.trial.value.frame"
+        :background-id="appearance.trial.value.background"
+        :bio-state="bioState"
+        :editable="editable"
+        :is-guest="isGuest"
+        :saving="busy"
+        :name-invalid="Boolean(nameError)"
+        @close="requestClose()"
+        @security="leaveFor('/settings?section=account')"
+        @retry-bio="loadCommunity()"
+      />
+      <section class="profile-editor__sheet">
+        <div class="profile-editor__toolbar">
+          <BTabs v-model:active-tab="tab" class="profile-editor__tabs" variant="line" :options="tabs">
+            <template #label="{ tab: item }"
+              ><span class="profile-editor__tab" :data-label="item.label">{{ item.label }}</span></template
+            >
+          </BTabs>
+          <BButton
+            v-if="!isGuest && points !== null"
+            class="profile-editor__points"
+            :aria-label="t('profileAppearance.points', { n: points })"
+            :title="t('profileAppearance.points', { n: points })"
+            :disabled="busy"
+            @click="leaveFor('/growth?section=rewards&reward=inventory&inventoryTab=points')"
+          >
+            <SvgIcon :src="icon.growth.coin" size="16" aria-hidden="true" />{{ points }}
           </BButton>
         </div>
-      </div>
-      <ProfileEditorIdentity
-        :profile="identityProfile"
-        :avatar-editable="!saving && !isGuest"
-        :membership-disabled="saving"
-        @edit-avatar="openAppearance('avatar')"
-        @open-membership="navigateFromEditor('/membership')"
-      >
-        <BButton
-          v-if="!isGuest"
-          size="small"
-          class="profile-appearance-action"
-          :disabled="saving"
-          @click="openAppearance('avatar')"
-        >
-          <SvgIcon :src="icon.common.magicWand" size="14" aria-hidden="true" />
-          {{ t('profileAppearance.title') }}
-        </BButton>
-      </ProfileEditorIdentity>
-      <section class="profile-public-fields">
-        <label class="user-item">
-          <span class="user-item-heading">{{ t('myInfo.nickname') }}</span>
-          <BInput
-            height="40px"
-            :disabled="saving || isGuest"
-            v-model:value="alias"
-            :placeholder="t('myInfo.enterNickname')"
+        <div ref="list" v-auto-scrollbar class="profile-editor__list">
+          <ProfileAvatarOptions
+            v-if="tab === 'avatar'"
+            :source="avatar.source.value"
+            :selected-id="avatar.selectedId.value"
+            :images="images"
+            :disabled="!editable || busy"
+            :uploading="avatar.preparing.value && avatar.kind.value === 'custom'"
+            @select="avatar.selectBuiltin"
+            @pick="avatar.selectSource"
+            @upload="avatar.upload"
           />
-        </label>
-
-        <section class="community-profile-fields" v-if="user.id && user.role !== 'visitor'">
-          <div v-if="!bioConflict && profile.ownLoading.value" class="profile-community-state"
-            ><BLoading delayed inline loading :title="t('common.loading')"
-          /></div>
-          <div v-else-if="!bioConflict && profile.ownError.value" class="profile-community-state" role="alert">
-            <span>{{ t('communityChat.profile.ownLoadFailed') }}</span>
-            <BButton type="text" @click="loadCommunity">{{ t('community.feed.retry') }}</BButton>
-          </div>
-          <template v-else-if="profile.ownProfile.value">
-            <label class="user-item">
-              <span class="user-item-heading">{{ t('communityChat.profile.bioLabel') }}</span>
-              <BInput
-                v-model:value="bio"
-                class="profile-bio-input"
-                :class="{ 'is-disabled': saving }"
-                type="textarea"
-                :rows="3"
-                @compositionstart="bioComposing = true"
-                @compositionend="finishBioInput"
-                @input="limitBio"
-                :disabled="saving"
-                :placeholder="t('communityChat.profile.bioPlaceholder')"
-              />
-              <small>{{ bioLength }}/60</small>
-            </label>
-            <div v-if="bioConflict" ref="conflictPanel" class="profile-conflict" role="alert">
-              <span v-if="profile.ownLoading.value">{{ profileHint }}</span>
-              <template v-else-if="profile.ownError.value">
-                <span>{{ t('communityChat.profile.ownLoadFailed') }}</span>
-                <BButton type="text" @click="loadCommunity">{{ t('community.feed.retry') }}</BButton>
-              </template>
-              <template v-else>
-                <strong>{{ t('community.bioConflict') }}</strong>
-                <p>{{ profile.ownProfile.value.bio || t('community.emptyBio') }}</p>
-                <div class="profile-conflict-actions">
-                  <BButton type="text" @click="resolveConflict(true)">{{ t('community.useLatestBio') }}</BButton>
-                  <BButton type="text" @click="resolveConflict(false)">{{ t('community.keepBioDraft') }}</BButton>
-                </div>
-              </template>
-            </div>
-          </template>
-        </section>
-      </section>
-      <ProfileAccountSecurity :saving="saving" />
-      <section
-        v-if="isGuest"
-        class="profile-visitor-hint"
-        :class="{ 'is-mobile': isMobileLayout }"
-        aria-labelledby="profile-login-heading"
-      >
-        <div class="profile-visitor-hint__copy">
-          <h2 id="profile-login-heading">{{ t('myInfo.visitorAccessTitle') }}</h2>
-          <p>{{ t('myInfo.visitorDescription') }}</p>
+          <ProfileAppearanceOptions
+            v-else
+            :key="tab"
+            :slot-name="tab"
+            :options="appearance.options.value[tab]"
+            :selected="appearance.trial.value[tab]"
+            :equipped="appearance.equipped.value[tab]"
+            :avatar="avatar.source.value"
+            :loading="!appearance.shop.value && !appearance.loadFailed.value"
+            :failed="appearance.loadFailed.value"
+            :disabled="!editable || busy"
+            :access="appearance.access"
+            :progress="appearance.progress"
+            @pick="pickAppearance"
+            @retry="appearance.load()"
+          />
         </div>
-        <BButton type="primary" @click="bookmark.isShowLogin = true">{{ t('myInfo.loginToEdit') }}</BButton>
       </section>
     </div>
-    <component
-      :is="fixedFooter ? MobileStickyActionBar : 'footer'"
-      v-if="!isGuest"
-      class="profile-save-footer"
-      :above-navigation="fixedFooter ? false : undefined"
-    >
-      <span v-if="!isMobileLayout" role="status">{{ dirty ? t('accountSettings.profileUnsaved') : '' }}</span>
-      <BButton type="text" class="profile-cancel" :disabled="saving" @click="requestClose()">{{ t('common.cancel') }}</BButton>
-      <BButton
-        type="primary"
-        :loading="saving"
-        :disabled="bioConflict || !dirty || !alias?.trim() || profile.ownLoading.value || bioLength > 60"
-        @click="saveUserInfo"
-        >{{ t('myInfo.saveChanges') }}</BButton
-      >
-    </component>
+    <ProfileSaveBar :bar="bar" :busy="busy" />
   </div>
-  <ProfileAppearanceStudio
-    v-model:open="appearanceOpen"
-    :initial-tab="appearanceTab"
-    :profile="identityProfile"
-    @navigate="handleFrameNavigation"
-    @avatar-saved="handleAvatarSaved"
-    @saved="emit('saved')"
-  />
 </template>
 
 <script lang="ts" setup>
-  import { useLoadingHint } from '@/composables/useLoadingHint';
-  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
-  import type { AxiosError } from 'axios';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import { bookmarkStore, useUserStore } from '@/store';
-  import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue';
-  import Alert from '@/components/base/BasicComponents/BModal/Alert';
-  import { useOwnAppearanceProfile } from '@/composables/useOwnAppearanceProfile';
-  import ProfileCoverAction from '../ProfileCoverAction.vue';
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import userApi from '@/api/userApi.ts';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import MobileStickyActionBar from '@/components/mobile/MobileStickyActionBar.vue';
-  import icon from '@/config/icon.ts';
-
+  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { recordOperation } from '@/api/commonApi.ts';
-  import { useGrowth } from '@/composables/useGrowth.ts';
-  import ProfileAppearanceStudio from '@/components/growth/ProfileAppearanceStudio.vue';
-  import ProfileBackgroundArt from '@/components/growth/ProfileBackgroundArt.vue';
-  import ProfileAccountSecurity from './ProfileAccountSecurity.vue';
-  import ProfileEditorIdentity from './ProfileEditorIdentity.vue';
-  import { useMobileLayout } from '@/composables/useMobileLayout';
-  const user = useUserStore();
-  const props = defineProps<{ inDialog?: boolean }>();
-  const saving = ref(false);
-  let identityGeneration = 0;
+  import type { AxiosError } from 'axios';
+  import { recordOperation } from '@/api/commonApi';
+  import userApi from '@/api/userApi';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { useGrowth } from '@/composables/useGrowth';
+  import { useOwnAppearanceProfile } from '@/composables/useOwnAppearanceProfile';
+  import { useProfileAppearance, type AppearanceSlot, type ProfileEditorTab } from '@/composables/useProfileAppearance';
+  import { useProfileAvatar } from '@/composables/useProfileAvatar';
+  import { BUILTIN_AVATARS } from '@/config/builtinAvatars';
+  import icon from '@/config/icon';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  import { bookmarkStore, useUserStore } from '@/store';
+  import { scheduleAppearancePrewarm } from '@/utils/appearancePrewarm';
+  import ProfileAppearanceOptions from './ProfileAppearanceOptions.vue';
+  import ProfileAvatarOptions from './ProfileAvatarOptions.vue';
+  import ProfileEditorStage from './ProfileEditorStage.vue';
+  import ProfileSaveBar, { type SaveBarContent } from './ProfileSaveBar.vue';
+
+  type Field = 'name' | 'bio' | 'avatar' | AppearanceSlot;
+
+  const props = defineProps<{ initialTab?: ProfileEditorTab }>();
   const emit = defineEmits<{ close: []; saved: []; navigate: [path: string] }>();
-  const bio = ref('');
-  const bioComposing = ref(false);
-  function limitBio() {
-    if (!bioComposing.value) bio.value = Array.from(bio.value).slice(0, 60).join('');
-  }
-  function finishBioInput() {
-    bioComposing.value = false;
-    limitBio();
-  }
-  const bioLength = computed(() => Array.from(bio.value).length);
-  const alias = ref(user.alias);
-  const { profile, isGuest, cover, identityProfile } = useOwnAppearanceProfile(() => ({
-    alias: alias.value,
-    bio: bio.value,
-  }));
-  const profileHint = useLoadingHint(() => profile.ownLoading.value);
-  const savedAlias = ref(user.alias);
-  const accountDirty = computed(() => alias.value !== savedAlias.value);
-  const bioConflict = ref(false);
-  const conflictPanel = ref<HTMLElement | null>(null);
-  const communityDirty = computed(() =>
-    Boolean(profile.ownProfile.value && bio.value !== profile.ownProfile.value.bio),
-  );
-  const dirty = computed(() => accountDirty.value || communityDirty.value);
-  function resolveConflict(useLatest: boolean) {
-    if (useLatest && profile.ownProfile.value) bio.value = profile.ownProfile.value.bio;
-    bioConflict.value = false;
-  }
-
-  async function loadCommunity() {
-    const generation = identityGeneration;
-    try {
-      const value = await profile.loadOwnProfile({ force: true });
-      if (value && generation === identityGeneration) {
-        if (!bioConflict.value) bio.value = value.bio;
-        else if (bio.value === value.bio) bioConflict.value = false;
-      }
-    } catch {
-      /* Keep account fields usable when community is unavailable. */
-    }
-  }
-  function requestClose(onStay = () => {}) {
-    confirmLeave(() => emit('close'), onStay);
-  }
-
-  function confirmLeave(leave: () => void, onStay?: () => void) {
-    if (saving.value) return;
-    if (!dirty.value) {
-      leave();
-      return;
-    }
-    Alert.alert({
-      title: t('community.feed.discardProfileTitle'),
-      content: t('community.feed.discardProfileHint'),
-      okText: t('community.feed.discardChanges'),
-      cancelText: t('community.feed.continueEditing'),
-      onOk: leave,
-      onCancel: onStay,
-    });
-  }
-  defineExpose({ requestClose, dirty, saving });
-
+  const { t } = useI18n();
+  const user = useUserStore();
   const bookmark = bookmarkStore();
   const { load: loadGrowth, loadGrowthTasks } = useGrowth();
-  const { t } = useI18n();
-  const isMobileLayout = useMobileLayout();
-  const mobileDialog = computed(() => isMobileLayout.value && props.inDialog);
-  const fixedFooter = computed(() => isMobileLayout.value && !props.inDialog);
-  const appearanceOpen = ref(false);
-  const appearanceTab = ref<'avatar' | 'background'>('avatar');
-  function openAppearance(tab: 'avatar' | 'background') {
-    if (saving.value || isGuest.value) return;
-    appearanceTab.value = tab;
-    appearanceOpen.value = true;
+
+  // 昵称与简介
+  const alias = ref(user.alias || '');
+  const { profile, isGuest, identityProfile } = useOwnAppearanceProfile();
+  // 资料可能已有缓存，草稿从缓存开始，避免一打开就显示有修改。
+  const bio = ref(profile.ownProfile.value?.bio ?? '');
+  const editable = computed(() => !isGuest.value && !user.adminContext);
+  const bioConflict = ref(false);
+  const bioState = computed(() => {
+    if (isGuest.value) return 'hidden';
+    if (profile.ownProfile.value) return 'ready';
+    return profile.ownError.value ? 'error' : 'loading';
+  });
+  const nameChanged = computed(() => alias.value.trim() !== (user.alias || '').trim());
+  const nameError = computed(() => {
+    if (isGuest.value) return '';
+    if (!alias.value.trim()) return t('profileAppearance.nameRequired');
+    return nameChanged.value && Array.from(alias.value.trim()).length > 20
+      ? t('profileAppearance.nameTooLong', { n: 20 })
+      : '';
+  });
+  const bioChanged = computed(() => Boolean(profile.ownProfile.value && bio.value !== profile.ownProfile.value.bio));
+
+  // 头像与装扮
+  const avatar = useProfileAvatar(ref(true));
+  const images = ref(avatar.source.value ? [avatar.source.value] : []);
+  watch(avatar.source, (source) => {
+    if (avatar.kind.value === 'custom' && source && !images.value.includes(source)) images.value.push(source);
+  });
+  watch(avatar.error, (error) => {
+    if (error === 'prepare') message.error(t('myInfo.imageProcessingFailed'));
+  });
+  const appearance = useProfileAppearance();
+  const points = computed(() => appearance.shop.value?.points?.toLocaleString() ?? null);
+
+  const tab = ref<ProfileEditorTab>(props.initialTab ?? 'avatar');
+  const tabs = computed(() =>
+    (['avatar', 'frame', 'background', 'bubble'] as const).map((key) => ({
+      key,
+      label: t(`profileAppearance.tab.${key}`),
+    })),
+  );
+  const list = ref<HTMLElement | null>(null);
+  watch(tab, () => nextTick(() => list.value?.scrollTo?.({ top: 0 })));
+
+  function pickAppearance(id: string | null) {
+    if (tab.value === 'avatar') return;
+    clearFailure(tab.value);
+    appearance.pick(tab.value, id);
   }
 
-  function handleAvatarSaved() {
-    void loadGrowthTasks(true);
+  // 统一保存：逐项写入，已成功的不回退，失败的留在保存条上重试。
+  const saving = ref(false);
+  const gaining = ref(false);
+  const busy = computed(() => saving.value || gaining.value);
+  const failure = ref<{ fields: Field[]; partial: boolean }>({ fields: [], partial: false });
+  let generation = 0;
+  const changes = computed<Field[]>(() => [
+    ...(nameChanged.value ? (['name'] as const) : []),
+    ...(bioChanged.value ? (['bio'] as const) : []),
+    ...(avatar.changed.value ? (['avatar'] as const) : []),
+    ...appearance.changed.value,
+  ]);
+  const dirty = computed(() => changes.value.length > 0);
+  const fieldNames = (fields: readonly Field[]) =>
+    fields.map((field) => t(`profileAppearance.field.${field}`)).join(t('profileAppearance.fieldSeparator'));
+  const failed = computed(() => failure.value.fields.filter((field) => changes.value.includes(field)));
+  function clearFailure(field: Field) {
+    failure.value.fields = failure.value.fields.filter((entry) => entry !== field);
+  }
+  watch(alias, () => clearFailure('name'));
+  watch(bio, () => clearFailure('bio'));
+  watch(avatar.source, () => clearFailure('avatar'));
+
+  // 操作日志固定用中文，不随界面语言变化。
+  const OPERATION_NAMES: Record<Field, string> = {
+    name: '昵称',
+    bio: '简介',
+    avatar: '头像',
+    frame: '头像框',
+    background: '个人背景',
+    bubble: '聊天气泡',
+  };
+
+  async function saveName() {
+    const value = alias.value.trim();
+    const request = generation;
+    const result = await userApi.updateUserInfo({ id: user.id, alias: value }, { silent: true });
+    // 等待期间可能已切换账号，不能把旧昵称写到新账号上。
+    if (result.status !== 200 || request !== generation) return false;
+    user.alias = value;
+    alias.value = value;
+    return true;
   }
 
-  async function saveNickname(generation: number) {
-    const ownerId = user.id;
-    let submitted = false;
-    try {
-      const result = await userApi.updateUserInfo({ id: ownerId, alias: alias.value });
-      if (generation !== identityGeneration) return false;
-      if (result.status !== 200) throw new Error('PROFILE_SAVE_FAILED');
-      submitted = true;
-      const refreshed = await userApi.getUserInfoById({ id: ownerId });
-      if (generation !== identityGeneration) return false;
-      if (refreshed.status !== 200 || refreshed.data?.id !== ownerId) throw new Error('PROFILE_READ_FAILED');
-      user.setUserInfo(refreshed.data);
-      if (generation !== identityGeneration) return false;
-      savedAlias.value = alias.value;
-      return true;
-    } catch {
-      if (generation === identityGeneration)
-        message.warning(t(submitted ? 'community.nicknameRefreshFailed' : 'community.nicknameFailed'));
-      return false;
-    }
-  }
-
-  async function saveBio(generation: number, nicknameSaved: boolean) {
+  async function saveBio() {
     const current = profile.ownProfile.value;
     if (!current) return false;
     try {
@@ -277,377 +208,463 @@
         featuredAchievementKeys: current.featuredAchievementKeys,
         baseRevision: current.revision,
       });
-      if (!result) throw new Error('PROFILE_SAVE_FAILED');
-      return generation === identityGeneration;
+      if (result) bio.value = result.bio;
+      return Boolean(result);
     } catch (error) {
-      if (generation !== identityGeneration) return false;
       const response = (error as AxiosError<{ data?: { code?: string } }>)?.response;
-      if (response?.status === 409 && response.data?.data?.code === 'COMMUNITY_PROFILE_CONFLICT') {
-        // 重新读取版本与精选成就，保留本地草稿，等待用户选择后再写入。
-        bioConflict.value = true;
-        await loadCommunity();
-        if (generation !== identityGeneration) return false;
-        if (!bioConflict.value) return true;
-        if (nicknameSaved) message.success(t('community.nicknameSaved'));
-        await nextTick();
-        conflictPanel.value?.scrollIntoView?.({ block: 'nearest' });
-      } else {
-        message.warning(t(nicknameSaved ? 'community.nicknameOnlySaved' : 'community.bioFailed'));
-      }
-      if (nicknameSaved && generation === identityGeneration) emit('saved');
-      return false;
+      if (response?.status !== 409 || response.data?.data?.code !== 'COMMUNITY_PROFILE_CONFLICT') throw error;
+      // 读取最新版本与精选成就，保留这边写的，由用户选择后再保存。
+      bioConflict.value = true;
+      await loadCommunity();
+      return !bioConflict.value;
     }
   }
 
-  async function saveUserInfo() {
-    if (saving.value || bioConflict.value || profile.ownLoading.value) return;
-    if (isGuest.value) {
-      message.warn(t('myInfo.pleaseLogin'));
-      return;
-    }
-    if (!alias.value?.trim()) {
-      message.warning(t('myInfo.enterNickname'));
-      return;
-    }
+  async function save() {
+    if (busy.value || !editable.value || nameError.value || avatar.preparing.value || !dirty.value) return;
+    const request = generation;
+    const pending = [...changes.value];
+    const saved: Field[] = [];
+    const missed: Field[] = [];
     saving.value = true;
-    const generation = identityGeneration;
-    const nicknameChanged = accountDirty.value;
     try {
-      if (nicknameChanged && !(await saveNickname(generation))) return;
-      if (generation !== identityGeneration) return;
-      if (communityDirty.value && !(await saveBio(generation, nicknameChanged))) return;
-      if (generation !== identityGeneration) return;
-      recordOperation({ module: '我的信息', operation: '保存个人信息成功' });
-      message.success(t('myInfo.saveSuccess'));
-      void loadGrowthTasks(true);
-      emit('saved');
-      emit('close');
+      for (const field of pending) {
+        const write =
+          field === 'name'
+            ? saveName
+            : field === 'bio'
+              ? saveBio
+              : field === 'avatar'
+                ? avatar.save
+                : () => appearance.apply(field);
+        const ok = await write().catch(() => false);
+        if (request !== generation) return;
+        (ok ? saved : missed).push(field);
+      }
     } finally {
-      saving.value = false;
+      if (request === generation) saving.value = false;
+    }
+    if (saved.length) {
+      recordOperation({ module: '个人资料', operation: `保存${saved.map((field) => OPERATION_NAMES[field]).join('、')}` });
+      if (saved.includes('avatar')) void loadGrowthTasks(true);
+      emit('saved');
+    }
+    // 简介冲突由保存条单独处理，不算保存失败。
+    failure.value = {
+      fields: missed.filter((field) => field !== 'bio' || !bioConflict.value),
+      partial: saved.length > 0,
+    };
+    if (!missed.length) message.success(t('myInfo.saveSuccess'));
+  }
+  function revert() {
+    alias.value = user.alias || '';
+    bio.value = profile.ownProfile.value?.bio ?? '';
+    avatar.reset();
+    appearance.reset(appearance.changed.value);
+    failure.value = { fields: [], partial: false };
+  }
+
+  async function loadCommunity(entry = false) {
+    const request = generation;
+    const keepDraft = bioConflict.value || bioChanged.value;
+    try {
+      const value = await profile.loadOwnProfile({ force: true, entryKey: entry ? resourceEntryKey(user) : undefined });
+      if (!value || request !== generation) return;
+      if (!keepDraft) bio.value = value.bio;
+      else if (bio.value === value.bio) bioConflict.value = false;
+    } catch {
+      /* 社区资料读不到时，昵称、头像和装扮仍可编辑。 */
     }
   }
 
+  // 未拥有的装扮：先说明缺什么，再给唯一的下一步。
+  const lockedSlot = computed<AppearanceSlot | null>(() => {
+    const locked = (slot: AppearanceSlot) =>
+      appearance.trial.value[slot] !== appearance.equipped.value[slot] && !appearance.changed.value.includes(slot);
+    if (tab.value !== 'avatar' && locked(tab.value)) return tab.value;
+    // 其他分类还在试穿时，等手头的修改处理完再提示，名片上不会留下没说明的装扮。
+    if (dirty.value) return null;
+    return (['frame', 'background', 'bubble'] as const).find(locked) ?? null;
+  });
+
+  function lockedBar(slot: AppearanceSlot): SaveBarContent {
+    const option = appearance.current(slot);
+    const shop = appearance.shop.value;
+    const cost = Number(option.item?.cost || 0);
+    const content = (hint: string, primary?: SaveBarContent['primary']): SaveBarContent => ({
+      title: option.name,
+      hint,
+      primary,
+      secondary: { label: t('profileAppearance.action.cancelTrial'), run: () => appearance.reset([slot]) },
+    });
+    switch (appearance.access(option)) {
+      case 'member':
+        return content(t('profileAppearance.hint.member'), {
+          label: t('profileAppearance.action.viewMembership'),
+          tone: 'gold',
+          run: () => leaveFor('/membership'),
+        });
+      case 'claimable':
+        return content(t('profileAppearance.hint.claimable', { condition: appearance.condition(option) }), {
+          label: t('profileAppearance.action.claimAndUse'),
+          run: () => gain(slot),
+        });
+      case 'achievement': {
+        const progress = appearance.progress(option);
+        const condition = appearance.condition(option);
+        return content(progress ? t('profileAppearance.hint.achievement', { condition, progress }) : condition, {
+          label: t('growth.frameViewAchievement'),
+          tone: 'soft',
+          run: () => leaveFor('/growth?section=achievements'),
+        });
+      }
+      case 'level':
+        return content(
+          t('profileAppearance.hint.level', { n: option.item?.minLevel ?? 0, current: shop?.level ?? 0 }),
+          { label: t('profileAppearance.action.levelUp'), tone: 'soft', run: () => leaveFor('/growth') },
+        );
+      case 'shortfall':
+        return content(
+          t('profileAppearance.hint.shortfall', { n: (cost - Number(shop?.points || 0)).toLocaleString() }),
+          { label: t('myInfo.earnPoints'), tone: 'soft', run: () => leaveFor('/growth?section=tasks') },
+        );
+      case 'redeem':
+        return content(t('profileAppearance.hint.redeem'), {
+          label: t('profileAppearance.action.redeemAndUse', { n: cost.toLocaleString() }),
+          coin: true,
+          run: () => confirmRedeem(slot),
+        });
+      default:
+        return content(t('profileAppearance.hint.maintenance'));
+    }
+  }
+
+  const bar = computed<SaveBarContent | null>(() => {
+    if (isGuest.value)
+      return {
+        title: t('profileAppearance.guestTitle'),
+        hint: t('profileAppearance.guestHint'),
+        primary: { label: t('myInfo.loginToEdit'), run: () => (bookmark.isShowLogin = true) },
+      };
+    if (!editable.value) return { title: t('profileAppearance.readOnly') };
+    if (bioConflict.value)
+      return {
+        warning: true,
+        title: t('profileAppearance.conflictTitle'),
+        hint: profile.ownError.value
+          ? t('profileAppearance.bioLoadFailed')
+          : t('profileAppearance.conflictLatest', {
+              bio: profile.ownProfile.value?.bio || t('profileAppearance.emptyBio'),
+            }),
+        ...(profile.ownError.value
+          ? { primary: { label: t('community.feed.retry'), run: loadCommunity } }
+          : {
+              secondary: { label: t('profileAppearance.action.keepMine'), run: () => resolveConflict(false) },
+              primary: { label: t('profileAppearance.action.useLatest'), run: () => resolveConflict(true) },
+            }),
+      };
+    if (lockedSlot.value) return lockedBar(lockedSlot.value);
+    const secondary = { label: t('profileAppearance.action.revert'), run: revert };
+    if (nameError.value)
+      return {
+        warning: true,
+        title: nameError.value,
+        secondary,
+        primary: { label: t('myInfo.save'), run: save, disabled: true },
+      };
+    if (!dirty.value) return null;
+    if (failed.value.length)
+      return {
+        warning: true,
+        title: t('profileAppearance.saveFailed', { fields: fieldNames(failed.value) }),
+        hint: t(failure.value.partial ? 'profileAppearance.saveFailedRest' : 'profileAppearance.saveFailedAll'),
+        secondary,
+        primary: { label: t('community.feed.retry'), run: save },
+      };
+    return {
+      title: changeSummary.value,
+      secondary,
+      primary: { label: t('myInfo.save'), run: save, disabled: avatar.preparing.value },
+    };
+  });
+
+  function resolveConflict(useLatest: boolean) {
+    if (useLatest && profile.ownProfile.value) bio.value = profile.ownProfile.value.bio;
+    bioConflict.value = false;
+  }
+
+  const changeSummary = computed(() => {
+    const [field, ...rest] = changes.value;
+    const summary = t('profileAppearance.changed', { fields: fieldNames(changes.value) });
+    if (rest.length || field === 'name' || field === 'bio') return summary;
+    if (field === 'avatar') {
+      const builtin = BUILTIN_AVATARS.find((entry) => entry.id === avatar.selectedId.value);
+      if (builtin) return t('profileAppearance.switched', { field: fieldNames([field]), name: t(builtin.nameKey) });
+      return avatar.source.value
+        ? t('profileAppearance.newAvatar')
+        : t('profileAppearance.restored', { name: t('myInfo.defaultAvatar') });
+    }
+    const option = appearance.current(field);
+    if (option.id) return t('profileAppearance.switched', { field: fieldNames([field]), name: option.name });
+    return field === 'frame'
+      ? t('profileAppearance.frameRemoved')
+      : t('profileAppearance.restored', { name: option.name });
+  });
+
+  function confirmRedeem(slot: AppearanceSlot) {
+    const { shop } = appearance;
+    const option = appearance.current(slot);
+    if (busy.value || !shop.value || !option.item) return;
+    const request = generation;
+    const cost = Number(option.item.cost || 0);
+    const quote = { economyVersion: shop.value.economyVersion, expectedCost: cost };
+    Alert.alert({
+      title: t('profileAppearance.confirmTitle', { name: option.name }),
+      content: t('profileAppearance.confirmContent', {
+        n: cost.toLocaleString(),
+        left: (shop.value.points - cost).toLocaleString(),
+      }),
+      okText: t('profileAppearance.action.confirmRedeem'),
+      cancelText: t('common.cancel'),
+      // 确认期间可能已关闭页面或换了选择，只兑换用户看到的这一件。
+      onOk: () => {
+        if (request === generation && appearance.trial.value[slot] === option.id) return gain(slot, quote);
+      },
+    });
+  }
+
+  async function gain(slot: AppearanceSlot, quote?: { economyVersion: string; expectedCost: number }) {
+    if (busy.value || !editable.value) return;
+    const request = generation;
+    const { name } = appearance.current(slot);
+    gaining.value = true;
+    const result = await appearance.gain(slot, quote);
+    if (request !== generation || result.status === 'stale') return;
+    gaining.value = false;
+    if (result.status === 'changed') return void message.warning(t('growth.economyCatalogChanged'));
+    if (result.status === 'failed') return void message.error(result.message || t('growth.operationFailed'));
+    const used = result.status === 'used';
+    recordOperation({
+      module: '个人资料',
+      operation: `${quote ? '兑换' : '领取'}${OPERATION_NAMES[slot]}「${name}」${quote ? `（-${quote.expectedCost} 积分）` : ''}${used ? '并使用' : '，使用失败'}`,
+    });
+    if (used) {
+      emit('saved');
+      message.success(t(quote ? 'profileAppearance.redeemed' : 'profileAppearance.claimed', { name }));
+    } else message.warning(t('profileAppearance.gainedNotUsed', { name }));
+    void nextTick(() =>
+      list.value?.querySelector('.is-selected')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }),
+    );
+  }
+
+  // 离开保护。只是试穿未拥有的装扮不算修改。
+  function requestClose(onStay = () => {}) {
+    confirmLeave(() => emit('close'), onStay);
+  }
+  function leaveFor(path: string) {
+    confirmLeave(() => emit('navigate', path));
+  }
+  function confirmLeave(leave: () => void, onStay?: () => void) {
+    if (busy.value) return;
+    if (!dirty.value) return leave();
+    Alert.alert({
+      title: t('profileAppearance.discardTitle'),
+      content: t('profileAppearance.discardContent', { fields: fieldNames(changes.value) }),
+      okText: t('community.feed.discardChanges'),
+      cancelText: t('community.feed.continueEditing'),
+      onOk: leave,
+      onCancel: onStay,
+    });
+  }
+  defineExpose({ requestClose, dirty, saving: busy });
+
+  watch(
+    () => [appearance.equipped.value.frame, appearance.equipped.value.background, appearance.shop.value] as const,
+    ([frame, background, shop], _old, onCleanup) =>
+      onCleanup(
+        scheduleAppearancePrewarm({
+          profileContext: true,
+          frame,
+          background,
+          ownedFrames: shop?.frames?.filter((item) => item.owned).map((item) => item.id),
+        }),
+      ),
+    { immediate: true },
+  );
   watch(
     () => [user.id, user.role, user.adminContext],
     () => {
-      identityGeneration++;
-      appearanceOpen.value = false;
+      generation++;
+      saving.value = false;
+      gaining.value = false;
       profile.closeProfile({ reset: true, clearIdentityCache: true });
       emit('close');
     },
     { flush: 'sync' },
   );
   onBeforeUnmount(() => {
-    identityGeneration++;
+    generation++;
     profile.closeProfile({ reset: true, clearIdentityCache: true });
   });
-  function handleFrameNavigation(destination: 'growth' | 'tasks' | 'achievements') {
-    navigateFromEditor(destination === 'growth' ? '/growth' : '/growth?section=' + destination);
-  }
-
-  function navigateFromEditor(path: string) {
-    confirmLeave(() => {
-      appearanceOpen.value = false;
-      emit('navigate', path);
-    });
-  }
 
   void loadGrowth();
-  if (user.id && user.role !== 'visitor') void loadCommunity();
+  void appearance.load('entry');
+  if (!isGuest.value) void loadCommunity(true);
 </script>
 
 <style lang="less" scoped>
-  .profile-header {
+  .profile-editor {
     position: relative;
-    margin-inline: calc(-1 * var(--profile-gutter));
-  }
-  .profile-header.has-cover {
-    width: calc(100% + 2 * var(--profile-gutter));
-    background: #eef2fb;
-    color: #182238;
-    --toolbar-tint: rgba(255, 255, 255, 0.9);
-  }
-  .profile-header.has-cover:not(.is-sail) {
-    aspect-ratio: 3;
-    min-height: var(--ui-layout-140, 140px);
-  }
-  .profile-header.is-night {
-    background: #211128;
-    color: #fff;
-    --toolbar-tint: rgba(14, 13, 34, 0.32);
-  }
-  /* 金舟按原图宽高比占位，旧 WebView 也无需额外补高。 */
-  .profile-header.is-sail::before {
-    content: '';
-    display: block;
-    padding-top: calc(100% * 467 / 1400);
-  }
-  .profile-header.is-sail .profile-mobile-toolbar,
-  .profile-header.is-sail .profile-toolbar {
-    position: absolute;
-    inset: 0 0 auto;
-  }
-  .profile-toolbar {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-14, 14px) var(--profile-gutter);
-  }
-  .profile-toolbar h1 {
-    margin: 0 auto 0 0;
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 650;
-    line-height: 1.4;
-  }
-  .has-cover .profile-toolbar {
-    pointer-events: none;
-    background: linear-gradient(var(--toolbar-tint), transparent);
-  }
-  .profile-toolbar .b_btn {
-    pointer-events: auto;
-    color: inherit;
-  }
-  .profile-public-fields {
-    display: grid;
-    gap: var(--ui-space-16, 16px);
-    padding-block: var(--ui-space-20, 20px) var(--ui-space-12, 12px);
-  }
-  .user-item {
-    position: relative;
-    display: grid;
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
-    line-height: 1.5;
-  }
-  .user-item-heading {
-    font-weight: 400;
-  }
-  .user-item > small {
-    position: absolute;
-    right: var(--ui-space-12, 12px);
-    bottom: var(--ui-space-6, 6px);
-    pointer-events: none;
-    font-weight: 400;
-  }
-  .user-item small,
-  .profile-save-footer > span {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-  }
-  /* 独立预留计数行，长简介滚动时不盖住末行。 */
-  .profile-bio-input {
-    padding-bottom: var(--ui-space-22, 22px);
-    border: 1px solid var(--bl-input-border-color);
-    border-radius: 8px;
-    box-sizing: border-box;
-    background: var(--bl-input-bg-color);
-  }
-  .profile-bio-input.is-disabled {
-    background: var(--bl-input-disabled-bg-color);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .profile-bio-input:hover:not(:focus-within):not(.is-disabled) {
-      border-color: var(--bl-input-hover-border-color);
-    }
-  }
-  .profile-bio-input:focus-within {
-    border-color: var(--bl-input-focus-border-color);
-    box-shadow: var(--bl-input-focus-shadow);
-    background: var(--bl-input-focus-bg-color);
-  }
-  .profile-bio-input :deep(textarea.b-textarea) {
-    display: block;
-    height: var(--ui-layout-60, 60px);
-    padding-block: var(--ui-space-8, 8px) 0;
-    border: 0;
-    font-size: var(--ui-font-14, 14px);
-    resize: none;
-  }
-  .profile-bio-input :deep(textarea.b-textarea:focus) {
-    outline: none;
-    box-shadow: none;
-  }
-  .profile-visitor-hint {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-20, 20px);
-    margin-top: var(--ui-space-20, 20px);
-    padding: var(--ui-space-16, 16px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    background: var(--surface-panel-bg);
-
-    &__copy {
-      flex: 1;
-      min-width: 0;
-    }
-
-    h2 {
-      margin: 0;
-      color: var(--text-color);
-      font-size: var(--ui-font-14, 14px);
-      line-height: 1.5;
-    }
-
-    p {
-      margin: var(--ui-space-4, 4px) 0 0;
-      color: var(--desc-color);
-      font-size: var(--ui-font-13, 13px);
-      line-height: 1.65;
-    }
-
-    > .b_btn {
-      flex: 0 0 auto;
-      min-width: var(--ui-layout-112, 112px);
-      height: var(--ui-control-36, 36px);
-      padding-inline: var(--ui-space-16, 16px);
-      white-space: nowrap;
-    }
-
-    &.is-mobile {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--ui-space-12, 12px);
-
-      > .b_btn {
-        width: 100%;
-        height: var(--ui-control-44, 44px);
-      }
-    }
-  }
-
-  .profile-save-footer {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-16, 16px) var(--ui-space-24, 24px);
-    border-top: 1px solid var(--surface-border-color);
-  }
-  .profile-save-footer .profile-cancel {
-    color: var(--text-color);
-  }
-  .profile-save-footer > .b_btn {
-    min-width: var(--ui-layout-80, 80px);
-    height: var(--ui-control-36, 36px);
-    line-height: var(--ui-control-36, 36px);
-  }
-  .profile-save-footer > span {
     flex: 1;
-    min-width: 0;
-    line-height: 1.5;
-  }
-
-  .unified-profile-form {
-    --profile-gutter: var(--ui-space-24, 24px);
     width: 100%;
+    height: 100%;
+    min-width: 0;
     min-height: 0;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
+    overflow: hidden;
     color: var(--text-color);
+    background: var(--background-color);
     font-size: var(--ui-font-14, 14px);
   }
-  .is-mobile-dialog .profile-form-body {
+  .profile-editor__main {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .profile-editor__sheet {
+    position: relative;
     flex: 1;
-  }
-  .profile-form-body {
+    display: flex;
+    flex-direction: column;
     min-height: 0;
-    overflow-y: auto;
-    padding: 0 var(--profile-gutter) var(--ui-space-8, 8px);
+    margin-top: calc(-1 * var(--ui-space-22, 22px));
+    border-radius: 22px 22px 0 0;
+    background: var(--background-color);
   }
-  .profile-appearance-action.b_btn {
+  .profile-editor__toolbar {
     flex: none;
-    margin-inline-start: auto;
-    align-self: center;
-    height: var(--ui-control-32, 32px);
-    gap: var(--ui-space-5, 5px);
-    padding-inline: var(--ui-space-12, 12px);
-    font-size: var(--ui-font-13, 13px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-12, 12px);
+    height: var(--ui-layout-64, 64px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-32, 32px) 0;
+    box-sizing: border-box;
+  }
+  .profile-editor__tabs {
+    gap: var(--ui-space-32, 32px);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
     border: 0;
-    background: var(--person-center-menu-growth-bg);
-    color: var(--person-center-menu-growth-fg);
-    border-radius: 20px;
-    &:enabled:hover {
-      background: var(--workspace-purple-selected);
+    :deep(.tab) {
+      position: relative;
+      height: var(--ui-control-48, 48px);
+      padding: 0;
+      font-size: var(--ui-font-16, 16px);
+    }
+    /* 选中时只画一小段短线，跟着自己的页签走，不用共享的整段下划线。 */
+    :deep(.underline) {
+      display: none;
+    }
+    :deep(.tab.is-active)::after {
+      content: '';
+      position: absolute;
+      bottom: var(--ui-space-4, 4px);
+      left: 50%;
+      width: var(--ui-layout-22, 22px);
+      /* ui-density-fixed: 选中横线的粗细，与全站页签一致。 */
+      height: 3px;
+      border-radius: 2px;
+      background: var(--primary-color);
+      transform: translateX(-50%);
+    }
+    :deep(.tab.is-active) .profile-editor__tab {
+      font-weight: 650;
+    }
+    :deep(.tab:hover) {
+      color: var(--text-color);
     }
   }
-  .profile-conflict {
-    margin-top: var(--ui-space-10, 10px);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-  }
-  .profile-conflict-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-  }
-  .profile-conflict strong {
-    color: var(--warning-color);
-  }
-  .profile-conflict p {
-    margin: var(--ui-space-4, 4px) 0;
-    white-space: pre-wrap;
-  }
-  .profile-community-state {
-    min-height: var(--ui-layout-108, 108px);
+  /* 预留加粗后的宽度，切换时相邻页签不移动。 */
+  .profile-editor__tab {
     display: grid;
-    align-content: center;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
+    &::after {
+      content: attr(data-label);
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+      font-weight: 650;
+    }
   }
-  .user-item :deep(input) {
-    font-size: var(--ui-font-14, 14px);
+  .profile-editor__toolbar .profile-editor__points.b_btn {
+    flex: none;
+    gap: var(--ui-space-6, 6px);
+    padding-inline: var(--ui-space-12, 12px);
+    border-radius: 999px;
+    color: var(--text-color);
+    background: var(--surface-panel-bg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    > :deep(:first-child) {
+      color: #d9922a;
+    }
   }
-  .profile-save-footer {
-    flex-shrink: 0;
+  .profile-editor__list {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    /* 底部留出保存条的高度，最后一行选项不会被挡住。 */
+    padding: var(--ui-space-12, 12px) var(--ui-space-32, 32px) calc(var(--ui-layout-116, 116px) + env(safe-area-inset-bottom));
+    :deep([aria-pressed]) {
+      scroll-margin-block: var(--ui-space-24, 24px) var(--ui-layout-116, 116px);
+    }
   }
   @media (min-width: 768px) and (max-height: 760px) {
-    .profile-public-fields,
-    .profile-save-footer {
-      padding-block: var(--ui-space-12, 12px);
-    }
-    .profile-public-fields {
-      gap: var(--ui-space-12, 12px);
+    .profile-editor__toolbar {
+      height: var(--ui-layout-56, 56px);
     }
   }
-  html.light-note-mobile-rendering .unified-profile-form {
-    --profile-gutter: var(--ui-space-20, 20px);
-  }
-  .profile-mobile-toolbar {
-    position: relative;
-    color: inherit;
-  }
-  .has-cover .profile-mobile-toolbar {
-    pointer-events: none;
-    :deep(.mobile-page-header__back) {
-      pointer-events: auto;
+  @media (max-width: 767px) {
+    .profile-editor__sheet {
+      margin-top: calc(-1 * var(--ui-space-20, 20px));
+      border-radius: 20px 20px 0 0;
     }
-    background: linear-gradient(var(--toolbar-tint), transparent);
+    .profile-editor__toolbar {
+      height: var(--ui-layout-58, 58px);
+      padding-inline: var(--ui-space-16, 16px);
+    }
+    .profile-editor__tabs {
+      gap: var(--ui-space-22, 22px);
+    }
+    .profile-editor__list {
+      padding: var(--ui-space-8, 8px) var(--ui-space-16, 16px) calc(var(--ui-layout-116, 116px) + env(safe-area-inset-bottom));
+    }
   }
-  html.light-note-mobile-rendering .unified-profile-form:not(.is-mobile-dialog) .profile-form-body {
-    padding-bottom: calc(var(--ui-space-108, 108px) + env(safe-area-inset-bottom));
+  /* 英文页签较长，窄屏上优先完整显示页签；积分在兑换时仍会说明。 */
+  @media (max-width: 480px) {
+    .profile-editor__toolbar .profile-editor__points.b_btn:lang(en) {
+      display: none;
+    }
   }
-  .profile-save-footer.mobile-sticky-action-bar {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    border-radius: 0;
-    border: 0;
-    border-top: 1px solid var(--surface-border-color);
-    box-shadow: none;
+  @media (max-width: 350px) {
+    .profile-editor__tabs {
+      gap: var(--ui-space-16, 16px);
+      :deep(.tab) {
+        font-size: var(--ui-font-15, 15px);
+      }
+    }
+    .profile-editor__toolbar .profile-editor__points.b_btn {
+      display: none;
+    }
   }
-  .profile-save-footer.mobile-sticky-action-bar,
-  .is-mobile-dialog .profile-save-footer {
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
-    padding-bottom: calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
-
-    > .b_btn {
-      height: var(--ui-control-44, 44px);
-      line-height: var(--ui-control-44, 44px);
-      flex: 1;
+  /* 横屏手机高度放不下名片加选项，改为整页滚动，保存条仍固定在底部。 */
+  @media (max-height: 520px) {
+    .profile-editor__main {
+      display: block;
+      overflow-y: auto;
+    }
+    .profile-editor__list {
+      overflow: visible;
     }
   }
 </style>

@@ -58,14 +58,14 @@
       <BButton @click="resetFilters">{{ t('adminApiLog.filters.reset') }}</BButton>
     </template>
 
-    <div v-if="filters.requestId && !logList.length && !loading && (hasLoaded || failed)" class="api-log-notice">
+    <div v-if="!loading && (failed || (filters.requestId && !logList.length && hasLoaded))" class="api-log-notice">
       <p :role="failed ? 'alert' : 'status'">
         {{ t(failed ? 'common.requestFailedDescription' : 'adminApiLog.noMatchingRequest') }}
       </p>
-      <BButton v-if="failed" size="small" @click="reloadLogs()">{{ t('common.retry') }}</BButton>
+      <BButton v-if="failed" size="small" @click="nextCursor ? loadMore() : reloadLogs({ preserveRows: true })">{{ t('common.retry') }}</BButton>
     </div>
     <BTable
-      v-else
+      v-if="logList.length || loading || (!failed && (!filters.requestId || !hasLoaded))"
       ref="tableRef"
       fill
       virtual
@@ -74,7 +74,7 @@
       :columns="logColumns"
       :row-clickable="true"
       :loading="loading" :show-loading-indicator="!!queryHint"
-      :has-more="hasMore"
+      :has-more="hasMore && !failed"
       :row-height="48"
       @load-more="loadMore"
       @row-click="openDetail"
@@ -317,6 +317,7 @@
     loading,
     failed,
     hasMore,
+    nextCursor,
     loadMore,
     reload,
     cancel,
@@ -337,9 +338,6 @@
           hideInternal: filters.hideInternal,
         },
       }, options),
-    onError: (_error, silent) => {
-      if (!silent && !filters.requestId) message.error(t('common.requestFailedDescription'));
-    },
   });
 
   function clearTimer() {
@@ -350,9 +348,9 @@
     clearTimer();
     timer = window.setTimeout(() => reloadLogs({ silent: true }), 350);
   }
-  async function reloadLogs(options: { silent?: boolean } = {}) {
+  async function reloadLogs(options: { silent?: boolean; preserveRows?: boolean } = {}) {
     clearTimer();
-    tableRef.value?.scrollToTop();
+    if (!options.preserveRows) tableRef.value?.scrollToTop();
     const loaded = await reload(options);
     if (loaded) hasLoaded.value = true;
   }
@@ -463,7 +461,8 @@
     )}`;
   }
   const handleVisibilityChange = () => {
-    if (!document.hidden && hasLoaded.value) void reloadLogs({ silent: true });
+    if (!document.hidden && hasLoaded.value && !timer && !loading.value && !failed.value)
+      void reloadLogs({ silent: true, preserveRows: true });
   };
 
   onMounted(() => {

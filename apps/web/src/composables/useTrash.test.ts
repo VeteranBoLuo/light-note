@@ -100,6 +100,24 @@ afterEach(() => {
 });
 
 describe('回收站列表与批量操作', () => {
+  it('连续离开再进入只读一份列表和容量，回访立即显示上次成功页并获取新数据', async () => {
+    state.user.id = 'repeat';
+    mount();
+    apps.pop()!.unmount();
+    mount();
+    await settle();
+    const calls = (suffix: string) => state.request.mock.calls.filter(([url]) => url.endsWith(suffix)).length;
+    expect(calls('/list')).toBe(1);
+    expect(calls('/fileSize')).toBe(1);
+    apps.pop()!.unmount();
+    entries = [];
+    const next = mount();
+    expect(next.items.value).toHaveLength(100);
+    await settle();
+    expect(next.items.value).toHaveLength(0);
+    expect(calls('/list')).toBe(2);
+  });
+
   it('彻底删除前列出前三条，转义标题并标明整组页面和待办日期', async () => {
     entries = [
       { id: '1', name: '<b>项目</b>', resourceType: 'note', batchCount: 4 },
@@ -346,6 +364,16 @@ describe('回收站列表与批量操作', () => {
     expect(trash.total.value).toBe(1);
     expect(trash.trashTotal.value).toBe(2);
     expect(state.alert).toHaveBeenCalledWith(expect.objectContaining({ title: 'trash.confirm.restoreAllTitle(2)' }));
+  });
+
+  it('彻底删除最后一项后只显示空状态', async () => {
+    entries = entries.slice(0, 1);
+    const trash = mount();
+    await settle();
+    trash.confirmDelete(trash.items.value);
+    await state.alert.mock.calls.at(-1)![0].onOk();
+    expect(trash.trashTotal.value).toBe(0);
+    expect(trash.receipt.value).toBeNull();
   });
 
   it('230 项删除分为 100/100/30，完成后刷新已加载范围', async () => {

@@ -1,7 +1,7 @@
 <template>
   <section
     class="public-resource-reader"
-    :class="[embedded ? 'is-embedded' : 'is-page', { 'has-resource': !!resource }]"
+    :class="[embedded ? 'is-embedded' : 'is-page', { 'has-resource': !!resource, 'has-copy-actions': !!$slots.copyActions }]"
     :aria-busy="loading"
     :style="readerStyle"
   >
@@ -22,7 +22,8 @@
         </div>
       </div>
       <template v-else-if="resource">
-        <template v-if="embedded">
+        <slot v-if="embedded && $slots.embeddedContent" name="embeddedContent" :resource="resource" />
+        <template v-else-if="embedded">
           <div class="public-reader-identity">
             <BChip tone="neutral">{{ t('publicResources.public') }}</BChip
             ><span>{{ resource.author.name }}</span>
@@ -122,22 +123,31 @@
             </div>
             <footer class="public-reader-actions">
               <BButton
-                v-if="!saved || embedded"
-                class="public-reader-save"
+                v-if="resource.isOwn && !embedded"
+                class="public-reader-copy"
                 type="primary"
-                :loading="writer.busy.value"
-                @click="saveCopy"
+                @click="router.push('/search/publications')"
+                >{{ t('publicResources.title') }}</BButton
               >
-                <SvgIcon v-if="!embedded && !isMobile" :src="icon.resource[resource.kind]" size="16" />{{
-                  t(resource.kind === 'note' ? 'publicResources.saveNote' : 'publicResources.saveBookmark')
-                }}
-              </BButton>
-              <BButton v-else class="public-reader-copy" type="primary" @click="openCopy">{{
-                t(saved.inTrash ? 'publicResources.openTrash' : 'publicResources.detail.openCopy')
-              }}</BButton>
-              <BButton v-if="embedded" @click="readFull">{{ t('publicResources.read') }}</BButton>
+              <slot v-else name="copyActions" :resource="resource">
+                <BButton
+                  v-if="!resource.isOwn && (!saved || embedded)"
+                  class="public-reader-save"
+                  type="primary"
+                  :loading="writer.busy.value"
+                  @click="saveCopy"
+                >
+                  <SvgIcon v-if="!embedded && !isMobile" :src="icon.resource[resource.kind]" size="16" />{{
+                    t(resource.kind === 'note' ? 'publicResources.saveNote' : 'publicResources.saveBookmark')
+                  }}
+                </BButton>
+                <BButton v-else-if="saved" class="public-reader-copy" type="primary" @click="openCopy">{{
+                  t(saved.inTrash ? 'publicResources.openTrash' : 'publicResources.detail.openCopy')
+                }}</BButton>
+                <BButton v-if="embedded" @click="readFull">{{ t('publicResources.read') }}</BButton>
+              </slot>
               <a
-                v-else-if="resource.kind === 'bookmark'"
+                v-if="!embedded && resource.kind === 'bookmark'"
                 class="public-reader-open-site"
                 :href="resource.url"
                 target="_blank"
@@ -149,8 +159,10 @@
                 ><SvgIcon :src="icon.noteTree.openPage" size="16" aria-hidden="true" />
               </a>
               <BButton
+                v-if="!resource.isOwn"
                 class="public-reader-report"
-                :type="embedded ? undefined : 'text'"
+                :type="embedded && !$slots.copyActions ? undefined : 'text'"
+                :tone="$slots.copyActions ? 'muted' : undefined"
                 :disabled="writer.busy.value"
                 @click="openReport"
                 >{{
@@ -158,7 +170,9 @@
                 }}</BButton
               >
             </footer>
-            <p v-if="!embedded" class="public-reader-copy-hint">{{ t('publicResources.detail.copyIndependent') }}</p>
+            <p v-if="!embedded && !resource.isOwn" class="public-reader-copy-hint">{{
+              t('publicResources.detail.copyIndependent')
+            }}</p>
             <p v-if="operationError" class="public-reader-error" role="alert">{{ operationError }}</p>
           </component>
         </div>
@@ -196,6 +210,7 @@
   import { usePublicResourceWrite } from '@/composables/usePublicResourceWrite';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useMobileLayout } from '@/composables/useMobileLayout';
+  import { publicCopyTarget } from '@/utils/publicResourceNavigation';
   import { resolveSearchReturnPath } from '@/utils/searchReturnNavigation';
   import { findVerticalScrollContainer } from '@/utils/scrolling';
   import PublicationContent from './PublicationContent.vue';
@@ -212,7 +227,7 @@
     defineProps<{ resourceId: string; embedded?: boolean; scrollContainer?: HTMLElement | null }>(),
     { embedded: false, scrollContainer: null },
   );
-  const emit = defineEmits<{ back: [] }>();
+  const emit = defineEmits<{ back: []; unavailable: [id: string] }>();
   const { t, locale } = useI18n(),
     scope = usePublicResourceScope(),
     writer = usePublicResourceWrite(),
@@ -320,6 +335,7 @@
       if (current === generation) {
         const status = (error as { status?: number })?.status;
         loadError.value = status === 404 || status === 403 ? 'unavailable' : 'error';
+        if (loadError.value === 'unavailable') emit('unavailable', props.resourceId);
       }
     } finally {
       if (current === generation) loading.value = false;
@@ -353,16 +369,7 @@
     } else operationError.value = t('publicResources.error');
   }
   function openCopy() {
-    if (!saved.value) return;
-    if (saved.value.inTrash) {
-      void router.push('/trash');
-      return;
-    }
-    void router.push(
-      saved.value.kind === 'note'
-        ? '/noteLibrary/' + saved.value.id
-        : { path: '/home', query: { locate: saved.value.id } },
-    );
+    if (saved.value) void router.push(publicCopyTarget(saved.value));
   }
   function readFull() {
     const from = resolveSearchReturnPath(route.fullPath) || resolveSearchReturnPath(route.query.from);
@@ -448,6 +455,35 @@
   }
   .is-embedded .public-reader-actions > .b_btn {
     width: 100%;
+  }
+  .is-embedded.has-copy-actions {
+    // 由阅读区单独滚动，避免长正文穿过操作栏和外层弹窗的底部留白。
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    .public-reader-paper {
+      min-height: 0;
+    }
+    .public-reader-side {
+      flex: none;
+    }
+    .public-reader-actions {
+      flex-flow: row wrap;
+      align-items: center;
+      justify-content: flex-end;
+      padding-top: .ui-space(14px) [];
+      border-top: 1px solid var(--workspace-divider);
+    }
+    .public-reader-actions > .public-reader-report {
+      order: -1;
+      width: auto;
+      margin-inline-end: auto;
+      min-width: .ui-control(44px) [];
+      justify-content: flex-start;
+      padding-inline: 0;
+      font-size: .ui-font(13px) [];
+    }
   }
   .is-embedded .public-reader-saved {
     margin-bottom: .ui-space(16px) [];

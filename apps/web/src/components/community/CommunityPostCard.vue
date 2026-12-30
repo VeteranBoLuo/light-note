@@ -48,13 +48,11 @@
       <CommunityPostResources :resources="post.resources" />
     </div>
     <div v-if="post.topics?.length || post.htmlRevision" class="feed-actions feed-meta" :inert="preview"
-      ><RouterLink
+      ><CommunityPostTopic
         v-for="topic in post.topics"
         :key="typeof topic === 'string' ? topic : topic.slug"
-        class="post-topic"
-        :to="'/community/topics/' + (typeof topic === 'string' ? topic : topic.slug)"
-        ># {{ typeof topic === 'string' ? topic : locale.startsWith('en') ? topic.nameEn : topic.nameZh }}</RouterLink
-      >
+        :topic="topic"
+      />
       <BButton v-if="post.htmlRevision" class="html-read" @click="reading = true">
         {{ t('community.feed.readGuide') }} <SvgIcon :src="icon.arrow_right" size="14" /> </BButton
     ></div>
@@ -63,6 +61,7 @@
   </article>
 </template>
 <script setup lang="ts">
+  import CommunityPostTopic from './CommunityPostTopic.vue';
   import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { useCommunityPreviewImages } from '@/composables/useCommunityPreviewImages';
   import { useRouter } from 'vue-router';
@@ -183,10 +182,6 @@
       gap: var(--ui-space-14, 14px);
       margin: var(--ui-space-14, 14px) 0 0;
       font-size: var(--ui-font-12, 12px);
-    }
-    .post-topic {
-      text-decoration: none;
-      color: var(--workspace-purple-text);
     }
     @media (max-width: 767px) {
       padding: 20px 0;

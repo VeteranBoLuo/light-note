@@ -1,7 +1,7 @@
 <template>
   <BCard as="section" class="benefits-table" padding="0" radius="var(--ui-space-18, 18px)">
     <div class="member-panel" aria-hidden="true"></div>
-    <table>
+    <table ref="table" tabindex="-1" aria-labelledby="membership-comparison">
       <colgroup>
         <col />
         <col class="standard-col" />
@@ -10,7 +10,7 @@
       <thead>
         <tr>
           <th scope="col"
-            ><h2>{{ t('membership.comparison') }}</h2></th
+            ><h2 id="membership-comparison">{{ t('membership.comparison') }}</h2></th
           >
           <th scope="col" class="standard">{{ t('membership.standard') }}</th>
           <th scope="col" class="member">
@@ -23,7 +23,7 @@
       </thead>
       <tbody v-for="group in groups" :key="group.title">
         <tr class="group">
-          <th scope="rowgroup" colspan="2">
+          <th scope="rowgroup" :colspan="device.isMobile ? 2 : 1">
             <div>
               <span><SvgIcon :src="group.icon" size="18" aria-hidden="true" />{{ group.title }}</span>
               <RouterLink v-if="group.guide && guide" class="guide" :to="guide">
@@ -31,6 +31,7 @@
               </RouterLink>
             </div>
           </th>
+          <td v-if="!device.isMobile" class="standard"></td>
           <td class="member"></td>
         </tr>
         <tr v-for="row in group.rows" :key="row.name">
@@ -88,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { RouteLocationRaw } from 'vue-router';
   import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
@@ -107,6 +108,16 @@
 
   const { t, n } = useI18n();
   const device = bookmarkStore();
+  const table = ref<HTMLTableElement>();
+  function showBenefits() {
+    table.value?.focus({ preventScroll: true });
+    table.value?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
+  defineExpose({ showBenefits });
+
   const groups = computed<{ title: string; icon: string; guide?: boolean; rows: Benefit[] }[]>(() => [
     {
       title: t('membership.groupWork'),
@@ -115,25 +126,26 @@
       rows: [
         {
           name: t('membership.dailyAi'),
-          hint: t('membership.dailyAiHint'),
+          hint: t(device.isMobile ? 'membership.dailyAiHintShort' : 'membership.dailyAiHint'),
           member: 'aiPerDay',
           n: n(memberDailyTokens),
         },
         {
           name: t('membership.autoCheck'),
-          hint: t('membership.autoCheckHint'),
+          hint: t(device.isMobile ? 'membership.autoCheckHintShort' : 'membership.autoCheckHint'),
           standard: t('membership.manualCheck'),
           member: 'weeklyCheck',
         },
         {
           name: t('bookmarkMg.snapshot'),
-          hint: t('membership.archiveHint'),
+          hint: t(device.isMobile ? 'membership.archiveHintShort' : 'membership.archiveHint'),
           standard: t('membership.archiveStandard'),
           member: 'archiveFilled',
         },
+        {name:t('membership.tagBenefit'),hint:t('membership.tagHint'),standard:t('membership.manualTags'),member:'autoTagsBenefit'},
         ...(['bookmark', 'resource', 'workshop'] as const).map((tool) => ({
           name: t(`membership.${tool}`),
-          hint: t(`membership.${tool}Rule`),
+          hint: t(tool === 'bookmark' && !device.isMobile ? 'membership.bookmarkRuleLong' : `membership.${tool}Rule`),
           standard: t('membership.usesAiTokens'),
           member: 'freePerDay',
           n: memberToolLimits[tool],
@@ -146,7 +158,7 @@
       rows: [
         {
           name: t('membership.storage'),
-          hint: t('membership.storageHint'),
+          hint: t(device.isMobile ? 'membership.storageHintShort' : 'membership.storageHint'),
           standard: t('membership.expand'),
           member: 'storageAdded',
           n: memberStorage,
@@ -160,7 +172,7 @@
         },
         {
           name: t('membership.noteHistory'),
-          hint: t('membership.noteHistoryHint'),
+          hint: t(device.isMobile ? 'membership.noteHistoryHintShort' : 'membership.noteHistoryHint'),
           standard: t('membership.noteVersions', { n: 20 }),
           member: 'noteVersions',
           n: 100,
@@ -212,13 +224,13 @@
 <style scoped lang="less">
   // 会员列是一整块凸出表格的深色底板，列宽只在这里定，底板、表头和单元格共用。
   .benefits-table {
-    --member-width: var(--ui-layout-332, 332px);
+    --member-width: 31.25%;
     --member-edge: var(--ui-space-20, 20px);
-    --member-pad: var(--ui-space-32, 32px);
+    --member-pad: var(--ui-space-28, 28px);
     --member-head: var(--ui-layout-58, 58px);
     --guide-border: #cbc8f4;
     position: relative;
-    margin-block: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
+    margin-block: var(--ui-space-12, 12px) var(--ui-space-18, 18px);
   }
   html[data-theme='night'] .benefits-table {
     --guide-border: #535678;
@@ -229,7 +241,7 @@
     inset-block: calc(-1 * var(--ui-space-14, 14px));
     right: var(--member-edge);
     box-sizing: border-box;
-    width: var(--member-width);
+    width: calc(var(--member-width) - var(--member-edge));
     border: 1px solid var(--vip-edge);
     border-radius: var(--ui-space-18, 18px);
     background: linear-gradient(180deg, var(--vip-top), var(--vip-bottom));
@@ -241,12 +253,13 @@
     width: 100%;
     border-spacing: 0;
     table-layout: fixed;
+    scroll-margin-top: var(--ui-space-16, 16px);
   }
   .standard-col {
-    width: var(--ui-layout-176, 176px);
+    width: 23.6%;
   }
   .member-col {
-    width: calc(var(--member-width) + var(--member-edge));
+    width: var(--member-width);
   }
   th,
   td {
@@ -263,15 +276,22 @@
     padding-inline-start: var(--ui-space-30, 30px);
   }
   .standard {
-    color: var(--sub-text-color);
-    font-size: var(--ui-font-13, 13px);
+    text-align: center;
+    color: var(--text-color);
+    border-inline-start: 1px solid var(--surface-divider-color);
     text-wrap: balance;
   }
+  th.standard {
+    font-weight: 650;
+    font-size: var(--ui-font-16, 16px);
+  }
   .none {
-    opacity: 0.62;
+    color: var(--sub-text-color);
+    opacity: 0.75;
   }
   .member {
-    padding-inline: var(--member-pad) calc(var(--member-edge) + var(--ui-space-12, 12px));
+    text-align: center;
+    padding-inline: var(--member-pad) calc(var(--member-edge) + var(--member-pad));
     color: var(--vip-text);
   }
   .value {
@@ -321,9 +341,9 @@
       align-items: center;
       gap: var(--ui-space-9, 9px);
       box-sizing: border-box;
-      width: var(--member-width);
-      height: var(--member-head);
-      padding-inline: var(--member-pad) var(--ui-space-8, 8px);
+      margin-right: var(--member-edge);
+      justify-content: center;
+      min-height: var(--member-head);
       border-bottom: 1px solid var(--vip-line);
       background: var(--vip-top);
       // 两侧补上底板描边，吸顶时边线不断开。
@@ -350,10 +370,16 @@
   tfoot .member {
     border-top: 1px solid transparent;
     background: linear-gradient(var(--vip-line), var(--vip-line)) var(--member-pad) 0 /
-      calc(var(--member-width) - 2 * var(--member-pad)) 1px no-repeat;
+      calc(100% - var(--member-edge) - 2 * var(--member-pad)) 1px no-repeat;
+  }
+  tbody + tbody .group > :not(.member) {
+    border-top: 1px solid var(--surface-divider-color);
+  }
+  .group td {
+    padding: 0;
   }
   .group th {
-    padding-block: var(--ui-space-22, 22px) var(--ui-space-6, 6px);
+    padding-block: var(--ui-space-17, 17px) var(--ui-space-5, 5px);
 
     > div {
       display: flex;
@@ -404,30 +430,29 @@
   }
   th[scope='row'] {
     > div {
-      display: grid;
-      grid-template-columns: var(--ui-layout-148, 148px) minmax(0, 1fr);
-      align-items: baseline;
-      gap: var(--ui-space-12, 12px);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--ui-space-2, 2px);
     }
     span {
       display: inline-flex;
       align-items: center;
       gap: var(--ui-space-6, 6px);
       font-size: var(--ui-font-15, 15px);
-      font-weight: 700;
+      font-weight: 650;
+      line-height: 1.4;
     }
     small {
       color: var(--sub-text-color);
       font-size: var(--ui-font-13, 13px);
-      text-wrap: balance;
+      line-height: 1.45;
+      text-wrap: pretty;
     }
   }
   .more {
     tr > * {
       height: var(--member-head);
-    }
-    th > div {
-      align-items: center;
     }
     th span > :first-child {
       color: var(--pass-gold);
@@ -438,33 +463,12 @@
   }
   tfoot .member {
     padding-block: var(--ui-space-18, 18px) var(--ui-space-16, 16px);
-    padding-inline-end: calc(var(--member-edge) + var(--member-pad));
-  }
-
-  // 平板和窄窗口：名称与说明上下排。
-  @media (max-width: 1099px) {
-    .benefits-table {
-      --member-width: var(--ui-layout-264, 264px);
-    }
-    .standard-col {
-      width: var(--ui-layout-142, 142px);
-    }
-    th[scope='row'] {
-      > div {
-        display: block;
-      }
-      small {
-        display: block;
-        margin-top: var(--ui-space-1, 1px);
-        font-size: var(--ui-font-12, 12px);
-      }
-    }
   }
 
   .is-mobile .benefits-table {
-    --member-width: 33vw;
+    --member-width: calc(32.6vw + var(--member-edge));
     --member-edge: var(--ui-space-7, 7px);
-    --member-pad: var(--ui-space-11, 11px);
+    --member-pad: var(--ui-space-7, 7px);
     --member-head: var(--ui-layout-50, 50px);
     margin-block: var(--ui-space-8, 8px);
 
@@ -473,7 +477,7 @@
       border-radius: var(--ui-space-15, 15px);
     }
     .standard-col {
-      width: 21vw;
+      width: 22vw;
     }
     th,
     td {
@@ -483,13 +487,30 @@
     th:first-child {
       padding-inline-start: var(--ui-space-14, 14px);
     }
+    table {
+      scroll-margin-top: var(--ui-space-10, 10px);
+    }
     .standard {
+      padding-inline: var(--ui-space-5, 5px);
       font-size: var(--ui-font-12, 12px);
     }
+    th.standard {
+      font-size: var(--ui-font-13, 13px);
+    }
     td.member {
-      padding-inline: var(--member-pad) var(--ui-space-9, 9px);
+      padding-inline: var(--member-pad) calc(var(--member-edge) + var(--member-pad));
+    }
+    .group td {
+      padding: 0;
+    }
+    th[scope='row'] {
+      padding-right: var(--ui-space-8, 8px);
+      small {
+        font-size: var(--ui-font-12, 12px);
+      }
     }
     .value {
+      justify-content: center;
       flex-wrap: wrap;
       gap: 0 var(--ui-space-4, 4px);
 
@@ -515,25 +536,31 @@
       }
     }
     .group th {
-      padding-block: var(--ui-space-18, 18px) var(--ui-space-5, 5px);
+      padding-block: var(--ui-space-16, 16px) var(--ui-space-5, 5px);
+      > div {
+        gap: var(--ui-space-6, 6px) var(--ui-space-9, 9px);
+      }
     }
     th[scope='row'] span {
       font-size: var(--ui-font-14, 14px);
     }
   }
-  @media (max-width: 340px) {
+  @media (max-width: 350px) {
     .is-mobile .benefits-table {
-      --member-pad: var(--ui-space-8, 8px);
+      --member-pad: var(--ui-space-4, 4px);
+      --member-width: calc(33.5vw + var(--member-edge));
+      th[scope='row'] {
+        padding-inline: var(--ui-space-10, 10px) var(--ui-space-5, 5px);
+      }
 
       td.member {
-        padding-inline-end: var(--ui-space-7, 7px);
         font-size: var(--ui-font-12, 12px);
       }
       .value b {
         font-size: var(--ui-font-16, 16px);
       }
       .standard {
-        padding-inline: var(--ui-space-2, 2px);
+        padding-inline: var(--ui-space-4, 4px);
       }
       .more th span > :first-child {
         display: none;

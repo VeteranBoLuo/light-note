@@ -4,11 +4,16 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(resolve(process.cwd(), 'public/light-note-sw.js'), 'utf8');
-function harness() {
+function harness(media?: Record<string, string>) {
+  const paths = Object.fromEntries(Object.entries(media || {}).map(([name, hash]) => [
+    '/manor/' + name, 'manor/v1/' + hash + name.slice(name.lastIndexOf('.')),
+  ]));
+  const config = { base: 'https://media.test/', paths };
   const listeners: Record<string, Function> = {};
   const fetch = vi.fn().mockResolvedValue(new Response('public asset'));
   const match = vi.fn().mockResolvedValue(new Response('offline asset'));
-  runInNewContext(source, {
+  runInNewContext(media ? source.replace('const STATIC_MEDIA = null;', 'const STATIC_MEDIA = ' + JSON.stringify(config) + ';') : source, {
+    AbortController, setTimeout, clearTimeout,
     self: { location: { origin: 'https://light.test' }, addEventListener: (name, fn) => { listeners[name] = fn; } },
     URL, Response, fetch, caches: { match },
   });
@@ -60,5 +65,52 @@ describe('庄园公开素材的 Service Worker 网络转发', () => {
     expect(await (await respond.mock.calls[0][0]).text()).toBe('offline asset');
     expect(h.match).toHaveBeenCalledExactlyOnceWith(request, { ignoreSearch: true });
     expect(h.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('发布后的庄园 OBS 分发', () => {
+  const hash = 'a'.repeat(43);
+  const image = 'https://light.test/manor/scene.webp';
+  const fixture = () => harness({ 'scene.webp': hash, 'track.mp3': hash });
+  it('仅匹配清单中的公开资源，使用不带凭据的内容地址和完整性校验', async () => {
+    const h = fixture();
+    h.fetch.mockResolvedValueOnce(new Response('art', {
+      headers: { 'Content-Type': 'image/webp', 'Content-Disposition': 'attachment' },
+    }));
+    const result = await h.dispatch(new Request(image)).mock.calls[0][0];
+    expect(h.fetch).toHaveBeenCalledWith('https://media.test/manor/v1/' + hash + '.webp', expect.objectContaining({
+      credentials: 'omit', redirect: 'error', cache: 'force-cache', integrity: 'sha256-' + hash + '=',
+    }));
+    expect(result.headers.has('Content-Disposition')).toBe(false);
+    expect(await result.text()).toBe('art');
+    for (const url of [image + '?custom=1', 'https://light.test/manor/runtime.js']) {
+      const req = new Request(url);
+      await h.dispatch(req).mock.calls[0][0];
+      expect(h.fetch).toHaveBeenLastCalledWith(req);
+    }
+  });
+  it('OBS 不可用时回退原始请求，前台已取消则不再发起下载', async () => {
+    const h = fixture();
+    const req = new Request(image);
+    h.fetch.mockRejectedValueOnce(new TypeError('integrity'));
+    await h.dispatch(req).mock.calls[0][0];
+    expect(h.fetch).toHaveBeenLastCalledWith(req);
+    const controller = new AbortController();
+    const active = fixture();
+    active.fetch.mockRejectedValueOnce(new Error('aborted'));
+    const result = active.dispatch(new Request(image, { signal: controller.signal })).mock.calls[0][0];
+    controller.abort();
+    await expect(result).rejects.toThrow('aborted');
+    expect(active.fetch).toHaveBeenCalledTimes(1);
+  });
+  it('音频只返回所需字节并支持开放结尾', async () => {
+    const h = fixture();
+    for (const [range, content] of [['bytes=0-1','ab'],['bytes=2-','cdef']]) {
+      h.fetch.mockResolvedValueOnce(new Response('abcdef', { headers: { 'Content-Type': 'audio/mpeg' } }));
+      const result = await h.dispatch(new Request('https://light.test/manor/track.mp3', { headers: { Range: range } })).mock.calls[0][0];
+      expect(result.status).toBe(206);
+      expect(result.headers.get('Content-Length')).toBe(String(content.length));
+      expect(await result.text()).toBe(content);
+    }
   });
 });

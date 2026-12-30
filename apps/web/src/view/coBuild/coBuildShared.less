@@ -103,9 +103,13 @@
 .co-build-chip() {
   flex: none;
   padding: 0 var(--ui-space-8, 8px);
-  border-radius: 99px;
-  color: var(--workspace-purple-text);
-  background: var(--workspace-purple-selected);
+  border-radius: 6px;
+  color: var(--workspace-muted);
+  background: var(--workspace-canvas);
+  &.is-mine {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+  }
   font-size: var(--ui-font-12, 12px);
   font-weight: 500;
   line-height: var(--ui-layout-20, 20px);

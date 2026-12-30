@@ -2,6 +2,10 @@ import { onBeforeUnmount, ref, watch, type MaybeRefOrGetter, toValue } from 'vue
 import { ensureDailyBrief, getDailyBrief, refreshDailyBrief, type DailyBriefState } from '@/api/dailyBriefApi';
 import { useForegroundRefresh } from './useForegroundRefresh';
 
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { resourceReadRevision } from '@/api/searchCache';
+
+const briefEntry = createRecentPageRead<Awaited<ReturnType<typeof getDailyBrief>>>();
 const CHECK_INTERVAL_MS = 5 * 60_000;
 const POLL_INTERVAL_MS = 2500;
 const MAX_POLL_ATTEMPTS = 72;
@@ -74,7 +78,7 @@ export function useDailyBrief(options: {
       void refresh();
     }, delay);
   }
-  async function execute(manual: boolean, sequence: number) {
+  async function execute(manual: boolean, sequence: number, entry: boolean) {
     loading.value = !state.value?.brief;
     updating.value = manual;
     errorCode.value = '';
@@ -84,7 +88,9 @@ export function useDailyBrief(options: {
       // 首屏先读现有产物。手里已有简报时直接核对：没核对过的响应会把已知过期的旧稿说成最新。
       // 生成中的短轮询，服务端不会重复编译事实。
       const check = !manual && !passive() && Boolean(state.value?.brief);
-      let next = responseState(await (check ? getDailyBrief({ check }) : getDailyBrief()));
+      const read = () => check ? getDailyBrief({ check }) : getDailyBrief();
+      const key = JSON.stringify([activeOwner, passive(), check, resourceReadRevision()]);
+      let next = responseState(await briefEntry.read(key, read, !entry));
       if (sequence !== generation) return;
       apply(next);
       if (passive()) {
@@ -142,7 +148,7 @@ export function useDailyBrief(options: {
       }
     }
   }
-  function refresh(manual = false): Promise<void> {
+  function refresh(manual = false, entry = false): Promise<void> {
     if (!eligible() || !visible()) return Promise.resolve();
     if (manual && queuedManual) return queuedManual;
     if (inFlight) {
@@ -160,7 +166,7 @@ export function useDailyBrief(options: {
       return pending;
     }
     inFlightManual = manual;
-    inFlight = execute(manual, generation);
+    inFlight = execute(manual, generation, entry);
     return inFlight;
   }
   function refreshAfterChange(): Promise<void> {
@@ -196,7 +202,7 @@ export function useDailyBrief(options: {
         pollAttempts = 0;
         activeOwner = owner;
       }
-      void refresh();
+      void refresh(false, true);
     },
     { immediate: true },
   );

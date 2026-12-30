@@ -232,7 +232,7 @@ const FarmStage = (() => {
       st.removeProperty("--farm-fill");
       st.removeProperty("--farm-top-bleed");
     }
-    // 水仓用玻璃和水面的外框定位；管理入口始终只覆盖玻璃。
+    // 水仓用玻璃和水面的外框定位，鱼体仍只在玻璃内显示。
     const a = d.aquarium,
       outline = [...a.glassPolygon, ...a.waterSurface],
       tb = bbox(outline);
@@ -242,6 +242,12 @@ const FarmStage = (() => {
     st.setProperty("--tank-w", (tb[2] - tb[0]) * s + "px");
     st.setProperty("--tank-h", (tb[3] - tb[1]) * s + "px");
     st.setProperty("--tank-clip", clipIn(a.glassPolygon, tb));
+    // 两条标定轮廓都从最左点顺时针排列。命中范围沿水面上沿、玻璃下沿闭合。
+    const rightmost = points => points.reduce((r, p, i) => p[0] > points[r][0] ? i : r, 0);
+    st.setProperty("--tank-hit", clipIn([
+      ...a.waterSurface.slice(0, rightmost(a.waterSurface) + 1),
+      ...a.glassPolygon.slice(rightmost(a.glassPolygon)), a.glassPolygon[0],
+    ], tb));
     view.tankBox = tb;
     // 码头
     const [fx,fy,fw,fh]=purifierSite(d),[fixtureX,fixtureY]=toScene(fx,fy);
@@ -313,6 +319,7 @@ const FarmStage = (() => {
       frog: { home: { x: fx, y: fy }, water: { x: wx, y: wy }, face: wx > fx ? 1 : -1 },
       air: { cx: view.ox + sw * s * 0.45, cy: view.oy + sh * s * 0.42, rx: sw * s * 0.34, ry: sh * s * 0.22 },
       swim,
+      glass: d.aquarium.glassPolygon.map(tankPoint),
       waterSurface: d.aquarium.waterSurface.map(tankPoint),
     };
     return view.habitat;

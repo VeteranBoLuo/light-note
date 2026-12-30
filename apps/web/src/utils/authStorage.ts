@@ -102,6 +102,18 @@ export function markLoggedIn(): void {
   }
 }
 
+/** 只替换本机已记住的原账号，不替用户开启记忆或覆盖其他账号。 */
+export function updateRememberedEmail(previous: string, current: string): void {
+  try {
+    const remembered = localStorage.getItem(REMEMBERED_EMAIL_KEY)?.trim();
+    if (remembered && remembered.toLowerCase() === previous.trim().toLowerCase() && current) {
+      localStorage.setItem(REMEMBERED_EMAIL_KEY, current);
+    }
+  } catch {
+    // 本地记忆不可写时仍需完成退出。
+  }
+}
+
 /** 注销账号后清除这台设备上与原账号登录相关的持久标记。 */
 export function clearLoginHistory(): void {
   try {

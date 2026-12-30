@@ -1,18 +1,21 @@
 <template>
   <CommonContainer class="mobile-profile-page" header-in-content @backClick="form?.requestClose()">
     <div class="mobile-profile-editor"
-      ><ProfileEditorForm ref="form" @close="leave" @saved="saved" @navigate="navigate"
+      ><ProfileEditorForm ref="form" :initial-tab="initialTab" @close="leave" @saved="saved" @navigate="navigate"
     /></div>
   </CommonContainer>
 </template>
 <script setup lang="ts">
   import { ref } from 'vue';
-  import { useRouter, onBeforeRouteLeave } from 'vue-router';
+  import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
+  import type { ProfileEditorTab } from '@/composables/useProfileAppearance';
   import ProfileEditorForm from './ProfileEditorForm.vue';
   const form = ref<InstanceType<typeof ProfileEditorForm>>();
   const router = useRouter();
+  const queryTab = useRoute().query.tab;
+  const initialTab = (['frame', 'background', 'bubble'] as ProfileEditorTab[]).find((tab) => tab === queryTab);
   let leaving = false;
   let resolveLeave: ((value: boolean) => void) | null = null;
   function navigate(path: string) {
@@ -48,7 +51,6 @@
     height: 100%;
   }
   .mobile-profile-editor {
-    background: var(--background-color);
-    min-height: 100%;
+    height: 100%;
   }
 </style>

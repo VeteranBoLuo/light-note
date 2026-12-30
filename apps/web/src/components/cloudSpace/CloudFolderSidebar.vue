@@ -104,7 +104,7 @@
   );
   const minWidth = computed(() => Math.min(dimension(200, 'layout'), maxWidth.value));
   const clamp = (value: number) => Math.min(maxWidth.value, Math.max(minWidth.value, value));
-  const width = computed(() => clamp(preferredWidth.value ?? dimension(230, 'layout')));
+  const width = computed(() => clamp(preferredWidth.value ?? dimension(228, 'layout')));
   defineExpose({ width, collapsed });
 
   function persistWidth() {

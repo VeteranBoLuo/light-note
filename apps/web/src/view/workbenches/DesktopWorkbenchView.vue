@@ -10,12 +10,15 @@
         tone="muted"
         class="date"
         :leading-icon="icon.common.calendar"
-        :title="t('workbench.meta.lastUpdated', { time: lastUpdatedAt })"
+        :title="refreshLabel"
+        :aria-label="refreshLabel"
         :loading="initRunning && !!initializedOwner"
         :disabled="initRunning" :aria-busy="initRunning || undefined"
         @click="refreshWorkbench"
-        >{{ dateLabel }}</BButton
       >
+        <span class="date-label">{{ dateLabel }}</span>
+        <SvgIcon class="date-refresh" :src="icon.infrastructure.refresh" size="16" aria-hidden="true" />
+      </BButton>
       <div class="actions" v-if="!growthReadOnly">
         <BButton
           v-for="action in quickCreateActions"
@@ -79,7 +82,7 @@
                   {{ t('workbench.desk.organize') }}
                   <b v-if="organizeEntry.value">{{ t('workbench.desk.attention', { count: displayCount(organizeEntry.value) }) }}</b>
                 </BButton>
-                <BButton type="secondary" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
+                <BButton type="text" tone="muted" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
                   {{ t('workbench.desk.stats') }}
                 </BButton>
               </div>
@@ -88,26 +91,25 @@
               <div v-for="key in pinKeys" :key="key" class="pin placeholder">
                 <div class="pin-main">
                   <i class="desk-bone resource-icon"></i>
-                  <span class="pin-copy"
-                    ><strong><i class="desk-bone"></i></strong><small><i class="desk-bone"></i></small
-                  ></span>
+                  <span class="pin-copy"><strong><i class="desk-bone"></i></strong></span>
                 </div>
               </div>
             </div>
-            <div v-else-if="pins.length" class="pins">
+            <div v-else-if="pins.length" ref="pinShelf" class="pins">
               <div v-for="item in pins" :key="item.key" class="pin" :class="item.type">
                 <BButton type="text" class="pin-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
                   <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
-                  <span class="pin-copy"
-                    ><strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
-                    ><small>{{ t('workbench.chart.' + item.type) }}</small></span
-                  >
+                  <span class="pin-copy">
+                    <strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong>
+                  </span>
                 </BButton>
                 <BButton
                   type="text"
                   icon-only
                   size="small"
-                  :aria-label="t('workbench.desk.unpin')"
+                  class="unpin"
+                  :aria-label="pinLabel(item)"
+                  :title="pinLabel(item)"
                   @click="togglePin(item)"
                 >
                   <SvgIcon :src="icon.contextMenu.unpin" size="15" />
@@ -116,7 +118,7 @@
             </div>
             <div class="row tabs">
               <BTabs v-model:active-tab="activeContinueTab" variant="pill" :options="continueTabOptions" />
-              <BButton type="text" tone="muted" size="small" trailing-chevron @click="openActiveCollection">{{
+              <BButton v-if="canViewAll" type="text" tone="muted" size="small" trailing-chevron @click="openActiveCollection">{{
                 t(mobile ? 'workbench.desk.all' : 'workbench.panel.viewAll')
               }}</BButton>
             </div>
@@ -141,9 +143,31 @@
                     <BButton v-if="allowPins" class="desk-bone-action" type="text" icon-only size="small" disabled />
                   </div>
                 </template>
-                <div v-else-if="generatedAt && !activeContinueItems.length" class="empty">{{
-                  t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
-                }}</div>
+                <WorkbenchState
+                  v-else-if="activeContinueTab === 'bookmarks' && extraFailed.bookmarks"
+                  error
+                  :title="t('workbench.desk.bookmarksFailed')"
+                  :description="t('common.requestFailedDescription')"
+                  :action="t('common.retry')"
+                  @action="loadExtra('bookmarks')"
+                />
+                <WorkbenchState
+                  v-else-if="activeContinueTab === 'bookmarks' && !collection.length"
+                  :symbol="icon.resource.bookmark"
+                  :title="t('workbench.desk.noFrequent')"
+                  :description="t('workbench.desk.frequentHint')"
+                  :action="t('workbench.desk.allBookmarks')"
+                  @action="openActiveCollection"
+                />
+                <WorkbenchState
+                  v-else-if="generatedAt && activeContinueTab === 'opened' && !collection.length"
+                  :symbol="icon.noteDetail.history"
+                  :title="historyTitle"
+                  :description="historyHint"
+                  :action="t('workbench.desk.viewUpdated')"
+                  @action="activeContinueTab = 'updated'"
+                />
+                <div v-else-if="generatedAt && !activeContinueItems.length" class="empty">{{ t('workbench.desk.empty') }}</div>
                 <div v-for="item in activeContinueItems" :key="item.key" class="item" :class="item.type">
                   <BButton type="text" class="item-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
                     <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
@@ -240,8 +264,18 @@
         :title="t('workbench.desk.stats')"
         :show-footer="false"
         width="min(94vw,80em)"
+        content-class="desk-stats-content"
+        fullscreen-mobile
       >
-        <template v-if="!extraLoading.stats">
+        <WorkbenchState
+          v-if="extraFailed.stats"
+          error
+          :title="t('workbench.desk.statsFailed')"
+          :description="t('common.requestFailedDescription')"
+          :action="t('common.retry')"
+          @action="loadExtra('stats')"
+        />
+        <template v-else-if="!extraLoading.stats">
           <div class="summary-grid">
             <BButton
               v-for="card in summaryCards"
@@ -265,10 +299,11 @@
             <SvgIcon :src="icon.growth.storage" size="15" aria-hidden="true" />
             {{ t('workbench.summary.storageUsage') }}
             <span>{{ storageLabel }}</span>
+            <BProgress size="small" :percent="storagePercent" :aria-label="t('workbench.summary.storageUsage')" />
           </div>
         </template>
         <WorkbenchCharts
-          v-if="statVisible"
+          v-if="statVisible && !extraFailed.stats"
           :loading="extraLoading.stats"
           :theme-key="user.currentTheme || 'day'"
           :trend-data="trendChartData"
@@ -297,7 +332,7 @@
               ><SvgIcon :src="pinKeys.includes(item.key) ? icon.contextMenu.unpin : icon.contextMenu.pin" size="16"
             /></BButton>
           </div>
-          <p v-if="!collection.length">{{ t('workbench.desk.empty') }}</p>
+          <p v-if="!collection.length">{{ activeContinueTab === 'opened' ? historyHint : t('workbench.desk.empty') }}</p>
         </div>
       </BModal>
       <FilePreview
@@ -309,18 +344,28 @@
     </div>
   </div>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { buildResourceReadScope, resourceEntryKey } from '@/utils/resourceReadScope';
+  import type { ApiResponse } from '@/http/request';
+
+  const deskEntry = createRecentPageRead<ApiResponse['data']>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script lang="ts" setup>
   import { useLoadingPhase } from '@/composables/useLoadingHint';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import type { TodoItem } from '@/api/todoApi';
   import WorkshopProjectEntry from '@/components/workbenches/WorkshopProjectEntry.vue';
-  import { computed, defineAsyncComponent, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { apiBasePost } from '@/http/request.ts';
   import { openBookmarkUrl } from '@/utils/openBookmark.ts';
   import { cloudSpaceStore, inboxStore, organizeStore, useUserStore } from '@/store';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
+  import WorkbenchState from '@/components/workbenches/WorkbenchState.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import DailyBriefCard from '@/components/workbenches/DailyBriefCard.vue';
@@ -340,7 +385,6 @@
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import type { ActionCaptureType } from '@/store/inbox.ts';
   import { resolveDailyQuestRoute } from '@/utils/growthNavigation';
-  type ContinueItemType = 'note' | 'file' | 'bookmark';
   import { useManorAttention } from '@/composables/useManorAttention';
 
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -360,6 +404,7 @@
     useDeskChanges,
   } from '@/utils/deskHistory';
   import './desk.less';
+  type ContinueItemType = 'note' | 'file' | 'bookmark';
   const props = defineProps<{ mobile?: boolean }>();
   const WorkbenchCharts = defineAsyncComponent(() => import('@/components/workbenches/WorkbenchCharts.vue'));
   type ContinueTab = 'opened' | 'updated' | 'projects' | 'bookmarks';
@@ -401,6 +446,7 @@
     () => dashboard.value?.questBonus || { exp: 0, points: 0, claimed: false, claimable: false },
   );
   const loadingWorkbench = ref(true);
+  const extraFailed = ref({ stats: false, bookmarks: false });
   const extraLoading = ref({ stats: false, bookmarks: false });
   const summaryLoading = computed(
     () => loadingWorkbench.value || (activeContinueTab.value === 'bookmarks' && extraLoading.value.bookmarks),
@@ -521,6 +567,7 @@
         { type: 'todo', label: t('workbench.actions.addTodo.label'), icon: icon.todoWorkspace.checkSquare },
       ] as const,
   );
+  const pinShelf = ref<HTMLElement>();
   const pinKeys = ref<string[]>([]);
   const opened = ref<{ key: string; at: number }[]>([]);
   const activeContinueTab = ref<ContinueTab>('updated');
@@ -530,7 +577,7 @@
   const continueTabOptions = computed(() => [
     { key: 'opened', label: t('workbench.desk.opened') },
     { key: 'updated', label: t(props.mobile ? 'workbench.desk.shortUpdated' : 'workbench.desk.updated') },
-    { key: 'bookmarks', label: t(props.mobile ? 'workbench.chart.bookmark' : 'workbench.desk.frequent') },
+    { key: 'bookmarks', label: t('workbench.desk.frequent') },
     ...(projectEntryVisible.value
       ? [{ key: 'projects', label: t(props.mobile ? 'workbench.desk.projects' : 'toolbox.project.myProjects') }]
       : []),
@@ -587,6 +634,17 @@
     if (activeContinueTab.value === 'opened') return withNameHints(historyItems.value);
     return withNameHints(activeContinueTab.value === 'bookmarks' ? frequent.value : updated.value);
   });
+  const historyTitle = computed(() => {
+    if (growthReadOnly.value) return t('workbench.desk.readOnlyHistory');
+    return t(allowPins.value ? 'workbench.desk.historyTitle' : 'workbench.desk.guestHistory');
+  });
+  const historyHint = computed(() => {
+    if (growthReadOnly.value) return '';
+    return t(allowPins.value ? 'workbench.desk.noHistory' : 'workbench.desk.guestHistoryHint');
+  });
+  const canViewAll = computed(() =>
+    activeContinueTab.value === 'projects' || activeContinueTab.value === 'bookmarks' || collection.value.length > 0,
+  );
   const rowLimit = computed(() => (props.mobile ? 4 : 7));
   const activeContinueItems = computed(() => collection.value.slice(0, rowLimit.value));
   // 首屏还没有任何结果时，标题、页签和按钮照常显示，只给未到的内容预留位置。刷新时保留原内容。
@@ -625,7 +683,13 @@
     const keys = pins.value.map((pin) => pin.key);
     if (keys.includes(item.key)) pinKeys.value = keys.filter((key) => key !== item.key);
     else if (keys.length === 3) return message.info(t('workbench.desk.limit'));
-    else pinKeys.value = [...keys, item.key];
+    else {
+      pinKeys.value = [...keys, item.key];
+      void nextTick(() => {
+        const shelf = pinShelf.value;
+        if (shelf) shelf.scrollLeft = shelf.scrollWidth;
+      });
+    }
     try {
       saveDeskPins(user, pinKeys.value);
     } catch {
@@ -651,6 +715,10 @@
     const date = new Date(generatedAt.value);
     if (Number.isNaN(date.getTime())) return '';
     return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
+  });
+  const refreshLabel = computed(() => {
+    const action = t('workbench.desk.refresh');
+    return lastUpdatedAt.value ? action + ' · ' + t('workbench.meta.lastUpdated', { time: lastUpdatedAt.value }) : action;
   });
   const trendChartData = computed(() => {
     const data: { date: string; type: string; value: number }[] = [];
@@ -755,61 +823,74 @@
    * 并把失败抛给调用方，让 useForegroundRefresh 保留陈旧计时、下次唤醒再试。
    * 用户点刷新按钮走的仍是非静默路径：主动操作要有 loading 和失败反馈。
    */
+  let restoreHistory = false;
   let workbenchRequestId = 0;
+  let disposed = false;
+  onBeforeUnmount(() => {
+    disposed = true;
+    workbenchRequestId++;
+    extraRequest.stats++;
+    extraRequest.bookmarks++;
+  });
 
-  async function fetchWorkbenchSummary(options: { silent?: boolean } = {}) {
-    const requestId = ++workbenchRequestId;
-    const owner = [user.id, user.role, user.adminContext?.subjectUserId, user.adminContext?.mode].join('|');
-    const isCurrent = () =>
-      requestId === workbenchRequestId &&
-      owner === [user.id, user.role, user.adminContext?.subjectUserId, user.adminContext?.mode].join('|');
-    const silent = options.silent === true;
-    if (!silent) loadingWorkbench.value = true;
-    try {
-      const res = await apiBasePost(
-        props.mobile ? '/api/workbench/today' : '/api/workbench/summary',
-        { deskKeys: [...pinKeys.value, ...opened.value.map((entry) => entry.key)] },
-        { silent },
-      );
-      if (!isCurrent()) return;
-      if (res.status !== 200) {
-        const failure = {
-          message: res.msg || t('common.requestFailedDescription'),
-          requestId: res.requestId,
-        };
-        if (silent) throw Object.assign(new Error(failure.message), { requestId: failure.requestId });
-        workbenchError.value = failure;
-        return;
-      }
-      workbenchError.value = null;
-      const data = res.data || {};
-      showStarter.value =
-        data.showStarter ??
-        data.emptyWorkspace ??
-        (data.counts?.noteTotal === 0 && data.counts?.fileTotal === 0 && data.counts?.bookmarkTotal === 0);
-      if (props.mobile) {
-        inbox.todoOverdueTotal = Number(data.today?.overdueTotal || 0);
-        inbox.todoDueTodayTotal = Number(data.today?.dueTodayTotal || 0);
-        inbox.todoAttentionTotal = inbox.todoOverdueTotal + inbox.todoDueTodayTotal;
-      }
-      todayStats.value = {
-        actionTotal: Number(data.today?.actionTotal || 0),
-        todoPendingTotal: Number(data.today?.todoPendingTotal || 0),
-        unreadNotificationTotal: Number(data.today?.unreadNotificationTotal || 0),
-        inboxPendingTotal: Number(data.today?.inboxPendingTotal || 0),
-      };
-      smartTodos.value = Array.isArray(data.today?.smartTodos) ? data.today.smartTodos : [];
+  function applyWorkbench(data: ApiResponse['data'], cached = false) {
+    showStarter.value =
+      data.showStarter ??
+      data.emptyWorkspace ??
+      (data.counts?.noteTotal === 0 && data.counts?.fileTotal === 0 && data.counts?.bookmarkTotal === 0);
+    if (props.mobile && !cached) {
+      inbox.todoOverdueTotal = Number(data.today?.overdueTotal || 0);
+      inbox.todoDueTodayTotal = Number(data.today?.dueTodayTotal || 0);
+      inbox.todoAttentionTotal = inbox.todoOverdueTotal + inbox.todoDueTodayTotal;
+    }
+    todayStats.value = {
+      actionTotal: Number(data.today?.actionTotal || 0),
+      todoPendingTotal: Number(data.today?.todoPendingTotal || 0),
+      unreadNotificationTotal: Number(data.today?.unreadNotificationTotal || 0),
+      inboxPendingTotal: Number(data.today?.inboxPendingTotal || 0),
+    };
+    smartTodos.value = Array.isArray(data.today?.smartTodos) ? data.today.smartTodos : [];
 
+    if (!cached) {
       inbox.pendingTotal = todayStats.value.inboxPendingTotal;
       inbox.todoPendingTotal = todayStats.value.todoPendingTotal;
       inbox.actionTotal = todayStats.value.actionTotal;
-      generatedAt.value = String(data.generatedAt || new Date().toISOString());
-      hotTagTable.value = Array.isArray(data.hotTags) ? data.hotTags : [];
-      recentNoteTable.value = Array.isArray(data.recentNotes) ? data.recentNotes : [];
-      recentBookmarkTable.value = Array.isArray(data.recentBookmarks) ? data.recentBookmarks : [];
-      restored.value = data.desk || { notes: [], files: [], bookmarks: [] };
-      recentFileTable.value = Array.isArray(data.recentFiles) ? data.recentFiles : [];
-      if (activeContinueTab.value === 'opened' && !historyItems.value.length) activeContinueTab.value = 'updated';
+    }
+    generatedAt.value = String(data.generatedAt || new Date().toISOString());
+    hotTagTable.value = Array.isArray(data.hotTags) ? data.hotTags : [];
+    recentNoteTable.value = Array.isArray(data.recentNotes) ? data.recentNotes : [];
+    recentBookmarkTable.value = Array.isArray(data.recentBookmarks) ? data.recentBookmarks : [];
+    restored.value = data.desk || { notes: [], files: [], bookmarks: [] };
+    recentFileTable.value = Array.isArray(data.recentFiles) ? data.recentFiles : [];
+    // 仅首次恢复的本机记录全部失效时回退，主动查看空历史后刷新仍保留页签。
+    if (!cached && restoreHistory && activeContinueTab.value === 'opened' && !historyItems.value.length) {
+      activeContinueTab.value = 'updated';
+    }
+    if (!cached) restoreHistory = false;
+  }
+
+  async function fetchWorkbenchSummary(options: { silent?: boolean; entry?: boolean } = {}) {
+    const requestId = ++workbenchRequestId;
+    const owner = buildResourceReadScope(user);
+    const isCurrent = () => requestId === workbenchRequestId && owner === buildResourceReadScope(user);
+    const url = props.mobile ? '/api/workbench/today' : '/api/workbench/summary';
+    const deskKeys = [...pinKeys.value, ...opened.value.map((item) => item.key)];
+    const key = resourceEntryKey(user, url, locale.value, deskKeys);
+    const cached = options.entry && deskEntry.peek(key);
+    if (cached) applyWorkbench(cached, true);
+    const silent = options.silent === true;
+    loadingWorkbench.value = !cached && !silent;
+    try {
+      const data = await deskEntry.read(key, async () => {
+        const res = await apiBasePost(url, { deskKeys }, { silent: silent || Boolean(cached) });
+        if (res.status !== 200) {
+          throw Object.assign(new Error(res.msg || t('common.requestFailedDescription')), { requestId: res.requestId });
+        }
+        return res.data || {};
+      }, !options.entry);
+      if (!isCurrent()) return;
+      workbenchError.value = null;
+      applyWorkbench(data);
     } catch (error: any) {
       if (!isCurrent()) return;
       if (silent) throw error;
@@ -825,6 +906,7 @@
   const extraRequest = { stats: 0, bookmarks: 0 };
   async function loadExtra(section: 'stats' | 'bookmarks') {
     const request = ++extraRequest[section];
+    extraFailed.value[section] = false;
     extraLoading.value[section] = true;
     try {
       const res = await apiBasePost('/api/workbench/summary', { section }, { silent: true });
@@ -852,11 +934,8 @@
 
       trendSummary.value = Array.isArray(data.trend) ? data.trend : [];
       fileTypeSummary.value = Array.isArray(data.fileTypeStats) ? data.fileTypeStats : [];
-    } catch (error) {
-      if (request !== extraRequest[section]) return;
-      message.error(error instanceof Error ? error.message : t('common.requestFailed'));
-      if (section === 'stats' && statVisible.value) panel.value = null;
-      if (section === 'bookmarks' && activeContinueTab.value === 'bookmarks') activeContinueTab.value = 'updated';
+    } catch {
+      if (request === extraRequest[section]) extraFailed.value[section] = true;
     } finally {
       if (request === extraRequest[section]) extraLoading.value[section] = false;
     }
@@ -872,12 +951,7 @@
   const pendingInitOwner = ref('');
 
   async function init(force = false) {
-    const owner = [
-      user.id || 'visitor',
-      user.role || '',
-      user.adminContext?.subjectUserId || '',
-      user.adminContext?.mode || '',
-    ].join('|');
+    const owner = buildResourceReadScope(user);
     if (initRunning.value) {
       pendingInitOwner.value = owner;
       return;
@@ -887,18 +961,22 @@
     if (initializedOwner.value !== owner) {
       workbenchError.value = null;
       inbox.resetForOwner(user.id || 'visitor');
-      organizer.resetForOwner(owner);
+      // 与资源中心导航、整理页使用相同的计数归属，切页时可复用未完成的读取。
+      organizer.resetForOwner(
+        [user.id || 'visitor', user.role || '', user.adminContext?.subjectUserId || '', user.adminContext?.mode || ''].join('|'),
+      );
     }
     try {
       await Promise.allSettled([
-        fetchWorkbenchSummary(),
+        fetchWorkbenchSummary({ entry: !force }),
         // 从别的页面存完再回来时，成长卡手里还是旧缓存。
         load(true),
-        loadDashboard(),
+        loadDashboard(force ? undefined : 'entry'),
         loadGrowthTasks(true),
         refreshDailyReview(),
-        organizer.loadSummary({ silent: Boolean(organizer.summary) }),
+        organizer.loadSummary({ silent: Boolean(organizer.summary), entry: !force }),
       ]);
+      if (disposed || (pendingInitOwner.value && pendingInitOwner.value !== owner)) return;
       if (user.id && user.role !== 'visitor') {
         // 待处理数量以导航角标共用的计数接口为最终口径，避免工作台与快速添加显示不一致。
         await inbox.refreshCount();
@@ -908,13 +986,18 @@
       initRunning.value = false;
       const pendingOwner = pendingInitOwner.value;
       pendingInitOwner.value = '';
-      if (pendingOwner && pendingOwner !== initializedOwner.value) void init();
+      if (!disposed && pendingOwner && pendingOwner !== initializedOwner.value) void init();
     }
   }
 
   async function refreshWorkbench() {
     if (initRunning.value) return;
-    await Promise.all([init(true), loadClaimable(), dailyBriefCardRef.value?.refresh()]);
+    await Promise.all([
+      init(true),
+      loadClaimable(),
+      dailyBriefCardRef.value?.refresh(),
+      activeContinueTab.value === 'bookmarks' && !extraLoading.value.bookmarks ? loadExtra('bookmarks') : undefined,
+    ]);
   }
 
   // 保存返回时，经验和首次任务还在服务端另行发放。排在摘要之后取，才不会取到发放前的数值。
@@ -946,7 +1029,7 @@
   });
 
   watch(
-    () => [dailyBriefOwnerKey.value, allowPins.value],
+    () => [dailyBriefOwnerKey.value, allowPins.value, buildResourceReadScope(user)],
     () => {
       panel.value = null;
       fileVisible.value = false;
@@ -954,6 +1037,7 @@
       extraRequest.stats++;
       extraRequest.bookmarks++;
       extraLoading.value = { stats: false, bookmarks: false };
+      extraFailed.value = { stats: false, bookmarks: false };
       shape.value = readDeskShape(user);
       showStarter.value = shape.value.starter;
       trendSummary.value = [];
@@ -969,7 +1053,8 @@
       guideDismissed.value = Boolean(desk.guideDismissed);
       pinKeys.value = desk.pins;
       opened.value = desk.opened;
-      activeContinueTab.value = opened.value.length ? 'opened' : 'updated';
+      restoreHistory = opened.value.length > 0;
+      activeContinueTab.value = restoreHistory ? 'opened' : 'updated';
       void init();
     },
     { immediate: true },
@@ -1054,6 +1139,8 @@
     font-size: .ui-font(16px) [];
   }
   .date {
+    gap: .ui-space(6px) [];
+    font-weight: 400;
     font-size: .ui-font(13px) [];
     padding-inline: 0;
   }
@@ -1123,13 +1210,22 @@
   }
   .links {
     flex-wrap: wrap;
+    gap: .ui-space(10px) [];
   }
   .links > .b_btn {
     padding-inline: .ui-space(9px) [];
     font-size: .ui-font(12.5px) [];
+    font-weight: 500;
+    border-radius: .ui-space(8px) [];
+    min-height: .ui-control(32px) [];
+  }
+  .links .secondary_btn {
     border-color: var(--workspace-border);
   }
-  .links :deep(.btn-icon) {
+  .links .text_btn {
+    padding-inline: .ui-space(6px) [];
+  }
+  .links .secondary_btn :deep(.btn-icon) {
     color: var(--workspace-purple-text);
   }
   .links b {
@@ -1155,7 +1251,9 @@
     --tone: var(--primary-color);
   }
   .pin {
-    padding: var(--ui-space-9, 9px);
+    gap: 0;
+    align-items: stretch;
+    overflow: hidden;
     border: 1px solid var(--surface-divider-color);
     border-color: color-mix(in srgb, var(--tone) 20%, var(--card-background));
     border-radius: 0.85em;
@@ -1176,19 +1274,28 @@
     color: var(--text-color);
     height: auto;
     padding: 0;
-    gap: var(--ui-space-14, 14px);
+    gap: .ui-space(12px) [];
     font-size: .ui-font(14px) [];
   }
   .pin-main {
-    min-height: calc(var(--ui-layout-100, 100px) * 0.58);
+    min-height: .ui-layout(58px) [];
+    padding: .ui-space(10px) [];
+    gap: .ui-space(8px) [];
+    font-size: .ui-font(13px) [];
+  }
+  .pin .unpin {
+    width: .ui-control(40px) [];
+    height: auto;
+    flex: none;
+  }
+  .pin button:focus-visible {
+    outline-offset: -3px;
   }
   .pin-copy {
     display: grid;
     min-width: 0;
-    gap: var(--ui-space-5, 5px);
   }
   .item-main strong,
-  .pin-main strong,
   .item-main small,
   .tags button {
     white-space: nowrap;
@@ -1205,8 +1312,19 @@
     color: var(--tone);
     background: color-mix(in srgb, var(--tone) 10%, var(--card-background));
   }
-  .pin:not(.placeholder) .resource-icon {
-    background: var(--card-background);
+  .pin .resource-icon {
+    width: .ui-layout(18px) [];
+    height: .ui-layout(18px) [];
+    background: transparent;
+  }
+  .pin-main strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 550;
   }
   .name-hint {
     display: block;
@@ -1217,30 +1335,35 @@
     text-overflow: ellipsis;
   }
   .item-main strong {
-    flex: 1;
     min-width: 0;
-    font-weight: 600;
+    font-weight: 550;
   }
-  .item-main small {
-    width: 17%;
+  .item:not(.placeholder) .item-main small {
+    flex: none;
+    max-width: 22%;
+    padding-left: .ui-space(12px) [];
+    border-left: 1px solid var(--workspace-border);
+    line-height: 1.1;
   }
   .item-main time {
+    flex: none;
+    margin-left: auto;
     min-width: .ui-layout(88px) [];
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
   .item-main small,
   time,
-  .pin-copy small,
   .tags,
   .pin-button,
-  .pin button:last-child {
+  .pin .unpin {
     font-size: .ui-font(12px) [];
     font-weight: 400;
     color: var(--desc-color);
   }
   .pin-button[aria-pressed='true'],
   .pin-button:hover,
+  .pin .unpin:hover,
   .pin-main:hover,
   .item-main:hover {
     color: var(--workspace-purple-text);
@@ -1248,6 +1371,24 @@
   .tabs {
     padding-bottom: .ui-space(12px) [];
     border-bottom: 1px solid var(--workspace-divider);
+  }
+  .tabs :deep(.tab-container.is-pill .tab) {
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .tabs :deep(.tab:focus-visible) {
+    outline-offset: -2px;
+  }
+  .tabs :deep(.tab-container.is-pill .tab.is-active) {
+    font-weight: 600;
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    border-color: color-mix(in srgb, var(--workspace-purple-text) 24%, transparent);
+    box-shadow: none;
+  }
+  .tabs > .b_btn,
+  .tags > .b_btn {
+    min-height: .ui-control(32px) [];
   }
   .continue-panel > .list {
     margin-top: calc(-1 * var(--ui-space-12, 12px));
@@ -1258,13 +1399,26 @@
   .item:last-child {
     border-bottom: 0;
   }
-  .item:hover {
-    background: var(--desk-soft);
+  @media (hover: hover) and (pointer: fine) {
+    .item:hover {
+      background: var(--desk-soft);
+    }
+    .item:hover .resource-icon {
+      background: var(--card-background);
+      box-shadow: inset 0 0 0 1px var(--workspace-border);
+    }
   }
   .item-main {
     min-height: .ui-layout(60px) [];
+    padding-inline-start: .ui-space(4px) [];
   }
   .placeholder {
+    strong {
+      flex: 1;
+    }
+    small {
+      width: 17%;
+    }
     --tone: var(--desc-color);
     pointer-events: none;
     [role='status'],
@@ -1312,11 +1466,13 @@
     border-top: 1px solid var(--surface-divider-color);
     padding-top: .ui-space(10px) [];
     justify-content: flex-start;
-    gap: var(--ui-space-11, 11px);
+    gap: .ui-space(8px) [];
   }
   .tags button:not(.all-tags) {
     display: block;
     background: var(--desk-soft);
+    padding-inline: .ui-space(10px) [];
+    border-radius: .ui-space(8px) [];
     color: var(--desc-color);
     max-width: calc(var(--ui-layout-100, 100px) * 1.6);
   }
@@ -1329,6 +1485,11 @@
   .drawer-body {
     display: grid;
     gap: var(--ui-space-16, 16px);
+  }
+  :global(.modal-view.is-mobile-fullscreen .modal-content.desk-stats-content) {
+    padding: .ui-space(12px) [] .ui-space(12px) [] calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .summary-grid {
     display: grid;
@@ -1401,6 +1562,11 @@
     color: var(--desc-color);
     font-size: .ui-font(13px) [];
   }
+  .storage-usage .b-progress {
+    flex: 1;
+    max-width: .ui-layout(140px) [];
+    min-width: .ui-layout(40px) [];
+  }
   .storage-usage span {
     color: var(--text-color);
     font-variant-numeric: tabular-nums;
@@ -1425,17 +1591,16 @@
       height: .ui-layout(28px) [];
       border-radius: 8px;
     }
-    .summary-copy {
-      display: contents;
-    }
     .summary-copy span,
     .storage-usage {
       font-size: .ui-font(12px) [];
     }
     .summary-copy strong {
-      grid-row: 2;
-      grid-column: 1 / -1;
-      font-size: .ui-font(20px) [];
+      font-size: .ui-font(18px) [];
+    }
+    .storage-usage .b-progress {
+      flex-basis: 100%;
+      max-width: none;
     }
   }
   .empty,
@@ -1464,19 +1629,42 @@
     aside {
       --desk-pad: var(--ui-space-14, 14px);
     }
-    .pins {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--ui-space-6, 6px);
-    }
-    .pin {
-      padding-block: var(--ui-space-3, 3px);
-    }
-    .pin-main {
-      min-height: calc(var(--ui-layout-100, 100px) * 0.45);
-    }
-    .pin-copy small,
     .item-main small {
       display: none;
+    }
+  }
+  @media (max-width: 1199px) {
+    .pins {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      overscroll-behavior-inline: contain;
+      scrollbar-width: none;
+      gap: .ui-space(8px) [];
+    }
+    .pin {
+      flex: 0 0 clamp(var(--ui-layout-154, 154px), 44%, var(--ui-layout-210, 210px));
+      scroll-snap-align: start;
+    }
+    .pin .unpin {
+      width: .ui-control(44px) [];
+      border-left: 1px solid var(--workspace-divider);
+      border-radius: 0;
+    }
+    .pin-main {
+      gap: .ui-space(5px) [];
+      padding: .ui-space(7px) [];
+      min-height: .ui-layout(54px) [];
+      font-size: .ui-font(12px) [];
+    }
+    .item-main strong {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+      font-weight: 450;
     }
   }
   @media (min-width: 768px) and (max-width: 980px) {
@@ -1494,6 +1682,13 @@
   }
   @media (max-width: 900px) {
     .date {
+      width: .ui-control(44px) [];
+      height: .ui-control(44px) [];
+      gap: 0;
+    }
+    .date-label,
+    .date:not(.loading) :deep(.btn-icon),
+    .date.loading .date-refresh {
       display: none;
     }
   }
@@ -1532,49 +1727,41 @@
       flex-direction: column;
       align-items: stretch;
     }
+    aside > .todos {
+      order: -1;
+    }
     .continue-panel {
-      padding-top: .ui-space(12px) [];
+      gap: .ui-space(10px) [];
+      padding: .ui-space(12px) [] .ui-space(14px) [] .ui-space(10px) [];
+    }
+    .continue-panel > .list,
+    .list + .tags {
+      margin-top: calc(-1 * var(--ui-space-10, 10px));
     }
     .continue-panel .empty {
       padding-inline: .ui-space(8px) [];
       font-size: .ui-font(14px) [];
       text-wrap: balance;
     }
-    .pins {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: .ui-space(6px) [];
-    }
-    .pin {
-      position: relative;
-      padding: .ui-space(8px) [];
-    }
-    .pin-main {
-      display: grid;
-      gap: .ui-space(5px) [];
-      font-size: .ui-font(12px) [];
-      justify-content: stretch;
-    }
-    .pin button:last-child {
-      position: absolute;
-      right: 0;
-      top: 0;
-    }
-    .pin-copy small,
-    .item-main small,
     .tags > span {
       display: none;
     }
-    .item,
-    .item-main {
-      min-height: .ui-layout(58px) [];
-      gap: .ui-space(6px) [];
+    .item {
+      min-height: .ui-layout(54px) [];
+      gap: .ui-space(4px) [];
+      margin-right: calc(-1 * var(--ui-space-8, 8px));
     }
     .item-main {
+      min-height: .ui-layout(54px) [];
+      padding-inline-start: 0;
       font-size: .ui-font(13px) [];
+      gap: .ui-space(7px) [];
     }
-    .resource-icon {
-      width: .ui-layout(30px) [];
-      height: .ui-layout(30px) [];
+    .item-main strong {
+      font-weight: 400;
+    }
+    .item-main .resource-icon {
+      width: .ui-layout(24px) [];
     }
     .item-main time {
       min-width: 0;
@@ -1584,13 +1771,19 @@
       gap: .ui-space(4px) [];
     }
     .links {
-      gap: .ui-space(6px) [];
+      gap: .ui-space(4px) [];
     }
     .links > .b_btn {
-      min-height: .ui-control(44px) [];
       font-size: .ui-font(12px) [];
-      padding-inline: .ui-space(8px) [];
+      padding-inline: .ui-space(6px) [];
       gap: .ui-space(4px) [];
+    }
+    .links > .text_btn {
+      padding-inline: .ui-space(4px) [] 0;
+    }
+    .tags button:not(.all-tags) {
+      font-weight: 400;
+      padding-inline: .ui-space(7px) [];
     }
     .tags button:nth-child(n + 4):not(.all-tags) {
       display: none;
@@ -1603,17 +1796,44 @@
     }
     .tabs {
       flex-wrap: nowrap;
+      padding-bottom: .ui-space(9px) [];
     }
     .tabs :deep(.tab) {
       font-size: .ui-font(12px) [];
-      padding-inline: .ui-space(6px) [];
+      padding-inline: .ui-space(5px) [];
     }
-    .tabs > :last-child {
+    .tabs > .b_btn {
       flex: none;
+      padding-inline: .ui-space(2px) [];
     }
     .tabs > :first-child {
       min-width: 0;
       overflow-x: auto;
+    }
+  }
+  @media (max-width: 369px) {
+    .handset .continue-panel {
+      padding-inline: .ui-space(12px) [];
+    }
+    .handset .links :deep(.btn-icon) {
+      display: none;
+    }
+    .handset .tabs :deep(.tab-container) {
+      gap: .ui-space(1px) [];
+    }
+    .handset .tabs :deep(.tab) {
+      min-width: .ui-control(32px) [];
+      padding-inline: .ui-space(3px) [];
+    }
+    .handset .tags button {
+      padding-inline: .ui-space(5px) [];
+    }
+  }
+  @media (max-width: 359px) {
+    .handset .item-main time {
+      width: .ui-layout(38px) [];
+      line-height: 1.4;
+      white-space: normal;
     }
   }
 </style>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Achievement, GrowthNextAction, StreakMilestone, WeeklyChallenge } from '@/composables/useGrowth';
 import {
   aggregateTimeline,
+  buildSigninDays,
   buildWeekStrip,
   pickNextStreakMilestone,
   pickOverviewNextStep,
@@ -58,6 +59,16 @@ describe('成长概览：本周签到条', () => {
       'future',
     ]);
     expect(days.filter((day) => day.isToday).map((day) => day.date)).toEqual([6]);
+  });
+
+  it('跨月的周历和月历按自然日判定，下午查看时今天仍为待签到', () => {
+    const input = { now: new Date(2026, 11, 1, 18), makeupDays: ['20261130', '20261201', '20261202'] };
+    const week = buildWeekStrip(input);
+    const month = buildSigninDays(input, new Date(2026, 11, 1), 31);
+    expect(week[1]).toMatchObject({ key: '20261130', state: 'makeup' });
+    expect(week[2]).toEqual(month[0]);
+    expect(month[0].state).toBe('pending');
+    expect(month[1].state).toBe('future');
   });
 
   it('未在补签窗口内的漏签保持中性，今天已签即使明细尚未刷新也点亮', () => {
@@ -160,6 +171,16 @@ describe('成长概览：下一步只补充每日任务之外的一项', () => {
 describe('成长概览：成就挑选', () => {
   const achievement = (key: string, unlocked: boolean, cur: number, target: number, unlockedAt: string | null = null) =>
     ({ key, group: 'create', unlocked, cur, target, unlockedAt }) as Achievement;
+
+  it('概览在截断前优先选取可领取成就，最近解锁列表仍按时间排序', () => {
+    const awards = [
+      achievement('latest', true, 1, 1, '2026-11-03'),
+      { ...achievement('old', true, 1, 1, '2026-11-01'), claimable: true },
+      { ...achievement('new', true, 1, 1, '2026-11-02'), claimable: true },
+    ];
+    expect(rankAchievements(awards, 2, 'claimable').recent.map(item => item.key)).toEqual(['new', 'old']);
+    expect(rankAchievements(awards, 2).recent.map(item => item.key)).toEqual(['latest', 'new']);
+  });
 
   it('最近解锁按时间倒序，最接近达成按进度与目标排序', () => {
     const result = rankAchievements([

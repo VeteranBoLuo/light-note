@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installCapturePolicy } from '../../../test-utils/capabilityTables.js';
 import { installTodoTestSchema } from '../../../test-utils/todoSchema.js';
 import { captureRedis } from '../../../test-utils/captureRedis.js';
+import { ensureMembershipSchema } from '../../lifetimeMembership.js';
 import { captureTools, confirmCaptureDraft, readCaptureDraft, reviseCaptureDraft } from './index.js';
 
 vi.mock('../../growthActivityHistory.js', () => ({ recordTodoCreation: vi.fn(), recordTodoCompletion: vi.fn() }));
@@ -55,6 +56,8 @@ describe.skipIf(!socketPath)('capture drafts with domain writes on isolated MySQ
       name VARCHAR(255),description VARCHAR(255),url VARCHAR(255),url_exact_hash BINARY(32),del_flag INT DEFAULT 0,
       search_pinyin VARCHAR(200), search_initials VARCHAR(200)) ENGINE=InnoDB`);
     database = mysql.createPool({ socketPath, user: 'root', database: schema, dateStrings: true });
+    // 新增书签会按会员设置写入自动标签任务。
+    await ensureMembershipSchema(database);
     if (redisSocket) {
       if (!/^\/(?:private\/)?tmp\/ln-capture-[a-zA-Z0-9]+\/redis\.sock$/u.test(redisSocket))
         throw new Error('Temporary Redis required');

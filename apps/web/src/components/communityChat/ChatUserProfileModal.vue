@@ -6,6 +6,7 @@
     mask-class="chat-user-profile-mask"
     :title="t('communityChat.profile.title')"
     width="min(var(--ui-layout-560, 560px), 92vw)"
+    :height="height"
     :show-footer="false"
     content-class="chat-user-profile-modal__content"
     :initial-focus="returningFromEditor ? '.chat-profile-content__edit' : undefined"
@@ -19,7 +20,7 @@
     :open="cardVisible"
     :title="t('communityChat.profile.title')"
     placement="bottom"
-    height="auto"
+    :height="height"
     panel-class="chat-user-profile-drawer"
     body-padding="var(--ui-space-14, 14px) var(--ui-space-16, 16px) calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom))"
     show-handle
@@ -68,6 +69,7 @@
       allAchievementsLoading?: boolean;
       allAchievementsError?: boolean;
       sessionKey?: number;
+      height?: string;
     }>(),
     {
       profile: null,
@@ -80,6 +82,7 @@
       allAchievementsLoading: false,
       allAchievementsError: false,
       sessionKey: 0,
+      height: 'auto',
     },
   );
 

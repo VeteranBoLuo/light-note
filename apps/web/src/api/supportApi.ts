@@ -81,6 +81,7 @@ export interface SupportCatalog {
   campaignsEnabled: boolean;
   previewMode?: boolean;
   donationAlipayAvailable?: boolean;
+  alipayWapAvailable?: boolean;
   packages: SupportPackage[];
   campaigns: SupportCampaignPackage[];
 }
@@ -220,12 +221,17 @@ export async function createCheckoutIntent(
   catalogVersion: string,
   flowId?: string,
   paymentProvider?: CheckoutPaymentProvider,
+  alipayMode?: 'wap',
 ): Promise<{ intentId: string; url: string; paymentProvider?: CheckoutPaymentProvider }> {
-  return requestCheckout('/api/support/checkout-intents', { skuId, catalogVersion, flowId, ...(paymentProvider ? { paymentProvider } : {}) });
+  return requestCheckout('/api/support/checkout-intents', {
+    skuId, catalogVersion, flowId,
+    ...(paymentProvider ? { paymentProvider } : {}),
+    ...(paymentProvider === 'alipay' && alipayMode ? { alipayMode } : {}),
+  });
 }
 
-export function createDonationCheckout(amount: number) {
-  return requestCheckout('/api/support/donations', { amount });
+export function createDonationCheckout(amount: number, alipayMode?: 'wap') {
+  return requestCheckout('/api/support/donations', { amount, ...(alipayMode ? { alipayMode } : {}) });
 }
 
 async function requestCheckout(path: string, data: Record<string, unknown>) {
@@ -252,8 +258,8 @@ export async function queryCheckoutIntent(id: string): Promise<CheckoutStatus> {
   if (response.status !== 200 || !response.data) throw new Error('CHECKOUT_QUERY_FAILED');
   return response.data as CheckoutStatus;
 }
-export async function resumeCheckoutIntent(id: string): Promise<string> {
-  const response = await apiBasePost(`/api/support/checkout-intents/${encodeURIComponent(id)}/resume`, undefined, {
+export async function resumeCheckoutIntent(id: string, alipayMode?: 'wap'): Promise<string> {
+  const response = await apiBasePost(`/api/support/checkout-intents/${encodeURIComponent(id)}/resume`, alipayMode ? { alipayMode } : undefined, {
     silent: true,
   });
   if (response.status !== 200 || !response.data?.url) throw new Error('CHECKOUT_RESUME_FAILED');

@@ -132,7 +132,7 @@ it('今天还没查时说明上次检查时间，没有书签时引导添加', a
   app.unmount();
   api.getBookmarkAutoCheck.mockResolvedValueOnce({ ...weekly, total: 0, suspect: 0, archived: 0, recent: [] });
   host = await mount();
-  expect(text(host, '.status')).toBe('收藏后自动开始检测');
+  expect(text(host, '.status')).toBe('还没有书签');
   expect(host.querySelector('.counts, .recent')).toBeNull();
   expect(text(host, '.note a')).toContain('去添加书签');
 });

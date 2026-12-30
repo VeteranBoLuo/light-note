@@ -229,7 +229,16 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
       throw error;
     } finally { conn.release(); }
   }
-  return { get, execute, attention, dailyWater };
+  // 响应只提供鱼影和本轮窗口，具体鱼种及是否空竿留在事务存档中。
+  function publicSnapshot(snapshot) {
+    delete snapshot.state.castDraw;
+    return snapshot;
+  }
+  return {
+    get: async userId => publicSnapshot(await get(userId)),
+    execute: async (userId, input) => publicSnapshot(await execute(userId, input)),
+    attention, dailyWater,
+  };
 }
 
 export const knowledgeManorService = createKnowledgeManorService();

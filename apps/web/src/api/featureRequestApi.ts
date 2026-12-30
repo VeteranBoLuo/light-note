@@ -61,6 +61,9 @@ export interface FeatureBoardItem extends Pick<
   FeatureRequestItem,
   'id' | 'title' | 'category' | 'sourceType' | 'progressStatus' | 'voteCount' | 'viewerIsOwner' | 'viewerVoted'
 > {
+  releaseUrl?: string | null;
+  matchText?: string | null;
+  matchReply?: boolean | number;
   content: string | null;
   releasedAt: string | null;
 }
@@ -82,7 +85,12 @@ export const getFeatureRequestDetail = (id: string) =>
 
 export const createFeatureRequest = (draft: FeatureRequestDraft) => apiBasePost('/api/featureRequest/create', draft);
 
-export const listMyFeatureRequests = (params: { currentPage: number; pageSize: number }) =>
+export type PersonalRequest = Pick<
+  FeatureRequestItem,
+  'id' | 'title' | 'moderationStatus' | 'progressStatus' | 'updateTime' | 'releasedAt'
+>;
+export type PersonalScope = 'mine' | 'supported';
+export const listMyFeatureRequests = (params: { currentPage: number; pageSize: number; scope?: PersonalScope }) =>
   apiBasePost('/api/featureRequest/listMine', params, { silent: true });
 
 export const toggleFeatureRequestVote = (id: string) => apiBasePost('/api/featureRequest/toggleVote', { id });

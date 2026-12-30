@@ -1,5 +1,10 @@
 <template>
-  <PublicationReadingLayout class="publication-reading-pane" :title="item.title" :meta="meta" :mobile="mobile">
+  <PublicationReadingLayout
+    class="publication-reading-pane"
+    :title="material?.title || item.title"
+    :meta="meta"
+    :mobile="mobile"
+  >
     <template v-if="!selecting" #actions>
       <BButton v-if="!mobile" type="ghost" :disabled="disabled || item.sourceUnavailable" @click="emit('source')">{{
         t('publicResources.openSource')
@@ -18,7 +23,7 @@
         }}</BButton
       >
       <BButton
-        v-if="submitLabel"
+        v-if="submitLabel && !showLive"
         type="primary"
         :loading="submitting"
         :disabled="disabled || closed || loading || !!error"
@@ -33,6 +38,14 @@
         <div class="publication-pane__status">
           <PublicationStatus :status="publication.status" />
           <span v-if="!needsAttention">{{ statusText }}</span>
+          <span v-if="publication.saveCount != null" class="publication-pane__saves">{{
+            t(
+              item.kind === 'bookmark'
+                ? 'publicResources.workspace.lifetimeBookmarkSaves'
+                : 'publicResources.workspace.lifetimeNoteSaves',
+              publication.saveCount,
+            )
+          }}</span>
           <!-- 只提交过一次时，状态行已经说完，不再给记录入口。 -->
           <BButton
             v-if="records.length > 1"
@@ -67,6 +80,26 @@
       <div v-if="error" class="publication-pane__error" role="alert">
         <span>{{ t(publicResourceErrorKey(error)) }}</span>
         <BButton v-if="!isContentError" type="text" @click="recover">{{ t('publicResources.retry') }}</BButton>
+      </div>
+      <div v-if="material && publication" class="publication-pane__version">
+        <span>{{ versionLabel }}</span>
+        <BButton
+          v-if="canCompare"
+          type="text"
+          size="small"
+          :disabled="disabled || submitting"
+          @click="showLive = !showLive"
+        >
+          {{
+            t(
+              showLive
+                ? draft
+                  ? 'publicResources.showDraft'
+                  : 'publicResources.showLatest'
+                : 'publicResources.showLive',
+            )
+          }}
+        </BButton>
       </div>
       <PublicationContent v-if="material" bare :material="{ ...material, kind: item.kind }" />
     </template>
@@ -115,13 +148,30 @@
   );
   const records = computed(() => [...(detail.value?.revisions || [])].sort((a, b) => b.revision - a.revision));
   const latest = computed(() => records.value.find((r) => r.revision === publication.value?.latestRevision));
-  const material = computed(
-    () =>
-      draft.value ||
-      latest.value ||
-      records.value.find((r) => r.revision === publication.value?.publishedRevision) ||
-      null,
-  );
+  const showLive = ref(false);
+  const live = computed(() => {
+    const current = publication.value;
+    if (!current || !(current.status === 'published' || current.oldVersionPublic)) return null;
+    return records.value.find((revision) => revision.revision === current.publishedRevision) || null;
+  });
+  const original = computed(() => draft.value || latest.value || live.value);
+  const canCompare = computed(() => {
+    const first = original.value;
+    const second = live.value;
+    if (!first || !second) return false;
+    if (first.fingerprint && second.fingerprint) return first.fingerprint !== second.fingerprint;
+    return (
+      first.title !== second.title ||
+      first.body !== second.body ||
+      first.url !== second.url ||
+      first.description !== second.description
+    );
+  });
+  const material = computed(() => (showLive.value && canCompare.value ? live.value : original.value));
+  const versionLabel = computed(() => {
+    if (showLive.value || (live.value && !canCompare.value)) return t('publicResources.liveVersion');
+    return t(draft.value ? 'publicResources.currentDraft' : 'publicResources.lastSubmission');
+  });
   const needsAttention = computed(() => ['rejected', 'removed'].includes(publication.value?.status || ''));
   const changed = computed(() => {
     const p = publication.value;
@@ -168,12 +218,10 @@
     if (error.value === 'PUBLIC_RESOURCE_VERSION_CONFLICT') emit('refresh');
     else void retry();
   }
-  watch(
-    () => publicationKey(props.item),
-    () => {
-      recordsOpen.value = false;
-    },
-  );
+  watch([() => publicationKey(props.item), () => publication.value?.version, loading], () => {
+    showLive.value = false;
+    recordsOpen.value = false;
+  });
   watch(
     draft,
     (value) => {
@@ -184,6 +232,24 @@
 </script>
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
+  .publication-pane__version {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .ui-space(8px) [];
+    margin-bottom: .ui-space(14px) [];
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
+    .b_btn {
+      padding-inline: 0;
+    }
+    @media (max-width: 767px) {
+      .b_btn {
+        min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+      }
+    }
+  }
   .publication-pane__status {
     display: flex;
     flex-wrap: wrap;
@@ -202,6 +268,10 @@
     font-size: .ui-font(14px) [];
     line-height: 1.65;
     overflow-wrap: anywhere;
+  }
+  .publication-pane__saves {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .publication-pane__attention p {
     margin: .ui-space(4px) [] 0 0;

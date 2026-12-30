@@ -448,6 +448,14 @@
   </main>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import type { ToolboxCatalogItem, ToolboxHomeOverview } from '@/api/toolbox';
+
+  const catalogRead = createRecentPageRead<ToolboxCatalogItem[]>(30_000);
+  const overviewRead = createRecentPageRead<ToolboxHomeOverview>(15_000);
+</script>
+
 <script setup lang="ts">
   import { findScrollContainer } from '@/utils/scrollContainer';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -469,8 +477,6 @@
     fetchToolboxCatalog,
     fetchToolboxHome,
     dismissToolboxJob,
-    type ToolboxCatalogItem,
-    type ToolboxHomeOverview,
     type ToolboxHomeWorkspaceSummary,
     type ToolboxJob,
   } from '@/api/toolbox';
@@ -504,7 +510,8 @@
     toolboxTaskReady,
     toolboxTaskCanDismiss,
   } from '@/utils/toolboxTaskPresentation';
-  import { notifyToolboxTaskChange } from '@/utils/toolboxTaskState';
+  import { toolboxProjectRevision } from '@/utils/toolboxProjectState';
+  import { notifyToolboxTaskChange, toolboxTaskChange } from '@/utils/toolboxTaskState';
   function taskTitle(job: ToolboxJob) {
     return toolboxTaskTitle(job, t, locale.value);
   }
@@ -562,6 +569,11 @@
   const canReadProjects = computed(() => !user.adminContext && !user.visitorWorkspace);
   const isGuest = computed(() => !user.id || user.role === 'visitor' || !!user.adminContext || !!user.visitorWorkspace);
   const identityKey = computed(() => toolboxRecentUseIdentityKey(user));
+  const readOwner = computed(() => JSON.stringify([identityKey.value, user.adminContext?.id, user.visitorWorkspace]));
+  const overviewKey = computed(() => JSON.stringify([
+    readOwner.value, toolboxProjectRevision.value, toolboxTaskChange.value?.revision,
+  ]));
+  let catalogRequestVersion = 0;
   const aiQuotaBalanceLabel = computed(() =>
     aiQuotaStatus.value?.exempt
       ? t('toolbox.aiQuotaUnlimited')
@@ -973,13 +985,20 @@
     return pinnedToolIds.value.includes(toolId);
   }
   async function loadCatalog() {
-    catalogLoading.value = true;
+    const version = ++catalogRequestVersion;
+    const key = readOwner.value;
+    const cached = catalogRead.peek(key);
+    catalogLoading.value = !cached && !tools.value.length;
     catalogFailed.value = false;
     catalogDegraded.value = false;
     try {
-      tools.value = (await fetchToolboxCatalog()).tools.filter((tool) => tool.availability.enabled);
-      void refreshPinnedTools();
+      const result = cached ?? await catalogRead.read(key, async () =>
+        (await fetchToolboxCatalog()).tools.filter((tool) => tool.availability.enabled),
+      );
+      if (version !== catalogRequestVersion) return;
+      tools.value = result;
     } catch {
+      if (version !== catalogRequestVersion) return;
       tools.value = TOOLBOX_TOOL_CATALOG.filter(
         (tool) => tool.availability.enabled && tool.executionMode === 'browser' && tool.billingMedium === 'free',
       ).map((tool) => ({
@@ -988,23 +1007,30 @@
       }));
       catalogDegraded.value = true;
       catalogFailed.value = tools.value.length === 0;
-      void refreshPinnedTools();
     } finally {
-      catalogLoading.value = false;
+      if (version === catalogRequestVersion) {
+        catalogLoading.value = false;
+        void refreshPinnedTools();
+      }
     }
   }
-  async function loadOverview() {
+  async function loadOverview(): Promise<void> {
     const version = ++overviewRequestVersion;
     if (!canReadProjects.value) {
       overviewLoading.value = false;
       overviewFailed.value = false;
       return;
     }
-    overviewLoading.value = true;
+    // 项目与任务随时会变化。回访保留同一账号的内容，后台始终校准，写入后使用新版本。
+    const key = overviewKey.value;
+    overview.value ??= overviewRead.peek(key) ?? null;
+    overviewLoading.value = !overview.value;
     overviewFailed.value = false;
     try {
-      const result = await fetchToolboxHome();
-      if (version === overviewRequestVersion) overview.value = result;
+      const result = await overviewRead.read(key, fetchToolboxHome);
+      if (version !== overviewRequestVersion) return;
+      if (key !== overviewKey.value) return loadOverview();
+      overview.value = result;
     } catch {
       if (version === overviewRequestVersion) overviewFailed.value = true;
     } finally {
@@ -1018,9 +1044,10 @@
     }
   }
 
-  watch(identityKey, () => {
+  watch(readOwner, () => {
     viewScrollOffsets.clear();
-    void refreshPinnedTools();
+    tools.value = [];
+    void loadCatalog();
     overview.value = null;
     void loadOverview();
     if (!isGuest.value) void Promise.all([loadGrowth(), loadAiQuota()]);
@@ -1052,6 +1079,7 @@
     window.removeEventListener('resize', onToolGroupScroll);
     cancelAnimationFrame(groupScrollFrame);
     overviewRequestVersion += 1;
+    catalogRequestVersion += 1;
     window.removeEventListener('keydown', handleSearchShortcut);
   });
 </script>

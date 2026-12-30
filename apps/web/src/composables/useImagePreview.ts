@@ -1,6 +1,8 @@
+import { searchIdentityVersion } from '@/api/searchCache';
 import { ref, onBeforeUnmount, watch, type Ref } from 'vue';
 import { resolveImagePreviews, type ImagePreviewSource, type ImagePreviewState } from '@/api/imagePreview';
 type Entry = {
+  key: string;
   source: ImagePreviewSource;
   listeners: Set<(s: ImagePreviewState) => void>;
   state: ImagePreviewState;
@@ -13,8 +15,31 @@ type Entry = {
 const entries = new Map<string, Entry>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let listening = false;
-const keyOf = (s: ImagePreviewSource) => `${s.sourceType}:${s.sourceId}`;
+const keyOf = (s: ImagePreviewSource) => `${searchIdentityVersion()}:${s.sourceType}:${s.sourceId}`;
+// 缩略图加载失败的自动换签与普通批量查询分开。手动重试仍直接请求新地址。
+const renewals = new Map<string, Promise<ImagePreviewState | undefined>>();
+export function renewPreviewUrl(source: ImagePreviewSource) {
+  const key = keyOf(source);
+  const current = renewals.get(key);
+  if (current) return current;
+  const task = resolveImagePreviews([source], true)
+    .then(([state]) => key === keyOf(source) ? state : undefined)
+    .finally(() => renewals.delete(key));
+  renewals.set(key, task);
+  return task;
+}
+
+function nextCheck(state: ImagePreviewState) {
+  return state.status === 'ready' && state.expiresAt && state.expiresAt > Date.now() + 5000
+    ? state.expiresAt - 5000
+    : Date.now();
+}
+
 function schedule() {
+  if (!entries.size && listening) {
+    document.removeEventListener('visibilitychange', visibilityChanged);
+    listening = false;
+  }
   if (timer) clearTimeout(timer);
   timer = undefined;
   if (typeof document === 'undefined' || document.hidden) return;
@@ -50,6 +75,11 @@ async function tick() {
   } finally {
     batch.forEach((e) => {
       e.busy = false;
+      const key = e.key;
+      if (!e.listeners.size || key !== keyOf(e.source)) {
+        if (entries.get(key) === e) entries.delete(key);
+        return;
+      }
       if (e.generation !== generations.get(e)) return;
       e.attempts++;
       const pending = ['queued', 'processing'].includes(e.state.status);
@@ -93,16 +123,13 @@ export function useImagePreview(
       let entry = entries.get(key);
       if (!entry) {
         const seed = initial?.value || { ...source.value, status: 'queued' as const };
-        const next =
-          seed.status === 'ready' && seed.expiresAt && seed.expiresAt > Date.now() + 5000
-            ? seed.expiresAt - 5000
-            : Date.now();
         entry = {
+          key,
           source: source.value,
           listeners: new Set(),
           state: seed,
           start: Date.now(),
-          next,
+          next: nextCheck(seed),
           attempts: 0,
           busy: false,
           generation: 0,
@@ -121,11 +148,8 @@ export function useImagePreview(
       const current = entry;
       release = () => {
         current.listeners.delete(listener);
-        if (!current.listeners.size && entries.get(key) === current) entries.delete(key);
-        if (!entries.size && listening) {
-          document.removeEventListener('visibilitychange', visibilityChanged);
-          listening = false;
-        }
+        // 离开后只保留尚未返回的批次，快速回访可重新订阅。结束后不继续空轮询。
+        if (!current.busy && !current.listeners.size && entries.get(key) === current) entries.delete(key);
         schedule();
       };
       schedule();
@@ -146,6 +170,6 @@ export function refreshImagePreview(source: ImagePreviewSource, state?: ImagePre
   entry.generation++;
   entry.start = Date.now();
   entry.attempts = 0;
-  entry.next = Date.now();
+  entry.next = state ? nextCheck(state) : Date.now();
   schedule();
 }

@@ -138,13 +138,13 @@
               <h2 :id="`${settingsId}-title`" ref="settingsHeading" tabindex="-1">{{
                 t('community.feed.settings')
               }}</h2>
-              <BButton type="text" icon-only :aria-label="t('common.close')" @click="closeSettings">
+              <BButton type="text" tone="muted" icon-only :aria-label="t('common.close')" @click="closeSettings">
                 <SvgIcon :src="icon.common.close" size="16" aria-hidden="true" />
               </BButton>
             </header>
             <div v-auto-scrollbar class="community-settings-popup__body">
               <CommunitySettingsPanel sidebar>
-                <CommunityBlockedMembers :revision="blockRevision" @unblocked="$emit('unblocked')" />
+                <CommunityBlockedMembers sidebar :revision="blockRevision" @unblocked="$emit('unblocked')" />
               </CommunitySettingsPanel>
             </div>
           </section>
@@ -634,7 +634,7 @@
     color: var(--workspace-purple-text);
   }
   :global(.b-popover-panel.community-settings-popover) {
-    width: min(var(--ui-layout-360, 360px), calc(100vw - 2 * var(--ui-space-12, 12px)));
+    width: min(var(--ui-layout-400, 400px), calc(100vw - 2 * var(--ui-space-12, 12px)));
     box-sizing: border-box;
   }
   .community-settings-popup {
@@ -646,12 +646,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px) var(--ui-space-8, 8px) var(--ui-space-18, 18px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px) var(--ui-space-8, 8px) var(--ui-space-20, 20px);
     border-bottom: 1px solid var(--workspace-divider);
   }
   .community-settings-popup__header h2 {
     margin: 0;
-    font-size: var(--ui-font-15, 15px);
+    font-size: var(--ui-font-16, 16px);
   }
   .community-settings-popup__header h2:focus {
     outline: none;
@@ -660,14 +660,18 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
+    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px) var(--ui-space-20, 20px);
   }
   .community-settings-popup__body :deep(.community-blocked-members) {
-    padding-block: var(--ui-space-12, 12px) 0;
+    padding: var(--ui-space-10, 10px) 0 0;
   }
   .community-settings-popup__body :deep(.community-blocked-members h2) {
-    margin: 0 0 var(--ui-space-6, 6px);
+    margin: 0;
     font-size: var(--ui-font-14, 14px);
+  }
+  .community-settings-popup__body :deep(.blocked-member-row) {
+    padding-block: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-13, 13px);
   }
   .community-settings-popup__body :deep(.community-blocked-members .community-section-loading) {
     min-height: var(--ui-layout-40, 40px);

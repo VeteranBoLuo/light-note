@@ -155,7 +155,7 @@ export function countEnabledNotifications(
   const visible = NOTIFICATION_TOGGLE_KEYS.filter(
     ({ key }) =>
       (scope.browserPush !== false || key !== 'notificationsBrowser') &&
-      (!scope.guest || key !== 'notificationsOrganize') &&
+      (!scope.guest || (key !== 'notificationsOrganize' && key !== 'notificationsEmail')) &&
       (scope.manor !== false || key !== 'notifyManor'),
   );
   const on = visible.filter(({ key, defaultOn }) => (defaultOn ? prefs[key] !== false : prefs[key] === true)).length;

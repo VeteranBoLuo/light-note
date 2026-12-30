@@ -263,6 +263,30 @@ describe.skipIf(!socketPath)('年度报告真实 MySQL 聚合', () => {
     expect(await hasAnnualRecords(empty, { year: 2026, now: NOW })).toBe(false);
   });
 
+  it('loads notes and domains even when all activity is on one day', async () => {
+    const { buildAnnualReport } = await import('./build.js');
+    const uid = 'annual-day';
+    const date = '2026-11-06 09:00:00';
+    await state.db.query("INSERT INTO user (id, alias, role, create_time) VALUES (?, '同日', 'user', ?)", [uid, date]);
+    try {
+      for (let i = 0; i < 10; i++) {
+        await insertNote('one-note-' + i, uid, date, { content: '文字' });
+        await insertBookmark('one-site-' + i, uid, date, 'https://notes.example/' + i);
+      }
+      const report = await buildAnnualReport(uid, { year: 2026, now: NOW });
+      expect(report).toMatchObject({
+        tier: 'light',
+        chapters: ['cover', 'overview', 'notes', 'bookmarks', 'poster'],
+        rhythm: { activeDays: 1 },
+        notes: { count: 10, chars: 20 },
+        bookmarks: { domains: [{ domain: 'notes.example', count: 10 }] },
+      });
+      expect(report.light.items).toHaveLength(20);
+    } finally {
+      await state.db.query('DELETE FROM user WHERE id = ?', [uid]);
+    }
+  });
+
   it('records the commemorative achievement once without points and keeps it hidden for others', async () => {
     const { getAnnualReportDefinition } = await import('@lightnote/shared/annual-report');
     const { unlockAnnualReviewAchievement } = await import('./access.js');

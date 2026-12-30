@@ -6,7 +6,7 @@
     >
       {{ t(`resourceCenter.todo.${item.status === 'completed' ? 'completed' : overdue ? 'overdue' : 'pending'}`) }}
     </span>
-    <span>{{ item.dueAt || t('resourceCenter.todo.noDue') }}</span>
+    <span>{{ due || t('resourceCenter.todo.noDue') }}</span>
   </span>
 </template>
 
@@ -15,7 +15,8 @@
   import { useI18n } from 'vue-i18n';
   import type { SearchResultItem } from '@/api/search';
 
-  const props = defineProps<{ item: SearchResultItem }>();
+  const props = defineProps<{ item: SearchResultItem; compact?: boolean }>();
+  const due = computed(() => props.compact ? props.item.dueAt?.replace(/(\d{2}:\d{2}):00$/, '$1') : props.item.dueAt);
   const { t } = useI18n();
   const overdue = computed(
     () =>

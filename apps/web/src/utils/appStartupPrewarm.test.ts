@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODE_PREWARM_GROUPS, PREWARM_PRIORITY, PREWARM_RUNTIME_ENTRIES } from '@/config/staticPrewarmGroups';
 import { scheduleStaticPrewarm } from './staticPrewarm';
 import { syncServiceWorkerAssets } from './assetCache';
+import { isInstalledApplicationRuntime } from './appRuntime';
 import { scheduleAppStartupPrewarm } from './appStartupPrewarm';
 import { manorPrewarmSelections } from './manorPrewarm';
 
 vi.mock('./staticPrewarm', () => ({ scheduleStaticPrewarm: vi.fn(() => vi.fn()) }));
+vi.mock('./appRuntime', () => ({ isInstalledApplicationRuntime: vi.fn(() => true) }));
 vi.mock('./assetCache', () => ({ syncServiceWorkerAssets: vi.fn(async () => false) }));
 afterEach(() => vi.clearAllMocks());
 
@@ -19,7 +21,7 @@ it('keeps browsing before unopened manor resources and editors regardless of pro
     expect(groups.indexOf(group)).toBeLessThan(groups.indexOf('manor.critical'));
     expect(groups.indexOf(group)).toBeLessThan(groups.indexOf('editor.html'));
   }
-  // 常驻导航入口在移动网络下也预热，其余浏览页与编辑器仍只在不限流量网络下预热。
+  // 常驻导航入口在已知 Wi-Fi 的核心模式下也预热，其余浏览页与编辑器仍只在不限流量网络下预热。
   expect(selections[0].optional).toBeFalsy();
   expect(selections.slice(1).every((selection) => selection.optional)).toBe(true);
   expect(selections[0].priority).toBeGreaterThan(PREWARM_PRIORITY.current);
@@ -68,6 +70,15 @@ describe('Service Worker 接管后补齐全部代码', () => {
     expect(selection.optional).toBe(true);
     dispose();
     for (const result of vi.mocked(scheduleStaticPrewarm).mock.results) expect(result.value).toHaveBeenCalledOnce();
+  });
+
+  it('普通浏览器同步缓存版本，但不下载全站代码', async () => {
+    vi.mocked(syncServiceWorkerAssets).mockResolvedValueOnce(true);
+    vi.mocked(isInstalledApplicationRuntime).mockReturnValueOnce(false);
+    scheduleAppStartupPrewarm();
+    await flush();
+    expect(syncServiceWorkerAssets).toHaveBeenCalledOnce();
+    expect(codeSelections()).toEqual([]);
   });
 
   it('未被接管或已释放时不补齐，避免只写进容易被挤掉的 HTTP 缓存', async () => {

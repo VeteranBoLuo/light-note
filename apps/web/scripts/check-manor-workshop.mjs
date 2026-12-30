@@ -33,13 +33,16 @@ try {
       sessionStorage.setItem(key, JSON.stringify(save));
     }, fixture);
 
+    const site = scene.locator('#workshopSpot');
     async function enterBay() {
       await page.reload();
       await scene.locator('.farm-plot').first().waitFor();
       if (mobile) await scene.locator('[data-action="area-bay"]').click();
+      await site.waitFor();
     }
     const open = () => scene.locator(mobile ? '#workshopSpot .fixture-state' : '#workshopSpot .fixture-hit').click();
     await enterBay();
+    assert.doesNotMatch(await site.getAttribute('aria-label'), /待领/);
     if (mobile) {
       await scene.locator('#purifierSpot .purifier-state').filter({ hasText: '待领' }).click();
       await page.waitForFunction(key => JSON.parse(sessionStorage.getItem(key)).state.water === 66, fixture);
@@ -66,6 +69,7 @@ try {
     const { workshop: { job }, bait, crops } = await saved();
     assert.deepEqual([job.count, job.readyAt - job.started, bait, crops.tomato], [2, 2, 0, 1]);
     await dialog.getByRole('button', { name: '回到庄园' }).click();
+    assert.match(await site.getAttribute('aria-label'), /还需/);
     await open();
     await dialog.getByText('正在研制').waitFor();
     assert.equal(closeups, 1, '同一次入场再次打开工坊应复用近景');
@@ -77,9 +81,11 @@ try {
       sessionStorage.setItem(key, JSON.stringify(save));
     }, fixture);
     await enterBay();
+    assert.match(await site.getAttribute('aria-label'), /果香引鱼饵\s*2 份待领/);
     await open();
     await action('craft-collect');
     await dialog.getByText('已收进鱼饵箱').waitFor();
+    assert.doesNotMatch(await site.getAttribute('aria-label'), /待领/);
     await action('workshop-continue');
     const result = await saved();
     assert.equal(result.workshop.job, null);

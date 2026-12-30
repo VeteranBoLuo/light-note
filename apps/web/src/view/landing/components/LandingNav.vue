@@ -34,7 +34,8 @@
       <a
         class="landing-btn is-small landing-nav__app landing-only-android"
         href="/download/android"
-        @click="actions.leaveByLink"
+        target="_blank"
+        rel="noopener noreferrer"
         ><SvgIcon :src="icon.cloudSpace.download" size="16" aria-hidden="true" />{{ t('landing.nav.getApp') }}</a
       >
     </template>
@@ -57,9 +58,9 @@
   const SECTIONS = [
     { id: 'gather', label: 'features' },
     { id: 'capture', label: 'extension' },
+    { id: 'compare', label: 'compare' },
     { id: 'agent', label: 'agent' },
     { id: 'devices', label: 'download' },
-    { id: 'compare', label: 'compare' },
   ];
 
   const docked = ref(false);

@@ -2,15 +2,17 @@
   <BSelect
     v-model:value="value"
     class="bookmark-archive-filter"
+    :data-layout="layout"
     :options="options"
-    :variant="compact ? 'compact' : undefined"
-    :leading-icon="compact ? icon.cloudSpace.filter : undefined"
+    :variant="layout === 'row' ? 'row' : 'compact'"
+    :row-label="layout === 'row' ? t('bookmarkMg.archiveFilterLabel') : undefined"
+    :leading-icon="icon.cloudSpace.filter"
     :highlighted="value !== 'all'"
-    :dropdown-width="compact ? 'content' : undefined"
+    dropdown-width="content"
     :aria-label="t('bookmarkMg.archiveFilterLabel')"
   >
-    <template v-if="compact" #selected-label>
-      {{ t(value === 'all' ? 'bookmarkMg.archiveFilterLabel' : 'bookmarkMg.archiveFilter.' + value) }}
+    <template v-if="value === 'all' && layout !== 'management'" #selected-label>
+      {{ t(layout === 'row' ? 'inbox.all' : 'bookmarkMg.archiveFilterLabel') }}
     </template>
   </BSelect>
 </template>
@@ -22,7 +24,7 @@
   import icon from '@/config/icon';
   import type { ArchiveFilter } from '@/composables/useBookmarkArchives';
 
-  defineProps<{ compact?: boolean }>();
+  withDefaults(defineProps<{ layout?: 'toolbar' | 'row' | 'management' }>(), { layout: 'management' });
   const value = defineModel<ArchiveFilter>({ required: true });
   const { t } = useI18n();
   const options = computed(() => ['all', 'saved', 'missing', 'active', 'failed'].map(key => ({
@@ -32,17 +34,17 @@
 
 <style scoped>
   .bookmark-archive-filter {
-    width: var(--ui-layout-160, 160px);
     flex: 0 0 auto;
     max-width: 100%;
   }
-  .bookmark-archive-filter[data-variant='compact'] {
-    width: auto;
-    min-width: var(--ui-layout-120, 120px);
-    margin-inline: var(--ui-space-2, 2px);
+  .bookmark-archive-filter[data-layout='management'] {
+    width: var(--ui-layout-144, 144px);
   }
-  .bookmark-archive-filter[data-variant='compact']:not(.is-highlighted, .is-open) :deep(.select-trigger:not(:hover)) {
-    background: transparent;
+  .bookmark-archive-filter[data-layout='toolbar'] {
+    min-width: var(--ui-layout-120, 120px);
+  }
+  .bookmark-archive-filter[data-layout='toolbar'] :deep(.select-trigger) {
+    height: var(--ui-control-36, 36px);
   }
   html.light-note-mobile-rendering .bookmark-archive-filter :deep(.select-trigger) {
     min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));

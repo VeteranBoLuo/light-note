@@ -21,7 +21,9 @@ const myInfoSource = source('src/components/personCenter/myInfo/MyInfoMobile.vue
 const desktopMyInfoSource = source('src/components/personCenter/myInfo/ProfileEditorForm.vue')
   .replace(/var\(--ui-[\w-]+, ([\d.]+px)\)/g, '$1')
   .replace(/dimension\((\d+), 'icon'\)/g, '$1');
-const appearanceStudioSource = source('src/components/growth/ProfileAppearanceStudio.vue');
+const appearanceSource = source('src/composables/useProfileAppearance.ts');
+const appearanceOptionsSource = source('src/components/personCenter/myInfo/ProfileAppearanceOptions.vue');
+const editorStageSource = source('src/components/personCenter/myInfo/ProfileEditorStage.vue');
 const avatarFrameSource = source('src/components/growth/AvatarFramePreview.vue');
 const avatarArtworkSource = source('src/config/avatarFrameArtwork.ts');
 const pointsShopSource = source('src/components/growth/PointsShop.vue');
@@ -33,7 +35,6 @@ const mobileTopBarSource = source('src/components/mobile/MobileTopBar.vue');
 const opinionSource = ['OpinionsPage', 'OpinionCompose', 'OpinionRecords', 'OpinionThread', 'OpinionDetailState']
   .map((name) => source(`src/components/personCenter/opinions/${name}.vue`))
   .join('\n');
-const passwordDialogSource = source('src/components/personCenter/myInfo/PassConfigDlg.vue');
 
 describe('mobile personal center experience', () => {
   it('管理工具始终提供回收站，并仅为 root 追加后台管理与服务器管理', () => {
@@ -75,38 +76,29 @@ describe('mobile personal center experience', () => {
     expect(personCenterEntriesSource).not.toMatch(/name:\s*'coBuild'[\s\S]{0,220}authOnly:\s*true/);
   });
 
-  it('opens backgrounds and frames from the profile identity card in one appearance studio', () => {
+  it('edits the profile and every appearance slot in one page, with one save entry', () => {
     expect(myInfoSource).toContain('<ProfileEditorForm');
     expect(myInfoSource).toContain('form?.requestClose()');
-    expect(desktopMyInfoSource).toContain('<ProfileEditorIdentity');
-    expect(desktopMyInfoSource).toContain('<ProfileAppearanceStudio');
-    expect(desktopMyInfoSource).toContain('@navigate="handleFrameNavigation"');
-    expect(desktopMyInfoSource).toContain("t('profileAppearance.title')");
-    expect(desktopMyInfoSource).not.toContain('AvatarFramePickerDrawer');
-    expect(appearanceStudioSource).toContain('fullscreen-mobile');
-    expect(appearanceStudioSource).toContain('stable-layout');
-    expect(appearanceStudioSource).toContain('await buyItem(item.id, quote)');
-    expect(appearanceStudioSource).toContain('await equipFrame(option.id)');
-    expect(appearanceStudioSource).toContain('await equipBackground(option.id)');
-    expect(appearanceStudioSource).toContain('await claimAchievement(key)');
-    expect(appearanceStudioSource).toContain('sortFramesByRarity(');
-    expect(appearanceStudioSource).toContain('achievementRequirement(item)');
-    expect(appearanceStudioSource).toContain("t('growth.frameAchievementConditionWithLevel'");
-    expect(appearanceStudioSource).toContain("t('growth.frameAchievementLevelProgress'");
-    expect(appearanceStudioSource).toContain('canEquipFrame(option.item)');
-    expect(appearanceStudioSource).toContain("t('growth.shopRootPreview')");
+    expect(desktopMyInfoSource).toContain('<ProfileEditorStage');
+    expect(desktopMyInfoSource).toContain('<ProfileAppearanceOptions');
+    expect(desktopMyInfoSource.match(/<ProfileSaveBar/g)).toHaveLength(1);
+    expect(desktopMyInfoSource).not.toContain('<BModal');
+    expect(personCenterSource).toContain("goToProfileModule('/myInfo?tab=background')");
+    expect(desktopPersonCenterSource).toContain("editProfile('background')");
+    expect(appearanceSource).toContain('sortFramesByRarity(');
+    expect(appearanceSource).toContain("t('growth.frameAchievementConditionWithLevel'");
+    expect(appearanceSource).toContain("t('growth.frameAchievementLevelProgress'");
     expect(pointsShopSource).toContain('<template v-if="canEquipFrame(it)">');
     expect(pointsShopSource).toContain(
       "return it.type === 'cosmetic' && Boolean(it.canEquip || it.owned || shop.value?.rootFrameAccess);",
     );
-    expect(appearanceStudioSource).not.toContain('dvh');
   });
 
   it('keeps avatar artwork crisp for visitors and locked frame previews', () => {
-    // 资料页头像由名片渲染，不再包在会被整层降透明的禁用按钮里；锁定头像框只靠文字与图标表达状态。
+    // 锁定的装扮只靠文字与图标表达状态，不降低画面透明度。
     expect(desktopMyInfoSource).not.toContain('user_icon');
-    expect(appearanceStudioSource).not.toMatch(/\.appearance-tile[^{]*\{[^}]*opacity:\s*0\.[0-9]+;/);
-    expect(appearanceStudioSource).not.toMatch(/\.appearance-tile[^{]*\{[^}]*filter:/);
+    expect(appearanceOptionsSource).not.toMatch(/\.appearance-option__art[^{]*\{[^}]*opacity:/);
+    expect(appearanceOptionsSource).not.toMatch(/\.appearance-option[^{]*\{[^}]*filter:/);
   });
 
   it('renders the portrait at its requested pixel size outside the scaled decoration canvas', () => {
@@ -116,7 +108,6 @@ describe('mobile personal center experience', () => {
     expect(avatarFrameSource).toContain(':size="displayAvatarSize"');
     expect(avatarFrameSource).toContain("'--frame-display-avatar-size': `${displayAvatarSize.value}px`");
     expect(avatarFrameSource).toContain("'--frame-canvas-scale': String(scale)");
-    expect(avatarFrameSource).toContain('Math.round(layoutOuterSize * scale)');
     expect(avatarFrameSource).toMatch(
       /\.avatar-frame__canvas\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?transform:\s*translate\(-50%, -50%\) scale\(var\(--frame-canvas-scale\)\);/,
     );
@@ -157,7 +148,9 @@ describe('mobile personal center experience', () => {
     expect(backCanvasSource).toContain(
       'v-if="!subjectReady && artwork && !usesDedicatedInnerRing && !usesFrontStructuralShell"',
     );
-    expect(frontCanvasSource).toContain('v-if="!subjectReady && artwork && usesFrontStructuralShell"');
+    // 金舟渡月由独立画布绘制整只框体，其余实体框壳仍在头像前方。
+    expect(frontCanvasSource).toContain(`v-if="variant === 'member-sail' && artwork"`);
+    expect(frontCanvasSource).toContain('v-else-if="!subjectReady && artwork && usesFrontStructuralShell"');
     expect(frontCanvasSource).toContain('class="avatar-frame__art avatar-frame__art--front-shell"');
     expect(frontCanvasSource).toContain('class="avatar-frame__art-focus"');
     expect(frontCanvasSource).toContain('avatar-frame__art-focus--sakura-top');
@@ -212,7 +205,8 @@ describe('mobile personal center experience', () => {
     expect(navigationRightAreaSource).toMatch(/\.navigation-icon\.has-frame\s*\{[\s\S]*?overflow:\s*visible;/);
     expect(navigationRightAreaSource).toContain('layout-mode="slot"');
     expect(mobileTopBarSource).toMatch(/\.mobile-top-bar__profile\s*\{[\s\S]*?overflow:\s*visible;/);
-    expect(mobileTopBarSource).toContain(':size="26"');
+    expect(mobileTopBarSource).toContain(':size="28"');
+    expect(mobileTopBarSource).toContain(':max-outer-size="51"');
     expect(mobileTopBarSource).toContain('layout-mode="slot"');
     expect(personCenterSource).toContain(':class="{ \'profile-card__avatar--framed\': equippedFrameId }"');
     expect(personCenterSource).toContain(':size="dimension(48, \'icon\')"');
@@ -226,17 +220,18 @@ describe('mobile personal center experience', () => {
     expect(personCenterSource).toMatch(
       /\.profile-card__avatar\.profile-card__avatar--framed\s*\{[\s\S]*?width:\s*auto;[\s\S]*?height:\s*auto;[\s\S]*?flex:\s*0 0 auto;/,
     );
-    // 装扮预览按最大头像框预留固定槽位；卡片高度须同时容纳槽位与素材出血。
-    const stableSlot = Math.round(
-      (Math.max(...Object.values(AVATAR_FRAME_ARTWORK).map(({ outerSize }) => outerSize)) * 68) / 64,
-    );
-    const maxNameCardBleed = Math.max(
-      ...Object.values(AVATAR_FRAME_ARTWORK).map(({ artSize, outerSize }) =>
-        Math.max(0, ((artSize - outerSize) * 68) / 64 / 2),
-      ),
-    );
-    expect(appearanceStudioSource).toMatch(/\.appearance-studio__stage\s*\{[\s\S]*?height:\s*176px;/);
-    expect(176 - stableSlot - 2 * maxNameCardBleed).toBeGreaterThanOrEqual(8);
+    // 名片和收藏卡用固定槽位，换框时头像与文字都不移动；最大的外饰最多越出几像素，不碰到文字。
+    const maxOuter = Math.max(...Object.values(AVATAR_FRAME_ARTWORK).map(({ outerSize }) => outerSize));
+    expect(editorStageSource).toContain('const framed = [84, 72, 58] as const;');
+    for (const [avatar, slot] of [
+      [84, 156],
+      [72, 136],
+      [58, 112],
+    ]) {
+      expect(editorStageSource).toMatch(new RegExp(`\\.editor-stage__avatar \\{[^}]*width: ${slot}px;`));
+      expect((maxOuter * avatar) / 64).toBeLessThanOrEqual(slot + 8);
+    }
+    expect((maxOuter * 50) / 64).toBeLessThanOrEqual(110);
   });
 
   it('implements all unique themes and the static-to-ceiling motion ladder', () => {
@@ -245,8 +240,8 @@ describe('mobile personal center experience', () => {
       (variant) => AVATAR_FRAME_ARTWORK[variant as keyof typeof AVATAR_FRAME_ARTWORK].motion === 'static',
     );
 
-    expect(variants).toHaveLength(33);
-    expect(variants.length - staticVariants.length).toBe(21);
+    expect(variants).toHaveLength(34);
+    expect(variants.length - staticVariants.length).toBe(22);
     expect(new Set(Object.values(AVATAR_FRAME_ARTWORK).map((item) => item.src)).size).toBe(variants.length);
     expect(staticVariants).toEqual([
       'mint',
@@ -774,7 +769,7 @@ describe('mobile personal center experience', () => {
       /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.avatar-frame__flame-particle[\s\S]*?animation:\s*none !important;/,
     );
     expect(pointsShopSource).toContain('pause-when-offscreen');
-    expect(appearanceStudioSource).toContain('pause-when-offscreen');
+    expect(appearanceOptionsSource).toContain('pause-when-offscreen');
   });
 
   it('keeps a low-cost chat identity motion while pausing expensive secondary channels without filter flashes', () => {
@@ -787,9 +782,12 @@ describe('mobile personal center experience', () => {
       avatarFrameSource.indexOf('聊天性能档默认暂停全部主题动画'),
       avatarFrameSource.indexOf('.avatar-frame--motion-paused .avatar-frame__art'),
     );
-    expect(chatProfileSource).toContain('.avatar-frame--profile-chat *,');
-    expect(chatProfileSource).toContain('.avatar-frame--profile-chat *::before,');
-    expect(chatProfileSource).toContain('.avatar-frame--profile-chat *::after');
+    // 金舟渡月自行控制滚动冻结与离屏暂停，其余主题全部默认暂停。
+    for (const layer of ['*,', '*::before,', '*::after']) {
+      expect(chatProfileSource).toContain(
+        `.avatar-frame--profile-chat:where(:not(.avatar-frame--member-sail)) ${layer}`,
+      );
+    }
     expect(chatProfileSource).toContain(
       'animation-play-state: var(--avatar-frame-scroll-secondary-play-state, running) !important;',
     );
@@ -803,15 +801,13 @@ describe('mobile personal center experience', () => {
     expect(chatProfileSource).not.toContain('filter: none');
   });
 
-  it('closes the appearance overlay history before navigating to growth destinations', () => {
-    expect(appearanceStudioSource).toContain(
-      "closeCurrentMobileOverlayThen(close, () => emit('navigate', destination))",
+  it('closes the editor overlay history before navigating elsewhere', () => {
+    expect(source('src/components/personCenter/myInfo/MyInfo.vue')).toMatch(
+      /closeCurrentMobileOverlayThen\(\s*\(\) => \(visible\.value = false\),\s*\(\) => router\.push\(path\),?\s*\)/,
     );
-    expect(appearanceStudioSource).toContain("goTo('achievements')");
-    expect(appearanceStudioSource).toContain("goTo('growth')");
-    expect(appearanceStudioSource).toContain('@click="goTo(\'tasks\')"');
-    expect(desktopMyInfoSource).toContain("emit('close')");
-    expect(desktopMyInfoSource).toContain("'/growth?section=' + destination");
+    expect(desktopMyInfoSource).toContain("leaveFor('/settings?section=account')");
+    expect(desktopMyInfoSource).toContain("leaveFor('/growth?section=achievements')");
+    expect(desktopMyInfoSource).toContain("leaveFor('/growth?section=tasks')");
   });
 
   it('shows achievement-frame requirements alongside achievement conditions and level progress', () => {
@@ -829,12 +825,6 @@ describe('mobile personal center experience', () => {
     expect(growthPageSource).toContain('resetMobileScrollElement(growthMainRef.value)');
     expect(tabsSource).toContain("emit('select', value)");
     expect(tabsSource).toMatch(/emit\('select', value\);[\s\S]*?if \(activeValue\.value === value\)/);
-  });
-
-  it('shares the account password flow with settings', () => {
-    expect(passwordDialogSource).toContain('<AccountPasswordDialog v-model:visible="visible"');
-    expect(passwordDialogSource).toContain('@/components/settings/AccountPasswordDialog.vue');
-    expect(passwordDialogSource).not.toMatch(/<(?:button|input|select|textarea|svg)\b/i);
   });
 
   it('uses the mobile feedback composition and B components without native controls', () => {

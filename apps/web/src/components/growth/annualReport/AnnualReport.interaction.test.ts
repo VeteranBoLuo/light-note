@@ -221,6 +221,51 @@ describe('annual report rendering', () => {
     overview.unmount();
   });
 
+  it('轻量报告也独立展示笔记，单月不画空趋势，最近资料倒序且只在明细中展示', () => {
+    const { first, last } = FULL.overview!;
+    const report: AnnualReport = {
+      ...FULL,
+      tier: 'light',
+      chapters: ['cover', 'overview', 'notes', 'poster'],
+      overview: { ...FULL.overview!, recent: [first!, last!] },
+      rhythm: { ...FULL.rhythm!, activeDays: 1, months: [0, 21] },
+      notes: { ...FULL.notes!, perMonth: [0, 10] },
+    };
+    const story = mount(AnnualStory, { report, chapter: 'notes', displayName: '小满' });
+    expect(story.host.textContent).toContain('置身事内');
+    expect(story.host.querySelector('.months')).toBeNull();
+    story.unmount();
+    const details = mount(AnnualReportDetails, { report, chapter: 'overview' });
+    expect(details.host.querySelector('.ard-name')?.textContent).toBe(last!.title);
+    details.unmount();
+    const poster = mount(AnnualReportPoster, {
+      report, displayName: '小满', avatarSrc: '', showName: true, showKeywords: false,
+    });
+    expect(poster.host.querySelector('.chart')).toBeNull();
+    expect(poster.host.textContent).not.toContain(last!.title);
+    poster.unmount();
+  });
+
+  it('仅一条记录时海报以日期为主，隐藏身份和资料标题', () => {
+    const report: AnnualReport = {
+      ...FULL,
+      tier: 'light',
+      overview: {
+        ...FULL.overview!,
+        byType: { bookmark: 1, note: 0, file: 0, todo: 0, organize: 0 },
+        total: 1,
+      },
+    };
+    const poster = mount(AnnualReportPoster, {
+      report, displayName: '小满', avatarSrc: '', showName: false, showKeywords: false,
+    });
+    expect(poster.host.textContent).toContain('01 / 03');
+    expect(poster.host.textContent).not.toContain('MDN');
+    expect(poster.host.textContent).not.toContain('小满');
+    expect(poster.host.querySelector('.counts')).toBeNull();
+    poster.unmount();
+  });
+
   it('keeps the poster to totals and only shows keywords when asked', async () => {
     const hidden = mount(AnnualReportPoster, {
       report: FULL,
@@ -464,6 +509,19 @@ describe('annual report state', () => {
     view.unmount();
   });
 
+  it('快速回访只请求一次年度报告，已离开的页面不再写入打开状态', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.getReport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const first = host();
+    first.view.unmount();
+    const second = host();
+    expect(mocks.getReport).toHaveBeenCalledTimes(1);
+    finish({ status: 200, data: FULL });
+    await vi.waitFor(() => expect(second.api().state.value).toBe('ready'));
+    expect(first.api().report.value).toBeNull();
+    second.view.unmount();
+  });
+
   it('drops a stale response after the account changes', async () => {
     let resolveFirst!: (value: unknown) => void;
     mocks.getReport.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve))).mockResolvedValueOnce({
@@ -505,8 +563,10 @@ describe('mobile navigation', () => {
     story.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 600 }) as DOMRect;
     story.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40 }));
     story.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 250 }));
+    view.host.querySelector<HTMLElement>('.arm-turn button:first-child')!.click();
+    view.host.querySelector<HTMLElement>('.arm-turn button:last-child')!.click();
     view.host.querySelector<HTMLElement>('.s-detail')!.click();
-    expect(events).toEqual(['prev', 'next']);
+    expect(events).toEqual(['prev', 'next', 'prev', 'next']);
     view.unmount();
   });
 });

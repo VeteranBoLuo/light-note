@@ -284,24 +284,11 @@ export function useBookmarkEditor() {
       Alert.alert({
         title: t('bookmarkEditor.discardTitle'),
         content: t('bookmarkEditor.discardContent'),
-        footer: [
-          {
-            label: t('bookmarkEditor.continueEditing'),
-            function: () => {
-              Alert.destroy();
-              resolve(false);
-            },
-          },
-          {
-            label: t('bookmarkEditor.discardAndLeave'),
-            type: 'danger',
-            function: () => {
-              allowLeave = true;
-              Alert.destroy();
-              resolve(true);
-            },
-          },
-        ],
+        cancelText: t('bookmarkEditor.continueEditing'),
+        okText: t('bookmarkEditor.discardAndLeave'),
+        okType: 'danger',
+        onCancel: () => resolve(false),
+        onOk: () => resolve(true),
       });
     });
   }

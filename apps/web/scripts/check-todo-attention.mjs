@@ -80,6 +80,8 @@ try {
         }),
         ...Array.from({ length: 12 }, (_, index) =>
           makeItem(`future-${index}`, {
+            priority: index === 0 ? 0 : 1,
+            tags: index === 0 ? [{ id: 'design', name: '设计' }] : [],
             title: lang === 'zh-CN' ? `后续安排 ${index + 1}` : `Upcoming task ${index + 1}`,
             dueAt: '2026-11-06 18:00:00',
           }),
@@ -115,6 +117,8 @@ try {
             (query.scope !== 'attention' || (attentionIds.includes(item.id) && item.status === 'pending')) &&
             (query.groupKey !== 'focus' || attentionIds.includes(item.id)) &&
             (query.groupKey !== 'unassigned' || !attentionIds.includes(item.id)) &&
+            (query.priority == null || query.priority === '' || item.priority === query.priority) &&
+            (!query.tagIds?.length || query.tagIds.every(id => item.tags.some(tag => tag.id === id))) &&
             (!query.keyword || item.title.includes(query.keyword)) &&
             (!query.ids || query.ids.includes(item.id)),
         );
@@ -159,7 +163,7 @@ try {
             role: 'user',
             preferences: { todoView: initialView, theme, lang, uiScale: density },
           };
-        else if (url.pathname === '/api/bookmark/queryTagList') data = [];
+        else if (url.pathname === '/api/bookmark/queryTagList') data = [{ id: 'design', name: '设计' }, { id: 'test', name: '测试' }];
         else if (url.pathname === '/api/inbox/count' || url.pathname === '/api/todo/count')
           data = {
             todoPendingTotal: pending,
@@ -247,8 +251,9 @@ try {
       await page.waitForFunction(() => !new URL(location.href).searchParams.has('attention'));
       await page.waitForFunction((count) => document.querySelectorAll('.todo-item').length === count, expectedCount);
       assert.equal(await page.locator('.todo-item').count(), expectedCount);
+      assert.equal(await page.locator('.todo-status-tabs').count(), 0, 'Attention only contains pending tasks');
       const deadline = page.locator('.todo-item').filter({ hasText: items[0].title }).locator('.todo-item__meta');
-      assert.match(await deadline.textContent(), lang === 'zh-CN' ? /今天.*截止时间/u : /Today.*Due date/u);
+      assert.match(await deadline.textContent(), lang === 'zh-CN' ? /今天.*截止/u : /Today.*Due/u);
       if (multiple) {
         assert.match(
           await page
@@ -343,6 +348,15 @@ try {
         await page.locator('.todo-hero-search input').fill('no-match');
         await page.locator('.todo-hero-search input').press('Enter');
         await page.locator('.inbox-empty').waitFor();
+        const empty = page.locator('.inbox-empty');
+        assert.equal(await empty.locator('h2').textContent(), lang === 'zh-CN' ? '没有匹配的待办' : 'No matching tasks');
+        await empty.locator('button').click();
+        await verifyAll();
+        assert.equal(await page.locator('.todo-hero-search input').inputValue(), '');
+        // Leave a search applied for the navigation reset and failed entry checks below.
+        await page.locator('.todo-hero-search input').fill('no-match');
+        await page.locator('.todo-hero-search input').press('Enter');
+        await empty.waitFor();
       }
       const checkFailure = width === 1440 && theme === 'day' && density === 'medium' && lang === 'zh-CN';
       if (checkFailure) failNextList = true;
@@ -379,6 +393,49 @@ try {
       await page.screenshot({ path: `${output}/${label}-empty.png`, animations: 'disabled' });
       await openAll();
       await verifyAll();
+      if (width < 768 && lang === 'zh-CN') {
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        const toolbar = page.locator('.todo-controls-row');
+        const status = await toolbar.locator('.todo-status-tabs').boundingBox();
+        const filter = toolbar.locator('.todo-mobile-filter');
+        const trigger = await filter.boundingBox();
+        assert(Math.abs(status.y - trigger.y) < 2 && status.x + status.width <= trigger.x);
+        const sheet = page.locator('.todo-filter-sheet');
+        const apply = sheet.getByText('应用筛选');
+        await filter.click();
+        await sheet.getByText('低', { exact: true }).click();
+        await sheet.locator('input').fill('设计');
+        assert.equal(await sheet.locator('.tags button').count(), 1);
+        await sheet.getByText('设计', { exact: true }).click();
+        await apply.click();
+        await page.waitForFunction(() => document.querySelectorAll('.todo-item').length === 1);
+        assert.equal(await page.locator('.todo-item__title').textContent(), items[1].title);
+        const applied = requests.findLast(([path, q]) => path === '/api/todo/workspace' && q.presentation === 'series')[1];
+        assert.equal(applied.priority, 0);
+        assert.deepEqual(applied.tagIds, ['design']);
+        await filter.click();
+        await sheet.getByText('重置').click();
+        await page.locator('.b-drawer-close:visible').click();
+        await sheet.waitFor({ state: 'hidden' });
+        await filter.click();
+        for (const label of ['低', '设计'])
+          assert.equal(await sheet.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
+        await sheet.getByText('重置').click();
+        await apply.click();
+        await page.getByText(items[2].title, { exact: true }).waitFor();
+        await selectAttention();
+        await page.locator('.todo-day__overview').click();
+        await page.locator('.todo-overview-sheet').waitFor();
+        assert.equal(await page.locator('.todo-overview-sheet > div').count(), 4);
+        assert((await page.locator('.inbox-scroll').boundingBox()).height > 0);
+        await page.locator('.b-drawer-close:visible').click();
+        await page.locator('.todo-overview-sheet').waitFor({ state: 'hidden' });
+        await page.locator('.todo-workspace-toolbar__views').getByText('日历').click();
+        const sixth = page.locator('.todo-calendar-daynum[aria-label="2026/11/6"]');
+        await sixth.click();
+        assert.equal(await sixth.getAttribute('aria-pressed'), 'true');
+        assert.match(await page.locator('.todo-calendar-daylist header').innerText(), /11月6日/);
+      }
       reports.push(label);
       console.log(label);
     } catch (error) {

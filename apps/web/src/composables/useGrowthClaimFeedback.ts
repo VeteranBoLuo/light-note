@@ -41,9 +41,10 @@ export function useTransientClaimReceipt(durationMs = 12000) {
     receipt.value = null;
     checkinResult.value = null;
   }
-  function showCheckin(result: CheckinReceipt) {
+  function showCheckin(result: CheckinReceipt, autoDismiss = false) {
     clear();
     checkinResult.value = result;
+    if (autoDismiss) timer = setTimeout(clear, durationMs);
   }
   function show(value: GrowthClaimReceipt) {
     clear();

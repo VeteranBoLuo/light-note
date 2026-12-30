@@ -15,6 +15,7 @@ const GardenCompanions = (() => {
       const t=GardenHabitat.smooth(a.route.p),r=a.route;
       a.x=r.from.x+(r.to.x-r.from.x)*t;
       a.y=r.from.y+(r.to.y-r.from.y)*t-Math.sin(t*Math.PI)*r.lift;
+      if(a.kind==='butterfly'&&a.plant)a.y+=Math.sin(t*Math.PI*4)*Math.sin(t*Math.PI)*r.lift*.17;
       if(Math.abs(r.to.x-r.from.x)>.01)a.face=r.to.x>=r.from.x?1:-1;
       if(r.p>=1){a.route=null;a.mode='perch';a.age=0;}
     }
@@ -59,7 +60,7 @@ const GardenCompanions = (() => {
       ? [[[90,1420],[78,2140]],[[1280,1850],[1300,2350]]]
       : [[[1570,950],[1620,1080]],[[2680,1090],[2530,1130]]];
   }
-  function mount(scene) {
+  function mount(scene, readPlots=()=>[]) {
     unmount();if(!scene)return;
     const canvas=document.createElement('canvas');canvas.className='companion-layer';canvas.setAttribute('aria-hidden','true');scene.prepend(canvas);
     const ctx=canvas.getContext('2d');if(!ctx){canvas.remove();return;}
@@ -116,15 +117,57 @@ const GardenCompanions = (() => {
         }
       });
     }
-    const ro=new ResizeObserver(measure);ro.observe(scene);measure();
+    // 停靠点保留原图坐标，飞行端点由 measure 随相机重映射。
+    let spots=[];
+    function leavePlant(a, startled=false) {
+      a.plant=null;
+      a.pour=null;a.fleeAt=0;a.returning=true;
+      a.nextVisit=clock+24+Math.random()*24;
+      travel(a,nextPerch(a),L*(startled?1.95:1.2),startled?1.65:a.kind==='butterfly'?5:3.6);
+    }
+    function syncPlots() {
+      spots=readPlots();
+      for(const a of visitors) {
+        const flower=a.kind==='butterfly';
+        if(a.plant) {
+          const p=spots.find(p=>p.i===a.plant.i&&p.key===a.plant.key);
+          if(!p||(!a.pour&&(p.x!==a.plant.x||p.y!==a.plant.y)))leavePlant(a);
+        }
+        if(!spots.some(p=>p.flower===flower))a.nextVisit=null;
+        else if(a.nextVisit==null)a.nextVisit=clock+(flower?2:4)+Math.random()*3;
+      }
+    }
+    function visit(a) {
+      const flower=a.kind==='butterfly';
+      const choices=spots.filter(p=>p.flower===flower);
+      const refill=choices.filter(p=>p.waterable);
+      const pool=refill.length?refill:choices;
+      const plant=pool[Math.floor(Math.random()*pool.length)];
+      if(!plant)return;
+      const [x,y]=FarmStage.toScene(plant.x,plant.y);
+      a.plant=plant;
+      a.stay=(flower?6:12)+Math.random()*6;
+      travel(a,{x,y},L*(flower?1.4:1),flower?4.6:3.2);
+    }
+    function water(done,pour) {
+      const a=visitors.find(v=>v.kind==='ladybird');
+      if(!reduced.matches&&a.plant&&!a.route&&done.some(p=>p.i===a.plant.i))a.pour=pour;
+    }
+    const ro=new ResizeObserver(measure);ro.observe(scene);measure();syncPlots();
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     function draw(a,t) {
       let key='ladybird',w=L*.48,h=w*.6;
-      if(a.kind==='butterfly'){key=a.route?'butterflyopen':'butterflyperch';w=L*.8;h=w*.6;}
+      if(a.kind==='butterfly'){
+        key=a.route?'butterflyopen':'butterflyperch';
+        w=L*(a.plant||a.returning?1.04:.8);h=w*.6;
+      }
       const im=sprite(key);if(!im.complete||!im.naturalWidth)return;
       if(a.kind==='ladybird'&&GardenAnimals3D.update(a.kind,{x:a.x,y:a.y,size:L*.48,face:a.face,flying:!!a.route&&!reduced.matches,time:t}))return;
       ctx.save();ctx.translate(a.x,a.y);ctx.scale(a.face,1);
-      if(a.kind==='butterfly'&&a.route&&!reduced.matches)ctx.scale(.35+.65*Math.abs(Math.sin(t*8.5)),1);
+      if(a.kind==='butterfly'&&!reduced.matches) {
+        if(a.route)ctx.scale(.35+.65*Math.abs(Math.sin(t*8.5)),1);
+        else if(a.plant)ctx.rotate(.065*Math.sin(a.age*4));
+      }
       if(a.kind==='ladybird'&&a.route&&!reduced.matches) {
         // 红色鞘翅分成两片绕胸部展开，薄翅在下面扇动，头部保持固定。
         const opening=.42*Math.sin(Math.PI*a.route.p);
@@ -140,7 +183,7 @@ const GardenCompanions = (() => {
     function frame(now) {
       raf=requestAnimationFrame(frame);const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
       const modal=document.getElementById('modal');
-      const hidden=document.hidden||(modal&&!modal.hidden);
+      const hidden=document.hidden||(modal&&!modal.hidden)||document.body.classList.contains("catch-showing");
       if(canvas.hidden!==hidden){
         canvas.hidden=hidden;
         buttons.forEach(b=>{b.hidden=hidden;});
@@ -149,26 +192,55 @@ const GardenCompanions = (() => {
       const nextCamera=typeof FarmStage!=='undefined'&&FarmStage.frame();
       clock+=dt;if(clock-lastMeasure>.5||nextCamera&&(nextCamera.ox!==camera?.ox||nextCamera.oy!==camera?.oy||nextCamera.sx!==camera?.sx||nextCamera.width!==camera?.width||nextCamera.height!==camera?.height||nextCamera.profile!==camera?.profile)){measure();lastMeasure=clock;}
       ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+      if(bay)GardenCritters.paintBay(now);
       for(const a of visitors) {
         if(reduced.matches&&a.route)a.route.duration=.001;
         advance(a,dt);
-        if(!reduced.matches&&!a.route&&!a.reactionLeft&&a.age>a.wait) {
-          const to=nextPerch(a);
-          travel(a,to,L*(a.kind==='butterfly'?.25:.4),a.kind==='butterfly'?8:4);a.wait=12+Math.random()*8;
+        if(!a.route)a.returning=false;
+        if(reduced.matches){a.pour=null;a.fleeAt=0;}
+        // 详情框关闭后的首个可见帧才倒水，水滴落到叶面时起飞。
+        if(a.pour) {
+          a.pour(a.plant.i);
+          a.pour=null;
+          a.fleeAt=clock+.32;
+        }
+        if(!reduced.matches) {
+          if(a.fleeAt&&clock>=a.fleeAt)leavePlant(a,true);
+          else if(!a.route&&!a.reactionLeft) {
+            if(a.plant) {
+              if(a.age>=a.stay&&!a.fleeAt)leavePlant(a);
+            } else if(a.nextVisit!=null&&clock>=a.nextVisit)visit(a);
+            else if(a.age>a.wait) {
+              travel(a,nextPerch(a),L*(a.kind==='butterfly'?.25:.4),a.kind==='butterfly'?8:4);
+              a.wait=12+Math.random()*8;
+            }
+          }
         }
         draw(a,clock);
-        buttons.get(a.kind).style.transform=`translate(${a.x}px,${a.y-L*.25}px)`;
+        // 来回飞行和停在叶片时，地块始终接收播种、收获和补水点击。
+        const button=buttons.get(a.kind);
+        const passThrough=!!a.plant||!!a.returning;
+        if(button.hidden!==passThrough)button.hidden=passThrough;
+        button.style.transform=`translate(${a.x}px,${a.y-L*.25}px)`;
       }
       const fly=GardenCritters.peek()?.flyPoint,b=buttons.get('dragonfly');
       if(b.hidden !== !fly)b.hidden=!fly;
       if(b.disabled !== !fly)b.disabled=!fly;
-      if(fly)b.style.transform=`translate(${fly.x}px,${fly.y}px)`;
-      canvas.dataset.visitors=JSON.stringify(visitors.map(({kind,x,y,mode,route,lastAction})=>({kind,x,y,mode,moving:!!route,action:lastAction})));
+      if(fly) {
+        // 只让指针穿透，键盘仍可与飞过地块的蜻蜓互动。
+        const events=fly.overPlot?"none":"";
+        if(b.style.pointerEvents!==events)b.style.pointerEvents=events;
+        b.style.transform=`translate(${fly.x}px,${fly.y}px)`;
+      }
+      canvas.dataset.visitors=JSON.stringify(visitors.map(({kind,x,y,mode,route,lastAction,plant})=>({kind,x,y,mode,moving:!!route,action:lastAction,plot:plant?.i})));
     }
+    // 手机海湾没有陆地动物。蛙和蜻蜓共用这张画布和这一帧，无需增加全屏图层。
+    const bay=scene.dataset.manorArea==="bay";
     raf=requestAnimationFrame(frame);
-    current={destroy(){cancelAnimationFrame(raf);ro.disconnect();canvas.remove();buttons.forEach(b=>b.remove());}};
+    current={syncPlots,water,destroy(){cancelAnimationFrame(raf);ro.disconnect();canvas.remove();buttons.forEach(b=>b.remove());}};
+    if(bay)return canvas;
   }
   function unmount(){current?.destroy();current=null;}
-  return {mount,unmount,advance,travel,react,visitorStops,startAtPerch};
+  return {mount,unmount,syncPlots:()=>current?.syncPlots(),water:(done,pour)=>current?.water(done,pour),advance,travel,react,visitorStops,startAtPerch};
 })();
 if(typeof module!=='undefined')module.exports=GardenCompanions;

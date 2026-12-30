@@ -89,6 +89,16 @@ describe('product help content manifest', () => {
     makeupWindowDays: 30,
     galaxyFrame: { cost: 9000, minLevel: 4 },
   };
+  it('creates the new sharing, import and membership guides once while preserving existing links', () => {
+    const keys = ['note-share', 'notes-import', 'lifetime-membership'];
+    const guides = buildHelpKnowledgeRefreshEntries(facts).filter(({ key }) => keys.includes(key));
+    expect(guides).toHaveLength(keys.length);
+    const initial = buildKnowledgeMaintenancePlan([], guides);
+    expect(initial.items.map(({ action }) => action)).toEqual(['create', 'create', 'create']);
+    const rows = initial.items.map((item, i) => resultRow(item, `guide-${i}`));
+    const rerun = buildKnowledgeMaintenancePlan(rows, guides);
+    rerun.items.forEach((item, i) => expect(item).toMatchObject({ action: 'unchanged', before: { id: rows[i].id } }));
+  });
   it('has unique targets, visible help sections, and renderable content with no missing runtime values', () => {
     const entries = buildHelpKnowledgeRefreshEntries(facts);
     expect(new Set(entries.map((item) => item.key)).size).toBe(entries.length);

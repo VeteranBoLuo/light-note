@@ -79,6 +79,9 @@ describe('庄园生产入口与经典规则脚本', () => {
     const index = JSON.parse(entry.match(/id="manor-catalog-art">([^<]+)/)![1]);
     const { cols, rows, width, height } = index;
     const sheetBytes = (file: string) => Buffer.from(assets.get('manor/' + file)!);
+    const seedBag = sheetBytes(index.items['knowledge-garden-v19/farm/seed-basic-gift.webp']);
+    expect(seedBag.length).toBeLessThan(8192);
+    expect((await loadImage(seedBag)).width).toBeGreaterThanOrEqual(56);
     expect(preload.panels.atlas.every((url: string) => url.includes('/thumbs/'))).toBe(true);
     expect(preload.panels.atlas.reduce((sum: number, url: string) =>
       sum + sheetBytes(url.slice('/manor/'.length)).length, 0)).toBeLessThan(500_000);
@@ -127,7 +130,8 @@ describe('庄园生产入口与经典规则脚本', () => {
     }
     expect(preload.catalog).toContain('/manor/knowledge-garden-v19/farm/crop-radish-5-r55.webp');
     expect(preload.catalog).toContain('/manor/knowledge-garden-v19/courtyard/animal-rabbit-r12.webp');
-    expect(preload.catalog).toContain('/manor/knowledge-garden-v19/farm/seed-ground-r69.webp');
+    expect(preload.catalog).toContain('/manor/knowledge-garden-v19/farm/seed-ground-r72.webp');
+    expect(preload.catalog).toContain('/manor/knowledge-garden-v19/farm/rabbit-ground-r72.webp');
     expect(preload.desktopCritical).not.toEqual(expect.arrayContaining(preload.catalog));
     expect(preload.desktop).toContain('/manor/knowledge-garden-v19/courtyard/pc-scene-r58.webp');
     expect(preload.desktopCritical).toEqual(expect.arrayContaining(['/manor/knowledge-garden-v19/courtyard/pc-scene-r58.webp']));
@@ -178,6 +182,9 @@ describe('庄园生产入口与经典规则脚本', () => {
     expect(boot.desktop.some(({src}: {src: string}) => /composter-|bed-|pc-water-|pc-smooth-/.test(src))).toBe(false);
     expect(preload.desktop).toContain('/manor/knowledge-garden-v19/farm/bed-dry-r55.webp');
     expect(boot.mobile.map(({src}: {src: string}) => src)).not.toContain('knowledge-garden-v19/farm/workshop-states-r53.webp');
+    expect(boot.mobileBay.some(({src}: {src: string}) => /workshop-|purifier-|mobile-machines-/.test(src))).toBe(false);
+    expect(boot.mobileBayExtras).toContain('knowledge-garden-v19/courtyard/frog-jump-r5.webp');
+    expect(boot.desktop.map(({src}: {src: string}) => src)).toContain('knowledge-garden-v19/farm/workshop-states-r53.webp');
     const controls=boot.desktop.find(({src}: {src: string})=>src.endsWith('/farm/game-ui-r53.webp'));
     expect(assets.get('manor/knowledge-garden-v19/runtime.css')).toContain(`var(${controls.variable},url("farm/game-ui-r53.webp"))`);
     expect(new Set(boot.desktop.map(({src}: {src: string})=>src)).size).toBe(boot.desktop.length);

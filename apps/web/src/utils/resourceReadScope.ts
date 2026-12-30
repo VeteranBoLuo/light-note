@@ -1,3 +1,5 @@
+import { resourceReadRevision } from '@/api/searchCache';
+
 export interface ResourceReadIdentity {
   id?: string;
   role?: string;
@@ -18,4 +20,8 @@ export function buildResourceReadScope(identity: ResourceReadIdentity) {
     identity.adminContext?.subjectUserId || '',
     identity.adminContext?.mode || '',
   ].join('|');
+}
+
+export function resourceEntryKey(identity: ResourceReadIdentity, ...params: unknown[]) {
+  return JSON.stringify([buildResourceReadScope(identity), resourceReadRevision(), ...params]);
 }

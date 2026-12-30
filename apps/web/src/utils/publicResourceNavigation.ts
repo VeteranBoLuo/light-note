@@ -1,4 +1,11 @@
 import type { Router } from 'vue-router';
+import type { PublicResourceSaveResult } from '@lightnote/shared/public-resources';
+
+/** 广场与公开阅读页共用本人副本的定位方式。 */
+export function publicCopyTarget(copy: PublicResourceSaveResult) {
+  if (copy.inTrash) return '/trash';
+  return copy.kind === 'note' ? '/noteLibrary/' + copy.id : { path: '/home', query: { locate: copy.id } };
+}
 
 const INTERNAL_ORIGIN = 'https://light-note.local';
 

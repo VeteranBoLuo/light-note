@@ -1,29 +1,7 @@
 <template>
   <div class="todo-independent-plan">
-    <div ref="timingFieldsRef" class="todo-independent-plan__timing">
-      <div class="todo-independent-plan__field todo-independent-plan__date">
-        <span>{{ t(currentOnly ? 'todoWorkspace.occurrenceDate' : 'todoWorkspace.firstDate') }}</span>
-        <BDateTimePicker
-          v-model:value="anchorDate"
-          :show-time="false"
-          :aria-label="t(currentOnly ? 'todoWorkspace.occurrenceDate' : 'todoWorkspace.firstDate')"
-        />
-      </div>
-      <label ref="startFieldRef" class="todo-independent-plan__time-target">
-        <span>{{ t(currentOnly ? 'inbox.todoStartAt' : 'todoWorkspace.eachStart') }}</span>
-        <BTimePicker v-model:value="eachStart" />
-      </label>
-      <div ref="dueFieldRef" class="todo-independent-plan__field todo-independent-plan__time-target">
-        <span>{{ t(currentOnly ? 'inbox.todoDueAt' : 'todoWorkspace.eachDue') }}</span>
-        <div class="todo-independent-plan__due">
-          <BTimePicker v-model:value="eachDue" />
-          <BCheckbox controlled :model-value="nextDay" @update:model-value="nextDay = $event">{{
-            t('todoWorkspace.dueNextDay')
-          }}</BCheckbox>
-        </div>
-      </div>
-    </div>
-    <section v-if="!currentOnly" class="todo-independent-plan__step">
+    <slot name="repeat" />
+    <section v-if="active && !currentOnly" v-show="showRepeat" class="todo-independent-plan__step">
       <header class="todo-independent-plan__step-head">
         <div>
           <strong>{{ t('inbox.todoGuidedRepeatTitle') }}</strong>
@@ -99,7 +77,7 @@
       </div>
     </section>
 
-    <section v-if="!currentOnly" class="todo-independent-plan__step">
+    <section v-if="active && !currentOnly" v-show="showRepeat" class="todo-independent-plan__step">
       <header class="todo-independent-plan__step-head">
         <div>
           <strong>{{ t('inbox.todoGuidedEndTitle') }}</strong>
@@ -137,120 +115,36 @@
       </div>
     </section>
 
-    <section ref="reminderSection" class="todo-independent-plan__step">
-      <header class="todo-independent-plan__step-head">
-        <div>
-          <strong>{{ t('inbox.todoGuidedReminderTitle') }}</strong>
-          <small>{{ t('inbox.todoGuidedReminderHint') }}</small>
-        </div>
-      </header>
-      <div class="todo-independent-plan__choices" role="group" :aria-label="t('inbox.todoReminder')">
-        <BButton
-          v-for="option in reminderOptions"
-          :key="option.value"
-          :class="{ 'is-active': reminderMode === option.value }"
-          :aria-pressed="reminderMode === option.value"
-          @click="reminderMode = option.value"
-        >
-          {{ option.label }}
-        </BButton>
+    <slot v-if="active" name="time" />
+    <div v-if="active" v-show="showTime" ref="timingFieldsRef" class="todo-independent-plan__timing">
+      <div class="todo-independent-plan__field todo-independent-plan__date">
+        <span>{{ t(currentOnly ? 'todoWorkspace.occurrenceDate' : 'todoWorkspace.firstDate') }}</span>
+        <BDateTimePicker
+          v-model:value="anchorDate"
+          :show-time="false"
+          :aria-label="t(currentOnly ? 'todoWorkspace.occurrenceDate' : 'todoWorkspace.firstDate')"
+        />
       </div>
-      <p class="todo-independent-plan__selection-hint">{{ reminderModeHint }}</p>
-
-      <template v-if="reminderMode !== 'none'">
-        <div class="todo-independent-plan__subsection">
-          <strong>{{ t('inbox.todoReminderWhen') }}</strong>
-          <div class="todo-independent-plan__choices" role="group" :aria-label="t('inbox.todoReminderWhen')">
-            <BButton
-              v-for="option in triggerOptions"
-              :key="option.value"
-              :class="{ 'is-active': triggerType === option.value }"
-              :aria-pressed="triggerType === option.value"
-              @click="triggerType = option.value"
-            >
-              {{ option.label }}
-            </BButton>
-          </div>
-          <p class="todo-independent-plan__selection-hint">{{ reminderTriggerHint }}</p>
+      <label ref="startFieldRef" class="todo-independent-plan__time-target">
+        <span>{{ t(currentOnly ? 'inbox.todoStartAt' : 'todoWorkspace.eachStart') }}</span>
+        <BTimePicker v-model:value="eachStart" />
+      </label>
+      <div ref="dueFieldRef" class="todo-independent-plan__field todo-independent-plan__time-target">
+        <span>{{ t(currentOnly ? 'inbox.todoDueAt' : 'todoWorkspace.eachDue') }}</span>
+        <div class="todo-independent-plan__due">
+          <BTimePicker v-model:value="eachDue" />
+          <BCheckbox controlled :model-value="nextDay" @update:model-value="nextDay = $event">{{
+            t('todoWorkspace.dueNextDay')
+          }}</BCheckbox>
         </div>
-
-        <div class="todo-independent-plan__fields">
-          <label v-if="triggerType === 'fixed_time'">
-            <span>{{ t('inbox.todoReminderFixedTime') }}</span>
-            <BTimePicker v-model:value="fixedTime" block :aria-label="t('inbox.todoReminderFixedTime')" />
-            <small class="todo-independent-plan__field-hint">{{ t('inbox.todoReminderFixedTimeHint') }}</small>
-          </label>
-          <div v-else class="todo-independent-plan__linked-note todo-independent-plan__wide">
-            <span>{{
-              t(triggerType === 'at_start' ? 'todoWorkspace.reminderUsesStart' : 'todoWorkspace.reminderUsesDue', {
-                time: (triggerType === 'at_start' ? eachStart : eachDue) || t('todoWorkspace.timeNotSet'),
-              })
-            }}</span>
-            <BButton size="small" @click="goToTiming">{{ t('todoWorkspace.editTaskTiming') }}</BButton>
-          </div>
-          <label v-if="triggerType === 'before_due'">
-            <span>{{ t('inbox.todoReminderOffsetMinutes') }}</span>
-            <div class="todo-independent-plan__inline">
-              <BInput v-model:value="offsetMinutes" type="number" />
-              <span>{{ t('inbox.todoReminderMinutes') }}</span>
-            </div>
-            <small class="todo-independent-plan__field-hint">{{ t('inbox.todoReminderOffsetHint') }}</small>
-          </label>
-
-          <template v-if="reminderMode === 'nudge'">
-            <small class="todo-independent-plan__wide todo-independent-plan__nudge-hint">
-              {{ t('inbox.todoNudgeConfigHint') }}
-            </small>
-            <div class="todo-independent-plan__field">
-              <span>{{ t('inbox.todoNudgeInterval') }}</span>
-              <div class="todo-independent-plan__inline todo-independent-plan__inline--select">
-                <BInput v-model:value="nudgeIntervalValue" type="number" />
-                <BSelect
-                  variant="default"
-                  v-model:value="nudgeIntervalUnit"
-                  :options="nudgeIntervalUnitOptions"
-                  :aria-label="t('inbox.todoReminderIntervalUnit')"
-                />
-              </div>
-            </div>
-            <label>
-              <span>{{ t('inbox.todoNudgeMaxCount') }}</span>
-              <BInput v-model:value="nudgeMaxCount" type="number" />
-            </label>
-            <label>
-              <span>{{ t('inbox.todoNudgeStop') }}</span>
-              <BSelect
-                variant="default"
-                :aria-label="t('inbox.todoNudgeStop')"
-                v-model:value="nudgeStop"
-                :options="nudgeStopOptions"
-              />
-            </label>
-          </template>
-        </div>
-      </template>
-    </section>
-
-    <section v-if="needsPastPolicy" class="todo-independent-plan__past" aria-live="polite">
-      <header>
-        <strong>{{ t('inbox.todoGuidedPastTitle') }}</strong>
-        <small>{{ t('inbox.todoGuidedPastHint') }}</small>
-      </header>
-      <div class="todo-independent-plan__past-options" role="group" :aria-label="t('inbox.todoPastChoose')">
-        <BButton
-          v-for="option in pastPolicyOptions"
-          :key="option.value"
-          :class="{ 'is-active': pastPolicy === option.value }"
-          :aria-pressed="pastPolicy === option.value"
-          @click="pastPolicy = option.value"
-        >
-          <strong>{{ option.label }}</strong>
-          <small>{{ pastPolicyHint(option.value) }}</small>
-        </BButton>
       </div>
-    </section>
-
-    <section class="todo-independent-plan__more" :class="{ 'is-open': moreSettingsOpen }">
+    </div>
+    <section
+      v-if="active"
+      v-show="showTime"
+      class="todo-independent-plan__more"
+      :class="{ 'is-open': moreSettingsOpen }"
+    >
       <BButton
         type="text"
         class="todo-independent-plan__more-head"
@@ -279,6 +173,142 @@
         </div>
       </BCollapse>
     </section>
+    <slot v-if="active" name="reminder" />
+    <section
+      v-if="active"
+      v-show="showReminder"
+      ref="reminderSection"
+      class="todo-independent-plan__step reminder-step"
+    >
+      <div class="todo-independent-plan__choices" role="group" :aria-label="t('inbox.todoReminder')">
+        <BButton
+          v-for="option in reminderOptions"
+          :key="option.value"
+          :class="{ 'is-active': !pendingChoice && reminderMode === option.value }"
+          :aria-pressed="!pendingChoice && reminderMode === option.value"
+          @click="reminderMode = option.value"
+        >
+          {{ option.label }}
+        </BButton>
+      </div>
+      <p v-if="pendingChoice" class="todo-independent-plan__selection-hint">{{ t('todoEditor.reviewRequired') }}</p>
+      <p v-else-if="reminderMode === 'none'" class="todo-independent-plan__selection-hint">{{
+        t('inbox.todoGuidedReminderNoneHint')
+      }}</p>
+
+      <template v-if="!pendingChoice && reminderMode !== 'none'">
+        <div class="todo-independent-plan__fields alert-fields">
+          <label class="trigger">
+            <span>{{ t('inbox.todoReminderWhen') }}</span>
+            <BSelect
+              variant="default"
+              v-model:value="triggerType"
+              :aria-label="t('inbox.todoReminderWhen')"
+              :options="triggerOptions"
+            />
+          </label>
+          <label v-if="triggerType === 'fixed_time'">
+            <span>{{ t('inbox.todoReminderFirstAt') }}</span>
+            <BTimePicker v-model:value="fixedTime" block :aria-label="t('inbox.todoReminderFirstAt')" />
+          </label>
+          <label v-if="triggerType === 'before_due'">
+            <span>{{ t('inbox.todoReminderOffsetMinutes') }}</span>
+            <div class="todo-independent-plan__inline">
+              <BInput v-model:value="offsetMinutes" type="number" />
+              <span>{{ t('inbox.todoReminderMinutes') }}</span>
+            </div>
+          </label>
+
+          <div
+            v-if="triggerType !== 'fixed_time'"
+            class="todo-independent-plan__linked-note todo-independent-plan__wide"
+          >
+            <span>{{
+              t(triggerType === 'at_start' ? 'todoWorkspace.reminderUsesStart' : 'todoWorkspace.reminderUsesDue', {
+                time: (triggerType === 'at_start' ? eachStart : eachDue) || t('todoWorkspace.timeNotSet'),
+              })
+            }}</span>
+            <BButton size="small" @click="goToTiming">{{ t('todoWorkspace.editTaskTiming') }}</BButton>
+          </div>
+          <template v-if="reminderMode === 'nudge'">
+            <div class="todo-independent-plan__field">
+              <span>{{ t('inbox.todoNudgeInterval') }}</span>
+              <div class="todo-independent-plan__inline todo-independent-plan__inline--select">
+                <BInput v-model:value="nudgeIntervalValue" type="number" :aria-label="t('inbox.todoNudgeInterval')" />
+                <BSelect
+                  variant="default"
+                  v-model:value="nudgeIntervalUnit"
+                  :options="nudgeIntervalUnitOptions"
+                  :aria-label="t('inbox.todoReminderIntervalUnit')"
+                />
+              </div>
+            </div>
+            <label>
+              <span>{{ t('inbox.todoNudgeMaxCount') }}</span>
+              <BInput v-model:value="nudgeMaxCount" type="number" />
+            </label>
+            <label v-if="nudgeStop !== 'same_day'">
+              <span>{{ t('inbox.todoNudgeStop') }}</span>
+              <BSelect
+                variant="default"
+                :aria-label="t('inbox.todoNudgeStop')"
+                v-model:value="nudgeStop"
+                :options="nudgeStopOptions"
+              />
+            </label>
+          </template>
+        </div>
+        <div v-if="counts?.conflict" class="notice warning" role="alert">
+          {{ t('todoEditor.conflict') }}
+          <BButton v-if="canAdvance" type="text" @click="advanceReminder">{{ t('todoEditor.early') }}</BButton>
+          <BButton v-else type="text" @click="goToTiming">{{ t('todoWorkspace.editTaskTiming') }}</BButton>
+        </div>
+        <div v-else-if="reminderMode === 'nudge'" class="notice" :class="{ trimmed }" aria-live="polite">
+          <b v-if="trimmed">{{ t('todoEditor.trimmed') }}</b>
+          <b v-if="counts && !counts.unlimited && !counts.after && counts.tasks * counts.perTask === counts.total">
+            {{ t('todoEditor.formula', { tasks: counts.tasks, each: counts.perTask, total: counts.total }) }}
+          </b>
+          <b v-else-if="counts && !counts.unlimited">{{ t('todoEditor.total', { count: counts.total }) }}</b>
+          <span>{{ t(nudgeStop === 'same_day' ? 'todoEditor.sameDay' : 'inbox.todoNudgeConfigHint') }}</span>
+          <BButton v-if="trimmed && canStartEarlier" type="text" @click="fixedTime = '08:00'">{{
+            t('todoEditor.startEarlier')
+          }}</BButton>
+        </div>
+        <small v-else class="todo-independent-plan__field-hint">{{ reminderTriggerHint }}</small>
+        <div class="channels">
+          <BCheckbox
+            v-for="channel in channels"
+            :key="channel"
+            :model-value="reminder.channels.includes(channel)"
+            @change="toggleChannel(channel, $event)"
+            >{{ t(channel === 'email' ? 'inbox.todoReminderEmail' : 'inbox.todoReminderInApp') }}</BCheckbox
+          >
+        </div>
+        <label v-if="reminder.channels.includes('email')"
+          ><span>{{ t('inbox.todoReminderEmailAddress') }}</span>
+          <BInput v-model:value="email" :maxlength="254" />
+        </label>
+      </template>
+    </section>
+
+    <section v-if="needsPastPolicy" class="todo-independent-plan__past" aria-live="polite">
+      <header>
+        <strong>{{ t('inbox.todoGuidedPastTitle') }}</strong>
+        <small>{{ t('inbox.todoGuidedPastHint') }}</small>
+      </header>
+      <div class="todo-independent-plan__past-options" role="group" :aria-label="t('inbox.todoPastChoose')">
+        <BButton
+          v-for="option in pastPolicyOptions"
+          :key="option.value"
+          :class="{ 'is-active': pastPolicy === option.value }"
+          :aria-pressed="pastPolicy === option.value"
+          @click="pastPolicy = option.value"
+        >
+          <strong>{{ option.label }}</strong>
+          <small>{{ pastPolicyHint(option.value) }}</small>
+        </BButton>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -286,7 +316,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -294,7 +324,11 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BTimePicker from '@/components/base/BasicComponents/BTimePicker.vue';
+  import { planCounts } from './todoSchedule';
   import type {
+    TodoPlanPreview,
+    TodoReminderChannel,
+    TodoReminderV2Config,
     TodoPastPolicy,
     TodoPlanEndMode,
     TodoPlanType,
@@ -305,9 +339,23 @@
   import { suggestTodoPlanEndDate, todoTodayInTimezone, type TodoCreateDraftV3 } from './todoDraftNormalizer';
 
   const props = withDefaults(
-    defineProps<{ draft: TodoCreateDraftV3; needsPastPolicy?: boolean; currentOnly?: boolean }>(),
+    defineProps<{
+      draft: TodoCreateDraftV3;
+      needsPastPolicy?: boolean;
+      preview?: TodoPlanPreview | null;
+      pendingChoice?: boolean;
+      currentOnly?: boolean;
+      active?: boolean;
+      showTime?: boolean;
+      showReminder?: boolean;
+      showRepeat?: boolean;
+    }>(),
     {
       needsPastPolicy: false,
+      active: true,
+      showTime: true,
+      showReminder: true,
+      showRepeat: true,
     },
   );
   const reminderSection = ref<HTMLElement | null>(null);
@@ -315,12 +363,17 @@
   const timingFieldsRef = ref<HTMLElement | null>(null);
   const startFieldRef = ref<HTMLElement | null>(null);
   const dueFieldRef = ref<HTMLElement | null>(null);
-  function goToTiming() {
-    const field = triggerType.value === 'before_due' ? dueFieldRef.value : startFieldRef.value;
+  const emit = defineEmits<{ revealTime: []; chooseReminder: [] }>();
+  async function goToTiming() {
+    if (!props.showTime) {
+      emit('revealTime');
+      await nextTick();
+    }
+    const field = triggerType.value === 'at_start' ? startFieldRef.value : dueFieldRef.value;
     field?.scrollIntoView({ block: 'center', behavior: 'auto' });
     field?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
   }
-  const needsPastPolicy = computed(() => props.needsPastPolicy);
+  const needsPastPolicy = computed(() => props.active && props.needsPastPolicy);
   const { t } = useI18n();
   const planTypeOptions = computed<Array<{ value: Exclude<TodoPlanType, 'once'>; label: string }>>(() => [
     { value: 'scheduled', label: t('inbox.todoPlanScheduled') },
@@ -359,9 +412,10 @@
   const nudgeIntervalUnitOptions = computed(() => [
     { value: 'minute', label: t('inbox.todoReminderMinutes') },
     { value: 'hour', label: t('inbox.todoReminderHours') },
-    { value: 'day', label: t('inbox.todoReminderDays') },
+    ...(nudgeStop.value === 'same_day' ? [] : [{ value: 'day', label: t('inbox.todoReminderDays') }]),
   ]);
   const nudgeStopOptions = computed(() => [
+    { value: 'same_day', label: t('todoEditor.sameDay') },
     { value: 'completion_or_due', label: t('inbox.todoNudgeStopCompletionOrDue') },
     { value: 'max_count', label: t('inbox.todoNudgeStopMaxCount') },
   ]);
@@ -516,24 +570,58 @@
       };
     },
   });
+  const reminder = computed(() => props.draft.independentTasks.reminder);
+  const channels: TodoReminderChannel[] = ['in_app', 'email'];
+  const email = computed({
+    get: () => reminder.value.targetEmail || '',
+    set: (value: string) => (reminder.value.targetEmail = value),
+  });
+  function toggleChannel(channel: TodoReminderChannel, on: boolean) {
+    reminder.value.channels = on
+      ? [...new Set([...reminder.value.channels, channel])]
+      : reminder.value.channels.filter((c) => c !== channel);
+  }
+  const counts = computed(() => props.preview && planCounts(props.preview));
+  const trimmed = computed(() => !!counts.value && counts.value.perTask < (reminder.value.nudge?.maxCount ?? 0));
+  const canAdvance = computed(
+    () => !!planTiming.value.dueTime && !planTiming.value.dueDayOffset && planTiming.value.dueTime >= '00:30',
+  );
+  const canStartEarlier = computed(
+    () =>
+      nudgeStop.value === 'same_day' &&
+      triggerType.value === 'fixed_time' &&
+      fixedTime.value > '08:00' &&
+      (!planTiming.value.dueTime || planTiming.value.dueDayOffset || planTiming.value.dueTime > '08:00'),
+  );
+  function advanceReminder() {
+    reminder.value.trigger = { type: 'before_due', offsetMinutes: 30 };
+    revealFields();
+  }
+  function revealFields() {
+    void nextTick(() => reminderSection.value?.scrollIntoView?.({ block: 'nearest' }));
+  }
   const reminderMode = computed<TodoReminderV2Mode>({
-    get: () => props.draft.independentTasks.reminder.mode,
+    get: () => reminder.value.mode,
     set: (mode) => {
+      const old = reminder.value;
+      if (mode === old.mode && !props.pendingChoice) return;
+      const trigger = old.trigger ?? defaultReminderTrigger();
+      const atDue = trigger.type === 'before_due' && trigger.offsetMinutes === 0;
       props.draft.independentTasks.reminder =
         mode === 'none'
           ? { mode, channels: [] }
           : {
               mode,
-              trigger: defaultReminderTrigger(),
-              channels: ['in_app'],
-              ...(mode === 'nudge' ? { nudge: { intervalMinutes: 60, stop: 'completion_or_due', maxCount: 4 } } : {}),
+              trigger:
+                mode === 'nudge' && atDue && canAdvance.value ? { type: 'before_due', offsetMinutes: 30 } : trigger,
+              channels: old.channels.length ? [...old.channels] : ['in_app'],
+              targetEmail: old.targetEmail,
+              quietPolicy: old.quietPolicy,
+              ...(mode === 'nudge' ? { nudge: { intervalMinutes: 120, stop: 'same_day', maxCount: 3 } } : {}),
             };
+      emit('chooseReminder');
+      if (mode !== 'none') revealFields();
     },
-  });
-  const reminderModeHint = computed(() => {
-    if (reminderMode.value === 'none') return t('inbox.todoGuidedReminderNoneHint');
-    if (reminderMode.value === 'nudge') return t('inbox.todoGuidedReminderNudgeHint');
-    return t('inbox.todoGuidedReminderOnceHint');
   });
   const triggerType = computed<TodoReminderTriggerType>({
     get: () => props.draft.independentTasks.reminder.trigger?.type || 'fixed_time',
@@ -577,7 +665,7 @@
     get: () => props.draft.independentTasks.reminder.nudge?.maxCount || 4,
     set: (value) => updateNudge({ maxCount: Math.max(1, Number(value || 1)) }),
   });
-  const nudgeStop = computed<'completion_or_due' | 'max_count'>({
+  const nudgeStop = computed<NonNullable<TodoReminderV2Config['nudge']>['stop']>({
     get: () => props.draft.independentTasks.reminder.nudge?.stop || 'completion_or_due',
     set: (stop) => updateNudge({ stop }),
   });
@@ -601,7 +689,7 @@
   }
 
   function naturalIntervalUnit(minutes: number): 'minute' | 'hour' | 'day' {
-    if (minutes % 1440 === 0) return 'day';
+    if (nudgeStop.value !== 'same_day' && minutes % 1440 === 0) return 'day';
     if (minutes % 60 === 0) return 'hour';
     return 'minute';
   }
@@ -610,9 +698,7 @@
     return unit === 'day' ? 1440 : unit === 'hour' ? 60 : 1;
   }
 
-  function updateNudge(
-    patch: Partial<{ intervalMinutes: number; maxCount: number; stop: 'completion_or_due' | 'max_count' }>,
-  ) {
+  function updateNudge(patch: Partial<NonNullable<TodoReminderV2Config['nudge']>>) {
     props.draft.independentTasks.reminder.nudge = {
       intervalMinutes: 60,
       maxCount: 4,
@@ -629,7 +715,6 @@
     gap: var(--ui-space-12, 12px);
   }
 
-  .todo-independent-plan__intro,
   .todo-independent-plan__step,
   .todo-independent-plan__past,
   .todo-independent-plan__more {
@@ -638,17 +723,6 @@
     background: var(--card-background);
   }
 
-  .todo-independent-plan__intro {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-16, 16px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    border: 1px solid var(--primary-color);
-    background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
-  }
-
-  .todo-independent-plan__intro > div:first-child,
   .todo-independent-plan__step-head > div,
   .todo-independent-plan__past > header {
     display: grid;
@@ -656,40 +730,11 @@
     min-width: 0;
   }
 
-  .todo-independent-plan__intro strong {
-    color: var(--primary-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-
-  .todo-independent-plan__intro span,
   .todo-independent-plan__step-head small,
   .todo-independent-plan__past header small {
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     line-height: 1.5;
-  }
-
-  .todo-independent-plan__flow {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--ui-space-7, 7px);
-    color: var(--primary-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 700;
-  }
-
-  .todo-independent-plan__flow span {
-    padding: var(--ui-space-3, 3px) var(--ui-space-7, 7px);
-    border: 1px solid var(--primary-color);
-    border-radius: 999px;
-    color: var(--primary-color);
-    line-height: 1.4;
-  }
-
-  .todo-independent-plan__flow i {
-    color: var(--desc-color);
-    font-style: normal;
   }
 
   .todo-independent-plan__step {
@@ -710,20 +755,6 @@
     color: var(--text-color);
     font-size: var(--ui-font-14, 14px);
     line-height: 1.45;
-  }
-
-  .todo-independent-plan__step-index {
-    display: inline-flex;
-    width: var(--ui-layout-24, 24px);
-    height: var(--ui-layout-24, 24px);
-    flex: 0 0 var(--ui-layout-24, 24px);
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    background: var(--primary-color);
-    color: #fff;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 800;
   }
 
   .todo-independent-plan__choices {
@@ -820,18 +851,6 @@
     line-height: 1.5;
   }
 
-  .todo-independent-plan__subsection {
-    display: grid;
-    gap: var(--ui-space-9, 9px);
-    padding-top: var(--ui-space-11, 11px);
-    border-top: 1px solid var(--surface-border-color);
-  }
-
-  .todo-independent-plan__subsection > strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-
   .todo-independent-plan__linked-note {
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);
@@ -861,12 +880,6 @@
 
   .todo-independent-plan__inline--select {
     grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-110, 110px), 0.4fr);
-  }
-
-  .todo-independent-plan__nudge-hint {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.55;
   }
 
   .todo-independent-plan__days {
@@ -980,21 +993,6 @@
   }
 
   @media (max-width: 767px) {
-    .todo-independent-plan__intro {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-
-    .todo-independent-plan__flow {
-      width: 100%;
-      justify-content: space-between;
-    }
-
-    .todo-independent-plan__flow span {
-      flex: 1;
-      text-align: center;
-    }
-
     .todo-independent-plan__fields,
     .todo-independent-plan__past-options {
       grid-template-columns: 1fr;
@@ -1015,5 +1013,81 @@
   html.light-note-mobile-rendering .todo-independent-plan__past-options :deep(.b_btn.is-active) {
     border-color: var(--primary-color) !important;
     color: var(--primary-color);
+  }
+
+  .reminder-step {
+    scroll-margin-bottom: var(--ui-space-12, 12px);
+    padding: 0 var(--ui-space-4, 4px) var(--ui-space-4, 4px);
+    border: none;
+    .todo-independent-plan__choices {
+      gap: var(--ui-space-3, 3px);
+      padding: var(--ui-space-3, 3px);
+      background: var(--workspace-panel-bg-color);
+      border-radius: 10px;
+    }
+    .todo-independent-plan__choices :deep(.b_btn) {
+      font-size: var(--ui-font-13, 13px);
+      color: var(--desc-color);
+      border: 1px solid transparent !important;
+      padding-inline: var(--ui-space-4, 4px);
+      &.is-active {
+        background: var(--card-background);
+        color: var(--workspace-purple-text);
+        border-color: var(--surface-border-color) !important;
+      }
+    }
+    .alert-fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .alert-fields .todo-independent-plan__wide {
+      grid-column: 1 / -1;
+    }
+    .channels {
+      display: flex;
+      gap: var(--ui-space-16, 16px);
+    }
+    .channels .b-checkbox {
+      font-size: var(--ui-font-13, 13px);
+    }
+    .notice {
+      display: grid;
+      gap: var(--ui-space-4, 4px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      background: var(--workspace-purple-selected);
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-13, 13px);
+      border-radius: 10px;
+      line-height: 1.6;
+    }
+    .trimmed {
+      color: var(--text-color);
+      border-left: 3px solid var(--warning-color);
+      background: var(--workspace-panel-bg-color);
+      span {
+        color: var(--desc-color);
+      }
+    }
+    .warning {
+      color: var(--danger-color);
+      background: var(--workspace-panel-bg-color);
+    }
+    .notice .b_btn {
+      justify-self: start;
+      color: var(--workspace-purple-text);
+    }
+    @media (max-width: 1023px) {
+      .todo-independent-plan__inline--select {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        gap: var(--ui-space-4, 4px);
+        :deep(.select-trigger) {
+          padding-inline: var(--ui-space-8, 8px);
+        }
+      }
+    }
+    @media (max-width: 365px) {
+      .alert-fields {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
   }
 </style>

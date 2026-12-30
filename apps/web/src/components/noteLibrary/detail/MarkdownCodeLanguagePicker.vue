@@ -1,6 +1,7 @@
 <template>
   <BSelect
     class="markdown-code-language-picker"
+    standard-panel
     :value="language"
     :options="options"
     :aria-label="t('noteDetail.editor.codeLanguage')"

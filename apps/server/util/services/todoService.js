@@ -48,10 +48,8 @@ const REMINDER_AT_FILTER_SQL = `(
 )`;
 const SORT_SQL = Object.freeze({
   smart: `CASE
-      WHEN due_at IS NOT NULL AND due_at < NOW() THEN 0
-      WHEN due_at IS NULL AND occurrence_date IS NOT NULL AND occurrence_date < CURDATE() THEN 0
-      WHEN actionAt IS NOT NULL AND actionAt < NOW() THEN 0
-      WHEN actionAt IS NOT NULL AND DATE(actionAt) = CURDATE() THEN 1
+      WHEN ${DUE_SQL.overdue} THEN 0
+      WHEN actionAt IS NOT NULL AND DATE(actionAt) <= CURDATE() THEN 1
       WHEN actionAt IS NOT NULL AND actionAt < DATE_ADD(CURDATE(), INTERVAL 8 DAY) THEN 2
       WHEN actionAt IS NULL THEN 4 ELSE 3 END,
     priority DESC, CASE WHEN actionAt IS NULL THEN 1 ELSE 0 END, actionAt ASC,
@@ -452,8 +450,7 @@ function todoOrderSql(status, sort) {
 const AGENDA_AT_SQL = 'COALESCE(start_at, due_at, CAST(occurrence_date AS DATETIME))';
 const AGENDA_ORDER_SQL = `CASE
   WHEN status = 'completed' THEN 3
-  WHEN (due_at IS NOT NULL AND due_at < NOW())
-    OR (due_at IS NULL AND occurrence_date IS NOT NULL AND occurrence_date < CURDATE()) THEN 0
+  WHEN ${DUE_SQL.overdue} THEN 0
   WHEN DATE(${AGENDA_AT_SQL}) <= CURDATE() THEN 1 ELSE 2 END,
   CASE WHEN status = 'completed' THEN COALESCE(completed_at, update_time) END DESC,
   CASE WHEN status = 'pending' THEN ${AGENDA_AT_SQL} END ASC,

@@ -1,7 +1,10 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
-import { fetchToolboxPinnedTools, saveToolboxPinnedTools } from '@/api/toolbox';
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { fetchToolboxPinnedTools, saveToolboxPinnedTools, type ToolboxPinnedTools } from '@/api/toolbox';
 import { readToolboxPinnedTools, toggleToolboxPinnedTool } from '@/utils/toolboxPinnedTools';
 import { toolboxRecentUseIdentityKey, type ToolboxRecentUseIdentity } from '@/utils/toolboxRecentUse';
+
+const accountPins = createRecentPageRead<ToolboxPinnedTools>(15_000);
 
 export function useToolboxPinnedTools(
   user: ToolboxRecentUseIdentity,
@@ -29,13 +32,18 @@ export function useToolboxPinnedTools(
       loading.value = false;
       return;
     }
+    const key = identity.value;
+    const recent = accountPins.peek(key);
+    if (recent?.initialized) toolIds.value = recent.toolIds;
     loading.value = true;
     // Capture only this account's legacy record before any asynchronous identity change.
     const legacy = readToolboxPinnedTools(user);
     try {
-      let result = await fetchToolboxPinnedTools();
+      let result = await accountPins.read(key, fetchToolboxPinnedTools);
       if (version !== generation) return;
-      if (!result.initialized) result = await saveToolboxPinnedTools({ action: 'migrate', toolIds: legacy });
+      if (!result.initialized) {
+        result = await accountPins.read(key, () => saveToolboxPinnedTools({ action: 'migrate', toolIds: legacy }), true);
+      }
       if (version !== generation) return;
       toolIds.value = result.toolIds;
       ready = true;
@@ -62,7 +70,10 @@ export function useToolboxPinnedTools(
     const version = generation;
     savingToolId.value = toolId;
     try {
-      const result = await saveToolboxPinnedTools({ toolId, pinned: !toolIds.value.includes(toolId) });
+      // 写入始终单独发出。回访时优先等待保存返回的整份置顶列表，避免读取保存前的旧值。
+      const result = await accountPins.read(
+        identity.value, () => saveToolboxPinnedTools({ toolId, pinned: !toolIds.value.includes(toolId) }), true,
+      );
       if (version === generation) toolIds.value = result.toolIds;
     } catch (error) {
       const failure = error as { code?: string; response?: { data?: { data?: { code?: string } } } };

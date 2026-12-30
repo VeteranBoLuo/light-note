@@ -20,7 +20,7 @@ try {
       await p.locator('.feed-post').first().waitFor();
       if (width < 768) await p.locator('.feed-search-open').click();
       await p.locator(width < 768 ? '.feed-mobile-search input' : '.feed-search input').fill('unsubmitted-search');
-      await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((e) => (e.scrollTop = e.scrollHeight));
+      await p.locator(width < 768 ? '.community-feed' : '.feed-stream-scroll').evaluate((e) => (e.scrollTop = e.scrollHeight));
       await p.waitForFunction(() => window.communityFixture.calls.some((c) => c.params?.before));
       assert.ok(
         await p.evaluate(() => window.communityFixture.calls.filter((c) => c.params?.before).every((c) => !c.params.q)),

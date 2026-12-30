@@ -88,7 +88,7 @@
                 @click.stop="cloud.toggleFolderExpanded(folder.id)"
               >
                 <span class="cloud-folder-row__chevron-icon" aria-hidden="true">
-                  <SvgIcon :src="icon.noteTree.chevron" size="13" />
+                  <SvgIcon :src="icon.noteTree.chevron" size="14" />
                 </span>
               </BButton>
               <span v-else-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"></span>
@@ -651,8 +651,6 @@
     },
     { immediate: true },
   );
-
-  void cloud.queryFolder();
 </script>
 
 <style lang="less" scoped>
@@ -682,25 +680,29 @@
   }
 
   .cloud-folder-item {
+    padding-block: var(--ui-space-2, 2px);
     position: relative;
     width: 100%;
     min-width: 0;
   }
 
   .cloud-folder-row {
-    --guide-origin: calc(var(--ui-space-8, 8px) + var(--ui-layout-22, 22px) / 2);
+    --folder-toggle-width: var(--ui-layout-18, 18px);
+    --folder-indent: calc(var(--ui-space-4, 4px) + (var(--cloud-folder-depth, 1) - 1) * var(--ui-space-16, 16px));
+    --guide-origin: calc(var(--ui-space-4, 4px) + var(--folder-toggle-width) / 2);
+    --guide-gap: var(--ui-space-2, 2px);
+    --guide-tail: var(--ui-space-2, 2px);
     --guide-accent: var(--workspace-file-text);
     position: relative;
     width: 100%;
     min-width: 0;
-    min-height: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
+    min-height: var(--ui-control-34, 34px);
+    height: var(--ui-control-34, 34px);
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: var(--ui-space-7, 7px);
-    padding: 0 var(--ui-space-8, 8px) 0
-      calc(var(--ui-space-8, 8px) + (var(--cloud-folder-depth, 1) - 1) * var(--ui-space-16, 16px));
+    gap: var(--ui-space-2, 2px);
+    padding: 0 var(--ui-space-8, 8px) 0 var(--folder-indent);
     box-sizing: border-box;
     border: 1px solid transparent;
     border-radius: 8px;
@@ -711,8 +713,10 @@
   }
 
   .cloud-folder-row--all {
-    flex: 0 0 var(--ui-layout-34, 34px);
-    padding-left: var(--ui-space-8, 8px);
+    flex: 0 0 var(--ui-control-38, 38px);
+    margin-block: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
+    padding-inline: var(--ui-space-10, 10px);
+    gap: var(--ui-space-9, 9px);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -751,7 +755,7 @@
   .cloud-folder-row.is-sort-after::after {
     content: '';
     position: absolute;
-    left: calc(var(--ui-space-8, 8px) + (var(--cloud-folder-depth, 1) - 1) * var(--ui-space-16, 16px));
+    left: var(--folder-indent);
     right: 6px;
     height: 3px;
     border-radius: 2px;
@@ -766,11 +770,15 @@
     bottom: -1px;
   }
 
-  .cloud-folder-row__chevron {
-    width: var(--ui-layout-22, 22px);
-    min-width: var(--ui-layout-22, 22px);
+  .cloud-folder-row__chevron,
+  .cloud-folder-row__chevron-placeholder {
+    width: var(--folder-toggle-width);
+    min-width: var(--folder-toggle-width);
     height: var(--ui-layout-28, 28px);
-    flex: 0 0 var(--ui-layout-22, 22px);
+    flex: 0 0 var(--folder-toggle-width);
+  }
+
+  .cloud-folder-row__chevron {
     padding: 0;
     border: 0 !important;
     border-radius: 6px;
@@ -778,11 +786,8 @@
     background: transparent !important;
   }
 
-  .cloud-folder-row__chevron-placeholder {
-    width: var(--ui-layout-22, 22px);
-    min-width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-28, 28px);
-    flex: 0 0 var(--ui-layout-22, 22px);
+  .cloud-folder-item .cloud-folder-row__name {
+    margin-inline: calc(var(--ui-space-8, 8px) - var(--ui-space-2, 2px));
   }
 
   .cloud-folder-row.is-current .cloud-folder-row__chevron {
@@ -828,6 +833,7 @@
   }
 
   .cloud-folder-row__count {
+    justify-content: flex-end;
     min-width: var(--ui-layout-18, 18px);
     color: var(--desc-color);
     font-size: var(--ui-font-10, 10px);

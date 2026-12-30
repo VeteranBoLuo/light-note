@@ -62,7 +62,7 @@
           <slot name="header-actions" />
         </MobilePageHeader>
         <div
-          v-else
+          v-else-if="showHeader"
           class="b-drawer-header"
           :class="{ 'b-drawer-header--centered': mobileCenteredHeader }"
           :style="
@@ -82,7 +82,7 @@
               <SvgIcon size="18" :src="closeIcon || icon.common.close" aria-hidden="true" />
             </BButton>
           </slot>
-          <span :id="drawerTitleId" class="b-drawer-title">{{ title }}</span>
+          <span :id="drawerTitleId" class="b-drawer-title"><slot name="title">{{ title }}</slot></span>
           <div class="b-drawer-header-actions">
             <slot name="header-actions" />
             <BButton
@@ -157,6 +157,8 @@
       historyClosable?: boolean;
       zIndex?: number;
       showHandle?: boolean;
+      /** 内容自带页头时关闭，须同时提供 ariaLabel 和自己的关闭按钮。 */
+      showHeader?: boolean;
     }>(),
     {
       title: '',
@@ -182,6 +184,7 @@
       closeOnClickOutside: false,
       historyClosable: true,
       showHandle: false,
+      showHeader: true,
     },
   );
 

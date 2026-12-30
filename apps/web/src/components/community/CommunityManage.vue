@@ -93,7 +93,7 @@
               >
             </div>
             <div v-if="mainAction(item)" class="managed-main-action">
-              <BButton :disabled="busy" @click="runAction(item, mainAction(item)!)">{{
+              <BButton type="soft" :disabled="busy" @click="runAction(item, mainAction(item)!)">{{
                 t('community.feed.' + (mainAction(item) === 'edit' ? 'editAndResubmit' : 'appeal'))
               }}</BButton>
             </div>
@@ -135,7 +135,7 @@
         <p>{{ t('community.feed.feedLoadFailedHint') }}</p>
         <BButton type="primary" @click="load(Boolean(items.length))">{{ t('community.feed.reload') }}</BButton>
       </section>
-      <section v-else-if="loaded && !loading && !rows.length" class="feed-empty" aria-live="polite">
+      <section v-else-if="loaded && (!loading || returning) && !rows.length" class="feed-empty" aria-live="polite">
         <h2>{{ t('community.feed.' + tab + 'Empty') }}</h2>
         <p>{{ t('community.feed.' + tab + 'EmptyHint') }}</p>
       </section>
@@ -149,6 +149,12 @@
     <CommunityRecords ref="records" v-model:open="recordsOpen" @appeal="emit('appeal', $event)" />
   </section>
 </template>
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const ownPosts = createRecentPageRead<FeedPage<any>>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -159,7 +165,7 @@
   import { shouldOpenCommunityPost } from '@/utils/communityNavigation';
   import { communityPostHeading } from '@/utils/communityPostHeading';
   import { communityDayTime, communityPostTime } from '@/utils/communityPostTime';
-  import { readCommunityPostDraft, removeCommunityPostDraft } from '@/utils/communityPostDraftStorage';
+  import { discardCommunityPostDraft, readCommunityPostDraft } from '@/utils/communityPostDraftStorage';
   import { communityPostUrl } from '@/utils/communityPostSave';
   import { publicResourceDay } from '@/utils/publicResourceTime';
   import { copyTextToClipboard } from '@/utils/clipboard';
@@ -186,6 +192,7 @@
   const emit = defineEmits<{ write: []; edit: [item: any]; appeal: [record: { publicId: string }] }>();
   const recordsOpen = defineModel<boolean>('recordsOpen', { default: false });
   const { t, locale } = useI18n();
+  const returning = ref(false);
   const route = useRoute(),
     router = useRouter();
   const isMobile = useMobileLayout();
@@ -205,23 +212,31 @@
   const records = ref<InstanceType<typeof CommunityRecords>>();
   const sheetOpen = ref(false),
     sheetItem = ref<any>(null);
-  const hint = useLoadingHint(() => loading.value && !loadingMore.value, 'community.feed.loading');
+  const hint = useLoadingHint(() => loading.value && !loadingMore.value && !returning.value, 'community.feed.loading');
   const moreHint = useLoadingHint(() => loadingMore.value, 'community.feed.loading');
   let generation = 0;
   onBeforeUnmount(() => generation++);
 
-  async function load(more = false) {
+  async function load(more = false, entry = false) {
     if (more && (loading.value || !cursor.value)) return;
     const current = more ? generation : ++generation;
     loading.value = true;
     loadingMore.value = more;
     failed.value = false;
     try {
-      const page = await feedGet<FeedPage<any>>(
+      const key = resourceEntryKey({ id: props.owner }, tab.value);
+      const recent = entry ? ownPosts.peek(key) : undefined;
+      returning.value = Boolean(recent);
+      if (recent) {
+        items.value = recent.items;
+        loaded.value = true;
+      }
+      const read = () => feedGet<FeedPage<any>>(
         'own/' + tab.value,
         { ...(tab.value === 'posts' ? { order: 'attention' } : {}), ...(more ? { before: cursor.value } : {}) },
         { activity: more ? 'incremental' : 'foreground' },
       );
+      const page = more ? await read() : await ownPosts.read(key, read, !entry);
       if (current !== generation) return;
       const known = new Set(more ? items.value.map((item) => item.publicId) : []);
       items.value = [...(more ? items.value : []), ...page.items.filter((item) => !known.has(item.publicId))];
@@ -262,6 +277,7 @@
         title: content.title,
         body: content.body,
         images: (content.images || []).filter((image: any) => image.status === 'ready' && image.url),
+        resources: Array.isArray(content.resources) ? content.resources : [],
         savedAt: Number(saved.savedAt) || 0,
       };
     } catch {}
@@ -270,7 +286,12 @@
     [() => props.owner, () => props.editorOpen],
     ([owner, open], [previousOwner]) => {
       if (!open) readDraft();
-      if (owner !== previousOwner) void load();
+      if (owner !== previousOwner) {
+        items.value = [];
+        cursor.value = null;
+        loaded.value = false;
+        void load(false, true);
+      }
     },
     { immediate: true },
   );
@@ -390,6 +411,7 @@
     busy.value = true;
     try {
       const result = await operation.run();
+      ownPosts.clear();
       operation = null;
       return result || {};
     } catch {
@@ -432,6 +454,7 @@
     });
   }
   function remove(item: any) {
+    const key = draftKey.value;
     Alert.alert({
       title: item.isDraft
         ? t('community.feed.deleteDraftTitle')
@@ -441,8 +464,11 @@
       okType: 'danger',
       onOk: async () => {
         if (item.isDraft) {
-          removeCommunityPostDraft(draftKey.value);
+          // Another tab may have replaced the draft while this confirmation was open.
           readDraft();
+          if (draftKey.value !== key || draft.value?.savedAt !== item.savedAt) return;
+          discardCommunityPostDraft(key, draft.value.resources);
+          draft.value = null;
           return;
         }
         if (await perform('posts/delete', { postId: item.publicId, expectedRevision: item.revision })) {
@@ -509,7 +535,7 @@
     max-width: 100%;
     overflow: hidden;
     color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
+    font-size: var(--ui-font-16, 16px);
     font-weight: 700;
     line-height: 1.6;
     text-align: start;
@@ -534,8 +560,9 @@
   }
   .managed-note {
     display: flex;
+    align-items: baseline;
     gap: var(--ui-space-8, 8px);
-    margin: 0;
+    margin: var(--ui-space-4, 4px) 0 0;
     color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
     line-height: 1.6;
@@ -547,9 +574,8 @@
     white-space: nowrap;
   }
   .managed-note.is-reason > span:last-child {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    color: var(--text-color);
+    overflow: visible;
     overflow-wrap: anywhere;
     white-space: normal;
   }
@@ -607,15 +633,11 @@
     font-size: var(--ui-font-13, 13px);
   }
   .managed-numbers > span {
+    font-variant-numeric: tabular-nums;
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-5, 5px);
     min-width: var(--ui-layout-44, 44px);
-  }
-  .managed-main-action .b_btn {
-    border: 1px solid var(--workspace-purple-text);
-    background: transparent;
-    color: var(--workspace-purple-text);
   }
   .managed-actions {
     display: flex;
@@ -642,9 +664,6 @@
     }
     .managed-title-action.b_btn:hover {
       background: transparent;
-    }
-    .managed-main-action .b_btn:hover {
-      background: var(--workspace-purple-selected);
     }
     .managed-actions .b_btn:hover {
       background: var(--workspace-hover);
@@ -689,9 +708,6 @@
     }
     .managed-note > span:last-child {
       white-space: normal;
-    }
-    .managed-note.is-reason > span:last-child {
-      -webkit-line-clamp: 5;
     }
     .managed-thumb {
       width: var(--ui-control-56, 56px);

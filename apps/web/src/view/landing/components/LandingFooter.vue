@@ -21,7 +21,7 @@
               >
             </li>
             <li>
-              <a href="/download/android" @click="actions.leaveByLink">{{ t('landing.footer.android') }}</a>
+              <a href="/download/android" target="_blank" rel="noopener noreferrer">{{ t('landing.footer.android') }}</a>
             </li>
             <li>
               <a
@@ -141,8 +141,7 @@
   }
 
   a:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    color: #fff;
   }
 
   a:focus-visible {

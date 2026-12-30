@@ -1,83 +1,60 @@
 <template>
-  <div class="view-mode-toggle" :class="{ 'is-compact': compact }" role="group" :aria-label="$t('note.viewMode')">
-    <BButton
-      class="view-mode-button"
-      :class="{ active: user.preferences.noteViewMode === 'card' }"
-      :title="compact ? $t('note.cardView') : undefined"
-      :aria-label="$t('note.cardView')"
-      :aria-pressed="user.preferences.noteViewMode === 'card'"
-      @click="setMode('card')"
-    >
-      <SvgIcon :src="icon.navigation.portal" size="15" />
-      <span v-if="!compact" class="view-label">{{ $t('note.cardView') }}</span>
-    </BButton>
-    <BButton
-      class="view-mode-button"
-      :class="{ active: user.preferences.noteViewMode === 'list' }"
-      :title="compact ? $t('note.listView') : undefined"
-      :aria-label="$t('note.listView')"
-      :aria-pressed="user.preferences.noteViewMode === 'list'"
-      @click="setMode('list')"
-    >
-      <SvgIcon :src="icon.filterPanel.list" size="15" />
-      <span v-if="!compact" class="view-label">{{ $t('note.listView') }}</span>
-    </BButton>
+  <div class="view-mode-toggle" role="group" :aria-label="label">
+    <BTooltip v-for="option in options" :key="option.value" :title="$t(option.title)">
+      <BButton
+        icon-only
+        class="view-mode-button"
+        :aria-label="$t(option.title)"
+        :aria-pressed="mode === option.value"
+        @click="emit('choose', option.value)"
+      >
+        <SvgIcon :src="option.icon" size="15" aria-hidden="true" />
+      </BButton>
+    </BTooltip>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { useUserStore } from '@/store';
-  import { recordOperation } from '@/api/commonApi.ts';
-  import { updatePreference, isGuestUser } from '@/utils/savePreference';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
-  // compact：只出图标不出文字。手机端工具栏放不下两个带文字的按钮
-  withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
-  const user = useUserStore();
-  const emit = defineEmits<{ choose: [] }>();
-  const setMode = async (mode: 'card' | 'list') => {
-    emit('choose');
-    if (user.preferences.noteViewMode === mode) return;
-    // 统一走 updatePreference(本地生效 + 游客只本地 + 登录同步后端并失败回滚)
-    try {
-      await updatePreference({ noteViewMode: mode });
-      if (!isGuestUser()) recordOperation({ module: '笔记库', operation: `保存视图模式成功【${mode}】` });
-    } catch (err) {
-      console.error('后台错误：' + err);
-    }
-  };
+
+  defineProps<{ mode: 'card' | 'list'; label: string }>();
+  const emit = defineEmits<{ choose: [mode: 'card' | 'list'] }>();
+  const options = [
+    { value: 'card', title: 'note.cardView', icon: icon.navigation.portal },
+    { value: 'list', title: 'note.listView', icon: icon.filterPanel.list },
+  ] as const;
 </script>
 
 <style lang="less" scoped>
+  @import (reference) '@/assets/css/workspace-surfaces.less';
   .view-mode-toggle {
     display: flex;
-    gap: var(--ui-space-3, 3px);
-    padding: var(--ui-space-3, 3px);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--card-border-color) 42%, transparent);
+    .workspace-view-group();
   }
-
-  .view-mode-button {
-    height: var(--ui-control-30, 30px);
-    padding: 0 var(--ui-space-9, 9px);
-    gap: var(--ui-space-5, 5px);
-    border-radius: 8px;
-    color: var(--desc-color);
-    background: transparent;
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  /* 图标态:去掉文字后按钮要收成正方形，否则 padding 让它看着松垮 */
-  .view-mode-toggle.is-compact .view-mode-button {
+  .view-mode-button.b_btn {
     width: var(--ui-control-32, 32px);
+    height: var(--ui-control-30, 30px);
     padding: 0;
-    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--workspace-muted);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover { background: var(--workspace-hover); color: var(--workspace-purple-text); }
+    }
+    &[aria-pressed='true'] { .workspace-view-selected(); }
+    &:focus-visible { outline: 2px solid var(--workspace-purple-text); outline-offset: -2px; }
   }
-
-  .view-mode-button.active {
-    color: var(--resource-note-color, #00a884);
-    background: var(--menu-body-bg-color);
-    box-shadow: 0 2px 7px color-mix(in srgb, var(--text-color) 12%, transparent);
+  @media (max-width: 767px) {
+    .view-mode-toggle {
+      padding: 0;
+      .view-mode-button {
+        width: var(--ui-control-44, 44px);
+        height: var(--ui-control-44, 44px);
+      }
+    }
   }
 </style>

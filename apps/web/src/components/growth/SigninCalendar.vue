@@ -1,71 +1,74 @@
 <template>
   <div class="cal" :class="{ 'cal-wide': wide }">
-    <div class="cal-head" :class="{ 'cal-head--untitled': !showTitle }">
+    <div class="cal-head">
       <span v-if="showTitle" class="cal-title">{{ t('growth.calTitle') }}</span>
       <div class="cal-nav">
-        <BButton class="cal-arrow" type="ghost" icon-only :aria-label="t('common.previous')" @click="prevMonth">‹</BButton>
-        <span class="cal-month">{{ monthLabel }}</span>
-        <BButton class="cal-arrow" type="ghost" icon-only :aria-label="t('common.next')" :disabled="atCurrentMonth" @click="nextMonth"
-          >›</BButton
-        >
+        <BButton type="text" tone="muted" icon-only :aria-label="t('common.previous')" @click="prevMonth">
+          <SvgIcon :src="icon.arrow_left" size="16" />
+        </BButton>
+        <span class="cal-month" aria-live="polite">{{ monthLabel }}</span>
+        <BButton type="text" tone="muted" icon-only :aria-label="t('common.next')" :disabled="atCurrentMonth" @click="nextMonth">
+          <SvgIcon :src="icon.arrow_right" size="16" />
+        </BButton>
       </div>
+      <span class="cal-month-count" aria-live="polite">{{ t('growth.calMonthCheckins', { n: monthCheckinCount }) }}</span>
     </div>
 
     <div class="cal-weekrow">
       <span v-for="w in weekLabels" :key="w" class="cal-wd">{{ w }}</span>
     </div>
     <div class="cal-grid">
-      <span
-        v-for="(cell, i) in cells"
-        :key="i"
-        class="cal-cell"
-        :class="{
-          blank: cell === null,
-          checked: cell !== null && isChecked(cell),
-          today: cell !== null && isToday(cell),
-          'makeup-able': cell !== null && isMakeupDay(cell) && !readOnly,
-        }"
-        @click="cell !== null && onCellClick(cell)"
-      >
-        <template v-if="cell !== null">
-          <span class="cal-cell-day">{{ cell }}</span>
-          <span v-if="isMakeupDay(cell)" class="cal-makeup-tag">{{ t('growth.calMakeupTag') }}</span>
-        </template>
-      </span>
+      <span v-for="n in leadingBlanks" :key="'blank-' + n" aria-hidden="true"></span>
+      <SigninDay v-for="day in days" :key="day.key" class="cal-cell"
+        :day="day" :busy="usingProtectCard" @makeup="$emit('makeup', $event)" />
     </div>
 
     <div class="cal-foot">
       <span class="cal-dot-legend"><i class="cal-legend-dot"></i>{{ t('growth.calCheckedLegend') }}</span>
-      <span class="cal-month-count">{{ t('growth.calMonthCheckins', { n: monthCheckinCount }) }}</span>
+      <span class="cal-dot-legend"><i class="cal-legend-dot cal-legend-today"></i>{{ t('growth.overview.today') }}</span>
+      <span v-if="hasMakeup" class="cal-dot-legend">
+        <i class="cal-legend-dot cal-legend-makeup"></i>{{ t('growth.calMakeupLegend') }}
+      </span>
+      <span v-if="streak" class="cal-streak">{{ t('growth.mobileGrowth.streak', { n: streak }) }}</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon.ts';
+  import SigninDay from './SigninDay.vue';
+  import { buildSigninDays, growthToday } from '@/utils/growthOverview';
 
   const props = withDefaults(
     defineProps<{
+      today?: string;
       checkinDays: string[];
       checkedInToday?: boolean;
       streak?: number;
       wide?: boolean;
       makeupDays?: string[];
       readOnly?: boolean;
+      usingProtectCard?: boolean;
       /** 放进带标题的弹框时隐藏自身标题。 */
       showTitle?: boolean;
     }>(),
     { readOnly: false, showTitle: true },
   );
-  const emit = defineEmits<{ makeup: [date: string] }>();
+  defineEmits<{ makeup: [date: string] }>();
   const { t, locale } = useI18n();
 
-  const now = new Date();
-  const viewYear = ref(now.getFullYear());
-  const viewMonth = ref(now.getMonth()); // 0-11
+  const now = computed(() => growthToday(props.today));
+  const viewYear = ref(now.value.getFullYear());
+  const viewMonth = ref(now.value.getMonth()); // 0-11
+
+  watch(now, date => {
+    viewYear.value = date.getFullYear();
+    viewMonth.value = date.getMonth();
+  });
 
   const weekLabels = computed(() =>
     locale.value.startsWith('zh')
@@ -83,55 +86,22 @@
     }
   });
 
-  const checkedSet = computed(() => new Set(props.checkinDays || []));
-  const makeupSet = computed(() => new Set(props.makeupDays || []));
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const dayStr = (d: number) => `${viewYear.value}${pad(viewMonth.value + 1)}${pad(d)}`;
-
-  // 当月网格:前置空格补齐周一列 + 1..当月天数
-  const cells = computed<(number | null)[]>(() => {
-    const firstWeekday = new Date(viewYear.value, viewMonth.value, 1).getDay(); // 0=周日
-    const daysInMonth = new Date(viewYear.value, viewMonth.value + 1, 0).getDate();
-    const arr: (number | null)[] = [];
-    for (let i = 0; i < firstWeekday; i++) arr.push(null);
-    for (let d = 1; d <= daysInMonth; d++) arr.push(d);
-    return arr;
+  const monthStart = computed(() => new Date(viewYear.value, viewMonth.value, 1));
+  const leadingBlanks = computed(() => monthStart.value.getDay());
+  const days = computed(() => {
+    const count = new Date(viewYear.value, viewMonth.value + 1, 0).getDate();
+    return buildSigninDays({
+      now: now.value,
+      checkinDays: props.checkinDays,
+      checkedInToday: props.checkedInToday,
+      streak: props.streak,
+      makeupDays: props.readOnly ? [] : props.makeupDays,
+    }, monthStart.value, count);
   });
+  const monthCheckinCount = computed(() => days.value.filter(day => day.state === 'checked').length);
+  const hasMakeup = computed(() => days.value.some(day => day.state === 'makeup'));
 
-  function onCellClick(d: number) {
-    if (props.readOnly || !isMakeupDay(d)) return;
-    const date = dayStr(d);
-    Alert.alert({
-      title: t('growth.protectCardConfirmTitle'),
-      content: t('growth.protectCardConfirmContent', { date: formatDate(date) }),
-      onOk: () => emit('makeup', date),
-    });
-  }
-  function isToday(d: number) {
-    return viewYear.value === now.getFullYear() && viewMonth.value === now.getMonth() && d === now.getDate();
-  }
-  function isChecked(d: number) {
-    if (checkedSet.value.has(dayStr(d))) return true;
-    // streak 推算仅用于「无逐日签到明细」的免账本用户(如 root):有 checkinDays 明细的用户一律按真实记录高亮,
-    // 不能再用连续数往前点亮,否则会把实际没签的昨天(断签日)也点成已签(如连签2天却把前一天空白日点亮)。
-    if (props.checkedInToday && (props.checkinDays?.length ?? 0) === 0) {
-      const cell = new Date(viewYear.value, viewMonth.value, d).getTime();
-      const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const diff = Math.round((today0 - cell) / 86_400_000);
-      if (diff >= 0 && diff <= Math.max(1, props.streak || 1) - 1) return true;
-    }
-    return false;
-  }
-  function isMakeupDay(d: number) {
-    return !isChecked(d) && makeupSet.value.has(dayStr(d));
-  }
-  function formatDate(key: string) {
-    const date = new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6, 8)));
-    return date.toLocaleDateString(locale.value, { year: 'numeric', month: 'long', day: 'numeric' });
-  }
-  const monthCheckinCount = computed(() => cells.value.filter((c): c is number => c !== null && isChecked(c)).length);
-
-  const atCurrentMonth = computed(() => viewYear.value === now.getFullYear() && viewMonth.value === now.getMonth());
+  const atCurrentMonth = computed(() => viewYear.value === now.value.getFullYear() && viewMonth.value === now.value.getMonth());
   function prevMonth() {
     if (viewMonth.value === 0) {
       viewMonth.value = 11;
@@ -168,9 +138,6 @@
     gap: var(--ui-space-10, 10px);
     flex-wrap: wrap;
   }
-  .cal-head--untitled {
-    justify-content: center;
-  }
   .cal-title {
     font-size: var(--ui-font-14, 14px);
     font-weight: 700;
@@ -178,36 +145,20 @@
   .cal-nav {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
-  }
-  .cal-arrow.b_btn {
-    width: var(--ui-control-24, 24px);
-    min-width: var(--ui-control-24, 24px);
-    height: var(--ui-control-24, 24px);
-    padding: 0;
-    border-radius: 7px;
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 55%, transparent);
-    background: transparent;
-    color: var(--text-color);
-    cursor: pointer;
-    line-height: 1;
-    font-size: var(--ui-font-15, 15px);
-  }
-  .cal-arrow:hover:not(.disabled) {
-    color: var(--workspace-purple-text);
-    border-color: color-mix(in srgb, var(--primary-color) 45%, transparent);
+    gap: var(--ui-space-4, 4px);
   }
   .cal-month {
     font-size: var(--ui-font-13, 13px);
     font-weight: 600;
-    color: var(--desc-color);
-    min-width: var(--ui-layout-96, 96px);
+    color: var(--text-color);
+    min-width: var(--ui-layout-76, 76px);
     text-align: center;
   }
   .cal-weekrow,
   .cal-grid {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    justify-items: center;
     gap: var(--ui-space-6, 6px);
   }
   .cal-wd {
@@ -215,59 +166,12 @@
     font-size: var(--ui-font-11_5, 11.5px);
     color: var(--desc-color);
   }
-  .cal-cell {
-    aspect-ratio: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--ui-font-12_5, 12.5px);
-    border-radius: 8px;
-    color: var(--text-color);
-    background: color-mix(in srgb, var(--primary-color) 4%, var(--background-color));
-    font-variant-numeric: tabular-nums;
-  }
-  .cal-cell.blank {
-    background: transparent;
-  }
-  .cal-cell.checked {
-    background: linear-gradient(135deg, var(--primary-color), color-mix(in srgb, var(--primary-color) 72%, #22d3ee));
-    color: #fff;
-    font-weight: 700;
-    box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--primary-color) 80%, transparent);
-  }
-  .cal-cell.today:not(.checked) {
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary-color) 60%, transparent);
-    color: var(--workspace-purple-text);
-    font-weight: 700;
-  }
-  .cal-cell.makeup-able {
-    cursor: pointer;
-    box-shadow: inset 0 0 0 1.5px var(--resource-bookmark-color);
-    position: relative;
-    flex-direction: column;
-    gap: var(--ui-space-1, 1px);
-  }
-  .cal-cell.makeup-able:hover {
-    background: color-mix(in srgb, var(--resource-bookmark-color) 12%, transparent);
-  }
-  .cal-cell-day {
-    line-height: 1.2;
-  }
-  .cal-makeup-tag {
-    font-size: var(--ui-font-9, 9px);
-    line-height: 1;
-    font-weight: 700;
-    color: var(--resource-bookmark-color);
-    background: color-mix(in srgb, var(--resource-bookmark-color) 15%, transparent);
-    padding: 0 var(--ui-space-4, 4px);
-    border-radius: 3px;
-    white-space: nowrap;
-  }
+  .cal-cell { min-height: var(--ui-control-36, 36px); }
   .cal-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
   }
@@ -277,12 +181,22 @@
     gap: var(--ui-space-6, 6px);
   }
   .cal-legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-    background: linear-gradient(135deg, var(--primary-color), color-mix(in srgb, var(--primary-color) 72%, #22d3ee));
+    width: var(--ui-layout-10, 10px);
+    height: var(--ui-layout-10, 10px);
+    border-radius: 50%;
+    background: var(--primary-color);
   }
+  .cal-legend-today {
+    background: transparent;
+    border: 1px solid var(--primary-color);
+  }
+  .cal-legend-makeup {
+    background: transparent;
+    border: 1px dashed var(--warning-color);
+  }
+  .cal-streak { margin-left: auto; }
   .cal-month-count {
+    font-size: var(--ui-font-13, 13px);
     color: var(--workspace-purple-text);
     font-weight: 600;
   }

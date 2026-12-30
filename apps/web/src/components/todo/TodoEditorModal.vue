@@ -5,10 +5,13 @@
     :placement="bookmark.isMobile ? 'bottom' : 'right'"
     :mobile-full-screen="bookmark.isMobile"
     mobile-page-header
-    width="min(var(--ui-layout-1280, 1280px), 94vw)"
+    width="min(var(--ui-layout-1060, 1060px), 94vw)"
     height="100%"
     body-padding="0"
     :mask-closable="true"
+    :close-disabled="saving"
+    :history-closable="!confirmingClose"
+    @after-close="emit('afterClose')"
     @close="close"
   >
     <div v-auto-scrollbar class="todo-editor-shell" :class="{ 'is-mobile': bookmark.isMobile }">
@@ -20,7 +23,6 @@
         :reset-key="formKey"
         :mobile="bookmark.isMobile"
         :advanced-enabled="todoPlanFeatures.independentTaskAdvancedEnabled"
-        @advanced-change="simpleAdvanced = $event"
         @open-resource="openResourceRef"
         @submit="save"
         @cancel="close"
@@ -43,6 +45,7 @@
     organizeTodos,
     createTodoPlanV2,
     getTodoPlanV2Config,
+    getTodoWorkspace,
     updateTodoPlanV2,
     type TodoEditorSubmission,
     type TodoCreateInitialValues,
@@ -64,6 +67,7 @@
   const emit = defineEmits<{
     saved: [result: { id: string; title: string }];
     closed: [];
+    afterClose: [];
     leaveForResource: [returnPath: string];
   }>();
   const { t } = useI18n();
@@ -72,8 +76,25 @@
   const saving = ref(false);
   const simpleFormRef = ref<{
     isDirty: () => boolean;
+    focusTitle: () => void;
+    compareLatest: (item: TodoItem) => void;
+    refreshPreview: () => void;
     revealSection: (section: TodoEditorSection) => Promise<void>;
   } | null>(null);
+  watch(
+    simpleFormRef,
+    async (form) => {
+      if (!form || props.item || bookmark.isMobile || props.initialSection) return;
+      // 等待抽屉完成入场聚焦，不打断用户主动选中的其他控件。
+      await nextTick();
+      requestAnimationFrame(() => {
+        if (visible.value && form === simpleFormRef.value && document.activeElement?.matches('.b-drawer-panel')) {
+          form.focusTitle();
+        }
+      });
+    },
+    { flush: 'post' },
+  );
   // 表单挂载后，定位到本次入口指定的内容区域。
   watch(
     [visible, simpleFormRef, () => props.initialSection],
@@ -85,11 +106,11 @@
     },
     { flush: 'post' },
   );
-  let confirmingClose = false;
+  // 返回键已消费抽屉历史，选择继续编辑时需重新注册。
+  const confirmingClose = ref(false);
   async function mayClose() {
     return confirmTodoDiscard(Boolean(simpleFormRef.value?.isDirty()), t);
   }
-  const simpleAdvanced = ref(false);
   const formKey = ref(0);
   const todoPlanFeatures = ref<TodoPlanFeatureState>({
     enabled: true,
@@ -100,14 +121,11 @@
     quickReminderPresetsEnabled: true,
   });
 
-  const shellTitle = computed(() =>
-    props.item ? t('inbox.editTodo') : simpleAdvanced.value ? t('inbox.todoIndependentPlan') : t('inbox.createTodo'),
-  );
+  const shellTitle = computed(() => (props.item ? t('inbox.editTodo') : t('inbox.createTodo')));
 
   watch(visible, async (open) => {
     if (!open) return;
     formKey.value += 1;
-    simpleAdvanced.value = false;
     try {
       const response = await getTodoPlanV2Config();
       if (response.status === 200 && response.data) {
@@ -139,6 +157,14 @@
             ? await updateTodoPlanV2(props.item.id, submission.scope, submission.payload, { silent: true })
             : await createTodoPlanV2(submission.payload, { silent: true });
       if (String(res.status) === 'preview') return;
+      if (res.status === 409 && res.data?.errorCode === 'TODO_PREVIEW_STALE') {
+        simpleFormRef.value?.refreshPreview();
+        return;
+      }
+      if (res.status === 409 && res.data?.errorCode === 'TODO_EDIT_CONFLICT' && props.item) {
+        await compareLatest(props.item);
+        return;
+      }
       if (res.status !== 200) throw new Error(res.msg || t('inbox.todoSaveFailed'));
       useTodoStore().organizationEpoch++;
       message.success(t('inbox.todoSaved'));
@@ -151,6 +177,28 @@
       message.error(error?.message || t('inbox.todoSaveFailed'));
     } finally {
       saving.value = false;
+    }
+  }
+
+  async function compareLatest(item: TodoItem) {
+    const form = simpleFormRef.value;
+    const key = formKey.value;
+    try {
+      const res = await getTodoWorkspace({ ids: [item.id], status: 'all', limit: 1 });
+      if (key !== formKey.value || !visible.value || item.id !== props.item?.id) return;
+      if (res.status !== 200 || !Array.isArray(res.data?.items)) throw new Error();
+      const latest = res.data.items.find((row: TodoItem) => row.id === item.id);
+      if (
+        !latest?.editVersion ||
+        latest.status !== 'pending' ||
+        (latest.seriesId ?? null) !== (item.seriesId ?? null)
+      ) {
+        message.error(t('todoEditor.unavailable'));
+        return;
+      }
+      form?.compareLatest(latest);
+    } catch {
+      message.error(t('todoEditor.loadConflictFailed'));
     }
   }
 
@@ -176,15 +224,15 @@
   }
 
   async function close() {
-    if (saving.value || confirmingClose) return;
-    confirmingClose = true;
+    if (saving.value || confirmingClose.value) return;
+    confirmingClose.value = true;
     try {
       if (await mayClose()) {
         visible.value = false;
         emit('closed');
       }
     } finally {
-      confirmingClose = false;
+      confirmingClose.value = false;
     }
   }
 </script>

@@ -1,6 +1,9 @@
 <template>
   <div class="cloud-virtual-grid" data-mobile-resource-scroll>
     <div ref="probeRef" class="cloud-virtual-grid__row cloud-virtual-grid__probe" aria-hidden="true" />
+    <div v-if="!items.length && $slots.placeholder" class="cloud-virtual-grid__row" aria-hidden="true">
+      <slot name="placeholder" />
+    </div>
     <BVirtualList
       ref="listRef"
       :items="rows"

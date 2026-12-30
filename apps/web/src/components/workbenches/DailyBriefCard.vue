@@ -868,6 +868,8 @@
   .desk-brief__text {
     grid-area: 2 / 2;
     overflow: hidden;
+    text-wrap: pretty;
+    line-break: strict;
     color: var(--text-secondary, var(--text-color));
     font-size: .ui-font(13.5px) [];
     line-height: 1.6;
@@ -929,9 +931,15 @@
       font-size: .ui-font(13px) [];
     }
   }
-  @media (max-width: 359px) {
-    .desk-brief__main.b_btn strong {
-      display: none;
+  @media (max-width: 767px) {
+    .desk-brief {
+      gap: .ui-space(3px) [];
+      padding-block: .ui-space(11px) [];
+    }
+    .desk-brief__text {
+      /* ui-density-fixed: 旧 WebView 不支持 lh，按摘要自身字号和 1.6 倍行高预留两行 */
+      min-height: 3.2em;
+      min-height: 2lh;
     }
   }
 

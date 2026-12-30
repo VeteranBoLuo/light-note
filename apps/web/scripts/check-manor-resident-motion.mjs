@@ -108,7 +108,10 @@ async function checkManagement(page, frame, mobile) {
   await click('recall');
   await click('commit');
   await dialog.locator('.hole').waitFor();
+  const previous = await frame.locator('#toast').textContent();
   await click('collect');
+  await op('fill').waitFor();
+  assert.equal(await frame.locator('#toast').textContent(), previous, '管理住客收肥不重复弹出提示');
   await click('fill');
   await dialog.locator('.hole').waitFor({ state: 'detached' });
   const filled = await read();
@@ -172,7 +175,9 @@ try {
         await frame.locator('.farm-plot').first().waitFor();
       }
       const kind = mobile ? 'ram' : 'sanddollar';
-      await page.evaluate(kind => {
+      // 刷新时在夹具读取之前设置空舱，防止上一页的异步写入恢复首钓揭晓卡。
+      await page.addInitScript(kind => {
+        if (window.top !== window || new URLSearchParams(location.search).get('scenario') !== 'art') return;
         const key = 'manor-fixture:art:manor-fixture-a', save = JSON.parse(sessionStorage.getItem(key));
         save.state.fish = save.state.fish.filter(fish => fish.kind === kind);
         save.state.fishSlots.fill(null);
@@ -211,6 +216,33 @@ try {
         assert.ok(entry.at(-1) > entry[0] + .05, '住客应从水面向下进入');
       }
 
+      // 不经水面，直接从玻璃内划过实际住客。随后仍能点开管理并收回。
+      const rect = await frame.locator('#tankSpot').boundingBox();
+      // 减少动态模式只绘制静帧，不保证有巡游采样框。
+      const [cx, cy] = reduced ? [.5, .65] : await resident.evaluate(el => {
+        const [l, t, r, b] = JSON.parse(el.dataset.bodyBox);
+        return [(l+r)/2, (t+b)/2];
+      });
+      const x = rect.x + cx*rect.width, y = rect.y + cy*rect.height;
+      if (reduced) assert.ok(await frame.locator('.aquarium-life').isHidden());
+      const step = rect.width * .035;
+      if (mobile) {
+        const client = await context.newCDPSession(page);
+        for (const i of [-2, -1, 0, 1, 2]) {
+          await client.send('Input.dispatchTouchEvent', {
+            type: i === -2 ? 'touchStart' : 'touchMove', touchPoints: [{ x:x+i*step, y }],
+          });
+        }
+        await client.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+        await client.detach();
+      } else {
+        await page.mouse.move(x-2*step, y);
+        await page.mouse.down();
+        await page.mouse.move(x+2*step, y, {steps:4});
+        await page.mouse.up();
+      }
+      assert.ok(await frame.locator('#tankProduction').isHidden(), '划过玻璃不应误开管理');
+      assert.equal(await resident.getAttribute('data-reaction'), reduced ? null : 'dash');
       await manage();
       await frame.locator('#dialog [data-op="recall"]').click();
       await frame.locator('#dialog [data-op="commit"]').click();
@@ -242,10 +274,19 @@ try {
       if (mobile) await frame.locator('[data-action="area-bay"]').click();
       await frame.locator('.bait-chest-hit').click();
       await frame.locator('[data-action="cast-bait"]').click();
-      await frame.locator('[data-choice="place"]').waitFor();
+      // 现行钓鱼要等咬钩再收线，超时会逃跑。多轮鱼只在停下后再拉。
+      const reel = frame.locator('#pondSpot:is([data-phase="bite"],[data-phase="rest"]) .pond-hit');
+      const place = frame.locator('[data-choice="place"]');
+      for (let round = 0; round < 4; round++) {
+        await reel.or(place).first().waitFor({timeout:12000});
+        if (await place.isVisible()) break;
+        await reel.press('Space');
+        await reel.waitFor({state:'hidden',timeout:5000});
+      }
+      await place.waitFor({timeout:12000});
       const bay = page.frames().find(f => f.parentFrame());
       await bay.evaluate(observeTank);
-      await frame.locator('[data-choice="place"]').click();
+      await place.click();
       await bay.waitForFunction(still => window.tankTrace.centers.length > 0 &&
         (still || !!document.querySelector('.tank-resident')?.dataset.bodyBox), reduced);
       assert.equal(await frame.locator('.tank-resident').count(), 1);

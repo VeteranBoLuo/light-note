@@ -5,9 +5,9 @@
       <LandingHero />
       <LandingGather />
       <LandingCapture />
+      <LandingCompare />
       <LandingAgent />
       <LandingDevices />
-      <LandingCompare />
       <LandingFaq />
       <LandingEnd />
     </main>

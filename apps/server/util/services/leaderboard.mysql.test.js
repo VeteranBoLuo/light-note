@@ -12,6 +12,7 @@ vi.mock('../notificationRealtimeEvents.js', () => ({ queueNotificationChange: vi
 
 import { readLeaderboard, readLeaderboardAvatar, readProfileLeaderboardHonors, readWeeklyLeaderboardRank } from './leaderboardRead.js';
 import { assertLeaderboardReady, runLeaderboardSettlement } from './leaderboardSettlement.js';
+import { readPodiums } from './leaderboardStreaks.js';
 import { earnPoints } from '../points.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
@@ -98,6 +99,52 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       await harvest(id, '2026-11-11 09:00:00', 1);
     }
   }
+
+  it('连续前三按正式周榜相邻周期计算，换名次不断档，未达标后保留历史最佳', async () => {
+    await user('podium', 'podium');
+    const db = state.db;
+    const weeks = ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25'];
+    for (const [i, slot] of [2, null, 3, 1, 2, 3, null].entries()) {
+      await db.query("INSERT INTO leaderboard_periods (board,period_key,period_end,mode,state) VALUES ('week',?,?,'reward','complete')",
+        [weeks[i], weeks[i + 1]]);
+      await db.query("INSERT INTO leaderboard_results (board,period_key,user_id,position,score,active_days,reward_slot) VALUES ('week',?,'podium',?,150,?,?)",
+        [weeks[i], slot ?? 3, slot ? 4 : 1, slot]);
+      if (i === 4) expect(await readPodiums(db, 'podium')).toMatchObject({ weeklyPodiums: 4, bestWeeklyPodiumStreak: 3 });
+    }
+    expect(await readPodiums(db, 'podium')).toMatchObject({ weeklyPodiums: 5, bestWeeklyPodiumStreak: 4, victoryProgress: 1 });
+  });
+
+  it('追溯跨年正式连冠，断档、未达标和月榜递补不延续，保留最高纪录', async () => {
+    const db = state.db;
+    await user('winner', 'winner');
+    const add = async (board, start, end, position = 1, slot = 1, mode = 'reward') => {
+      await db.query("INSERT INTO leaderboard_periods (board,period_key,period_end,mode,state) VALUES (?,?,?,?,'frozen')",
+        [board, start, end, mode]);
+      await db.query('INSERT INTO leaderboard_results (board,period_key,user_id,position,score,active_days,reward_slot) VALUES (?,?,?, ?,210,7,?)',
+        [board, start, 'winner', position, slot]);
+    };
+    await add('week', '2026-12-07', '2026-12-14', 1, null, 'observation');
+    await add('week', '2026-12-14', '2026-12-21');
+    await add('week', '2026-12-21', '2026-12-28');
+    await add('week', '2026-12-28', '2027-01-04');
+    await add('month', '2026-11-01', '2026-12-01', 2);
+    await add('month', '2026-12-01', '2027-01-01');
+    expect(await readPodiums(db, 'winner')).toMatchObject({ weeklyPodiums: 3, bestWeeklyPodiumStreak: 3, victoryProgress: 3, best: { week: 3, month: 1 } });
+    await add('week', '2027-01-04', '2027-01-11');
+    await point('winner', 'checkin', 10, '2027-01-12 11:00:00');
+    const january = new Date('2027-01-13T12:00:00+08:00');
+    expect((await read('winner', 'week', false, january)).mine).toMatchObject({ streak: 4 });
+    await add('week', '2027-01-11', '2027-01-18', 1, null);
+    await add('week', '2027-01-25', '2027-02-01');
+    await add('month', '2027-01-01', '2027-02-01');
+    await point('winner', 'checkin', 10, '2027-02-02 11:00:00');
+    const now = new Date('2027-02-03T12:00:00+08:00');
+    expect((await read('winner', 'month', false, now)).mine).toMatchObject({ previousMonthChampion: true, streak: 2 });
+    expect((await read('winner', 'week', false, now)).mine.streak).toBeUndefined();
+    expect(await readPodiums(db, 'winner')).toMatchObject({ weeklyPodiums: 5, victoryProgress: 4, best: { week: 4, month: 2 } });
+    expect(await readProfileLeaderboardHonors('winner', { db, now, env: { POINTS_LEADERBOARD_OPEN_WEEK: config.openWeek } }))
+      .toContainEqual(expect.objectContaining({ board: 'month', streak: 2 }));
+  });
 
   it('实时周榜按账号显示上周冻结的前三名，即使上周未发奖', async () => {
     await seedWeek();
@@ -376,6 +423,10 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       expect(outside.rows.some(row => row.isMe)).toBe(false);
       expect(outside.mine).toMatchObject({ rank: 21, isMe: true });
       expect(outside.total).toBe(22);
+      if (board === 'total') {
+        expect((await read('extra-22', board)).mine.gapToPrevious).toBe(1);
+        expect((await read('extra-1', board)).mine).not.toHaveProperty('gapToPrevious');
+      } else expect(outside.mine).not.toHaveProperty('gapToPrevious');
 
       const inside = await read('extra-20', board);
       expect(inside.rows.at(-1)).toMatchObject({ rank: 20, isMe: true });

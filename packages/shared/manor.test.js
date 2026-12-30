@@ -9,6 +9,14 @@ const context = (extra = {}) => ({
 });
 const upgraded = s => migrateManorV8(s, context().now.getTime());
 const command = (s, action, args = [], ctx = context({ points: s.wallet })) => executeManorCommand(s, { action, args }, ctx);
+function landCast(state, ctx = context({ points: state.wallet })) {
+  let step;
+  do {
+    step = command(state, 'resolveCast', [state.castId], { ...ctx, now: new Date(state.castRound.opensAt + 50) });
+    state = step.state;
+  } while (step.result.running);
+  return step;
+}
 const adopted = () => command(createManor(context()), 'adopt').state;
 
 describe('正式庄园沿用确认玩法与轻笺积分', () => {
@@ -391,7 +399,7 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
       for(let i=0;i<3;i++) {
         const started=command(s,'beginCast',['bait'],ctx);
         expect(started.result).toBe('free');
-        const caught=command(started.state,'resolveCast',[started.state.castId],ctx);
+        const caught=landCast(started.state,ctx);
         s=caught.state;
         if(caught.result.firstCatch) s=command(s,'place',[caught.result.fish.id,0],ctx).state;
       }
@@ -448,7 +456,7 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     expect(started.state.freeUsed).toBe(1);
     expect(() => command(started.state, 'resolveCast', ['fake'])).toThrow('MANOR_COMMAND_INVALID');
     expect(() => command(started.state, 'resolveCast', [started.state.castId, 'whale'])).toThrow('MANOR_COMMAND_INVALID');
-    const caught = command(started.state, 'resolveCast', [started.state.castId]);
+    const caught = landCast(started.state);
     expect(caught.result.fish.kind).toBe('clown');
     expect(caught.state.casting).toBe(false);
     expect(caught.state.castId).toBeUndefined();
@@ -535,16 +543,16 @@ describe('庄园 v2 保底、花粉与旧存档兼容', () => {
   const cast=(s,choice='bait',ctx=context({points:s.wallet,random:()=>.999}))=>{
     const started=command(s,'beginCast',[choice],ctx);
     expect(started.result).toBeTruthy();
-    return command(started.state,'resolveCast',[started.state.castId],ctx);
+    return landCast(started.state,ctx);
   };
-  it('免费、普通和定向共用四次空竿，第五次成功并清零；基础率与权重保留', () => {
-    let s=adopted();s.firstCastDone=true;s.craftedBait={fruit:1,herb:1};s.bait=1;
-    expect(M.RULES).toMatchObject({success:.25,pityCasts:5,dailyFree:3});
+  it('免费、普通和定向共用五次空竿，第六次成功并清零；基础率与权重保留', () => {
+    let s=adopted();s.firstCastDone=true;s.craftedBait={fruit:1,herb:1};s.bait=2;
+    expect(M.RULES).toMatchObject({success:.25,pityCasts:6,dailyFree:3});
     expect(M.FACILITY_RULES.targetWeight).toBe(4);
-    for(const [i,choice] of ['bait','bait','bait','fruit','herb'].entries()) {
+    for(const [i,choice] of ['bait','bait','bait','bait','fruit','herb'].entries()) {
       const result=cast(s,choice);s=result.state;
-      expect(Boolean(result.result.fish)).toBe(i===4);
-      expect(s.emptyCastStreak).toBe(i===4?0:i+1);
+      expect(Boolean(result.result.fish)).toBe(i===5);
+      expect(s.emptyCastStreak).toBe(i===5?0:i+1);
       expect(s.castPity).toBeUndefined();
     }
     expect(s.craftedBait).toEqual({fruit:0,herb:0});
@@ -560,9 +568,10 @@ describe('庄园 v2 保底、花粉与旧存档兼容', () => {
     s=projectManor(JSON.parse(JSON.stringify(s)),a);
     expect(s).toMatchObject({freeUsed:0,emptyCastStreak:3});
     s=cast(s,'bait',a).state;expect(s.emptyCastStreak).toBe(4);
+    s=cast(s,'bait',a).state;expect(s.emptyCastStreak).toBe(5);
     s.bait=1;
     const previousDay=context({...a,calendar:{dayKey:'20261024',weekKey:'202643',utcOffsetMinutes:-720}});
-    s=projectManor(s,previousDay);expect(s.emptyCastStreak).toBe(4);
+    s=projectManor(s,previousDay);expect(s.emptyCastStreak).toBe(5);
     expect(cast(s,'bait',previousDay).state.emptyCastStreak).toBe(0);
   });
   it('自然上钩、彩虹饵和一次性新手首钓都清零，后续每日首竿没有必得特权', () => {
@@ -795,7 +804,7 @@ it('垂钓期间可领取任务水滴，保持垂钓收据、消耗和结果不�
   const collected = command(started.state, 'claimAllDailyWater', [], ctx);
   expect(collected.result.water).toBe(M.RULES.dailyWaterTiers[0]);
   expect(collected.state).toMatchObject({ casting: true, castId: started.state.castId, freeUsed: started.state.freeUsed });
-  const caught = command(collected.state, 'resolveCast', [started.state.castId], ctx);
+  const caught = landCast(collected.state, ctx);
   expect(caught.result.fish.kind).toBe('clown');
   expect(command(caught.state, 'claimAllDailyWater', [], ctx).result).toBeNull();
 });
@@ -806,7 +815,69 @@ it('垂钓期间可领取任务水滴，保持垂钓收据、消耗和结果不�
   const collected = command(started.state, 'claimAllDailyWater', [], ctx);
   expect(collected.result.water).toBe(M.RULES.dailyWaterTiers[0]);
   expect(collected.state).toMatchObject({ casting: true, castId: started.state.castId, freeUsed: started.state.freeUsed });
-  const caught = command(collected.state, 'resolveCast', [started.state.castId], ctx);
+  const caught = landCast(collected.state, ctx);
   expect(caught.result.fish.kind).toBe('clown');
   expect(command(caught.state, 'claimAllDailyWater', [], ctx).result).toBeNull();
+});
+
+describe('垂钓窗口与收线凭据', () => {
+  const pull = (state, ms = 0, id = state.castId) =>
+    command(state, 'resolveCast', [id], context({ now: new Date(state.castRound.opensAt + ms),
+      random() { throw new Error('收线时不得重新抽取'); } }));
+
+  it.each([[.1,1],[.8,2],[.95,2],[.999,3]])('抽取 %s 时必须完成 %i 轮才可入账', (roll,count) => {
+    const start = adopted();
+    start.firstCastDone = true;
+    const draws = [0, roll, .1];
+    let s = command(start,'beginCast',['bait'],context({ random: () => draws.shift() })).state;
+    expect(s.castRound.count).toBe(count);
+    for (let i=1; i<=count; i++) {
+      expect(s.fish).toEqual([]);
+      expect(s.discoveries).toEqual({});
+      expect(s.freeUsed).toBe(1);
+      expect(s.castRound.index).toBe(i);
+      expect(() => pull(s,-1)).toThrow('MANOR_COMMAND_INVALID');
+      const before = s.castId;
+      const next = pull(JSON.parse(JSON.stringify(s)), 4999);
+      s = next.state;
+      if (i < count) {
+        expect(next.result.running).toBe(true);
+        expect(() => pull(s,0,before)).toThrow('MANOR_COMMAND_INVALID');
+      }
+    }
+    expect(s.fish).toHaveLength(1);
+    expect(s.xp).toBe(start.xp + M.RULES.firstFishXp);
+    expect(s.castDraw).toBeUndefined();
+    expect(s.castRound).toBeUndefined();
+    expect(() => command(s,'resolveCast',['old'])).toThrow('MANOR_COMMAND_INVALID');
+  });
+  it('超时会消耗机会，首钓引导保留，后续同一竿不能发鱼', () => {
+    const start = command(adopted(),'beginCast',['bait']).state;
+    const clean = ms => command(start,'resolveCast',[start.castId,'expire'],
+      context({now:new Date(start.castRound.opensAt + ms)}));
+    expect(() => clean(4999)).toThrow('MANOR_COMMAND_INVALID');
+    const {state, result} = clean(5000);
+    expect(result).toEqual({fish:null,escaped:true});
+    expect(state).toMatchObject({ casting:false, freeUsed:1, firstCastDone:false, fish:[], xp:start.xp });
+    expect(() => command(state,'resolveCast',[start.castId])).toThrow('MANOR_COMMAND_INVALID');
+    const retry = command(state,'beginCast',['bait']).state;
+    expect(pull(retry).result.fish.kind).toBe('clown');
+  });
+  it('保底上钩后第二轮超时，不发经验、不退饵、不重抽，也不累计新的空竿', () => {
+    const start = {...adopted(),firstCastDone:true,freeUsed:3,bait:1,emptyCastStreak:5};
+    const cast = command(start,'beginCast',['bait'],context({random:()=>.999})).state;
+    const next = pull(cast).state;
+    const late = pull(next,6000);
+    expect(late.result.escaped).toBe(true);
+    expect(late.state).toMatchObject({ fish:[],xp:start.xp,bait:0,emptyCastStreak:0,casting:false });
+  });
+  it('等待时可收菜，不改变本轮时限或奖励',()=>{
+    const s=adopted();
+    M.plant(s,0,'radish'); M.water(s,[0]); s.plots[0].next=s.now-1;
+    const cast=command(s,'beginCast',['bait']).state;
+    const harvested=command(cast,'harvest',[[0]]);
+    expect(harvested.result).toHaveLength(1);
+    expect(harvested.state.castRound).toEqual(cast.castRound);
+    expect(pull(harvested.state).state.fish).toHaveLength(1);
+  });
 });

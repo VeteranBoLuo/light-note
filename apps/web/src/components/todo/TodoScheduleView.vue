@@ -3,21 +3,23 @@
     class="todo-schedule-view"
     :class="{ 'with-agenda-detail': splitAgenda && focusedItem, 'with-day-list': view === 'calendar' && selectedDay }"
   >
-    <header v-if="view === 'calendar'" class="todo-calendar-head">
-      <BButton :aria-label="t('inbox.todoPreviousMonth')" @click="moveMonth(-1)">
-        <SvgIcon :src="icon.arrow_left" size="15" aria-hidden="true" />
-      </BButton>
-      <strong>{{ monthLabel }}</strong>
-      <BButton :aria-label="t('inbox.todoNextMonth')" @click="moveMonth(1)">
-        <SvgIcon :src="icon.arrow_right" size="15" aria-hidden="true" />
-      </BButton>
-      <BButton class="todo-calendar-today" type="text" size="small" @click="goToday">{{
-        t('inbox.todoToday')
-      }}</BButton>
-      <small v-if="!busy && !scheduledItems.length" class="todo-calendar-empty-hint">{{
-        t('inbox.todoScheduleEmpty')
-      }}</small>
-    </header>
+    <Teleport v-if="view === 'calendar'" :to="toolbar || 'body'" :disabled="!toolbar">
+      <header class="todo-calendar-head">
+        <BButton :aria-label="t('inbox.todoPreviousMonth')" @click="moveMonth(-1)">
+          <SvgIcon :src="icon.arrow_left" size="15" aria-hidden="true" />
+        </BButton>
+        <strong>{{ monthLabel }}</strong>
+        <BButton :aria-label="t('inbox.todoNextMonth')" @click="moveMonth(1)">
+          <SvgIcon :src="icon.arrow_right" size="15" aria-hidden="true" />
+        </BButton>
+        <BButton class="todo-calendar-today" type="text" size="small" @click="goToday">{{
+          t('inbox.todoToday')
+        }}</BButton>
+        <small v-if="!busy && !scheduledItems.length" class="todo-calendar-empty-hint">{{
+          t('inbox.todoScheduleEmpty')
+        }}</small>
+      </header>
+    </Teleport>
 
     <p v-if="view !== 'calendar' && !busy && !scheduledItems.length" class="todo-schedule-empty">{{
       t('inbox.todoScheduleEmpty')
@@ -35,54 +37,63 @@
           'is-today': day.today,
           'is-selected': day.key === selectedDayKey,
           'has-items': day.items.length > 0,
+          'all-done': day.items.length && day.items.every((item) => item.status === 'completed'),
         }"
         @click="selectDay(day)"
       >
-        <span
-          ><BButton
-            class="todo-calendar-daynum"
-            type="text"
-            size="small"
-            :aria-label="day.date.toLocaleDateString(locale)"
-            :aria-pressed="day.key === selectedDayKey"
-            @click.stop="selectDay(day)"
-            >{{ day.date.getDate() }}</BButton
-          ></span
+        <BButton
+          class="todo-calendar-daynum"
+          type="text"
+          size="small"
+          :aria-label="day.date.toLocaleDateString(locale)"
+          :aria-description="t('inbox.todoDayCount', { count: day.items.length })"
+          :aria-pressed="day.key === selectedDayKey"
+          @click.stop="selectDay(day)"
+          >{{ day.date.getDate() }}</BButton
         >
         <BButton
-          v-for="item in day.items.slice(0, 3)"
+          v-for="item in day.items.slice(0, 2)"
           :key="item.id"
           class="todo-calendar-item"
           :class="[`is-priority-${item.priority}`, todoStateClass(item)]"
+          :tabindex="bookmark.isMobile ? -1 : undefined"
+          :aria-hidden="bookmark.isMobile || undefined"
           :title="calendarItemTitle(item)"
           :aria-label="calendarItemTitle(item)"
           @click.stop="activateCalendarItem(day, item)"
         >
-          <span class="todo-calendar-item__main">
-            <time :datetime="itemScheduleAt(item) || undefined">{{ calendarTimeLabel(item) }}</time>
-            <strong>{{ item.title }}</strong>
-          </span>
-          <span class="todo-calendar-item__meta">
-            <small v-if="isScheduledSeries(item)" class="is-series">
-              <SvgIcon :src="icon.todo.repeat" size="11" aria-hidden="true" />
-              {{ t('inbox.todoRecurringInstance') }}
-            </small>
-            <small :class="todoStateClass(item)">{{ todoStateLabel(item) }}</small>
-            <small>{{ t(`inbox.todoPriority${item.priority}`) }}</small
-            ><small v-if="item.checklist?.length"
-              >{{ item.checklist.filter((check) => check.done).length }}/{{ item.checklist.length }}</small
-            >
-          </span>
+          <SvgIcon v-if="item.status === 'completed'" :src="icon.organize.check" size="14" aria-hidden="true" />
+          <time :datetime="itemScheduleAt(item) || undefined">{{ calendarTimeLabel(item) }}</time>
+          <span>{{ item.title }}</span>
         </BButton>
-        <small v-if="day.items.length > 3">{{ t('inbox.todoMoreInDay', { count: day.items.length - 3 }) }}</small>
+        <span
+          v-if="day.items.length > 2"
+          class="calendar-more"
+          :title="t('inbox.todoMoreInDay', { count: day.items.length - 2 })"
+        >
+          +{{ day.items.length - 2 }}
+        </span>
+        <span v-if="day.items.length > 1" class="calendar-mobile-count" aria-hidden="true">{{ day.items.length }}</span>
       </div>
     </div>
 
     <!-- 选中某天后就地展开当天全部待办:窄屏格子放不下标题,不该逼用户开编辑弹框才知道是什么 -->
-    <section v-if="view === 'calendar' && selectedDay" class="todo-calendar-daylist">
+    <section v-if="view === 'calendar' && selectedDay" ref="dayList" v-auto-scrollbar class="todo-calendar-daylist">
       <header>
         <strong>{{ selectedDayLabel }}</strong>
-        <span>{{ t('inbox.todoDayCount', { count: selectedDay.items.length }) }}</span>
+        <span>{{ weekdayLabels[(selectedDay.date.getDay() + 6) % 7] }}</span>
+        <span>{{ t('todoWorkspace.dayCount', { count: selectedDay.items.length }) }}</span>
+        <BButton
+          v-if="!readonly"
+          type="text"
+          size="small"
+          :disabled="disabled || busy"
+          :aria-label="t('inbox.createTodo') + ' · ' + selectedDayLabel"
+          :title="t('inbox.createTodo') + ' · ' + selectedDayLabel"
+          @click="emit('create-day', isoDateKey(selectedDay.date))"
+        >
+          <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />{{ t('todoWorkspace.quickNew') }}
+        </BButton>
       </header>
       <p v-if="!busy && !selectedDay.items.length" class="todo-calendar-daylist__empty">
         {{ t('inbox.todoDayEmpty') }}
@@ -91,7 +102,7 @@
         v-for="item in selectedDay.items"
         :key="item.id"
         class="todo-calendar-dayitem-swipe"
-        :enabled="swipeEnabled"
+        :enabled="swipeEnabled && !readonly"
         :open="openSwipeId === item.id"
         :disabled="disabled"
         :loading="deletingId === item.id"
@@ -101,16 +112,32 @@
         @update:open="updateSwipe(item.id, $event)"
         @delete="deleteFromSwipe(item)"
       >
-        <BButton class="todo-calendar-dayitem" :class="todoStateClass(item)" @click="$emit('preview', item)">
-          <span class="todo-calendar-dayitem__priority" :class="`is-priority-${item.priority}`"></span>
-          <span class="todo-calendar-dayitem__content">
-            <strong>{{ item.title }}</strong>
-            <span class="todo-calendar-dayitem__meta">
-              <small>{{ calendarTimeLabel(item) }}</small>
-              <small :class="todoStateClass(item)">{{ todoStateLabel(item) }}</small>
-            </span>
+        <TodoScheduleRow
+          calendar
+          :item="item"
+          :mobile="swipeEnabled"
+          :overdue="isOverdue(item)"
+          :readonly="readonly"
+          :disabled="disabled"
+          @select="$emit('preview', item)"
+          @toggle-complete="toggleComplete"
+          @edit="emit('edit', item)"
+          @delete="deleteFromSwipe(item)"
+        >
+          <span
+            class="calendar-time"
+            :class="[todoStateClass(item), { 'is-due-today': selectedDay.today && item.dueAt }]"
+          >
+            <SvgIcon v-if="item.startAt || item.dueAt" :src="icon.todoWorkspace.clock" size="14" aria-hidden="true" />
+            {{ calendarTimeLabel(item) }}
           </span>
-        </BButton>
+          <SvgIcon
+            v-if="isScheduledSeries(item)"
+            :src="icon.todo.repeat"
+            size="14"
+            :title="t('inbox.todoRecurringInstance')"
+          />
+        </TodoScheduleRow>
       </MobileSwipeDelete>
     </section>
 
@@ -153,7 +180,7 @@
               </time>
               <MobileSwipeDelete
                 class="todo-agenda-card-swipe"
-                :enabled="swipeEnabled"
+                :enabled="swipeEnabled && !readonly"
                 :open="openSwipeId === entry.item.id"
                 :disabled="disabled"
                 :loading="deletingId === entry.item.id"
@@ -163,45 +190,44 @@
                 @update:open="updateSwipe(entry.item.id, $event)"
                 @delete="deleteFromSwipe(entry.item)"
               >
-                <BButton
-                  class="todo-agenda-card"
-                  :class="[
-                    todoStateClass(entry.item),
-                    { 'is-focused': splitAgenda && entry.item.id === focusedItem?.id },
-                  ]"
-                  :aria-pressed="splitAgenda ? entry.item.id === focusedItem?.id : undefined"
-                  @click="selectAgenda(entry.item)"
-                >
-                  <span class="todo-agenda-card__priority" :class="`is-priority-${entry.item.priority}`"></span>
-                  <span class="todo-agenda-card__content">
-                    <strong>{{ entry.item.title }}</strong>
-                    <span class="todo-agenda-card__meta">
-                      <small v-if="entry.seriesId" class="is-series">
-                        <SvgIcon :src="icon.todo.repeat" size="12" aria-hidden="true" />
-                        {{
-                          entry.missedCount
-                            ? t('inbox.todoAgendaMissedSeries', { count: entry.missedCount })
-                            : t('inbox.todoRecurringInstance')
-                        }}
-                      </small>
-                      <small :class="todoStateClass(entry.item)">{{ todoStateLabel(entry.item) }}</small>
-                      <small>{{ t(`inbox.todoPriority${entry.item.priority}`) }}</small>
-                      <TodoTimeText
-                        v-if="entry.item.status === 'pending' && entry.item.startAt && entry.item.dueAt"
-                        class="todo-agenda-card__deadline"
-                        :class="{ 'is-overdue': isOverdue(entry.item) }"
-                        :text="deadlineLabel(entry.item)"
-                      />
-                    </span>
-                    <TodoReminderText :item="entry.item" class="todo-agenda-card__reminder" />
-                  </span>
-                </BButton>
-                <TodoSubitems
+                <TodoScheduleRow
                   :item="entry.item"
+                  :focused="splitAgenda ? entry.item.id === focusedItem?.id : undefined"
+                  :mobile="swipeEnabled"
+                  :overdue="isOverdue(entry.item)"
+                  :readonly="readonly"
                   :disabled="disabled"
-                  @update-checklist="$emit('update-checklist', entry.item, $event)"
-                  @edit="$emit('edit', entry.item, $event)"
-                />
+                  @select="selectAgenda"
+                  @toggle-complete="toggleComplete"
+                  @edit="emit('edit', entry.item)"
+                  @delete="deleteFromSwipe(entry.item)"
+                >
+                  <span v-if="entry.seriesId" class="is-series">
+                    <SvgIcon :src="icon.todo.repeat" size="12" aria-hidden="true" />
+                    {{
+                      entry.missedCount
+                        ? t('inbox.todoAgendaMissedSeries', { count: entry.missedCount })
+                        : t('inbox.todoRecurringInstance')
+                    }}
+                  </span>
+                  <template v-if="entry.item.status === 'pending' && entry.item.startAt && entry.item.dueAt">
+                    <span v-if="entry.started" class="agenda-progress">{{ t('todoWorkspace.inProgress') }}</span>
+                    <TodoTimeText
+                      class="todo-agenda-card__deadline"
+                      :class="{ 'is-overdue': isOverdue(entry.item) }"
+                      :text="deadlineLabel(entry.item)"
+                    />
+                  </template>
+                  <template #subitems>
+                    <TodoSubitems
+                      compact
+                      :item="entry.item"
+                      :disabled="disabled || readonly"
+                      @update-checklist="emit('update-checklist', entry.item, $event)"
+                      @edit="emit('edit', entry.item, $event)"
+                    />
+                  </template>
+                </TodoScheduleRow>
               </MobileSwipeDelete>
             </article>
           </div>
@@ -216,9 +242,10 @@
   import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import TodoSubitems from './TodoSubitems.vue';
-  import TodoReminderText from './TodoReminderText.vue';
+  import TodoScheduleRow from './TodoScheduleRow.vue';
   import TodoTimeText from './TodoTimeText.vue';
-  import { computed, ref, useSlots, watch } from 'vue';
+  import { computed, nextTick, ref, useSlots, watch } from 'vue';
+  import { findVerticalScrollContainer, scrollNearestIntoContainer } from '@/utils/scrolling';
   import { useTodoClock } from '@/composables/useTodoClock';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -238,15 +265,20 @@
 
   const props = defineProps<{
     items: TodoItem[];
+    toolbar?: HTMLElement | null;
     view: 'agenda' | 'calendar';
+    initialCalendar?: { month: string; date: string | null };
     busy?: boolean;
     hasMore?: boolean;
     swipeEnabled?: boolean;
+    readonly?: boolean;
     disabled?: boolean;
     deletingId?: string;
   }>();
   const emit = defineEmits<{
     preview: [item: TodoItem];
+    'create-day': [day: string];
+    'toggle-complete': [item: TodoItem, completed: boolean];
     edit: [item: TodoItem, section?: TodoEditorSection];
     'update-checklist': [item: TodoItem, checklist: TodoItem['checklist']];
     delete: [item: TodoItem];
@@ -258,8 +290,10 @@
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   }
-  const visibleMonth = ref(currentMonth());
-  const selectedDayKey = ref(dateKey(new Date()));
+  const month = normalizeTodoDateOnly(props.initialCalendar?.month);
+  const day = normalizeTodoDateOnly(props.initialCalendar?.date);
+  const visibleMonth = ref(month ? new Date(month + 'T00:00:00') : currentMonth());
+  const selectedDayKey = ref(dateKey(day ? new Date(day + 'T00:00:00') : new Date()));
   const openSwipeId = ref('');
   const completedHistoryOpen = ref(false);
   const { now, today } = useTodoClock();
@@ -275,8 +309,11 @@
 
   const parseDate = (value: string) => new Date(String(value).replace(' ', 'T'));
   const monthLabel = computed(() =>
-    new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'long' }).format(visibleMonth.value),
+    new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: bookmark.isMobile ? 'short' : 'long' }).format(
+      visibleMonth.value,
+    ),
   );
+  const timeFormatter = computed(() => new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }));
   const weekdayLabels = computed(() => {
     const formatter = new Intl.DateTimeFormat(locale.value, { weekday: 'short' });
     const monday = new Date(2026, 0, 5);
@@ -296,6 +333,9 @@
       const current = map.get(key) || [];
       current.push(item);
       map.set(key, current);
+    }
+    for (const items of map.values()) {
+      items.sort((a, b) => parseDate(itemScheduleAt(a)).getTime() - parseDate(itemScheduleAt(b)).getTime());
     }
     return map;
   });
@@ -330,22 +370,34 @@
     { immediate: true },
   );
   const agendaLabels = computed(() => {
-    const dayFormatter = new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', weekday: 'short' });
-    const timeFormatter = new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' });
+    const dayFormatter = new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' });
+    const current = today.value;
+    const yesterday = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
+    const tomorrow = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+    const dates = new Map([
+      [dateKey(current), t('inbox.todoToday')],
+      [dateKey(yesterday), t('todoWorkspace.yesterday')],
+      [dateKey(tomorrow), t('inbox.todoTomorrow')],
+    ]);
     return new Map(
       scheduledItems.value.map((item) => {
-        const date = parseDate(todoAgendaAt(item));
-        const time = timeFormatter.format(date);
+        const completedOrScheduled = parseDate(todoAgendaAt(item));
+        const date = Number.isFinite(completedOrScheduled.getTime())
+          ? completedOrScheduled
+          : parseDate(itemScheduleAt(item));
+        const day = dates.get(dateKey(date)) || dayFormatter.format(date);
+        const timed = item.status === 'completed' || item.startAt || item.dueAt;
+        const label =
+          item.status === 'completed'
+            ? 'todoWorkspace.completedTime'
+            : item.startAt
+              ? 'todoWorkspace.startDay'
+              : 'todoWorkspace.dueDay';
         return [
           item.id,
           {
-            day: dayFormatter.format(date),
-            time:
-              item.status === 'completed'
-                ? t('todoWorkspace.completedTime', { time })
-                : !item.startAt && !item.dueAt
-                  ? t('inbox.todoAllDay')
-                  : t(item.startAt ? 'inbox.todoStarts' : 'inbox.todoDue', { time }),
+            day: timed ? t(label, { time: day }) : day,
+            time: timed ? timeFormatter.value.format(date) : t('inbox.todoAllDay'),
           },
         ];
       }),
@@ -354,7 +406,11 @@
   const agendaGroups = computed(() =>
     buildTodoAgendaGroups(scheduledItems.value, scheduleNow.value).map((group) => ({
       ...group,
-      entries: group.entries.map((entry) => ({ ...entry, ...agendaLabels.value.get(entry.item.id)! })),
+      entries: group.entries.map((entry) => ({
+        ...entry,
+        ...agendaLabels.value.get(entry.item.id)!,
+        started: group.key === 'today' && entry.item.startAt && parseDate(entry.item.startAt) <= scheduleNow.value,
+      })),
     })),
   );
 
@@ -373,21 +429,35 @@
   }
   function goToday() {
     visibleMonth.value = currentMonth();
-    selectedDayKey.value = dateKey(today.value);
-    closeSwipe();
+    selectDay({ key: dateKey(today.value) });
   }
   const selectedDay = computed(() => calendarDays.value.find((day) => day.key === selectedDayKey.value) || null);
   const selectedDayLabel = computed(() =>
     selectedDay.value
-      ? new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(
-          selectedDay.value.date,
-        )
+      ? new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric' }).format(selectedDay.value.date)
       : '',
   );
 
-  function selectDay(day: { key: string }) {
-    openSwipeId.value = '';
+  const dayList = ref<HTMLElement>();
+  const selectedDate = computed(() => selectedDay.value && isoDateKey(selectedDay.value.date));
+  watch(selectedDayKey, () => {
+    if (dayList.value) dayList.value.scrollTop = 0;
+  });
+  async function selectDay(day: { key: string }) {
+    closeSwipe();
     selectedDayKey.value = day.key;
+    await nextTick();
+    const list = dayList.value;
+    if (!list || selectedDayKey.value !== day.key || !bookmark.isMobile) return;
+    const container = findVerticalScrollContainer(list);
+    const target = list.querySelector<HTMLElement>(
+      '.todo-calendar-dayitem-swipe, .todo-calendar-daylist__empty, header:only-child',
+    );
+    if (container && target) scrollNearestIntoContainer(container, target);
+  }
+  function toggleComplete(item: TodoItem, completed: boolean) {
+    closeSwipe();
+    emit('toggle-complete', item, completed);
   }
   function beginSwipe(id: string) {
     openSwipeId.value = id;
@@ -413,14 +483,15 @@
     visibleMonth.value = month;
     return true;
   }
-  defineExpose({ closeSwipe, resetView });
+  const calendarPosition = computed(() => ({ month: isoDateKey(visibleMonth.value), date: selectedDate.value }));
+  defineExpose({ closeSwipe, resetView, selectedDate, calendarPosition });
   /**
    * 窄屏格子只放得下截断的标题,点它应该先展开当天详情看清楚,而不是直接弹编辑框;
    * 桌面格子信息完整,点条目直接打开详情预览。
    */
   function activateCalendarItem(day: { key: string }, item: TodoItem) {
     if (bookmark.isMobile) {
-      selectedDayKey.value = day.key;
+      void selectDay(day);
       return;
     }
     emit('preview', item);
@@ -444,7 +515,7 @@
     if (!value) return '';
     const date = parseDate(value);
     if (!Number.isFinite(date.getTime())) return '';
-    const time = new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(date);
+    const time = timeFormatter.value.format(date);
     return t(item.dueAt ? 'inbox.todoDue' : 'inbox.todoStarts', { time });
   }
   function isOverdue(item: TodoItem) {
@@ -474,685 +545,473 @@
     const time = formatTodoDateTime(item.dueAt || '', locale.value, {
       relative: true,
       includeYear: false,
+      includeWeekday: false,
       now: today.value,
       relativeLabels: { today: t('inbox.todoToday'), tomorrow: t('inbox.todoTomorrow') },
     });
-    return t(isOverdue(item) ? 'inbox.todoOverdue' : 'inbox.todoDue', { time });
+    return t('inbox.todoDue', { time });
   }
 </script>
 
 <style scoped lang="less">
-  @import (reference) '@/assets/css/workspace-surfaces.less';
   .todo-schedule-view {
-    box-sizing: border-box;
     min-width: 0;
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px) var(--ui-space-20, 20px);
   }
-  @import (reference) '@/assets/css/workspace-surfaces.less';
   .todo-calendar-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    display: flex;
     align-items: center;
-    gap: var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-8, 8px);
-    > :first-child {
-      grid-column: 2;
+    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    strong {
+      font-size: var(--ui-font-18, 18px);
+      margin-inline: var(--ui-space-4, 4px);
+    }
+    .b_btn {
+      height: var(--ui-control-36, 36px);
+      min-width: var(--ui-control-36, 36px);
+      padding: 0;
+      color: var(--desc-color);
+      background: var(--workspace-panel-bg-color);
+      border-radius: 9px;
+      border: 0;
+    }
+    .todo-calendar-today.b_btn {
+      padding-inline: var(--ui-space-12, 12px);
+      color: var(--workspace-purple-text);
+      border: 1px solid var(--surface-border-color);
+      background: var(--card-background);
     }
   }
-  .todo-calendar-head :deep(.b_btn) {
-    min-width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    padding: 0;
+  .todo-schedule-empty,
+  .todo-calendar-empty-hint,
+  .todo-calendar-daylist__empty {
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
   }
   .todo-calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    align-content: start;
+    grid-template-rows: var(--ui-layout-32, 32px) repeat(6, minmax(var(--ui-layout-80, 80px), 1fr));
     gap: var(--ui-space-1, 1px);
-    overflow: hidden;
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
+    min-width: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--surface-border-color);
     border-radius: 14px;
-    background: var(--surface-border-color, var(--card-border-color));
+    background: var(--surface-border-color);
+    overflow: hidden;
   }
   .todo-calendar-weekday {
-    padding: var(--ui-space-7, 7px) var(--ui-space-5, 5px);
+    background: var(--workspace-panel-bg-color);
+    display: grid;
+    place-items: center;
+    font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    text-align: center;
   }
   .todo-calendar-day {
-    min-height: var(--ui-layout-104, 104px);
-    box-sizing: border-box;
-    padding: var(--ui-space-6, 6px);
-    border: 0;
-    border-radius: 0;
-  }
-  .todo-calendar-day > span {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-    margin-bottom: var(--ui-space-4, 4px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .todo-calendar-day.is-outside {
-    opacity: 0.42;
-  }
-  /* 日期数字单独成块,「今天」才能用实心圆底标记(日历通用语义,窄格子里也一眼可见) */
-  .todo-calendar-daynum {
-    display: inline-flex;
-    min-width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
-    align-items: center;
-    justify-content: center;
-    padding: 0 var(--ui-space-3, 3px);
-    box-sizing: border-box;
-    border-radius: 999px;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
-  /**
-   * 「今天」的可辨识度不能只靠混色描边与淡底:Android WebView 会把 color-mix() 回退成
-   * 稳定主题色(见 src/vite/androidColorMixFallback.ts),淡底会退化成普通页面底色,
-   * 混色边框也失去与相邻格子的差异 —— 当天曾只剩一个小圆点。
-   * 因此实色主色描边 + 实心圆底日期承担基础标记,淡底只是支持混色时的锦上添花。
-   */
-  .todo-calendar-day.is-today {
-    border-color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 6%, var(--background-color));
-  }
-  .todo-calendar-day.is-today .todo-calendar-daynum {
-    background: var(--primary-color);
-    color: #fff;
-    font-weight: 700;
-  }
-  .todo-calendar-item {
-    display: block;
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-42, 42px);
-    margin: var(--ui-space-3, 3px) 0;
-    padding: var(--ui-space-4, 4px) var(--ui-space-5, 5px);
-    overflow: hidden;
-    border-left: 3px solid var(--primary-color);
-    line-height: 1.2;
-    text-align: left;
-  }
-  .todo-calendar-item__main {
-    display: flex;
+    background: var(--card-background);
     min-width: 0;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-  }
-  .todo-calendar-item__main time {
-    flex: 0 0 auto;
-    color: var(--desc-color);
-    font-size: var(--ui-font-9, 9px);
-    font-variant-numeric: tabular-nums;
-  }
-  .todo-calendar-item__main strong {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-color);
-    font-size: var(--ui-font-10, 10px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .todo-calendar-item__meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-4, 4px);
-    margin-top: var(--ui-space-2, 2px);
-  }
-  .todo-calendar-item__meta small {
-    overflow: hidden;
-    font-size: var(--ui-font-8, 8px);
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .todo-calendar-item__meta small.is-series,
-  .todo-agenda-card__meta small.is-series {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-3, 3px);
-    color: var(--primary-color);
-    font-weight: 650;
-  }
-  .todo-calendar-item__meta small.is-overdue,
-  .todo-agenda-card__meta small.is-overdue {
-    color: var(--danger-color, #e5484d);
-  }
-  .todo-calendar-item__meta small.is-completed,
-  .todo-agenda-card__meta small.is-completed {
-    color: var(--success-color, #2e8b57);
-  }
-  /* 选中日要比「今天」更强:主色描边再加内层一圈实色,混色淡底被回退掉时依然分得清 */
-  .todo-calendar-day.is-selected {
-    border-color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 13%, var(--background-color));
-    box-shadow: inset 0 0 0 1px var(--primary-color);
-  }
-
-  .todo-calendar-day.is-selected > span {
-    color: var(--primary-color);
-    font-weight: 700;
-  }
-  .todo-calendar-day.has-items {
+    position: relative;
     cursor: pointer;
-  }
-
-  .todo-calendar-daylist {
-    display: grid;
-    gap: var(--ui-space-6, 6px);
-    margin-top: var(--ui-space-12, 12px);
-    padding: var(--ui-space-12, 12px);
-    border: 0;
-    border-radius: 12px;
-    background: var(--workspace-panel-bg-color, var(--background-color));
-  }
-  .todo-calendar-daylist > header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
-
-    strong {
-      color: var(--text-color);
+    padding: var(--ui-space-4, 4px) var(--ui-space-6, 6px);
+    color: var(--text-color);
+    &.is-outside {
+      color: var(--desc-color);
+      background: var(--workspace-panel-bg-color);
+    }
+    &.is-selected {
+      background: var(--workspace-purple-selected);
+      outline: 1px solid var(--workspace-purple-text);
+      outline-offset: -1px;
+    }
+    .todo-calendar-daynum.b_btn {
+      min-width: var(--ui-layout-24, 24px);
+      width: var(--ui-layout-24, 24px);
+      height: var(--ui-layout-24, 24px);
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: inherit;
       font-size: var(--ui-font-13, 13px);
     }
-
-    span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
+    &.is-today .todo-calendar-daynum.b_btn {
+      background: var(--workspace-purple-text);
+      color: var(--card-background);
+      font-weight: 650;
     }
   }
-  .todo-calendar-daylist__empty {
-    margin: 0;
-    color: var(--desc-color);
+  .calendar-more {
+    position: absolute;
+    top: var(--ui-space-7, 7px);
+    right: var(--ui-space-8, 8px);
+    color: var(--workspace-purple-text);
     font-size: var(--ui-font-12, 12px);
+    font-weight: 600;
   }
-  .todo-calendar-dayitem {
+  .calendar-mobile-count {
+    display: none;
+  }
+  .todo-calendar-day .todo-calendar-item.b_btn {
     display: flex;
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-40, 40px);
     align-items: center;
     justify-content: flex-start;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px);
-    border: 0;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--primary-color) 4%, transparent) !important;
-    text-align: left;
-  }
-  .todo-calendar-dayitem-swipe,
-  .todo-agenda-card-swipe {
+    gap: var(--ui-space-3, 3px);
+    margin-top: var(--ui-space-3, 3px);
     width: 100%;
-  }
-  .todo-calendar-dayitem-swipe {
-    --swipe-border-radius: 10px;
-  }
-  .todo-agenda-card-swipe {
-    --swipe-border-radius: 10px;
-  }
-  .todo-calendar-dayitem__priority {
-    width: 3px;
-    height: var(--ui-layout-22, 22px);
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: var(--primary-color);
-
-    &.is-priority-2 {
-      background: var(--danger-color, #e5484d);
-    }
-
-    &.is-priority-0 {
-      background: var(--desc-color);
-    }
-  }
-  .todo-calendar-dayitem__content {
-    display: grid;
     min-width: 0;
-    gap: var(--ui-space-2, 2px);
-
-    > strong {
+    min-height: 0;
+    height: var(--ui-layout-19, 19px);
+    font-size: var(--ui-font-11, 11px);
+    line-height: 1.2;
+    padding-inline: var(--ui-space-5, 5px);
+    border: 0;
+    border-radius: 5px;
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    span {
       overflow: hidden;
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-      font-weight: 600;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    time {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+    }
+    &.is-overdue {
+      color: var(--todo-matrix-important-urgent-accent);
+      background: var(--todo-matrix-important-urgent-bg);
+    }
+    &.is-completed {
+      color: var(--desc-color);
+      background: var(--workspace-panel-bg-color);
+      time {
+        display: none;
+      }
+    }
+    &:focus-visible {
+      outline: 1px solid currentColor;
+    }
   }
-  .todo-calendar-dayitem.is-completed .todo-calendar-dayitem__content > strong {
-    color: var(--desc-color);
-    text-decoration: line-through;
+  @media (hover: hover) {
+    .todo-calendar-day:not(.is-selected):hover {
+      background: var(--hover-background);
+    }
+    .todo-calendar-item.b_btn:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
   }
-  .todo-calendar-dayitem__meta {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+  .todo-calendar-daylist {
+    box-sizing: border-box;
+    min-width: 0;
+    margin-top: var(--ui-space-12, 12px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 14px;
+    background: var(--card-background);
+    overflow: hidden;
+    > header {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--ui-space-6, 6px);
+      background: var(--card-background);
+      padding-inline: var(--ui-space-18, 18px) var(--ui-space-10, 10px);
+      min-height: var(--ui-layout-52, 52px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      border-bottom: 1px solid var(--surface-border-color);
+      strong {
+        font-size: var(--ui-font-16, 16px);
+        color: var(--text-color);
+      }
+      .b_btn {
+        margin-left: auto;
+        color: var(--workspace-purple-text);
+      }
+    }
   }
-
-  .todo-calendar-item.is-priority-2 {
-    border-left-color: var(--danger-color, #e5484d);
+  .todo-calendar-daylist__empty {
+    margin: var(--ui-space-20, 20px);
   }
-  .todo-agenda-card__priority.is-priority-2 {
-    background: var(--danger-color, #e5484d);
+  .todo-calendar-dayitem-swipe {
+    --swipe-border-radius: 0;
   }
-  .todo-calendar-item.is-priority-0 {
-    border-left-color: var(--desc-color);
+  .todo-calendar-dayitem-swipe + .todo-calendar-dayitem-swipe {
+    border-top: 1px solid var(--surface-border-color);
   }
-  .todo-agenda-card__priority.is-priority-0 {
-    background: var(--desc-color);
+  .calendar-time,
+  .is-series {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4, 4px);
+    font-variant-numeric: tabular-nums;
   }
-  .todo-calendar-item.is-overdue,
-  .todo-agenda-card.is-overdue {
-    background: color-mix(in srgb, var(--danger-color, #e5484d) 5%, var(--background-color));
+  .calendar-time.is-due-today.is-pending {
+    color: var(--todo-matrix-other-urgent-accent);
   }
-  .todo-calendar-item.is-completed {
-    border-left-color: var(--success-color, #2e8b57);
-    opacity: 0.76;
+  .calendar-time.is-overdue,
+  .todo-agenda-card__deadline.is-overdue {
+    color: var(--danger-color);
   }
-  .todo-calendar-item.is-completed .todo-calendar-item__main strong,
-  .todo-agenda-card.is-completed .todo-agenda-card__content > strong {
-    color: var(--desc-color);
-    text-decoration: line-through;
+  .is-series,
+  .agenda-progress {
+    color: var(--workspace-purple-text);
   }
-  .todo-calendar-day small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-9, 9px);
+  @media (min-width: 1000px) {
+    .with-day-list {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) min(28%, var(--ui-layout-368, 368px));
+      column-gap: var(--ui-space-16, 16px);
+      min-height: var(--todo-viewport-height, 65vh);
+      .todo-calendar-head {
+        grid-column: 1/-1;
+      }
+      .todo-calendar-daylist {
+        position: sticky;
+        top: 0;
+        margin: 0;
+        min-height: 0;
+        max-height: var(--todo-viewport-height, 70vh);
+        contain: size;
+        overflow-y: auto;
+        > header {
+          position: sticky;
+          top: 0;
+          z-index: 2;
+        }
+      }
+    }
+  }
+  .with-agenda-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    gap: var(--ui-space-22, 22px);
   }
   .todo-agenda {
-    display: grid;
-    gap: var(--ui-space-9, 9px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-2, 2px) var(--ui-space-24, 24px);
-    box-sizing: border-box;
-  }
-  .todo-agenda-group {
     min-width: 0;
   }
-  .todo-agenda-group__items {
-    display: grid;
-    gap: var(--ui-space-9, 9px);
-  }
-  .todo-agenda-group__header {
-    margin: var(--ui-space-8, 8px) 0 var(--ui-space-10, 10px);
+  .todo-agenda-group + .todo-agenda-group {
+    margin-top: var(--ui-space-8, 8px);
   }
   .todo-agenda-group__header h3,
   .todo-agenda-group__history.b_btn {
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
-    height: auto;
     margin: 0;
-    padding: 0;
-    font-size: var(--ui-font-13, 13px);
+    min-height: var(--ui-layout-36, 36px);
+    padding-inline: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-15, 15px);
     font-weight: 600;
-    line-height: 1.5;
-  }
-  .todo-agenda-group__header h3 {
     color: var(--text-color);
-  }
-  .todo-agenda-group__header h3 > span:last-child,
-  .todo-agenda-group__history.b_btn {
-    color: var(--desc-color);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .todo-agenda-group__history .history-chevron {
-      transition: transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    span:not(.todo-agenda-group__dot) {
+      padding: var(--ui-space-1, 1px) var(--ui-space-7, 7px);
+      background: var(--workspace-panel-bg-color);
+      color: var(--desc-color);
+      border-radius: 999px;
+      font-size: var(--ui-font-12, 12px);
     }
   }
-  .todo-agenda-group__history .is-collapsed {
-    transform: rotate(-90deg);
-  }
   .todo-agenda-group__history.b_btn {
-    min-height: var(--ui-control-32, 32px);
+    width: 100%;
+    justify-content: flex-start;
   }
-  .todo-agenda-group__dot {
-    flex: 0 0 auto;
-    width: var(--ui-layout-8, 8px);
-    height: var(--ui-layout-8, 8px);
+  .history-chevron:not(.is-collapsed) {
+    transform: rotate(90deg);
+  }
+  .todo-agenda-group {
+    --timeline-color: var(--workspace-purple-text);
+  }
+  [data-agenda-group='overdue'] {
+    --timeline-color: var(--danger-color);
+  }
+  [data-agenda-group='completed'] {
+    --timeline-color: var(--desc-color);
+  }
+  .todo-agenda-group__dot,
+  .todo-agenda-item time::before {
+    display: block;
+    width: var(--ui-layout-7, 7px);
+    height: var(--ui-layout-7, 7px);
     border-radius: 50%;
-    background: var(--desc-color);
-  }
-  .todo-agenda-group__dot.is-overdue {
-    background: var(--danger-color);
-  }
-  .todo-agenda-group__dot.is-today {
-    background: var(--primary-color);
+    background: var(--timeline-color);
   }
   .todo-agenda-item {
     display: grid;
-    grid-template-columns: var(--ui-layout-110, 110px) minmax(0, 1fr);
-    gap: var(--ui-space-10, 10px);
-    align-items: stretch;
+    grid-template-columns: var(--ui-layout-96, 96px) minmax(0, 1fr);
+    gap: var(--ui-space-18, 18px);
+    & + & {
+      margin-top: var(--ui-space-6, 6px);
+    }
+    time {
+      position: relative;
+      text-align: right;
+      display: flex;
+      align-items: flex-end;
+      flex-direction: column;
+      padding: var(--ui-space-10, 10px) var(--ui-space-20, 20px) 0 0;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--desc-color);
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      strong {
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      span {
+        font-size: var(--ui-font-14, 14px);
+        font-weight: 600;
+      }
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+        right: 0;
+      }
+      &::after {
+        inset-block: 0;
+        border-left: 1px solid var(--surface-border-color);
+      }
+      &::before {
+        top: var(--ui-space-26, 26px);
+        transform: translateX(45%);
+        z-index: 1;
+      }
+    }
   }
-  .todo-agenda-item time {
-    display: grid;
-    align-content: center;
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+  [data-agenda-group='overdue'] time {
+    color: var(--timeline-color);
   }
-  .todo-schedule-view .todo-agenda-card {
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-60, 60px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-14, 14px);
-    box-sizing: border-box;
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
-    border-radius: 13px;
-    box-shadow: 0 12px 30px -28px rgba(30, 40, 80, 0.5);
-    justify-content: flex-start;
-    gap: var(--ui-space-8, 8px);
-    line-height: 1.3;
-    text-align: left;
-  }
-  .todo-agenda-card__priority {
-    width: 7px;
-    height: 7px;
-    flex: 0 0 7px;
-    border-radius: 50%;
-    background: var(--primary-color);
-  }
-  .todo-agenda-card__content {
-    display: grid;
+  .todo-agenda-card-swipe {
+    --swipe-border-radius: 11px;
     min-width: 0;
-    flex: 1;
-    gap: var(--ui-space-3, 3px);
   }
-  .todo-agenda-card__content > strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .todo-agenda-card-swipe :deep(.todo-subitems) {
+    display: contents;
   }
-  .todo-agenda-card__meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
+  .todo-agenda-card-swipe :deep(.todo-subitems > .b-collapse) {
+    grid-column: 1/-1;
   }
-  .todo-agenda-card__meta small,
-  .todo-agenda-card__deadline,
-  .todo-agenda-card__reminder {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-  }
-  .todo-agenda-card__deadline.is-overdue {
-    color: var(--danger-color);
-  }
-  .todo-schedule-empty {
-    margin: 0 var(--ui-space-18, 18px) var(--ui-space-10, 10px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--primary-color) 4%, var(--background-color));
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    text-align: center;
-  }
-  @media (max-width: 767px) {
-    .todo-calendar-grid {
-      min-width: 0;
-      grid-auto-rows: var(--ui-layout-82, 82px);
-      gap: var(--ui-space-1, 1px);
-    }
-    .todo-schedule-view {
-      overflow-x: hidden;
-      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px) var(--ui-space-12, 12px);
-    }
-    .todo-calendar-weekday {
-      padding: var(--ui-space-3, 3px) var(--ui-space-1, 1px);
-      font-size: var(--ui-font-9, 9px);
-    }
-    .todo-calendar-day {
-      height: var(--ui-layout-82, 82px);
-      min-height: var(--ui-layout-82, 82px);
-      padding: var(--ui-space-3, 3px);
-      box-sizing: border-box;
-      overflow: hidden;
-      border-radius: 0;
-    }
-    .todo-calendar-day > span {
-      font-size: var(--ui-font-10, 10px);
-    }
-    .todo-calendar-daynum {
-      min-width: var(--ui-layout-16, 16px);
-      height: var(--ui-layout-16, 16px);
-      padding: 0 var(--ui-space-2, 2px);
-    }
-    .todo-calendar-item {
-      min-height: var(--ui-layout-20, 20px);
-      padding: var(--ui-space-2, 2px);
-      border-left-width: 2px;
-    }
-    /* 窄格里「是什么」比「几点」重要:保留标题,时间与状态交给下方选中日详情 */
-    .todo-calendar-item__main time,
-    .todo-calendar-item__meta {
-      display: none;
-    }
-    .todo-calendar-item__main strong {
-      font-size: var(--ui-font-9, 9px);
-      line-height: 1.15;
-    }
-    .todo-agenda-item {
-      grid-template-columns: var(--ui-layout-86, 86px) minmax(0, 1fr);
-    }
-    .todo-agenda {
-      padding: var(--ui-space-6, 6px) 0 var(--ui-space-20, 20px);
-    }
-    .todo-schedule-empty {
-      margin: 0 var(--ui-space-14, 14px) var(--ui-space-8, 8px);
-      padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+  @media (max-width: 359px) {
+    .todo-agenda-card-swipe :deep(.todo-subitems) {
+      display: block;
+      margin-top: 0;
     }
   }
-
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
-  .todo-calendar-weekday {
-    .workspace-canvas-surface();
-  }
-  .todo-calendar-day,
-  .todo-schedule-view .todo-agenda-card {
-    .workspace-content-surface();
-  }
-  .todo-calendar-empty-hint {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
+  .todo-agenda-card-swipe :deep(.todo-subitems__toggle.b_btn) {
+    align-self: end;
+    padding: 0;
+    color: var(--workspace-purple-text);
+    background: transparent;
+    border: 0;
+    min-height: var(--ui-layout-22, 22px);
+    height: auto;
   }
   @media (max-width: 767px) {
     .todo-calendar-empty-hint {
-      grid-column: 1 / -1;
-      text-align: center;
+      flex-basis: 100%;
     }
-  }
-  @media (min-width: 768px) and (max-height: 819px) {
-    .todo-calendar-day {
-      min-height: var(--ui-layout-64, 64px);
-      // Keep the viewport reserve stable; shrinking it would make compact calendar rows taller.
-      /* ui-density-fixed: 320px 保留视口非日历区域；减去标准行高 104px 后叠加密度行高差值，避免紧凑档反而增高。 */
-      min-height: clamp(
-        var(--ui-layout-64, 64px),
-        calc((100vh - 320px) / 6 + var(--ui-layout-104, 104px) - 104px),
-        var(--ui-layout-104, 104px)
-      );
+    .todo-calendar-head {
+      gap: var(--ui-space-5, 5px);
+      strong {
+        font-size: var(--ui-font-16, 16px);
+        margin-inline: var(--ui-space-2, 2px);
+      }
+      .b_btn {
+        height: var(--ui-layout-34, 34px);
+        min-width: var(--ui-layout-32, 32px);
+      }
+      .todo-calendar-today.b_btn {
+        padding-inline: var(--ui-space-8, 8px);
+      }
     }
-  }
-  html.light-note-mobile-rendering .todo-agenda-card-swipe {
-    .workspace-content-surface();
-    border: 1px solid var(--workspace-border);
-    border-radius: 10px;
-    box-sizing: border-box;
-  }
-  html.light-note-mobile-rendering .todo-agenda-card {
-    border: 0;
-    background: transparent;
-  }
-  html.light-note-mobile-rendering .todo-agenda-card-swipe :deep(.todo-subitems) {
-    margin: 0 var(--ui-space-12, 12px) var(--ui-space-10, 10px);
-  }
-
-  .todo-schedule-view {
-    padding: var(--ui-space-4, 4px) var(--ui-space-4, 4px) var(--ui-space-20, 20px);
-  }
-  .todo-agenda {
-    min-width: 0;
-    padding-inline: var(--ui-space-8, 8px);
-  }
-  .todo-agenda-item {
-    gap: var(--ui-space-16, 16px);
-  }
-  .todo-agenda-item time {
-    position: relative;
-    text-align: right;
-    padding-right: var(--ui-space-14, 14px);
-    gap: var(--ui-space-3, 3px);
-    align-content: start;
-    padding-top: var(--ui-space-12, 12px);
-  }
-  .todo-agenda-item time::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    inset-block: 0;
-    border-left: 1px solid var(--surface-border-color);
-  }
-  .todo-agenda-item time::before {
-    content: '';
-    position: absolute;
-    right: 0;
-    transform: translateX(45%);
-    top: var(--ui-space-18, 18px);
-    width: var(--ui-space-7, 7px);
-    height: var(--ui-space-7, 7px);
-    border-radius: 50%;
-    background: var(--workspace-purple-text);
-    z-index: 1;
-  }
-  [data-agenda-group='overdue'] time::before {
-    background: var(--danger-color);
-  }
-  .todo-agenda-item time span {
-    font-size: var(--ui-font-13, 13px);
-    color: var(--text-color);
-    font-weight: 600;
-  }
-  .todo-agenda-group__header {
-    padding-left: var(--ui-space-4, 4px);
-  }
-  .todo-agenda-group__header h3 {
-    font-size: var(--ui-font-14, 14px);
-  }
-  .todo-agenda-card.is-focused {
-    background: var(--workspace-purple-selected);
-    border-color: var(--workspace-purple-text);
-  }
-  .todo-agenda-card__content > strong {
-    font-size: var(--ui-font-14, 14px);
-  }
-  .with-agenda-detail {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
-    gap: var(--ui-space-18, 18px);
-  }
-  .todo-calendar-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    margin-bottom: var(--ui-space-12, 12px);
-    gap: var(--ui-space-8, 8px);
-  }
-  .todo-calendar-head .todo-calendar-today {
-    padding-inline: var(--ui-space-10, 10px);
-  }
-  .todo-calendar-day {
-    cursor: pointer;
-  }
-  .todo-calendar-day .todo-calendar-daynum.b_btn {
-    padding: 0 var(--ui-space-3, 3px);
-    min-height: var(--ui-layout-20, 20px);
-    height: var(--ui-layout-20, 20px);
-    font-size: var(--ui-font-12, 12px);
-    border-radius: var(--ui-space-10, 10px);
-    color: inherit;
-  }
-  .todo-calendar-day.is-today .todo-calendar-daynum.b_btn {
-    background: var(--workspace-purple-text);
-    color: var(--card-background);
-  }
-  .todo-calendar-day.is-selected {
-    box-shadow: inset 0 0 0 1px var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
-  .todo-calendar-daylist {
-    min-width: 0;
-    align-content: start;
-    border: 1px solid var(--surface-border-color);
-  }
-  .todo-calendar-daylist > header {
-    padding-block: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
-  }
-  @media (min-width: 1000px) {
-    .with-day-list {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) min(27%, var(--ui-layout-340, 340px));
-      column-gap: var(--ui-space-16, 16px);
-    }
-    .with-day-list .todo-calendar-head {
-      grid-column: 1/-1;
-    }
-    .with-day-list .todo-calendar-daylist {
-      margin-top: 0;
-    }
-    .todo-calendar-item__meta {
-      display: none;
-    }
-  }
-  @media (max-width: 767px) {
     .todo-calendar-grid {
-      grid-template-rows: auto;
-      grid-auto-rows: var(--ui-layout-44, 44px);
+      grid-template-rows: var(--ui-layout-26, 26px) repeat(6, var(--ui-layout-44, 44px));
+      border-radius: 12px;
     }
-    .todo-calendar-grid .todo-calendar-day {
-      min-height: 0;
+    .todo-calendar-weekday {
+      font-size: var(--ui-font-11, 11px);
+    }
+    .todo-calendar-day {
       display: flex;
-      flex-wrap: wrap;
-      align-content: start;
-      justify-content: center;
-      gap: var(--ui-space-3, 3px);
+      flex-direction: column;
+      align-items: center;
+      padding: var(--ui-space-3, 3px) 0;
+      .todo-calendar-daynum.b_btn {
+        font-size: var(--ui-font-14, 14px);
+        position: static;
+        &::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+        }
+      }
+      .todo-calendar-item.b_btn {
+        width: var(--ui-layout-5, 5px);
+        height: var(--ui-layout-5, 5px);
+        margin-top: var(--ui-space-4, 4px);
+        padding: 0;
+        border-radius: 50%;
+        background: var(--workspace-purple-text);
+        pointer-events: none;
+        overflow: hidden;
+        > * {
+          display: none;
+        }
+        &.is-completed {
+          background: var(--desc-color);
+        }
+        &.is-overdue {
+          background: var(--danger-color);
+        }
+      }
+      .todo-calendar-item.b_btn + .todo-calendar-item.b_btn,
+      .calendar-more {
+        display: none;
+      }
+      .calendar-mobile-count {
+        display: block;
+        position: absolute;
+        bottom: var(--ui-space-2, 2px);
+        background: inherit;
+        padding-inline: var(--ui-space-4, 4px);
+        font-size: var(--ui-font-11, 11px);
+        line-height: 1.2;
+        font-weight: 650;
+        color: var(--workspace-purple-text);
+        pointer-events: none;
+      }
+      &.is-selected .calendar-mobile-count {
+        font-weight: 700;
+      }
+      &.all-done .calendar-mobile-count {
+        color: var(--desc-color);
+      }
     }
-    .todo-calendar-grid .todo-calendar-day > span {
-      width: 100%;
-      justify-content: center;
+    .todo-calendar-daylist > header {
+      min-height: var(--ui-layout-44, 44px);
+      padding-inline: var(--ui-space-12, 12px) var(--ui-space-6, 6px);
     }
-    .todo-calendar-grid .todo-calendar-day .todo-calendar-item {
-      padding: 0;
-      margin: 0;
-      width: var(--ui-space-6, 6px);
-      height: var(--ui-space-6, 6px);
-      min-height: 0;
-      min-width: 0;
-      border-radius: 50%;
-      background: var(--workspace-purple-text);
-      border: 0;
-    }
-    .todo-calendar-grid .todo-calendar-day .todo-calendar-item.is-overdue {
-      background: var(--danger-color);
-    }
-    .todo-calendar-grid .todo-calendar-day .todo-calendar-item.is-completed {
-      background: var(--desc-color);
-    }
-    .todo-calendar-day .todo-calendar-item > span,
-    .todo-calendar-day > small {
+    .todo-agenda-card-swipe :deep(.todo-subitems__meter) {
       display: none;
     }
     .todo-agenda-item {
-      grid-template-columns: var(--ui-layout-84, 84px) minmax(0, 1fr);
-      gap: var(--ui-space-12, 12px);
+      grid-template-columns: var(--ui-layout-72, 72px) minmax(0, 1fr);
+      gap: var(--ui-space-10, 10px);
+      time {
+        padding-right: var(--ui-space-12, 12px);
+        font-size: var(--ui-font-11, 11px);
+        span {
+          font-size: var(--ui-font-13, 13px);
+        }
+      }
     }
-    .todo-agenda-item time {
-      padding-right: var(--ui-space-10, 10px);
+    .todo-agenda-group + .todo-agenda-group {
+      margin-top: var(--ui-space-4, 4px);
+    }
+    .todo-agenda-group__header h3 {
+      min-height: var(--ui-layout-32, 32px);
+      font-size: var(--ui-font-14, 14px);
     }
   }
 </style>

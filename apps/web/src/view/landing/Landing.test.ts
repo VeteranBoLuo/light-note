@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, provide, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
+import { landingZh } from '@/i18n/locales/landing';
 import { LANDING_AUTH_CONTEXT } from './landingAuth.ts';
 import { LANDING_EARLY_ACTIONS, LANDING_EARLY_INTENT_KEY } from '@/config/landingEarlyIntent.ts';
 import { trackConversion } from '@/utils/conversion';
@@ -132,7 +133,10 @@ beforeEach(() => {
           targets: this.targets,
           notify: (states) =>
             callback(
-              states.map(([target, isIntersecting]) => ({ target, isIntersecting }) as IntersectionObserverEntry),
+              states.map(
+                ([target, isIntersecting]) =>
+                  ({ target, isIntersecting, intersectionRatio: isIntersecting ? 1 : 0 }) as IntersectionObserverEntry,
+              ),
               this as unknown as IntersectionObserver,
             ),
         });
@@ -173,6 +177,9 @@ async function mountLanding(
       messages: {
         'zh-CN': {
           landing: {
+            search: landingZh.search,
+            demo: landingZh.demo,
+            compare: landingZh.compare,
             footer: { filingName: '备案网站名称：{name}' },
           },
         },
@@ -306,11 +313,11 @@ describe('Landing 产品画面', () => {
     const prefix = '/screenshots/landing/' + locale.slice(0, 2) + '-';
     const { tabs, shown, load } = shots(host, '.landing-hero');
     for (const [index, key] of ['bookmark', 'notes', 'files', 'tasks'].entries()) {
-      tabs[index].click();
+      tabs[index + 1].click();
       await nextTick();
       load();
       await nextTick();
-      expect(tabs[index].getAttribute('aria-selected')).toBe('true');
+      expect(tabs[index + 1].getAttribute('aria-selected')).toBe('true');
       const images = shown().filter((img) => img.closest('.landing-hero__window'));
       expect(images.map((img) => img.getAttribute('src'))).toEqual([
         `${prefix}day-${key}-1200.webp`,
@@ -326,7 +333,7 @@ describe('Landing 产品画面', () => {
     const host = await mountLanding('anonymous');
     const { tabs, shown, load } = shots(host, '.landing-hero');
     const sources: (string | null)[] = [];
-    for (const tab of tabs.slice(4)) {
+    for (const tab of tabs.slice(6)) {
       tab.click();
       await nextTick();
       load();
@@ -349,8 +356,13 @@ describe('Landing 产品画面', () => {
       shown()
         .find((img) => img.closest('.landing-hero__window'))!
         .getAttribute('src');
-    expect(host.querySelectorAll('.landing-hero__window img')).toHaveLength(2);
+    expect(host.querySelectorAll('.landing-hero__window img')).toHaveLength(0);
     tabs[1].click();
+    await nextTick();
+    expect(host.querySelectorAll('.landing-hero__window img')).toHaveLength(2);
+    load();
+    await nextTick();
+    tabs[2].click();
     await nextTick();
     expect(current()).toContain('-bookmark-');
     load();
@@ -376,41 +388,156 @@ describe('Landing 产品画面', () => {
   });
 });
 
-describe('Landing 对比', () => {
-  const verdicts = (row: Element) =>
-    Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent!.includes('landing.compare.yes'));
-
-  it('每一行都有别家做不到的地方，轻笺一列都有', async () => {
+describe('Landing 交互示例', () => {
+  it('进入视口后逐字收窄结果，离屏和暂停时保留进度，手动点选后不再抢切', async () => {
+    vi.useFakeTimers();
     const host = await mountLanding('anonymous');
-    for (const tab of host.querySelectorAll<HTMLButtonElement>('.landing-compare__groups [role="tab"]')) {
-      tab.click();
+    const finder = host.querySelector('.finder')!;
+    const observer = intersections.find(({ targets }) => targets.includes(finder))!;
+    const term = () => finder.querySelector('.term')?.textContent;
+    const count = () => finder.querySelectorAll('.hit').length;
+    const playback = button(host, '.playback');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(term()).toBe('西湖');
+    observer.notify([[finder, true]]);
+    await nextTick();
+    expect(term()).toBe('西');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(term()).toBe('西湖');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(term()).toBe('预');
+    expect(count()).toBe(2);
+    observer.notify([[finder, false]]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(term()).toBe('预');
+    observer.notify([[finder, true]]);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(term()).toBe('预约');
+    playback.click();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(term()).toBe('预约');
+    playback.click();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(term()).toBe('预约入');
+    expect(count()).toBe(1);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(term()).toBe('预约入口');
+    button(host, '.try button:last-child').click();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(term()).toBe('xihu');
+    expect(count()).toBe(2);
+    playback.click();
+    await nextTick();
+    expect(term()).toBe('西');
+    button(host, '.finder .hit').click();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(host.querySelector('.peek h3')?.textContent).toBe(landingZh.search.file.title);
+  });
+  it('开启减少动态效果时默认展示完整词，主动播放也只切换完整示例', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const host = await mountLanding('anonymous');
+    const finder = host.querySelector('.finder')!;
+    intersections.find(({ targets }) => targets.includes(finder))!.notify([[finder, true]]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(finder.querySelector('.term')?.textContent).toBe('西湖');
+    button(host, '.playback').click();
+    await nextTick();
+    expect(finder.querySelector('.term')?.textContent).toBe('预约入口');
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(finder.querySelector('.term')?.textContent).toBe('西湖漫步');
+  });
+  it('首页只提供可点选的搜索示例，每个示例都有结果和对应预览', async () => {
+    const host = await mountLanding('anonymous');
+    expect(host.querySelector('.finder input, .finder textarea, .finder [contenteditable="true"]')).toBeNull();
+    const samples = host.querySelectorAll<HTMLButtonElement>('.finder .try button');
+    const { entry, walk, lake } = landingZh.search;
+    const cases = [
+      [lake, 4, 'note'],
+      [entry, 1, 'bookmark'],
+      [walk, 2, 'todo'],
+      ['xh', 2, 'file'],
+      ['xihu', 2, 'file'],
+    ] as const;
+    expect(samples).toHaveLength(cases.length);
+    expect(host.querySelectorAll('.finder .hit')).toHaveLength(4);
+    for (const [index, [term, count, preview]] of cases.entries()) {
+      samples[index].click();
       await nextTick();
-      const rows = Array.from(host.querySelectorAll('#compare tbody tr'));
-      expect(rows.length).toBeGreaterThanOrEqual(4);
-      for (const row of rows) {
-        const [us, ...others] = verdicts(row);
-        expect(us).toBe(true);
-        expect(others).toHaveLength(4);
-        expect(others).toContain(false);
-      }
+      expect(host.querySelector('.search-demo .term')?.textContent).toBe(term);
+      expect(host.querySelector('.try [aria-pressed="true"]')).toBe(samples[index]);
+      expect(host.querySelectorAll('.finder .hit')).toHaveLength(count);
+      expect(host.querySelector('.peek h3')?.textContent).toBe(landingZh.search[preview].title);
+      expect(host.querySelector('.peek mark')).not.toBeNull();
+      expect(host.querySelectorAll('.previews .preview:not([inert])')).toHaveLength(1);
     }
   });
-
-  it('手机上点哪一行，下方就写哪一行；切换分组后没有这一行时回到第一行', async () => {
+  it('点击搜索栏按顺序切换示例，简拼和全拼都显示对应的中文词，最后回到首项', async () => {
     const host = await mountLanding('anonymous');
-    const detail = () => host.querySelector('#landing-compare-detail h3')!.textContent;
-    const [peer, tool] = host.querySelectorAll<HTMLButtonElement>('.landing-compare__groups [role="tab"]');
-    expect(detail()).toContain('landing.compare.tags.title');
-    tool.click();
+    const next = button(host, '.search-demo');
+    const { entry, walk, lake } = landingZh.search;
+    for (const term of [entry, walk, 'xh', 'xihu', lake]) {
+      next.click();
+      await nextTick();
+      expect(next.querySelector('.term')?.textContent).toBe(term);
+      expect(host.querySelector('.try [aria-pressed="true"]')?.textContent?.trim()).toBe(term);
+      if (term === 'xh' || term === 'xihu') expect(next.querySelector('.meaning')?.textContent).toContain(lake);
+      else expect(next.querySelector('.meaning')).toBeNull();
+    }
+  });
+  it('从待办打开关联资料，再次点选当前示例恢复默认预览', async () => {
+    const host = await mountLanding('anonymous');
+    const pinyin = button(host, '.finder .try button:last-child');
+    pinyin.click();
     await nextTick();
-    const picks = host.querySelectorAll<HTMLButtonElement>('.landing-compare__pick');
-    picks[picks.length - 1].click();
+    button(host, '.hit:last-of-type').click();
     await nextTick();
-    expect(detail()).toContain('landing.compare.pages.title');
-    expect(host.querySelectorAll('.landing-compare__pick[aria-pressed="true"]')).toHaveLength(1);
-    peer.click();
+    expect(host.querySelectorAll('.peek .link')).toHaveLength(3);
+    button(host, '.peek .link').click();
     await nextTick();
-    expect(detail()).toContain('landing.compare.tags.title');
+    expect(host.querySelector('.peek h3')?.textContent).toBe(landingZh.search.bookmark.title);
+    pinyin.click();
+    await nextTick();
+    expect(host.querySelector('.peek h3')?.textContent).toBe(landingZh.search.file.title);
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+  it('选择步骤并生成清单后才开始计算进度，添加遗漏保留已有进度', async () => {
+    const host = await mountLanding('anonymous');
+    const click = async (sel: string) => {
+      button(host, sel).click();
+      await nextTick();
+    };
+    await click('.demo-switch .tab:nth-child(3)');
+    await click('.plan .b-checkbox');
+    await click('.plan .primary_btn');
+    expect(host.querySelector('.ring')?.textContent).toBe('0/3');
+    await click('.plan .b-checkbox');
+    await click('.plan .actions button:last-child');
+    await click('.plan .primary_btn');
+    expect(host.querySelector('.ring')?.textContent).toBe('1/4');
+    await click('.plan .actions button');
+    expect(host.querySelectorAll('.plan .b-checkbox')).toHaveLength(5);
+  });
+  it('切换选段操作保留原句，替换需主动确认且可以恢复', async () => {
+    const host = await mountLanding('anonymous');
+    button(host, '.demo-switch .tab:nth-child(2)').click();
+    await nextTick();
+    const original = host.querySelector('.passage')!.textContent;
+    const results = new Set();
+    for (const tab of host.querySelectorAll<HTMLElement>('.verbs .tab')) {
+      tab.click();
+      await nextTick();
+      expect(host.querySelector('.passage')!.textContent).toBe(original);
+      results.add(host.querySelector('.output[aria-hidden=false] p')!.textContent);
+    }
+    expect(results.size).toBe(5);
+    const change = button(host, '.output[aria-hidden=false] button');
+    change.click();
+    await nextTick();
+    expect(host.querySelector('.passage')!.textContent).toBe(landingZh.demo.selection.mode4.text);
+    change.click();
+    await nextTick();
+    expect(host.querySelector('.passage')!.textContent).toBe(original);
   });
 });
 
@@ -421,16 +548,16 @@ describe('Landing 导航', () => {
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '#gather',
       '#capture',
+      '#compare',
       '#agent',
       '#devices',
-      '#compare',
       '/helpCenter',
     ]);
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     const section = host.querySelector<HTMLElement>('#compare')!;
     section.scrollIntoView = vi.fn();
     const before = window.location.href;
-    links[4].click();
+    links[2].click();
     expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(window.location.href).toBe(before);
     expect(document.activeElement).toBe(section);
@@ -478,6 +605,16 @@ describe('Landing 导航', () => {
 });
 
 describe('Landing CTA', () => {
+  it('所有 Android 下载入口都在新标签页打开，保留当前官网', async () => {
+    const host = await mountLanding('anonymous');
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('a[href="/download/android"]')];
+    expect(links).toHaveLength(5);
+    for (const link of links) {
+      expect(link.target).toBe('_blank');
+      expect(link.relList.contains('noopener')).toBe(true);
+    }
+  });
+
   it('手机主按钮直达安装包页面，账号入口仍然独立', async () => {
     mocks.bookmark.isMobile = true;
     const host = await mountLanding('anonymous');

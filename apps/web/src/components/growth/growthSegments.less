@@ -1,0 +1,45 @@
+// 时间线、等级权益和经验示例共用等宽分段，窄屏允许英文标签换行。
+.growth-segments.tab-container.is-segment {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  gap: var(--ui-space-2, 2px);
+  padding: var(--ui-space-3, 3px);
+  border: 0;
+  border-radius: 11px;
+  background: var(--surface-panel-bg);
+  :deep(.tab) {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--ui-control-36, 36px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-2, 2px);
+    justify-content: center;
+    text-align: center;
+    border: 0;
+    border-radius: 8px;
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :deep(.tab.is-active) {
+    color: var(--workspace-purple-text);
+    background: var(--card-background);
+    box-shadow: 0 1px 4px rgba(40, 44, 90, .12);
+  }
+  :deep(.tab:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+}
+
+// 紧凑导航和筛选共用选中态。移动渲染基线会从 --card-background 取实色底。
+.growth-pill-tab() {
+  border: 0;
+  &.is-active {
+    --card-background: var(--workspace-purple-selected);
+    background: var(--card-background);
+    color: var(--workspace-purple-text);
+    font-weight: 600;
+    box-shadow: none;
+  }
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+}

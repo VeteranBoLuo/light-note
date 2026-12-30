@@ -100,6 +100,18 @@ const commonRouter: RouteRecordRaw[] = [
     path: '/membership', name: 'membership', component: () => import('@/view/membership/MembershipCenter.vue'),
   },
   {
+    meta: { title: '自动整理', requireAuth: true, roles: [RoleEnum.Root, RoleEnum.USER, RoleEnum.TEST] },
+    path: '/membership/automation',
+    name: 'membershipAutomation',
+    redirect: to => ({ name: 'membership', query: { ...to.query, tab: to.query.tab || 'overview' }, hash: to.hash }),
+  },
+  {
+    meta: { title: '自动标签', requireAuth: true, roles: [RoleEnum.Root, RoleEnum.USER, RoleEnum.TEST] },
+    path: '/membership/auto-tags',
+    name: 'membershipAutoTags',
+    component: () => import('@/view/membership/AutoTags.vue'),
+  },
+  {
     meta: {
       title: '资源商店',
       keepAlive: true,

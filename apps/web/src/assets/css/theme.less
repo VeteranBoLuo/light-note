@@ -67,6 +67,12 @@ html[data-theme='night'] {
   --workspace-note-selected: #edf8f4;
   --workspace-file-selected: #fff3e3;
   --workspace-tag-selected: #fcecf3;
+  --tag-banner-soft-fg: #453abe;
+  --tag-banner-soft-bg: #dcd8ff;
+  --tag-banner-soft-hover: #d3ceff;
+  --tag-banner-soft-pressed: #c9c4fa;
+  --tag-banner-ghost-hover: rgba(22, 24, 36, 0.07);
+  --tag-banner-ghost-pressed: rgba(22, 24, 36, 0.12);
 
   /* 状态语义色。此前全站 123 处在用 var(--danger-color) / --warning-color /
      --success-color / --error-color，但这几个变量从未定义过，全部落到各自的 fallback：
@@ -449,6 +455,12 @@ html[data-theme='night'] {
   --workspace-note-selected: #273e38;
   --workspace-file-selected: #443729;
   --workspace-tag-selected: #452e3b;
+  --tag-banner-soft-fg: #dcd9ff;
+  --tag-banner-soft-bg: #4b4478;
+  --tag-banner-soft-hover: #554e82;
+  --tag-banner-soft-pressed: #60578c;
+  --tag-banner-ghost-hover: rgba(242, 244, 247, 0.08);
+  --tag-banner-ghost-pressed: rgba(242, 244, 247, 0.14);
 
   /* 深色主题下语义色需要提亮，否则在深底上对比度不足（day 的 #1f8f55 在 #1c1e24 上仅 3:1 左右）。
      同样按最差表面校准：--surface-raised-background 的亮端 #353b47 是最难的底色，

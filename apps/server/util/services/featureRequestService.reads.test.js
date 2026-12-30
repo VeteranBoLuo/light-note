@@ -110,8 +110,8 @@ describe('看板一次读取', () => {
     expect(query).toHaveBeenCalledTimes(1);
     const [sql, params] = query.mock.calls[0];
     expect(sql).toContain("fr.moderation_status = 'published'");
-    expect(sql).toContain('fr.developer_reply LIKE ?');
+    expect(sql).toContain('LOCATE(?, fr.developer_reply)');
     const order = ['in_progress', 'planned', 'evaluating'];
-    expect(params).toEqual([order, 'viewer', 'viewer', '%索引%', '%索引%', '%索引%', order]);
+    expect(params).toEqual([order, ...Array(6).fill('索引'), 'viewer', 'viewer', '索引', '索引', '索引', order]);
   });
 });

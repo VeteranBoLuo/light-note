@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, h, nextTick, ref, render } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -170,21 +170,51 @@ describe('积分头像框价格与持有状态', () => {
   });
 });
 
-describe('AI 加油包说明', () => {
-  it.each(['points-economy-c16', 'points-economy-c99'])('%s 按接口到账量显示，不回落到旧版固定数额', async (economyVersion) => {
-    const shop = mocks.model.shop.value as Shop;
-    shop.economyVersion = economyVersion;
-    shop.items = [
-      { ...frame(), id: 'ai_pack', type: 'consumable', effect: 'ai_pack', cost: 420, bonusTokens: 300_000 },
-    ];
-    await mount();
-    const item = host.querySelector('[data-shop-item-id="ai_pack"]')!;
-    expect(item.textContent).toContain('+300,000 tokens');
-    expect(item.textContent).not.toContain('60 万');
-  });
-});
-
 describe('积分扩容兑换进度', () => {
+  it('确认成功后在原商品显示扣款结果，限兑品保持原位并可直接返回背包', async () => {
+    const shop = mocks.model.shop.value as Shop;
+    const onBackpack = vi.fn();
+    shop.items = [
+      { ...frame(), id: 'storage_128', type: 'consumable', effect: 'storage', cost: 500, purchaseLimit: 1 },
+      { ...frame(), id: 'storage_512', type: 'consumable', effect: 'storage', cost: 1600, purchaseLimit: 1 },
+    ];
+    mocks.model.buyItem.mockImplementation(async () => {
+      shop.items[0].purchaseCount = 1;
+      shop.points -= 500;
+      return { status: 200, data: { ok: true, cost: 500, effect: { type: 'storage', amountMb: 128 } } };
+    });
+    await mount('zh-CN', { onBackpack });
+    const first = () => host.querySelector<HTMLElement>('[data-shop-item-id]')!;
+    first().querySelector('button')!.click();
+    expect(first().querySelector('[role="status"]')).toBeNull();
+    await mocks.alert.mock.calls[0][0].onOk();
+    await flush();
+    expect(first().dataset.shopItemId).toBe('storage_128');
+    expect(first().querySelector('button')?.disabled).toBe(true);
+    expect(first().querySelector('[role="status"]')?.textContent).toContain('+128 MB 永久空间');
+    expect(first().querySelector('[role="status"]')?.textContent).toContain('已扣除 500 积分');
+    const backpack = Array.from(first().querySelectorAll('button')).find(button => button.textContent?.includes(zh.growth.shopBackpack));
+    backpack!.click();
+    expect(onBackpack).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['ai_pack', { type: 'ai_pack', amountTokens: 50000 }, 'AI 额度 +5 万 tokens'],
+    ['makeup_card', { type: 'makeup_card', amount: 1 }, '补签卡 ×1'],
+    ['ai_pack', undefined, ''],
+  ] as const)('%s 回执按服务端实际到账显示，兼容缺少增量的旧响应（%j）', async (id, effect, label) => {
+    mocks.model.shop.value.items = [{ ...frame(), id, effect: id, type: 'consumable', bonusTokens: 100000, cost: 50 }];
+    mocks.model.buyItem.mockResolvedValue({ status: 200, data: { ok: true, effect } });
+    await mount();
+    const item = host.querySelector('[data-shop-item-id]')!;
+    item.querySelector('button')!.click();
+    await mocks.alert.mock.calls[0][0].onOk();
+    await flush();
+    const receipt = item.querySelector('[role="status"]')!;
+    expect(receipt.querySelector('.receipt-line')?.textContent?.trim()).toBe(['兑换成功！', label].join(' ').trim());
+    expect(receipt.textContent).toContain('已扣除 50 积分');
+  });
+
   it('小档限兑一次，2 GB 档显示二次价格且确认时使用弹框打开时的报价', async () => {
     const shop = mocks.model.shop.value as Shop;
     shop.economyVersion = 'points-economy-c12';
@@ -202,7 +232,12 @@ describe('积分扩容兑换进度', () => {
     expect(staged.textContent).toContain('6,500');
     expect(staged.querySelector('[aria-current="step"]')?.textContent).toContain('5,200');
     button.click();
-    expect(mocks.alert.mock.calls[0][0].content).toContain('5,200 积分');
+    const dialog = document.createElement('div');
+    render(mocks.alert.mock.calls[0][0].content, dialog);
+    expect(dialog.textContent).toContain('5,200 积分');
+    expect(dialog.textContent).toContain('20,000 → 14,800 积分');
+    expect(mocks.model.buyItem).not.toHaveBeenCalled();
+    render(null, dialog);
     Object.assign(mocks.model.shop.value.items[1], { purchaseCount: 1, cost: 6500 });
     await mocks.alert.mock.calls[0][0].onOk();
     await flush();

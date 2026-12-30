@@ -268,6 +268,15 @@ const ACHIEVEMENT_FRAME_ITEMS = [
     achievementKey: 'streak_7',
   },
   {
+    id: 'frame_summit',
+    type: 'cosmetic',
+    effect: 'frame',
+    rarity: 'epic',
+    name: '凌云之冠',
+    desc: '头像框 · 连续四周周榜达标前三',
+    achievementKey: 'rank_podium_streak',
+  },
+  {
     id: 'frame_streak_month',
     type: 'cosmetic',
     effect: 'frame',

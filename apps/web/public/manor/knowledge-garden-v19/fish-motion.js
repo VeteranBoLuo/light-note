@@ -573,11 +573,43 @@ const FishMotion = (() => {
     } else s.mode = "cruise";
   }
 
+  // 互动只替换短程目的地，仍沿原来的水柱、转身和鱼体网格运动。
+  function react(s, bounds, g, kind, x, y) {
+    const near = kind === 'near';
+    const span = bounds.maxX - bounds.minX;
+    const pace = clamp(g.cruise / .31, .5, 1);
+    const dx = x - s.x;
+    let dir = Math.abs(dx) < 15 ? s.dir : Math.sign(dx) * (near ? 1 : -1);
+    if (!near && (dir > 0 ? bounds.maxX - s.x : s.x - bounds.minX) < span * .12) dir *= -1;
+    // 不在弯中重置转向进度，否则长体鱼的脊线和胸鳍会瞬间翻向另一侧。
+    if (s.mode === "turn") dir = s.dir;
+    const reach = near ? Math.min(span * .17, Math.max(0, Math.abs(dx) - s.BL * .48)) : span * .16 * pace;
+    const rise = g.upright ? 245 : 165;
+    const deeper = (y <= s.y && s.y < bounds.maxY - rise) || s.y < bounds.minY + rise;
+    s.target = {
+      x: clamp(s.x + dir * reach, bounds.minX, bounds.maxX),
+      y: clamp(near ? y : s.y + (deeper ? rise : -rise), bounds.minY, bounds.maxY),
+    };
+    if (dir !== s.dir) {
+      s.dir = dir;
+      s.mode = "turn";
+      s.turnT = 0;
+      s.yawFrom = s.yaw;
+      s.yawTo = dir > 0 ? 0 : Math.PI;
+    } else if (s.mode !== "turn") s.mode = "cruise";
+    s.response = { kind, near, turn: g.turn * (near ? .5 : .33),
+      remaining: near ? 1.85 : 1.1, speed: (near ? 260 : 600) * pace, jet: 0 };
+  }
+
   // 纯函数：推进一条鱼一个时间步，便于测试
   function step(s, dt, bounds, g, rng = Math.random) {
     const cruise = g.cruise * s.BL;
+    const response = s.response;
     if (!s.mode) nextLeg(s, bounds, g, rng);
-    if (s.mode === "hover") {
+    if (response) {
+      const left = Math.max(0, (s.target.x - s.x) * s.dir);
+      s.legSpeed = s.mode === "turn" ? 28 : Math.min(response.speed, left * (response.near ? 1.9 : 3.6));
+    } else if (s.mode === "hover") {
       s.hoverLeft -= dt;
       if (s.hoverLeft <= 0) nextLeg(s, bounds, g, rng);
     } else if (s.mode === "cruise") {
@@ -593,7 +625,7 @@ const FishMotion = (() => {
       }
     }
     if (s.mode === "turn") {
-      s.turnT += dt / g.turn;
+      s.turnT += dt / (response?.turn || g.turn);
       const p = smooth(s.turnT);
       s.yaw = s.yawFrom + (s.yawTo - s.yawFrom) * p;
       if (s.turnT >= 1) {
@@ -603,7 +635,7 @@ const FishMotion = (() => {
     }
     // 速度：巡游按每段的速度，掉头时放慢，悬停时几乎停下
     const want = s.mode === "hover" ? 0.018 * s.BL : s.mode === "turn" ? s.legSpeed * 0.6 : s.legSpeed;
-    s.speed += (want - s.speed) * (1 - Math.exp(-dt * (s.mode === "hover" ? 1.6 : 1.1)));
+    s.speed += (want - s.speed) * (1 - Math.exp(-dt * (response ? 7 : s.mode === "hover" ? 1.6 : 1.1)));
     // 俯仰：朝目标高度缓慢抬头/低头，角度很小；悬停和掉头时回平
     const dy = s.target.y - s.y;
     const wantPitch = s.mode === "cruise" ? clamp(Math.atan2(dy, Math.abs(s.target.x - s.x) + 2 * s.BL), -0.26, 0.26) : 0;
@@ -618,6 +650,16 @@ const FishMotion = (() => {
     const v = s.speed * surge;
     s.vx = v * Math.cos(s.yaw) * Math.cos(s.pitch);
     s.vy = v * Math.sin(s.pitch);
+    if (response) {
+      s.vy = clamp(dy * (response.near ? 1.9 : 3.6), -285, 285) * (s.mode === "turn" ? .35 : 1);
+      if (s.mode !== "turn") response.remaining -= dt;
+      if (response.remaining <= 0) {
+        s.response = null;
+        s.legSpeed = cruise;
+        s.target = { x: s.dir > 0 ? bounds.maxX : bounds.minX, y: s.y };
+        if (response.near) { s.mode = "hover"; s.hoverLeft = .68; }
+      }
+    }
     if (g.upright) s.vy += .035 * s.BL * Math.sin(s.phase);
     s.x = clamp(s.x + s.vx * dt, bounds.minX, bounds.maxX);
     s.y = clamp(s.y + s.vy * dt, bounds.minY, bounds.maxY);
@@ -801,13 +843,14 @@ const FishMotion = (() => {
     const habitat = typeof GardenHabitat !== "undefined" ? GardenHabitat : null;
     const courtyard = !!art.closest?.(".seaside-courtyard");
     let layoutKey = "";
-    let surfaceColumns = null;
+    let surfaceColumns = null, aspect = 1;
     function layoutFish(width, height) {
       if (!courtyard || !habitat || !width || !height) return;
       const mobile = document.documentElement.classList.contains("light-note-mobile-rendering");
       const key = `${width}:${height}:${mobile}:${fish.length}`;
       if (key === layoutKey) return;
       layoutKey = key;
+      aspect = height / width;
       const stage = typeof FarmStage !== "undefined" ? FarmStage.habitat() : null;
       const poly = stage?.swim || habitat.water(mobile);
       surfaceColumns = stage?.waterSurface?.map(([x, y]) => [y, x]);
@@ -996,6 +1039,70 @@ const FishMotion = (() => {
         }
       });
 
+    // 只在受惊时试走短程中点和终点，避开其他住客及同一波受惊鱼的目的地。
+    function clearRoute(f) {
+      const s = f.swim, b = f.bounds, aim = s.target;
+      const others = fish.filter(o => o !== f && o.center && !o.gone && !o.transfer);
+      if (!others.length) return;
+      const point = (o, dest) => habitat.fieldPoint(o.waterField, dest.x / VW, (dest.y-100)/850);
+      const neighbors = others.map(o => ({
+        start: o.center, end: o.swim.response ? point(o, o.swim.target) : o.center,
+        radius: f.radius + o.radius,
+      }));
+      let best = Infinity;
+      for (const reach of [1, .65]) {
+        for (const y of [aim.y, clamp(2*s.y-aim.y, b.minY, b.maxY), s.y]) {
+          const x = s.x + (aim.x-s.x)*reach;
+          let cost = .18*(1-reach) + .00018*Math.abs(y-aim.y);
+          for (const t of [.5, 1]) {
+            const p = point(f, {x:s.x+(x-s.x)*t, y:s.y+(y-s.y)*t});
+            for (const { start, end, radius } of neighbors) {
+              const dx = p.x - (start.x + t*(end.x-start.x));
+              const dy = p.y - (start.y + t*(end.y-start.y));
+              cost += t * Math.max(0, 1 - Math.hypot(dx, dy*aspect)/radius) ** 2;
+            }
+          }
+          if (cost < best) { best = cost; s.target = {x,y}; }
+          if (!best) return;
+        }
+      }
+    }
+
+    // 从投影后的位置选住客。水面扰动向下传到玻璃上沿附近。
+    function respond(p, kind, limit) {
+      if (!ready || !visible || destroyed || reduced.matches || document.hidden || modalOpen()) return 0;
+      const near = kind === 'near', entry = kind === 'entry', surface = entry || kind === 'surface';
+      const candidates = [];
+      for (const f of fish) {
+        if (!f.center || !f.body || f.gone || f.transfer || !f.waterField) continue;
+        const s = f.swim;
+        const dy = (f.center.y - p.y) * aspect;
+        const dist = Math.hypot(f.center.x - p.x, dy);
+        const radius = f.radius + .025;
+        if (near && f.creature && dist < radius) return 0;
+        if ((near && f.creature) || (kind === 'brush' && !f.creature)) continue;
+        if (near && s.mode === "turn" && (p.x - f.center.x) * s.dir < 0) continue;
+        if ((s.brush || s.response || (!entry && s.time < f.until)) && !(s.response?.near && !near)) continue;
+        const range = surface ? (entry ? .24 : .16) : near ? .175 : f.creature ? radius : radius + .03;
+        if (dist < range) candidates.push({ f, dist });
+      }
+      const closest = candidates.sort((a, b) => a.dist - b.dist).slice(0, limit);
+      for (const { f } of closest) {
+        const s = f.swim;
+        if (f.creature) CreatureMotion.respond(s, f.center.x > p.x ? 1 : -1);
+        else {
+          const top = habitat.fieldPoint(f.waterField, p.x, 0).y;
+          const bot = habitat.fieldPoint(f.waterField, p.x, 1).y;
+          const depth = clamp((p.y - top) / Math.max(.03, bot - top));
+          react(s, f.bounds, f.gait, kind, p.x * VW, 100 + depth * 850);
+          if (!near) clearRoute(f);
+        }
+        f.until = s.time + (near ? 4 : 2.5);
+        f.element.dataset.reaction = kind;
+      }
+      return closest.length;
+    }
+
     function draw(now) {
       if (destroyed) return;
       raf = requestAnimationFrame(draw);
@@ -1033,6 +1140,7 @@ const FishMotion = (() => {
       const live = fish.filter(f => f.body && !f.gone && !(f.transfer?.direction === "in" && f.transfer.t < 0));
       if (!still)
         for (const f of live) {
+          const reacting = f.swim.brush || f.swim.response;
           f.swim.time += dt;
           if (f.transfer?.direction === "in") dropIn(f, dt);
           else if (f.transfer) {
@@ -1040,6 +1148,7 @@ const FishMotion = (() => {
           }
           else if (f.creature) CreatureMotion.step(f.swim, dt, f.swim.time);
           else step(f.swim, dt, f.bounds, f.gait);
+          if (reacting && !f.swim.brush && !f.swim.response) delete f.element.dataset.reaction;
           if (!f.transfer && !f.gone) { f.swim.x=clamp(f.swim.x,f.bounds.minX,f.bounds.maxX); f.swim.y=clamp(f.swim.y,f.bounds.minY,f.bounds.maxY); }
         }
       for (let i = fish.length - 1; i >= 0; i--) if (fish[i].gone) fish.splice(i, 1);
@@ -1077,7 +1186,7 @@ const FishMotion = (() => {
           body = f.body;
         const mesh=f.mesh,data=mesh.data,count=mesh.points.length;
         const k = f.displayScale || f.scale;
-        const depth=(s.y-100)/850+(s.avoidDepth||0);
+        const depth=(s.y-100)/850+(s.avoidDepth||0)-(f.transfer ? 0 : s.lift || 0);
         const position=f.waterField ? habitat.fieldPoint(f.waterField,s.x/VW,f.transfer?depth:clamp(depth)) : {x:s.x/VW,y:(s.y-100)/850};
         const spine = !still && g.arc && (!f.creature || s.mode === "turn") ? serpentineFrames(s, f.rigGait, f.spine) : null;
         if (spine) f.spine = spine;
@@ -1093,7 +1202,7 @@ const FishMotion = (() => {
               const point=mesh.points[n],u=point.u,v=point.v,i=Math.round(u*NX),o=n*6;
               const qu=(u-body.bind.minU)/(body.bind.maxU-body.bind.minU),qv=(v-body.bind.minV)/(body.bind.maxV-body.bind.minV);
               const extra = still || g.serpentine ? null : f.creature
-                ? point.active && CreatureMotion.deform(f.kind, u, v, s.time + s.t0, s.amp, body.bind)
+                ? point.active && CreatureMotion.deform(f.kind, u, v, s.time + s.t0, s.amp, body.bind, s.pulse)
                 : special(f.kind, qu, qv, s.phase, s.amp, g);
               let x = (u - 0.5) * 100,
                 y = (v - 0.5) * 60,
@@ -1145,8 +1254,24 @@ const FishMotion = (() => {
           for(let n=0;n<count;n++) { if(!mesh.points[n].active) continue; const o=n*6;l=Math.min(l,data[o]);r=Math.max(r,data[o]);t=Math.min(t,data[o+1]);b=Math.max(b,data[o+1]); }
           const center={x:(l+r)/2,y:(t+b)/2};
           const safe=habitat.fitBody(center,f.waterPolygon,(r-l)/2,(b-t)/2);
+          f.center = safe;
+          f.radius = Math.max(r-l, (b-t)*height/width) / 2;
           const dx=safe.x-center.x,dy=safe.y-center.y;
           for(let n=0;n<count;n++) {data[n*6]+=dx;data[n*6+1]+=dy;}
+          // 尾流从经过投影和边界修正的尾鳍出发，转身时不画。
+          if (s.response?.kind === 'dash' && !still && s.mode !== 'turn' && s.speed > 116
+            && !g.frontal && !g.upright && !g.dorsal && s.time >= s.response.jet) {
+            s.response.jet = s.time + .05;
+            if (!f.tailEdge) {
+              const stop = body.bind.minU + .07 * (body.bind.maxU - body.bind.minU);
+              f.tailEdge = [];
+              mesh.points.forEach((pt, i) => { if (pt.active && pt.a >= 100 && pt.u < stop) f.tailEdge.push(i * 6); });
+            }
+            let x = 0, y = 0;
+            for (const o of f.tailEdge) { x += data[o]; y += data[o+1]; }
+            const n = f.tailEdge.length;
+            if (n) GardenLife.jet(x/n, y/n, s.vx, s.vy);
+          }
           // 路线坐标存的是水柱深度；网格形变的最后一层保护不能反写导航，
           // 否则转身时轮廓变化会不断把鱼推向右侧或向上挤。
           if(!f.waterField){s.x+=dx*VW;s.y+=dy*850;}
@@ -1194,6 +1319,7 @@ const FishMotion = (() => {
       if (!e.splashed && s.y >= levels.contact) {
         e.splashed = true;
         splash(art, s.x, levels.surface);
+        if (f.waterField) respond(habitat.fieldPoint(f.waterField, s.x/VW, .23), 'entry', 3);
       }
       s.pitch = 0.75 * (1 - ease);
       s.amp = 1.3;
@@ -1229,7 +1355,7 @@ const FishMotion = (() => {
     });
     syncVisibility();
     current = {
-      art,
+      art, respond,
       // 同一鱼缸里增减住客：已有的鱼继续游，新来的投放，被收回的游走
       sync() {
         frame = 0;
@@ -1286,6 +1412,6 @@ const FishMotion = (() => {
       },
     };
   }
-  return { mount, forget, splash, tankDisplayScale, remapSwimmer, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
+  return { mount, forget, react, respond: (...args) => current?.respond(...args) || 0, portrait, splash, tankDisplayScale, remapSwimmer, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
 })();
 if (typeof module !== "undefined") module.exports = FishMotion;

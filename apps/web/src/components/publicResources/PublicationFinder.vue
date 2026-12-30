@@ -2,6 +2,7 @@
   <div class="publication-finder">
     <BInput
       :value="keyword"
+      variant="search"
       class="publication-finder__search"
       type="search"
       clearable
@@ -55,7 +56,9 @@
   const options = computed(() =>
     ['all', ...(props.states || []), 'note', 'bookmark'].map((value) => ({
       value,
-      label: t('publicResources.' + value),
+      label: value === 'all'
+        ? t(props.states?.length ? 'publicResources.allStates' : 'publicResources.allKinds')
+        : t('publicResources.' + value),
     })),
   );
   let composing = false,

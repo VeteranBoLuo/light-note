@@ -76,8 +76,8 @@ describe('C5 积分治理时间窗与只读模拟器', () => {
       policyVersion: 'points-earning-c9',
       economyVersion: 'points-economy-c16',
       stableWeek: 309,
-      input: { checkinDaily: 12, dailyQuestDaily: 15, weeklyChallenges: 120, milestonePool: 1800, achievementPool: 4710 },
-      firstYearOneTime: 2_278_500,
+      input: { checkinDaily: 12, dailyQuestDaily: 15, weeklyChallenges: 120, milestonePool: 1800, achievementPool: 5010 },
+      firstYearOneTime: 2_383_500,
       disclaimer: 'simulation_only_no_production_write',
     });
     [309, 333.3845, 357.769, 382.1535, 430.9225].forEach((value, index) =>

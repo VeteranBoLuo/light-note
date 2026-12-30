@@ -1,42 +1,69 @@
 <template>
   <section class="todo-checklist-editor">
-    <header class="todo-checklist-editor__header">
-      <BButton
-        class="todo-checklist-editor__toggle"
-        type="text"
-        size="small"
-        block
-        :aria-expanded="open"
-        :aria-controls="panelId"
-        :aria-label="t('todoWorkspace.subitems')"
-        :aria-describedby="panelId + '-hint'"
-        @click="emit('update:open', !open)"
-      >
-        <span class="todo-checklist-editor__title">
-          <span>{{ t('todoWorkspace.subitems') }}</span>
-          <SvgIcon
-            class="todo-checklist-editor__chevron"
-            :src="icon.noteTree.chevron"
-            size="15"
-            aria-hidden="true"
-          />
-        </span>
-        <small :id="panelId + '-hint'" class="todo-checklist-editor__hint">{{ t('inbox.todoChecklistHint') }}</small>
-      </BButton>
-      <TodoBreakdownButton
-        :todo-id="todoId"
-        :title="title"
-        :description="description"
-        :checklist="modelValue"
-        :disabled="disabled"
-        @apply="applyBreakdown"
-      />
-    </header>
-    <div :id="panelId" class="todo-checklist-editor__panel" :class="{ 'is-open': open }" :inert="open ? undefined : true">
+    <TodoEditorRow
+      class="todo-checklist-editor__toggle"
+      :open="open"
+      :symbol="icon.common.batchSelect"
+      :label="t('todoWorkspace.subitems')"
+      :value="filled.length ? t('todoEditor.done', { done: completed, total: filled.length }) : ''"
+      :count="compact ? filled.length : undefined"
+      :add="!filled.length"
+      :aria-controls="panelId"
+      @update:open="emit('update:open', $event)"
+    />
+    <div
+      :id="panelId"
+      class="todo-checklist-editor__panel"
+      :class="{ 'is-open': open }"
+      :inert="open ? undefined : true"
+    >
       <div class="todo-checklist-editor__clip">
+        <header class="todo-checklist-editor__header">
+          <small>{{ t('inbox.todoChecklistHint') }}</small>
+          <div class="breakdown-actions">
+            <TodoBreakdownButton
+              :todo-id="todoId"
+              :title="title"
+              :description="description"
+              :checklist="modelValue"
+              :disabled="disabled"
+              @apply="applyBreakdown"
+            />
+            <BPopover
+              v-model:open="helpOpen"
+              :trigger="helpTrigger"
+              placement="top-right"
+              @pointerenter="helpTrigger = $event.pointerType === 'mouse' ? 'hover' : 'click'"
+            >
+              <BButton
+                class="breakdown-help"
+                type="text"
+                icon-only
+                :aria-label="t('aiSkills.todo.breakdownHelp')"
+                :aria-expanded="helpOpen"
+                :aria-describedby="helpOpen ? helpId : undefined"
+                @focus="showKeyboardHelp"
+                @blur="helpOpen = false"
+                @click="helpTrigger === 'hover' && (helpOpen = true)"
+              >
+                <SvgIcon :src="icon.drawingNote.help" size="17" aria-hidden="true" />
+              </BButton>
+              <template #content>
+                <div :id="helpId" class="breakdown-explanation" role="tooltip">
+                  <strong>{{ t('aiSkills.todo.breakdownHelp') }}</strong>
+                  <p>{{ t('aiSkills.todo.breakdownBasis') }}</p>
+                  <span>{{ t('aiSkills.todo.breakdownApplyHint') }}</span>
+                </div>
+              </template>
+            </BPopover>
+          </div>
+        </header>
         <div class="todo-checklist-editor__list">
           <div v-for="(item, index) in modelValue" :key="item.id" class="todo-checklist-editor__row">
-            <span class="todo-checklist-editor__number" :aria-label="item.done ? t('aiSkills.todo.stepDone') : undefined">
+            <span
+              class="todo-checklist-editor__number"
+              :aria-label="item.done ? t('aiSkills.todo.stepDone') : undefined"
+            >
               {{ item.done ? '✓' : index + 1 }}
             </span>
             <BInput
@@ -58,7 +85,9 @@
             >
               <SvgIcon :src="icon.table_delete" size="16" aria-hidden="true" />
             </BButton>
-            <small v-if="addedIds.has(item.id)" class="todo-checklist-editor__new">{{ t('aiSkills.todo.justAdded') }}</small>
+            <small v-if="addedIds.has(item.id)" class="todo-checklist-editor__new">{{
+              t('aiSkills.todo.justAdded')
+            }}</small>
           </div>
           <BButton
             class="todo-checklist-editor__add"
@@ -75,8 +104,10 @@
   </section>
 </template>
 <script setup lang="ts">
-  import { nextTick, ref, useId, watch } from 'vue';
+  import TodoEditorRow from './TodoEditorRow.vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import TodoBreakdownButton from './TodoBreakdownButton.vue';
@@ -87,6 +118,7 @@
   const props = defineProps<{
     modelValue: TodoChecklistItem[];
     open: boolean;
+    compact?: boolean;
     todoId?: string;
     title: string;
     description: string;
@@ -94,10 +126,35 @@
   }>();
   const emit = defineEmits<{ 'update:modelValue': [items: TodoChecklistItem[]]; 'update:open': [open: boolean] }>();
   const { t } = useI18n();
+  const helpOpen = ref(false);
+  const helpTrigger = ref<'hover' | 'click'>('click');
+  const helpId = useId();
+  // BPopover 关闭时会在下一次 DOM 更新后还焦，不能将这次还焦当作 Tab 进入。
+  let returningFocus = false;
+  watch(helpOpen, async (open) => {
+    if (open) return;
+    returningFocus = true;
+    await nextTick();
+    returningFocus = false;
+  });
+  function showKeyboardHelp(event: FocusEvent) {
+    if (!returningFocus && (event.target as HTMLElement).matches(':focus-visible')) helpOpen.value = true;
+  }
+  watch(
+    () => props.open,
+    (open) => {
+      if (!open) helpOpen.value = false;
+    },
+  );
+  const filled = computed(() => props.modelValue.filter((item) => item.text.trim()));
+  const completed = computed(() => filled.value.filter((item) => item.done).length);
   const panelId = `todo-checklist-editor-${useId()}`;
   const inputs = new Map<string, { focus: () => void }>();
   const addedIds = ref(new Set<string>());
-  watch(() => props.todoId, () => addedIds.value.clear());
+  watch(
+    () => props.todoId,
+    () => addedIds.value.clear(),
+  );
   function setInput(id: string, component: any) {
     if (component) inputs.set(id, component);
     else inputs.delete(id);
@@ -142,56 +199,51 @@
   .todo-checklist-editor {
     display: grid;
     min-width: 0;
-    scroll-margin-top: 16px;
+    scroll-margin-top: var(--ui-space-16, 16px);
   }
   .todo-checklist-editor__header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     column-gap: var(--ui-space-8, 8px);
-    padding-block-start: var(--ui-space-12, 12px);
-    border-block-start: 1px solid var(--surface-divider-color);
+    color: var(--desc-color);
   }
-  .todo-checklist-editor .todo-checklist-editor__toggle {
-    min-width: 0;
-    height: auto;
-    min-height: var(--ui-control-44, 44px);
-    flex-direction: column;
-    align-items: flex-start;
-    padding: var(--ui-space-4, 4px) 0;
-    gap: var(--ui-space-2, 2px);
-    text-align: start;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.4;
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
-    color: var(--text-color);
-  }
-  .todo-checklist-editor__title {
-    display: inline-flex;
+  .breakdown-actions {
+    display: flex;
     align-items: center;
     gap: var(--ui-space-4, 4px);
   }
-  .todo-checklist-editor__hint {
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 400;
+  .breakdown-help.b_btn {
+    padding: 0;
+    width: var(--ui-layout-32, 32px);
+    height: var(--ui-layout-32, 32px);
     color: var(--desc-color);
-    line-height: 1.5;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .todo-checklist-editor .todo-checklist-editor__toggle:hover {
+    &[aria-expanded='true'] {
+      background: var(--workspace-purple-selected);
       color: var(--workspace-purple-text);
-      opacity: 1;
     }
   }
-  .todo-checklist-editor__chevron {
-    flex-shrink: 0;
-    transform: rotate(-90deg);
-    transition: transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  .breakdown-explanation {
+    box-sizing: border-box;
+    width: min(var(--ui-layout-300, 300px), calc(100vw - var(--ui-space-24, 24px)));
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
+    strong {
+      font-size: var(--ui-font-14, 14px);
+    }
+    p {
+      margin: var(--ui-space-6, 6px) 0;
+    }
+    span {
+      color: var(--desc-color);
+    }
   }
-  .todo-checklist-editor__toggle[aria-expanded='true'] .todo-checklist-editor__chevron {
-    transform: rotate(0deg);
+  @media (max-width: 767px) {
+    .breakdown-help.b_btn {
+      width: var(--ui-layout-44, 44px);
+      height: var(--ui-layout-44, 44px);
+    }
   }
   .todo-checklist-editor__panel {
     display: grid;
@@ -206,8 +258,44 @@
     overflow: hidden;
   }
   @media (prefers-reduced-motion: reduce) {
-    .todo-checklist-editor__panel,
-    .todo-checklist-editor__chevron {
+    .breakdown-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-4, 4px);
+    }
+    .breakdown-help.b_btn {
+      padding: 0;
+      width: var(--ui-layout-32, 32px);
+      height: var(--ui-layout-32, 32px);
+      color: var(--desc-color);
+      &[aria-expanded='true'] {
+        background: var(--workspace-purple-selected);
+        color: var(--workspace-purple-text);
+      }
+    }
+    .breakdown-explanation {
+      box-sizing: border-box;
+      width: min(var(--ui-layout-300, 300px), calc(100vw - var(--ui-space-24, 24px)));
+      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+      font-size: var(--ui-font-13, 13px);
+      line-height: 1.6;
+      strong {
+        font-size: var(--ui-font-14, 14px);
+      }
+      p {
+        margin: var(--ui-space-6, 6px) 0;
+      }
+      span {
+        color: var(--desc-color);
+      }
+    }
+    @media (max-width: 767px) {
+      .breakdown-help.b_btn {
+        width: var(--ui-layout-44, 44px);
+        height: var(--ui-layout-44, 44px);
+      }
+    }
+    .todo-checklist-editor__panel {
       transition: none;
     }
   }

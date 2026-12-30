@@ -44,7 +44,7 @@ function harness({ search = '?v=3', script = source } = {}) {
       registration: { navigationPreload },
       skipWaiting: vi.fn(),
     },
-    URL, URLSearchParams, Request, Response, fetch, caches, indexedDB: undefined,
+    URL, URLSearchParams, Request, Response, fetch, caches, indexedDB: undefined, AbortController, setTimeout, clearTimeout,
   });
   const dispatch = (request: Request) => {
     const respondWith = vi.fn();
@@ -143,5 +143,35 @@ describe('构建资源的 Service Worker 缓存', () => {
     await h.activate();
     expect(h.caches.delete).toHaveBeenCalledWith('light-note-assets-v1');
     expect(await h.sync(['/assets/a.js'])).toEqual({ enabled: false });
+  });
+});
+
+describe('公共图片的 OBS 与原站边界', () => {
+  const path = '/assets/frame-new12345.webp';
+  const key = 'artwork/v1/' + 'a'.repeat(43) + '.webp';
+  const config = { base: 'https://media.test/', paths: { [path]: key } };
+  const setup = () => harness({ script: source.replace('const STATIC_MEDIA = null;', 'const STATIC_MEDIA = ' + JSON.stringify(config) + ';') });
+  const image = (path: string) => Object.defineProperty(new Request(ORIGIN + path), 'destination', { value: 'image' });
+  it('缓存命中后不再请求 OBS；代码仍由同源提供', async () => {
+    const h = setup();
+    h.fetch.mockResolvedValueOnce(new Response('art', { headers: { 'Content-Type': 'image/webp' } }));
+    for (let i = 0; i < 2; i++) expect(await (await h.dispatch(image(path)).mock.calls[0][0]).text()).toBe('art');
+    expect(h.fetch).toHaveBeenCalledExactlyOnceWith(config.base + key, expect.objectContaining({ credentials: 'omit' }));
+    const code = new Request(ORIGIN + '/assets/bundle.js');
+    await h.dispatch(code).mock.calls[0][0];
+    expect(h.fetch).toHaveBeenLastCalledWith(code);
+  });
+  it('仅为内容寻址的公开书签图标取小图，失败时保留原图和请求', async () => {
+    const h = setup();
+    const hash = 'b'.repeat(64);
+    const path = '/uploads/bookmark-icon-' + hash + '.ico';
+    for (const request of [image('/uploads/note.png'),image('/uploads/bookmark-old.png'),image(path+'?v=2'),new Request(ORIGIN+path)])
+      expect(h.dispatch(request)).not.toHaveBeenCalled();
+    const request = image(path);
+    h.fetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await h.dispatch(request).mock.calls[0][0];
+    expect(h.fetch).toHaveBeenNthCalledWith(1, config.base + 'bookmark-icons/v1/' + hash + '.webp',
+      expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
+    expect(h.fetch).toHaveBeenLastCalledWith(request);
   });
 });

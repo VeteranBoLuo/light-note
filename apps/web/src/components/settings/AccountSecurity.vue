@@ -97,7 +97,7 @@
           <span class="field-label danger-zone__title">{{ t('accountSettings.delete') }}</span>
           <span class="field-desc">{{ t('accountSettings.deleteDesc') }}</span>
         </div>
-        <BButton size="small" type="danger" :disabled="accountLoading || accountFailed" @click="openDeletion">{{
+        <BButton size="small" type="ghost" tone="danger" :disabled="accountLoading || accountFailed" @click="openDeletion">{{
           t('accountSettings.delete')
         }}</BButton>
       </div>
@@ -672,12 +672,12 @@
     font-size: var(--ui-font-11, 11px);
     padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-color) 15%, transparent);
-    color: var(--primary-color);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
   }
   .sess-revoke {
     font-size: var(--ui-font-12, 12px);
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     cursor: pointer;
     flex-shrink: 0;
   }
@@ -787,9 +787,6 @@
     .account-field > .text_btn,
     .sess-actions > .b_btn {
       min-height: var(--ui-control-32, 32px);
-    }
-    .sess-revoke {
-      color: var(--workspace-purple-text);
     }
   }
 </style>

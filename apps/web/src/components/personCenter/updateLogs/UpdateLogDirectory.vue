@@ -108,6 +108,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { scrollCenterIntoContainer, scrollNearestIntoContainer } from '@/utils/scrolling';
+  import { restoreScrollTop } from '@/utils/scrollContainer';
   import {
     formatUpdateLogDate,
     formatUpdateLogMonth,
@@ -212,11 +213,9 @@
     event.stopPropagation();
     clearSearch();
   }
-  async function clearSearch() {
+  function clearSearch() {
     text.value = '';
     inputRef.value?.focus();
-    await nextTick();
-    revealSelected();
   }
   function revealSelected() {
     const list = listRef.value;
@@ -228,10 +227,17 @@
     if (row.bottom <= view.top || row.top >= view.bottom) scrollCenterIntoContainer(list, selected);
     else scrollNearestIntoContainer(list, selected);
   }
-  watch(term, async () => {
-    if (!term.value) return;
+  // 搜索列表和完整目录共用滚动容器。进入搜索前保存原位，所有清空方式走同一条恢复路径。
+  let directoryTop = 0;
+  watch(term, async (value, previous) => {
+    const list = listRef.value;
+    if (!list) return;
+    if (!previous) directoryTop = list.scrollTop;
     await nextTick();
-    if (listRef.value) listRef.value.scrollTop = 0;
+    if (value !== term.value) return;
+    if (value) list.scrollTop = 0;
+    else if (props.mobile) restoreScrollTop(list, directoryTop);
+    else revealSelected();
   });
   // 手机列表没有选中项，由页面恢复返回前的滚动位置。
   onMounted(revealSelected);
@@ -349,11 +355,9 @@
   .is-selected .update-directory__meta i {
     background: var(--workspace-content);
   }
-  // 选中底色与命中底色相同，改用下划线标出命中。
   .is-selected :deep(mark) {
-    background: none;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: var(--workspace-purple-text);
+    color: var(--workspace-content);
   }
   @media (hover: hover) and (pointer: fine) {
     .update-directory__row:not(.is-selected):hover {
@@ -409,8 +413,8 @@
       font-size: .ui-font(16px)[];
     }
     .update-directory__clear.b_btn {
-      width: .ui-control(42px)[];
-      height: .ui-control(42px)[];
+      width: .ui-control(44px)[];
+      height: .ui-control(44px)[];
     }
     .update-directory__list {
       gap: 0;
@@ -431,6 +435,9 @@
       font-size: .ui-font(16px)[];
       font-weight: 600;
       line-height: .ui-layout(23px)[];
+      word-break: normal;
+      line-break: strict;
+      text-wrap: balance;
     }
     .update-directory__text {
       margin-top: .ui-space(6px)[];

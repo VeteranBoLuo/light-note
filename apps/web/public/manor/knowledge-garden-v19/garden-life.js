@@ -31,6 +31,7 @@ const GardenLife = (() => {
     const ctx = canvas.getContext('2d'), sky = birds.getContext('2d');
     if (!ctx || !sky) { canvas.remove(); birds.remove(); return; }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const water = TankInteraction.mount(tank, reduced);
     const birdPhases=Array.from({length:3},()=>Math.random());
     let raf = 0, last = 0, age = 0, w = 0, h = 0, sw = 0, sh = 0, dpr = 1, waterPoly=[];
     const measure = () => {
@@ -39,6 +40,7 @@ const GardenLife = (() => {
       for (const [el, cw, ch] of [[canvas,w,h],[birds,sw,sh]]) {
         el.width = Math.max(1, Math.round(cw * dpr)); el.height = Math.max(1, Math.round(ch * dpr));
       }
+      water.resize(w,h,FarmStage.habitat());
       waterPoly=GardenHabitat.water(document.documentElement.classList.contains('light-note-mobile-rendering')).map(([x,y])=>[x*w,y*h]);
     };
     const ro = new ResizeObserver(measure); ro.observe(tank); ro.observe(scene); measure();
@@ -52,6 +54,7 @@ const GardenLife = (() => {
         ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.stroke();
         ctx.fillStyle=`rgba(255,255,242,${alpha*.65})`;ctx.beginPath();ctx.arc(b.x-b.r*.3,b.y-b.r*.35,b.r*.22,0,Math.PI*2);ctx.fill();
       }
+      water.draw(ctx);
       canvas.dataset.frame = String(Math.round(t*1000));
       canvas.dataset.mode = 'garden';
     }
@@ -74,12 +77,12 @@ const GardenLife = (() => {
       last=now;
       const hidden=reduced.matches;
       canvas.hidden=hidden;birds.hidden=hidden||FarmStage.profile()==='mobile';
-      if(hidden || document.hidden || !document.querySelector('#modal')?.hidden) return;
+      if(hidden || document.hidden || !document.querySelector('#modal')?.hidden) { water.clear(); return; }
       age+=dt;drawWater(age);if(!birds.hidden)drawBirds(age);
     }
     raf=requestAnimationFrame(frame);
-    current={scene,destroy(){cancelAnimationFrame(raf);ro.disconnect();canvas.remove();birds.remove();}};
+    current={scene,water,destroy(){water.destroy();cancelAnimationFrame(raf);ro.disconnect();canvas.remove();birds.remove();}};
   }
-  return {mount,bubbleAt,edgeAlpha};
+  return {mount,bubbleAt,edgeAlpha,jet:(...args)=>current?.water.jet(...args)};
 })();
 if(typeof module!=='undefined')module.exports=GardenLife;

@@ -1,5 +1,5 @@
 <template>
-  <section v-if="!report.total" class="wr-empty">
+  <section v-if="!report.total" class="wr-empty" :class="{ 'is-current': report.kind === 'current' }">
     <div class="wr-art" aria-hidden="true"></div>
     <h3>{{ emptyTitle }}</h3>
     <template v-if="report.inProgress && !readOnly && !report.draftNotes.length">
@@ -8,9 +8,11 @@
         {{ t('growth.wrItemsEmptyAction') }}
       </BButton>
     </template>
-    <div v-if="lastWeek" class="wr-empty-last">
-      <span>{{ t('growth.wrLastWeekSummary', { summary: summaryText(lastWeek) }) }}</span>
-      <BButton type="text" trailing-chevron @click="emit('show-last')">{{ t('growth.wrSeeLastWeek') }}</BButton>
+    <div v-if="report.kind === 'current'" class="wr-empty-last">
+      <template v-if="lastWeek">
+        <span>{{ t('growth.wrLastWeekSummary', { summary: summaryText(lastWeek) }) }}</span>
+        <BButton type="text" trailing-chevron @click="emit('show-last')">{{ t('growth.wrSeeLastWeek') }}</BButton>
+      </template>
     </div>
   </section>
 
@@ -269,19 +271,17 @@
     if (!list.length) return null;
     const done = list.filter((item) => item.done).length;
     const claimable = list.filter((item) => item.claimable).length;
-    if (claimable) {
-      const progress = t('growth.wrChallengeProgress', { done, total: list.length });
-      return {
-        claimable,
-        text: `${progress}${separator.value}${t('growth.wrChallengeClaimable', { n: claimable }, claimable)}`,
-      };
-    }
+    const progress = isMobile.value
+      ? [done, list.length].join(' / ')
+      : t('growth.wrChallengeProgress', { done, total: list.length });
+    const earned = weekly.value?.earnedPoints || 0;
+    const status = claimable
+      ? t(isMobile.value ? 'growth.wrChallengeReady' : 'growth.wrChallengeClaimable', { n: claimable }, claimable)
+      : earned > 0 ? t('growth.wrChallengeEarned', { n: earned }, earned) : '';
     return {
       claimable,
-      text:
-        done === list.length
-          ? t('growth.wrChallengeAllDone')
-          : t('growth.wrChallengeProgress', { done, total: list.length }),
+      text: status ? [progress, status].join(separator.value)
+        : done === list.length ? t('growth.wrChallengeAllDone') : progress,
     };
   });
   const challengesRoute = computed(() => resolveGrowthActionRoute('open_weekly_challenges', isMobile.value)!);
@@ -543,9 +543,17 @@
     font-size: var(--ui-font-14, 14px);
     line-height: 1.6;
   }
+  // 上周摘要异步返回。先留一行按钮高度，上下平分剩余空间，摘要换行时向下展开。
+  .wr-empty.is-current::before {
+    content: '';
+    flex: 1 0 0;
+  }
   .wr-empty-last {
     display: flex;
+    flex: 1 0 var(--ui-control-32, 32px);
+    min-height: 0;
     flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
     justify-content: center;
     gap: var(--ui-space-2, 2px) var(--ui-space-8, 8px);
@@ -630,7 +638,11 @@
     /* ui-density-fixed: 移动端固定标准密度 */
     font-size: 14px;
   }
-  // 标题单独一行，进度不会从中间折断。
+  .is-mobile .wr-challenge .b_btn {
+    flex: none;
+    padding-inline: 0;
+    font-size: var(--ui-font-13, 13px);
+  }
   .is-mobile .wr-challenge p b {
     display: block;
     margin: 0;

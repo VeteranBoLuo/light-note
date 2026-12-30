@@ -79,6 +79,7 @@
           v-if="historyTotal > 20"
           :current="historyPage"
           :page-size="20"
+          :show-size-selector="false"
           :total="historyTotal"
           @page-change="loadHistory"
         />

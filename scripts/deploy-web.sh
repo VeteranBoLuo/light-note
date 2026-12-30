@@ -24,7 +24,7 @@ remote_stage=''
 remote_archive=''
 cleanup() {
   rm -rf -- "$TEMP_DIR"
-  rm -f -- "$CHECKSUMS"
+  rm -f -- "$CHECKSUMS" "$DIST/.lightnote-static-sync.mjs"
   if [ -n "$remote_stage" ]; then
     ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" rm -rf -- "$remote_stage" || true
   fi
@@ -47,6 +47,9 @@ PDF_WORKER_RELATIVE="$(node apps/web/scripts/verify-pdf-worker-artifact.mjs --pr
 echo "生产构建与校验耗时 $((SECONDS - build_started)) 秒"
 
 transfer_started=$SECONDS
+# 同步工具随两种传输方式一起校验，只在服务端暂存阶段使用，无需向 CI 提供 OBS 密钥。
+test -f "$DIST/manor/index.html"
+cp "$DEPLOY_SCRIPT_DIR/lib/static-obs.mjs" "$DIST/.lightnote-static-sync.mjs"
 (cd "$DIST" && find . -type f -exec shasum -a 256 -- {} +) > "$TEMP_DIR/checksums"
 mv "$TEMP_DIR/checksums" "$CHECKSUMS"
 checksum_digest="$(shasum -a 256 < "$CHECKSUMS")"

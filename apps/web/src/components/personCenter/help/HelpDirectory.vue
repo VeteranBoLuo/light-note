@@ -56,10 +56,11 @@
           </a>
         </template>
         <p v-if="!search.hint" class="help-directory__ask">
-          {{ t('help.notFoundHere') }}
+          <span v-if="search.hits.length && !search.failed">{{ t('help.notFoundHere') }}</span>
           <BButton type="text" data-drawer-keep-open aria-haspopup="dialog" @click="emit('ask')">
             {{ t('help.askAssistant') }}
           </BButton>
+          <small>{{ t('help.askCost') }}</small>
         </p>
       </template>
       <template v-else>
@@ -275,11 +276,9 @@
   .help-directory__row.is-selected p {
     color: inherit;
   }
-  // 选中底色与命中底色相同，改用下划线标出命中。
+  // 选中底色与命中底色相同，用内容底色保留命中词的辨识度。
   .help-directory__row.is-selected :deep(mark) {
-    background: none;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: var(--workspace-content);
   }
   @media (hover: hover) and (pointer: fine) {
     .help-directory__row:not(.is-selected):hover {
@@ -305,6 +304,12 @@
   .help-directory__ask .b_btn {
     padding: 0 .ui-space(8px)[];
     font-size: inherit;
+  }
+  .help-directory__ask .b_btn:first-child {
+    padding-left: 0;
+  }
+  .help-directory__ask small {
+    font-size: .ui-font(12px)[];
   }
   @media (prefers-reduced-motion: reduce) {
     .help-directory__row {

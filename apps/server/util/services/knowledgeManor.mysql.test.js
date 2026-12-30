@@ -203,6 +203,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     const started = await service.execute('owner', input(1, 'beginCast', ['bait']));
     expect(started.result).toBe('free');
     await service.execute('owner', input(2, 'readAtlasEntry', ['fish', 'clown']));
+    clock = new Date(started.state.castRound.opensAt + 100);
     const caught = await service.execute('owner', input(3, 'resolveCast', [started.state.castId]));
     const fishId = caught.result.fish.id;
     await service.execute('owner', input(4, 'place', [fishId, 0]));
@@ -239,6 +240,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     for (const source of ['free', 'free', 'free', 'member_free', 'member_free']) {
       snapshot = await service.execute('owner', input(snapshot.revision, 'beginCast', ['bait']));
       expect(snapshot.result).toBe(source);
+      clock = new Date(snapshot.state.castRound.opensAt + 100);
       snapshot = await service.execute('owner', input(snapshot.revision, 'resolveCast', [snapshot.state.castId]));
       prices.push(M.sellPrice(snapshot.result.fish.kind, F));
     }
@@ -258,6 +260,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     await service.execute('owner', input(1, 'buyBait', [1]));
     const started = await service.execute('owner', input(2, 'beginCast', ['bait']));
     expect(started.result).toBe('bait');
+    clock = new Date(started.state.castRound.opensAt + 100);
     const caught = await service.execute('owner', input(3, 'resolveCast', [started.state.castId]));
     const fry = await service.execute('owner', input(4, 'buyFry'));
     const fish = [unknownFish, caught.result.fish, fry.result.fish];
@@ -275,6 +278,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     await adopt();
     const started = await service.execute('owner', input(1, 'beginCast', ['bait']));
     expect(started.result).toBe('free');
+    clock = new Date(started.state.castRound.opensAt + 100);
     const caught = await service.execute('owner', input(2, 'resolveCast', [started.state.castId]));
     const fish = caught.result.fish;
     await service.execute('owner', input(3, 'place', [fish.id, 0]));
@@ -313,7 +317,12 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     const started = await service.execute('owner', cast);
     const refreshed = await service.get('owner');
     expect(refreshed.state.castId).toBe(started.state.castId);
+    expect(refreshed.state.castDraw).toBeUndefined();
+    expect(started.state.castDraw).toBeUndefined();
+    expect(refreshed.state.fish).toEqual([]);
+    await expect(service.execute('owner', input(2, 'resolveCast', [started.state.castId]))).rejects.toMatchObject({ code: 'MANOR_COMMAND_INVALID' });
     expect((await service.execute('owner', cast)).state.freeUsed).toBe(1);
+    clock = new Date(started.state.castRound.opensAt + 100);
     const resolve = input(2, 'resolveCast', [started.state.castId]);
     const result = await service.execute('owner', resolve);
     expect(result.result.fish.kind).toBe('clown');
@@ -321,21 +330,51 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     expect(replay.result).toEqual(result.result);
     expect(replay.state.fish).toHaveLength(1);
   });
-  it('五竿保底随事务持久化，并发重放、刷新与跨日不重复推进', async () => {
+  it('传说鱼每轮只结算一次，旧请求重放不跳轮，末轮超时不发奖', async () => {
+    const { state } = await adopt();
+    delete state.wallet;
+    state.firstCastDone = true;
+    state.emptyCastStreak = M.RULES.pityCasts - 1;
+    await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'", [JSON.stringify(state)]);
+    roll = .999;
+    let current = await service.execute('owner', input(1, 'beginCast', ['bait']));
+    expect(current.state.castRound).toMatchObject({ quality: '传说', count: 3 });
+    roll = 0;
+    for (const index of [1, 2]) {
+      clock = new Date(current.state.castRound.opensAt);
+      const command = input(current.revision, 'resolveCast', [current.state.castId]);
+      const next = await service.execute('owner', command);
+      expect(next.result.running).toBe(true);
+      const replay = await service.execute('owner', command);
+      expect(replay.replayed).toBe(true);
+      expect(replay.state.castDraw).toBeUndefined();
+      expect(replay.state.castRound.index).toBe(index + 1);
+      expect(replay.state.castId).toBe(next.state.castId);
+      expect(next.state.castId).not.toBe(current.state.castId);
+      current = next;
+    }
+    clock = new Date(current.state.castRound.opensAt + M.RULES.reelWindowMs);
+    const late = await service.execute('owner', input(current.revision,'resolveCast',[current.state.castId,'expire']));
+    expect(late.result).toEqual({ escaped: true, fish: null });
+    expect(late.state).toMatchObject({ casting: false, freeUsed: 1, fish: [], xp: state.xp, emptyCastStreak: 0 });
+    expect(await rows('points_log')).toEqual([]);
+  });
+  it('六竿保底随事务持久化，并发重放、刷新与跨日不重复推进', async () => {
     const initial=await adopt();
     const state={...initial.state,firstCastDone:true,bait:2};delete state.wallet;
     await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'",[JSON.stringify(state)]);
     roll=.3;
     let current=await service.get('owner');
-    for(let i=0;i<5;i++) {
+    for(let i=0;i<6;i++) {
       const started=await service.execute('owner',input(current.revision,'beginCast',['bait']));
+      clock = new Date(started.state.castRound.opensAt + 100);
       const request=input(started.revision,'resolveCast',[started.state.castId]);
       const results=await Promise.all([service.execute('owner',request),service.execute('owner',request)]);
       expect(results.filter(r=>r.replayed)).toHaveLength(1);
       expect(results[0].result).toEqual(results[1].result);
       current=await service.get('owner');
-      expect(current.state.emptyCastStreak).toBe(i===4?0:i+1);
-      expect(Boolean(results[0].result.fish)).toBe(i===4);
+      expect(current.state.emptyCastStreak).toBe(i===5?0:i+1);
+      expect(Boolean(results[0].result.fish)).toBe(i===5);
       if(i===2) {
         clock=new Date('2026-10-25T02:00:00Z');
         accountCalendar={dayKey:'20261025',weekKey:'202643',utcOffsetMinutes:480};
@@ -344,8 +383,8 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
       }
     }
     expect(current.state.fish).toHaveLength(1);
-    expect(current.revision).toBe(11);
-    expect(await rows('knowledge_manor_operations')).toHaveLength(11);
+    expect(current.revision).toBe(13);
+    expect(await rows('knowledge_manor_operations')).toHaveLength(13);
     expect(await rows('points_log')).toEqual([]);
   });
   it('V8 第二份存档写入失败时整批回滚，并发重跑只补一次水且不触碰积分和最后游玩时间', async () => {
@@ -485,8 +524,10 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     const adopted=await adopt();
     const state={...adopted.state,firstCastDone:true};delete state.wallet;
     await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'",[JSON.stringify(state)]);
+    roll=.9;
     const started=await service.execute('owner',input(1,'beginCast',['bait']));
-    const request=input(2,'resolveCast',[started.state.castId]);roll=.9;failReceipt=true;
+    clock = new Date(started.state.castRound.opensAt + 100);
+    const request=input(2,'resolveCast',[started.state.castId]);failReceipt=true;
     await expect(service.execute('owner',request)).rejects.toThrow('fixture receipt failure');
     expect((await service.get('owner')).state).toMatchObject({emptyCastStreak:0,castPending:true});
     failReceipt=false;
@@ -528,6 +569,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
       accountCalendar=calendar;
       await run('claimAllDailyWater'); await run('pickPoop');
       const started=await run('beginCast',['bait']);
+      clock = new Date(started.state.castRound.opensAt + 100);
       const caught=await run('resolveCast',[started.state.castId]);
       if(caught.result.firstCatch) await run('place',[caught.result.fish.id,0]);
     }

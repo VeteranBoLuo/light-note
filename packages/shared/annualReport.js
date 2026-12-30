@@ -17,9 +17,6 @@ export const ANNUAL_REPORT_CHAPTERS = Object.freeze([
   'poster',
 ]);
 
-/** 少数据账号只展示封面、实际记录与海报。 */
-export const ANNUAL_REPORT_LIGHT_CHAPTERS = Object.freeze(['cover', 'overview', 'poster']);
-
 const OPEN_2026 = '2027-01-01T00:00:00.000+08:00';
 
 export const ANNUAL_REPORTS = Object.freeze({

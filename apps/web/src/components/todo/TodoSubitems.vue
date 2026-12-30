@@ -1,12 +1,25 @@
 <template>
-  <section v-if="item.checklist?.length" class="todo-subitems">
+  <section v-if="item.checklist?.length" class="todo-subitems" :class="{ 'is-detail': detail }">
     <h3 v-if="detail" class="todo-subitems__heading">
-      {{ t('todoWorkspace.subitems') }} <span>{{ done }}/{{ item.checklist.length }}</span>
+      {{ t('todoWorkspace.subitems') }} <span>{{ done }} / {{ item.checklist.length }}</span>
+      <span class="todo-subitems__meter" aria-hidden="true"
+        ><i :style="{ width: (done / item.checklist.length) * 100 + '%' }"></i
+      ></span>
+      <BButton
+        v-if="editable !== false && item.status !== 'completed'"
+        type="text"
+        class="todo-subitems__edit"
+        :disabled="disabled || pending"
+        @click="emit('edit')"
+      >
+        <SvgIcon :src="icon.common.plus" size="15" />{{ t('todoEditor.add') }}
+      </BButton>
     </h3>
     <BButton
       v-else
       class="todo-subitems__toggle"
       size="small"
+      :aria-label="[t('todoWorkspace.subitems'), done + '/' + item.checklist.length].join(' ')"
       :aria-expanded="open"
       :aria-controls="panelId"
       @click.stop="store.expandedSubitems[item.id] = !open"
@@ -14,7 +27,11 @@
       <span class="todo-subitems__meter" aria-hidden="true"
         ><i :style="{ width: (done / item.checklist.length) * 100 + '%' }"></i
       ></span>
-      <span>{{ t('todoWorkspace.subitems') }} {{ done }}/{{ item.checklist.length }}</span>
+      <span
+        ><template v-if="!compact">{{ t('todoWorkspace.subitems') }} </template>{{ done }}/{{
+          item.checklist.length
+        }}</span
+      >
       <SvgIcon
         class="todo-subitems__chevron"
         :class="{ 'is-open': open }"
@@ -56,14 +73,14 @@
             >{{ t('common.retry') }}</BButton
           ></p
         >
-        <footer>
-          <BButton v-if="item.checklist.length > 5 && !detail" size="small" @click="showAll = !showAll">{{
+        <footer v-if="!detail || item.checklist.length > 5">
+          <BButton v-if="item.checklist.length > 5" size="small" @click="showAll = !showAll">{{
             showAll
               ? t('todoWorkspace.lessSubitems')
               : t('todoWorkspace.moreSubitems', { count: item.checklist.length - 5 })
           }}</BButton>
           <BButton
-            v-if="editable !== false && item.status !== 'completed'"
+            v-if="!detail && editable !== false && item.status !== 'completed'"
             class="todo-subitems__edit"
             size="small"
             :disabled="disabled || pending"
@@ -88,13 +105,25 @@
   import useTodoStore from '@/store/todo';
   import useUserStore from '@/store/useUser';
   import type { TodoItem, TodoChecklistItem } from '@/api/todoApi';
-  const props = defineProps<{ item: TodoItem; disabled?: boolean; detail?: boolean; editable?: boolean }>();
+  const props = defineProps<{
+    item: TodoItem;
+    disabled?: boolean;
+    detail?: boolean;
+    editable?: boolean;
+    compact?: boolean;
+  }>();
   const emit = defineEmits<{ 'update-checklist': [items: TodoChecklistItem[]]; edit: [] }>();
   const { t } = useI18n();
   const store = useTodoStore();
   const showAll = ref(false);
   watch(
     () => store.expandedSubitems,
+    () => {
+      showAll.value = false;
+    },
+  );
+  watch(
+    () => props.item.id,
     () => {
       showAll.value = false;
     },
@@ -107,7 +136,7 @@
   const pending = computed(() => Boolean(store.checklistPending[props.item.id]));
   const rowGroups = computed(() => {
     const rows = props.item.checklist;
-    return props.detail || rows.length <= 5 ? [rows] : [rows.slice(0, 5), rows.slice(5)];
+    return rows.length <= 5 ? [rows] : [rows.slice(0, 5), rows.slice(5)];
   });
   function toggle(id: string, done: boolean) {
     emit(
@@ -238,6 +267,47 @@
     .todo-subitems__panel .todo-subitems__row {
       min-height: var(--ui-layout-36, 36px);
       padding: var(--ui-space-6, 6px) var(--ui-space-4, 4px);
+    }
+  }
+  .todo-subitems.is-detail {
+    margin: 0;
+    padding-top: var(--ui-space-10, 10px);
+    border-top: 1px solid var(--surface-divider-color);
+    .todo-subitems__heading {
+      font-size: var(--ui-font-16, 16px);
+      min-height: var(--ui-layout-30, 30px);
+    }
+    .todo-subitems__heading span {
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 500;
+    }
+    .todo-subitems__meter {
+      width: var(--ui-layout-58, 58px);
+    }
+    .todo-subitems__panel {
+      margin: var(--ui-space-3, 3px) 0 0;
+      padding: 0;
+      border: none;
+    }
+    .todo-subitems__row {
+      padding: var(--ui-space-4, 4px) 0;
+      border: none;
+      font-size: var(--ui-font-14, 14px);
+    }
+    .todo-subitems__edit.b_btn {
+      margin-left: auto;
+      font-size: var(--ui-font-13, 13px);
+      color: var(--workspace-purple-text);
+      padding-inline: var(--ui-space-4, 4px);
+    }
+    @media (max-width: 767px) {
+      .todo-subitems__row {
+        font-size: var(--ui-font-15, 15px);
+      }
+      .todo-subitems__edit.b_btn {
+        min-height: var(--ui-layout-44, 44px);
+      }
     }
   }
 </style>

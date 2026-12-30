@@ -42,6 +42,7 @@ function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: 
     todo('other-urgent', '普通优先今天截止', 1, localDateTime(today)),
     todo('other-later', '低优先无日期', 0, null),
   ];
+  const onCreate = vi.fn();
   const onPreview = vi.fn();
   const onEdit = vi.fn();
   const onDelete = vi.fn();
@@ -56,6 +57,7 @@ function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: 
           items,
           mobile: options.mobile,
           loading: options.loading,
+          onCreate,
           onPreview,
           onEdit,
           onDelete,
@@ -80,7 +82,7 @@ function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: 
     app.unmount();
     host.remove();
   };
-  return { host, items, onPreview, onEdit, onDelete, onToggleComplete, onUpdatePriority };
+  return { host, items, onCreate, onPreview, onEdit, onDelete, onToggleComplete, onUpdatePriority };
 }
 
 afterEach(() => {
@@ -91,6 +93,51 @@ afterEach(() => {
 });
 
 describe('TodoMatrixView', () => {
+  it('各象限的新建预填能落在当前象限的优先级与截止日期', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-29T11:00:00'));
+    const { host, onCreate } = mountMatrix();
+    host.querySelectorAll<HTMLButtonElement>('.todo-matrix__header button').forEach((button) => button.click());
+    expect(onCreate.mock.calls.map(([initial]) => initial)).toEqual([
+      { priority: 2, dueAt: '2026-12-29T23:59' },
+      { priority: 2, dueAt: null },
+      { priority: 1, dueAt: '2026-12-29T23:59' },
+      { priority: 1, dueAt: null },
+    ]);
+  });
+
+  it('只有实例日期时按本地日历日显示全天', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-29T11:00:00'));
+    const { host } = mountMatrix({ items: [{ ...todo('day', '月度复盘', 1, null), occurrenceDate: '2026-12-29' }] });
+    expect(host.querySelector('.todo-matrix-card__due')?.textContent).toBe('安排 今天 · 全天');
+  });
+
+  it('已完成菜单允许撤回，不再触发编辑', async () => {
+    const { host, items, onToggleComplete, onEdit } = mountMatrix({
+      items: [{ ...todo('done', '归档', 1, null), status: 'completed' }],
+    });
+    host.querySelector<HTMLButtonElement>('.todo-matrix-card__more')!.click();
+    await nextTick();
+    const actions = [...document.querySelectorAll<HTMLButtonElement>('.b-action-menu__item')];
+    expect(actions.some((action) => action.textContent?.includes('编辑待办'))).toBe(false);
+    actions.find((action) => action.textContent?.includes('撤回完成'))!.click();
+    expect(onToggleComplete).toHaveBeenCalledExactlyOnceWith(items[0], false);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('单象限分批显示任务，数量始终包含全部任务', async () => {
+    const items = Array.from({ length: 57 }, (_, i) => todo(String(i), '任务' + i, 1, null));
+    const { host } = mountMatrix({ items });
+    const panel = host.querySelector('[data-quadrant="otherNotUrgent"]')!;
+    expect(panel.querySelector('.todo-matrix__count')?.textContent?.trim()).toBe('57');
+    const more = [...panel.querySelectorAll('button')].find((button) => button.textContent?.includes('加载更多'));
+    more!.click();
+    await nextTick();
+    expect(panel.querySelectorAll('.todo-matrix-card')).toHaveLength(57);
+  });
+
+
   it('页面持续打开时，截止到点同步更新逾期文字和标识', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-19T09:00:00'));

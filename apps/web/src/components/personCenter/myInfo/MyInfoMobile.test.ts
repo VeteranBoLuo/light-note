@@ -7,9 +7,10 @@ import zh from '@/i18n/locales/zh-CN';
 const state = reactive({ dirty: false, saving: false });
 vi.mock('./ProfileEditorForm.vue', () => ({
   default: {
-    setup(_: unknown, { expose }: { expose: (value: unknown) => void }) {
+    props: ['initialTab'],
+    setup(props: { initialTab?: string }, { expose }: { expose: (value: unknown) => void }) {
       expose(state);
-      return () => h('div', '编辑表单');
+      return () => h('div', `编辑表单:${props.initialTab ?? '默认'}`);
     },
   },
 }));
@@ -23,7 +24,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
 });
-async function mount() {
+async function mount(path = '/myInfo') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -37,7 +38,7 @@ async function mount() {
   const app = createApp({ render: () => h(RouterView) });
   app.use(router);
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
-  await router.push('/myInfo');
+  await router.push(path);
   app.mount(host);
   await nextTick();
   cleanup = () => {
@@ -55,5 +56,16 @@ describe('移动资料页保存期间的路由保护', () => {
     Object.assign(state, { dirty: false, saving: false });
     await router.push('/elsewhere');
     expect(router.currentRoute.value.path).toBe('/elsewhere');
+  });
+});
+
+describe('移动资料页的分类入口', () => {
+  it.each([
+    ['/myInfo?tab=background', '背景'],
+    ['/myInfo?tab=unknown', '默认'],
+  ])('%s', async (path, tab) => {
+    Object.assign(state, { dirty: false, saving: false });
+    await mount(path);
+    expect(document.body.textContent).toContain(`编辑表单:${tab === '背景' ? 'background' : '默认'}`);
   });
 });

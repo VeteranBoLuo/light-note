@@ -44,6 +44,7 @@ vi.mock('@/store', () => ({
   inboxStore: () => inbox,
   todoStore: () => todo,
 }));
+vi.mock('@/router', () => ({ default: {} }));
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRouter: () => ({ push: vi.fn(), currentRoute: { value: route } }),

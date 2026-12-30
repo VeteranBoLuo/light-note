@@ -1,28 +1,30 @@
 <template>
-  <BModal
-    v-if="visible"
-    :visible="true"
-    width="min(var(--ui-layout-640, 640px), 94vw)"
-    :title="t('myInfo.title')"
-    :mask-closable="false"
-    :history-closable="false"
-    initial-focus=":scope"
-    fullscreen-mobile
+  <BDrawer
+    :open="Boolean(visible)"
+    width="var(--ui-layout-720, 720px)"
+    mobile-full-screen
     :show-header="false"
-    :show-footer="false"
-    modal-class="profile-editor-modal"
-    content-class="profile-editor-modal-content"
+    :aria-label="t('myInfo.title')"
     :close-disabled="form?.saving"
+    :history-closable="false"
+    body-padding="0"
+    panel-class="profile-editor-drawer"
     @close="form?.requestClose()"
   >
-    <ProfileEditorForm ref="form" in-dialog @close="visible = false" @saved="saved" @navigate="navigate" />
-  </BModal>
+    <ProfileEditorForm
+      ref="form"
+      :initial-tab="initialTab"
+      @close="visible = false"
+      @saved="saved"
+      @navigate="navigate"
+    />
+  </BDrawer>
 </template>
 <script setup lang="ts">
   import { onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import {
     closeCurrentMobileOverlayThen,
@@ -30,8 +32,9 @@
     releaseMobileOverlayHistory,
     type MobileOverlayHistoryHandle,
   } from '@/utils/mobileOverlayHistory';
+  import type { ProfileEditorTab } from '@/composables/useProfileAppearance';
   import ProfileEditorForm from './ProfileEditorForm.vue';
-  const props = defineProps<{ navigateTo?: (path: string) => void }>();
+  const props = defineProps<{ navigateTo?: (path: string) => void; initialTab?: ProfileEditorTab }>();
   const visible = defineModel<boolean>('visible');
   const emit = defineEmits<{ saved: [] }>();
   const form = ref<InstanceType<typeof ProfileEditorForm>>();
@@ -73,14 +76,9 @@
   }
 </script>
 
-<style scoped>
-  :global(.modal-view.profile-editor-modal) {
-    overflow: hidden;
-  }
-  :global(.modal-view .modal-content.profile-editor-modal-content) {
+<style>
+  .profile-editor-drawer .b-drawer-body {
     display: flex;
-    min-height: 0;
     overflow: hidden;
-    padding: 0;
   }
 </style>

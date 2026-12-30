@@ -156,6 +156,8 @@ export async function moderationQueue({ user, input = {}, env = process.env, db 
             publicId: row.commentId,
             postId: row.postId,
           })),
+    user,
+    env,
   );
   return {
     items: page.map(({ id, commentRowId, ...row }) => {

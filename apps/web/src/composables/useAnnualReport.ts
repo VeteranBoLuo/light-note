@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch, type Ref } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AnnualReportChapter } from '@lightnote/shared/annual-report';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -7,6 +7,11 @@ import { useUserStore } from '@/store';
 import { annualPosterOwnerKey, type AnnualReport } from '@/utils/annualReport';
 import { ANNUAL_REPORT_YEAR, markAnnualReportSeen } from './useAnnualReportEntry';
 import { usePosterExport } from './usePosterExport';
+import { createRecentPageRead } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+
+// 报告含本人资料，只共享同一身份和年份尚未完成的读取，不保存已完成的内容。
+const reportRequest = createRecentPageRead<Awaited<ReturnType<typeof getAnnualReport>>>();
 
 type LoadState = 'loading' | 'ready' | 'failed';
 
@@ -37,11 +42,14 @@ export function useAnnualReport(year: Ref<number>) {
   const ownerKey = computed(() => annualPosterOwnerKey(user));
   let generation = 0;
 
+  onScopeDispose(() => { generation++; });
+
   async function load() {
     const token = ++generation;
     state.value = 'loading';
     try {
-      const res = await getAnnualReport(year.value);
+      const requestedYear = year.value;
+      const res = await reportRequest.read(resourceEntryKey(user, requestedYear), () => getAnnualReport(requestedYear));
       if (token !== generation) return;
       if (res?.status !== 200 || !res.data) throw new Error('annual_report_unavailable');
       report.value = res.data as AnnualReport;

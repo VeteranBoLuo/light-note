@@ -1,6 +1,6 @@
 import { checkinReceipt, type CheckinReceipt } from '@/utils/actionReceipts';
 import { useUserStore } from '@/store';
-import { ref, type Ref } from 'vue';
+import { ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import { recordOperation } from '@/api/commonApi.ts';
@@ -22,6 +22,10 @@ export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: 
   const { growth, preferences, doCheckin, markRead } = useGrowth();
   const user = useUserStore();
   const checking = ref(false);
+  const checkinFailed = ref(false);
+  watch([() => user.id, options.readOnly, () => growth.value?.today, () => growth.value?.checkedInToday], () => {
+    checkinFailed.value = false;
+  });
   const levelUp = ref<LevelUpCelebration | null>(null);
 
   // 永久额度模式下，升级庆祝同时说明本级 AI 赠礼是否已到账（待复核或待到账时不报金额）。
@@ -37,11 +41,16 @@ export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: 
   async function checkin() {
     if (options.readOnly.value || checking.value || growth.value?.checkedInToday) return;
     const owner = user.id;
+    checkinFailed.value = false;
     checking.value = true;
+    const markFailed = () => {
+      // 游客由请求拦截统一引导注册。
+      if (owner === user.id && user.role !== 'visitor' && !options.readOnly.value) checkinFailed.value = true;
+    };
     try {
       const res = await doCheckin();
       if (owner !== user.id || options.readOnly.value) return;
-      if (res?.status !== 200 || !res.data?.ok) return; // 游客由请求拦截统一引导注册
+      if (res?.status !== 200 || !res.data?.ok) return markFailed();
       if (res.data.already) {
         message.info(t('growth.alreadyChecked'));
       } else {
@@ -60,6 +69,7 @@ export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: 
       // 共享读模型由 doCheckin 统一同步；页面仅补充热力图等专属区域。
       options.onChanged?.();
     } catch (error) {
+      markFailed();
       console.error('签到失败:', error);
     } finally {
       checking.value = false;
@@ -76,5 +86,5 @@ export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: 
     void markRead();
   }
 
-  return { checking, levelUp, checkin, announceUnreadLevelUp };
+  return { checking, checkinFailed, levelUp, checkin, announceUnreadLevelUp };
 }

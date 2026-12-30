@@ -5,19 +5,11 @@
     <aside id="growth-recap" class="footprint-recent" :aria-label="t('growth.overview.recentTitle')">
       <header class="footprint-recent__head">
         <h3>{{ t('growth.overview.recentTitle') }}</h3>
-        <BButton
-          v-if="stacked && entries.length > collapsedLimit"
-          type="text"
-          size="small"
-          class="footprint-recent__toggle"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? t('common.collapse') : t('growth.overview.recentExpand', { n: entries.length }) }}
+        <BButton v-if="!stacked" type="text" tone="muted" size="small" trailing-chevron @click="timelineOpen = true">
+          {{ t('growth.guide.timeline') }}
         </BButton>
-        <BButton v-if="!stacked" type="text" size="small" trailing-chevron @click="timelineOpen=true">{{ t('growth.guide.timeline') }}</BButton>
       </header>
-      <p v-if="!entries.length" class="footprint-recent__empty">{{ t('growth.footprintEmpty') }}</p>
+      <p v-if="!visibleEntries.length" class="footprint-recent__empty">{{ t('growth.footprintEmpty') }}</p>
       <ol v-else class="footprint-recent__list">
         <li v-for="(entry, index) in visibleEntries" :key="`${entry.source}-${entry.time}-${index}`">
           <GrowthTaskIcon :task-key="iconKey(entry.source)" compact />
@@ -30,9 +22,15 @@
           <time :datetime="String(entry.time)">{{ relativeTime(entry.time) }}</time>
         </li>
       </ol>
+      <footer v-if="stacked" class="footprint-recent__foot">
+        <span>{{ t('growth.guide.recentCount', { n: timeline.length }, timeline.length) }}</span>
+        <BButton type="text" size="small" trailing-chevron @click="timelineOpen = true">{{ t('growth.guide.timeline') }}</BButton>
+      </footer>
     </aside>
-    <BModal v-if="!stacked" v-model:visible="timelineOpen" :title="t('growth.guide.timeline')" width="720px" :show-footer="false">
-      <GrowthTimeline v-if="timelineOpen" :items="timeline" :week-exp="weekExp" :daily-exp="dailyExp"/>
+    <BModal v-model:visible="timelineOpen" :title="t('growth.guide.timeline')" width="var(--ui-layout-720, 720px)"
+      fullscreen-mobile :show-footer="false">
+      <GrowthTimeline v-if="timelineOpen" :items="timeline" :week-exp="weekExp" :daily-exp="dailyExp"
+        :growth="growth" :mobile="stacked" @levels="openLevels" />
     </BModal>
   </section>
 </template>
@@ -46,19 +44,28 @@
   import ActivityHeatmap from '@/components/growth/ActivityHeatmap.vue';
   import GrowthTaskIcon from '@/components/growth/GrowthTaskIcon.vue';
   import { aggregateTimeline, type FootprintEntry } from '@/utils/growthOverview';
-  import type { TimelineItem } from '@/composables/useGrowth.ts';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import type { Growth, TimelineItem } from '@/composables/useGrowth.ts';
 
-  const props = withDefaults(defineProps<{ timeline: TimelineItem[]; weekExp?:number;dailyExp?:number; stacked?: boolean }>(), { stacked: false });
+  const props = defineProps<{
+    timeline: TimelineItem[];
+    weekExp: number;
+    dailyExp?: number;
+    growth?: Growth | null;
+    stacked?: boolean;
+  }>();
+  const emit = defineEmits<{ levels: [] }>();
   const { t, te, locale } = useI18n();
   const heatmapRef = ref<{ reload: () => void | Promise<void> } | null>(null);
-  const timelineOpen=ref(false);
-  const expanded = ref(false);
+  const timelineOpen = ref(false);
+  const visibleEntries = computed(() => aggregateTimeline(props.timeline).slice(0, 5));
 
-  const entries = computed(() => aggregateTimeline(props.timeline));
-  const collapsedLimit = computed(() => (props.stacked ? 3 : 5));
-  const visibleEntries = computed(() =>
-    expanded.value ? entries.value : entries.value.slice(0, collapsedLimit.value),
-  );
+  function openLevels() {
+    void closeCurrentMobileOverlayThen(
+      () => { timelineOpen.value = false; },
+      () => emit('levels'),
+    );
+  }
 
   const ICON_KEYS: Record<string, string> = { bookmark: 'first_bookmark', note: 'first_note', file: 'first_file' };
   function iconKey(source: string) {
@@ -122,8 +129,6 @@
     border-left: 1px solid var(--surface-divider-color);
   }
   .footprint-recent__head {
-    display: flex;
-    align-items: center;
     gap: .ui-space(8px) [];
     margin-bottom: .ui-space(4px) [];
   }
@@ -133,12 +138,17 @@
     font-size: .ui-font(15px) [];
     font-weight: 700;
   }
-  .footprint-recent__toggle.b_btn {
-    height: auto;
-    margin-left: auto;
-    padding: 0;
-    color: var(--primary-color);
-    font-weight: 600;
+  .footprint-recent__head, .footprint-recent__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .footprint-recent__foot {
+    margin-top: .ui-space(8px)[];
+    border-top: 1px solid var(--surface-divider-color);
+    padding-top: .ui-space(8px)[];
+    color: var(--desc-color);
+    font-size: .ui-font(12px)[];
   }
   .footprint-recent__empty {
     margin: .ui-space(8px) [] 0 0;
@@ -156,11 +166,7 @@
     align-items: center;
     gap: .ui-space(10px) [];
     padding: .ui-space(9px) [] 0;
-    border-bottom: 1px dashed var(--surface-divider-color);
     font-size: .ui-font(13px) [];
-  }
-  .footprint-recent__list li:last-child {
-    border-bottom: 0;
   }
   .footprint-recent__text {
     flex: 1;

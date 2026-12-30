@@ -8,7 +8,7 @@ const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve()
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
-async function setup(testing = false) {
+async function setup(testing = false, mobile = false) {
   const doc = document.implementation.createHTMLDocument();
   doc.body.innerHTML = '<div id="modal" hidden></div><aside id="tankProduction" hidden></aside><button data-action="fish-detail">鱼</button><button data-action="dialog-back">返回</button><button data-action="pickPoop">拾取</button>';
   Object.defineProperty(doc, 'currentScript', { value: { dataset: { uiScript: '/ui.js', uiIntegrity: 'sha256-fixture', manorVersion: 'scene-version' } } });
@@ -29,7 +29,8 @@ async function setup(testing = false) {
   const toast=vi.fn(),closeDialog=vi.fn();
   const runtime={ window: win, document: doc, location: { origin: 'http://localhost', search: '?bridge=test' },
     URLSearchParams, structuredClone, performance, Date, navigator: network, setTimeout, clearTimeout, setInterval,
-    MutationObserver, GardenModel: model, state, FISH: {}, FarmStage: { profile: () => 'desktop' },
+    MutationObserver, GardenModel: model, state, FISH: {}, FarmStage: { profile: () => mobile ? 'mobile' : 'desktop', cal: () => ({ area: 'garden' }) },
+    FARM_CAL: { mobileBay: { area: 'bay' } }, GardenArea: { prepare: vi.fn(async () => true) },
     update, refreshClocks: clocks, FarmUI: { refreshInventory: inventory }, closeTankManagement: closeTank, backFromDialog,
     toast,closeDialog,fishingPhase:'idle' };
   runInNewContext(source,runtime);
@@ -50,6 +51,39 @@ async function setup(testing = false) {
   return { doc, win, network, state, model: model as typeof model & { readAtlasEntry: (s: typeof state, type: string, key: string) => Promise<boolean>;pickPoop:(s:typeof state)=>Promise<boolean> },
     calls, reply, snapshot, update, clocks, inventory, back, closeTank, backFromDialog,toast,closeDialog,runtime };
 }
+
+it('手机预取给首个弹框让路，回到前台才恢复，准备好后不反复调度', async () => {
+  const { doc, runtime, win } = await setup(false, true);
+  const modal = doc.getElementById('modal')!;
+  const prepare = runtime.GardenArea.prepare;
+  await vi.advanceTimersByTimeAsync(100);
+  expect(prepare).not.toHaveBeenCalled();
+  modal.hidden = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(prepare).not.toHaveBeenCalled();
+  modal.hidden = true;
+  await flush();
+  Object.assign(doc, { hidden: true });
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(prepare).not.toHaveBeenCalled();
+  Object.assign(doc, { hidden: false });
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(prepare).toHaveBeenCalledWith(runtime.FARM_CAL.mobileBay, true, expect.any(Function));
+  win.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(prepare).toHaveBeenCalledOnce();
+});
+
+it('就绪后的首次聚焦复用刚读到的存档，失焦后切回仍同步', async () => {
+  const s = await setup();
+  s.runtime.window.dispatchEvent(new Event('focus'));
+  expect(s.calls('get')).toHaveLength(1);
+  s.runtime.window.dispatchEvent(new Event('blur'));
+  s.runtime.window.dispatchEvent(new Event('focus'));
+  expect(s.calls('get')).toHaveLength(2);
+});
 
 it('首读和操作使用场景自己的规则版本，动态交互脚本沿用入口的完整性校验', async () => {
   const s = await setup();

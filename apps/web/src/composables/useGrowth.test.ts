@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   getInventory: vi.fn(),
   getLottery: vi.fn(),
   getDashboard: vi.fn(),
+  getGrowthPreferences: vi.fn(),
+  updateGrowthPreferences: vi.fn(),
   getClaimable: vi.fn(),
   claimAll: vi.fn(),
   claimWeekly: vi.fn(),
@@ -45,6 +47,8 @@ vi.mock('@/api/growthApi.ts', () => ({
     getInventory: mocks.getInventory,
     getLottery: mocks.getLottery,
     getDashboard: mocks.getDashboard,
+    getGrowthPreferences: mocks.getGrowthPreferences,
+    updateGrowthPreferences: mocks.updateGrowthPreferences,
     getClaimable: mocks.getClaimable,
     claimAll: mocks.claimAll,
     claimWeekly: mocks.claimWeekly,
@@ -93,6 +97,8 @@ describe('useGrowth load', () => {
     mocks.getInventory.mockReset();
     mocks.getLottery.mockReset();
     mocks.getDashboard.mockReset();
+    mocks.getGrowthPreferences.mockReset();
+    mocks.updateGrowthPreferences.mockReset();
     mocks.getClaimable.mockReset();
     mocks.claimAll.mockReset();
     mocks.getWeekly.mockReset();
@@ -317,6 +323,34 @@ describe('useGrowth load', () => {
 
     expect(useGrowth().dashboard.value).toEqual(newData);
     expect(useGrowth().dashboardLoading.value).toBe(false);
+  });
+
+  it('快速回访共用在途看板，主动刷新仍读取新数据并阻止旧结果回写', async () => {
+    const pending = deferred<unknown>();
+    const latest = { quests: ['已领取'] };
+    mocks.getDashboard.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ status: 200, data: latest });
+    const first = useGrowth().loadDashboard('entry');
+    const again = useGrowth().loadDashboard('entry');
+    expect(mocks.getDashboard).toHaveBeenCalledTimes(1);
+    await expect(useGrowth().loadDashboard()).resolves.toEqual(latest);
+    expect(mocks.getDashboard).toHaveBeenCalledTimes(2);
+    pending.resolve({ status: 200, data: { quests: ['待领取'] } });
+    await Promise.all([first, again]);
+    expect(useGrowth().dashboard.value).toEqual(latest);
+  });
+
+  it('保存偏好后更早的入页读取不能覆盖保存结果', async () => {
+    const pending = deferred<unknown>();
+    const saved = { ok: true, timezone: 'Asia/Shanghai' };
+    mocks.getGrowthPreferences.mockReturnValueOnce(pending.promise);
+    mocks.updateGrowthPreferences.mockResolvedValueOnce({ status: 200, data: saved });
+    const store = useGrowth();
+    const first = store.loadPreferences('entry');
+    await store.savePreferences({});
+    pending.resolve({ status: 200, data: { timezone: 'UTC' } });
+    await first;
+    expect(store.preferences.value).toEqual(saved);
+    expect(store.preferencesLoading.value).toBe(false);
   });
 
   it('同一账号并发刷新看板时只接受最后发起的请求', async () => {

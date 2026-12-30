@@ -17,7 +17,7 @@
         >
           {{ t('todoWorkspace.dueToday') }} <b>{{ t('todoWorkspace.dayCount', { count: due }) }}</b>
         </BButton>
-        <span v-if="due && overdue" aria-hidden="true">·</span>
+
         <BButton
           v-if="overdue"
           type="text"
@@ -25,15 +25,21 @@
           :aria-pressed="scope === 'overdue'"
           @click="emit('filter', 'overdue')"
         >
-          {{ t('todoWorkspace.overdue') }}
-          <b class="is-overdue">{{ t('todoWorkspace.dayCount', { count: overdue }) }}</b>
+          <span v-if="due && todayOverdue === overdue">{{ t('todoWorkspace.including') }}</span>
+          <b class="is-overdue">{{ t('todoWorkspace.overdueCount', { count: overdue }) }}</b>
         </BButton>
       </template>
-      <BButton type="text" class="todo-day__overview" :aria-expanded="expanded" @click="emit('toggle')">
-        {{ t(expanded ? 'todoWorkspace.hideOverview' : 'todoWorkspace.allOverview') }}
-        <SvgIcon class="todo-day__arrow" :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
-      </BButton>
     </div>
+    <BButton
+      type="text"
+      class="todo-day__overview"
+      :aria-label="t(expanded ? 'todoWorkspace.hideOverview' : 'todoWorkspace.allOverview')"
+      :aria-expanded="expanded"
+      @click="emit('toggle')"
+    >
+      {{ t(mobile ? 'todoWorkspace.overview' : expanded ? 'todoWorkspace.hideOverview' : 'todoWorkspace.allOverview') }}
+      <SvgIcon class="todo-day__arrow" :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
+    </BButton>
   </section>
 </template>
 <script setup lang="ts">
@@ -45,6 +51,8 @@
   import icon from '@/config/icon';
   defineProps<{
     due?: number;
+    todayOverdue?: number;
+    mobile?: boolean;
     overdue?: number;
     ready: boolean;
     failed: boolean;
@@ -72,7 +80,7 @@
     border: 1px solid var(--surface-border-color);
     border-radius: var(--ui-space-14, 14px);
     padding: var(--ui-space-10, 10px) 20% var(--ui-space-10, 10px) var(--ui-space-20, 20px);
-    min-height: var(--ui-layout-80, 80px);
+    min-height: var(--ui-layout-76, 76px);
     background: linear-gradient(
       102deg,
       var(--workspace-purple-selected),
@@ -84,7 +92,7 @@
       position: absolute;
       inset: 0 0 0 auto;
       z-index: -1;
-      width: min(34%, var(--ui-layout-280, 280px));
+      width: min(34%, var(--ui-layout-320, 320px));
       background: url('@/assets/images/todo-lake.svg') right 66% / cover;
       mask-image: linear-gradient(90deg, transparent, #000 56%);
       pointer-events: none;
@@ -113,7 +121,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--ui-space-4, 4px);
-    font-size: var(--ui-font-14, 14px);
+    font-size: var(--ui-font-15, 15px);
     color: var(--desc-color);
     .b_btn {
       gap: var(--ui-space-6, 6px);
@@ -131,42 +139,79 @@
       color: var(--warning-color, #aa5800);
       font-weight: 650;
     }
+    .b_btn span {
+      color: var(--desc-color);
+    }
     .is-overdue {
       color: var(--danger-color, #cf3550);
     }
-    .todo-day__overview {
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-      margin-left: var(--ui-space-10, 10px);
-      &[aria-expanded='true'] .todo-day__arrow {
-        transform: rotate(180deg);
-      }
+  }
+  .todo-day__overview.b_btn {
+    flex: none;
+    gap: var(--ui-space-4, 4px);
+    padding: 0 var(--ui-space-6, 6px);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
+    &:hover {
+      color: var(--workspace-purple-text);
+    }
+    &[aria-expanded='true'] .todo-day__arrow {
+      transform: rotate(180deg);
     }
   }
   @media (max-width: 767px) {
     .todo-day {
       gap: var(--ui-space-8, 8px);
-      padding: var(--ui-space-6, 6px) 15% var(--ui-space-6, 6px) var(--ui-space-12, 12px);
-      margin-bottom: var(--ui-space-8, 8px);
+      padding: var(--ui-space-5, 5px) var(--ui-space-10, 10px);
+      margin-bottom: var(--ui-space-10, 10px);
+      min-height: var(--ui-layout-68, 68px);
+      &::after {
+        width: 28%;
+      }
     }
     .todo-day__date {
-      gap: var(--ui-space-6, 6px);
+      gap: var(--ui-space-5, 5px);
       padding-right: var(--ui-space-10, 10px);
-      font-size: var(--ui-font-12, 12px);
+      font-size: var(--ui-font-11, 11px);
       strong {
         font-size: var(--ui-font-26, 26px);
       }
     }
     .todo-day__summary {
+      flex-flow: column nowrap;
+      align-items: flex-start;
+      min-width: 0;
       gap: 0;
       font-size: var(--ui-font-12, 12px);
       .b_btn {
-        padding: 0 var(--ui-space-4, 4px);
+        min-height: var(--ui-layout-27, 27px);
+        max-width: 100%;
+        flex-wrap: wrap;
+        height: auto;
+        padding: 0 var(--ui-space-3, 3px);
         gap: var(--ui-space-4, 4px);
+        white-space: normal;
+        line-height: 1.3;
       }
-      .todo-day__overview {
-        margin-left: 0;
-      }
+    }
+    .todo-day__overview.b_btn {
+      color: var(--workspace-purple-text);
+      background: var(--card-background);
+      font-size: var(--ui-font-12, 12px);
+      height: var(--ui-layout-32, 32px);
+      min-height: var(--ui-layout-32, 32px);
+    }
+  }
+  @media (max-width: 360px) {
+    .todo-day {
+      gap: var(--ui-space-4, 4px);
+      padding-inline: var(--ui-space-8, 8px);
+    }
+    .todo-day__date {
+      padding-right: var(--ui-space-6, 6px);
+    }
+    .todo-day__overview.b_btn {
+      padding-inline: var(--ui-space-4, 4px);
     }
   }
 </style>

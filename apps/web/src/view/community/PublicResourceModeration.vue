@@ -142,6 +142,7 @@
                 class="moderation-pages"
                 :current="page"
                 :page-size="20"
+                :show-size-selector="false"
                 :total="total"
                 @page-change="changePage"
               />

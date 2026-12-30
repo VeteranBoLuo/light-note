@@ -49,61 +49,20 @@ const GardenCourtyard = (() => {
     const k = Math.max(1, Math.hypot(dx, dy) / .88);
     return avoid([center[0] + dx * radius[0] / k, center[1] + dy * radius[1] / k]);
   }
-  // 抛竿、收线时逐帧共用同一套竿、线、漂坐标。
-  let swingFrame = 0;
-  function swing(pond, phase, ox, oy, tip, x, y, sx, sy) {
-    const rod = pond.querySelector(".rod-body"), line = pond.querySelector(".fishing-line");
-    const bob = pond.querySelector(".sea-float");
-    const cast = phase === "cast", start = performance.now(), duration = cast ? 790 : 780;
-    const dx = (tip[0]-ox)*sx, dy = (tip[1]-oy)*sy;
-    const lift = Math.min(70, Math.abs(y-tip[1])*sy*.42);
-    function frame(now) {
-      const t = Math.min(1, Math.max(0,(now-start)/duration));
-      if (!pond.isConnected || pond.dataset.phase!==phase) return;
-      // 浮漂收回后再让竿身缓落，避免切回待机时突然复位。
-      const progress = cast ? t : Math.max(0,1-t*duration/480);
-      const settle = cast ? 0 : Math.max(0,(t*duration-480)/300);
-      const k = progress*progress*(3-2*progress);
-      const angle = Math.sign(dx || 1)*(.32*(k-1)+.1*Math.sin(k*Math.PI))*(1-settle*settle*(3-2*settle));
-      const c=Math.cos(angle),s=Math.sin(angle);
-      const tx=ox+(dx*c-dy*s)/sx,ty=oy+(dx*s+dy*c)/sy;
-      const bx=tx+(x-tx)*k,by=ty+(y-ty)*k+(24*(1-k)-lift*4*k*(1-k))/sy;
-      rod.style.transform=`translate(${ox}px,${oy}px) scale(${1/sx},${1/sy}) rotate(${angle}rad) scale(${sx},${sy}) translate(${-ox}px,${-oy}px)`;
-      bob.setAttribute("transform",`translate(${bx} ${by})`);
-      line.setAttribute("d",`M${tx} ${ty}Q${(tx+bx)/2} ${(ty+by)/2+(lift*k*(1-k)+(cast?Math.min(16,Math.abs(tx-bx)*sx*.15):0)-8)/sy} ${bx} ${by-16/sy}`);
-      if (t<1 && !document.hidden) swingFrame=requestAnimationFrame(frame);
-      else if (cast && !document.hidden) GardenFX.bite(pond);
-    }
-    rod.style.transformOrigin="0 0";
-    frame(start);
+  // 指针移动只改变瞄准落点。待机浮漂一直垂在竿梢下，抛竿从这个位置起飞。
+  function hanging(g) {
+    return [g.tip[0], g.tip[1] + (g.center[1] - g.tip[1]) * .68];
   }
-  // 竿梢和线头共用一个坐标。只在咬钩的一小段时间内改变曲率，不旋转整根竿和底座。
-  function strike(pond, origin, control, tip, x, y, sx, sy) {
-    const rod = pond.querySelector(".sea-rod"), shine = pond.querySelector(".sea-rod-highlight");
-    const line = pond.querySelector(".fishing-line"), bob = pond.querySelector(".sea-float");
-    const dx = (x-tip[0])*sx, dy = (y-tip[1])*sy;
-    const length = Math.hypot(dx,dy) || 1, force = Math.min(13,length*.16);
-    const start = performance.now();
-    function frame(now) {
-      if (!pond.isConnected || pond.dataset.phase !== "bite") return;
-      const t = Math.min(1, Math.max(0,(now-start)/760));
-      const pull = Math.sin(t*Math.PI*2)**2*(1-t*.45);
-      const tx = tip[0]+dx/length*force*pull/sx, ty = tip[1]+dy/length*force*pull/sy;
-      const by = y+pull*5/sy;
-      const curve = `M${origin.join(" ")}Q${control.join(" ")} ${tx} ${ty}`;
-      rod.setAttribute("d",curve);
-      shine.setAttribute("d",curve);
-      bob.setAttribute("transform",`translate(${x} ${by})`);
-      line.setAttribute("d",`M${tx} ${ty}L${x} ${by-16/sy}`);
-      if (t<1 && !document.hidden) swingFrame=requestAnimationFrame(frame);
-    }
-    frame(start);
-  }
-  function drawAim(pond, g, sx, sy, x, y, phase, bend = 0) {
+  function drawGear(pond, g, sx, sy, [x, y], force = 0, lift = 0, bend = 0, depth = 0) {
     const [ox, oy] = g.origin;
     const isMobile = mobile(), dx = x - g.tip[0], dy = y - g.center[1];
     const tip = [g.tip[0] + dx * (isMobile ? .4 : .2), g.tip[1] + (isMobile ? dy * .16 : 0)];
     const control = g.rodControl ? [g.rodControl[0] + (isMobile ? dx * .16 : 0), g.rodControl[1] + (isMobile ? dy * .08 : 0)] : [(ox+tip[0])/2,tip[1]-90];
+    const direction = isMobile ? -1 : 1;
+    tip[0] += direction * (lift * 59 + force * 10);
+    tip[1] += force * 40 - lift * 48;
+    control[0] += direction * lift * 56;
+    control[1] += force * 22 - lift * 12;
     const curve=`M${ox} ${oy}Q${control[0]} ${control[1]} ${tip[0]} ${tip[1]}`;
     pond.querySelector(".rod-hit")?.setAttribute("d",curve);
     pond.querySelector(".sea-rod").setAttribute("d",curve);
@@ -112,21 +71,27 @@ const GardenCourtyard = (() => {
     const grip=[ox+(control[0]-ox)*22/length,oy+(control[1]-oy)*22/length];
     pond.querySelector(".rod-grip").setAttribute("d",`M${ox} ${oy}L${grip[0]} ${grip[1]}`);
     pond.querySelector(".rod-reel").setAttribute("transform",`translate(${ox+(grip[0]-ox)*.7+4/sx} ${oy+(grip[1]-oy)*.7}) scale(${1/sx} ${1/sy})`);
-    const slack = phase === "bite" ? 0 : Math.min(16,Math.abs(tip[0]-x)*sx*.15);
-    pond.querySelector(".fishing-line").setAttribute("d", `M${tip[0]} ${tip[1]}Q${(tip[0]+x)/2-bend/sx} ${(tip[1]+y)/2+(slack+Math.abs(bend)*.4-8)/sy} ${x} ${y-16/sy}`);
-    pond.querySelector(".sea-float").setAttribute("transform", `translate(${x} ${y})`);
-    pond.querySelector(".sea-ripples").setAttribute("transform", `translate(${x} ${y})`);
+    const slack = Math.max(0, 1-force*3) * Math.min(16, Math.abs(tip[0]-x)*sx*.15);
+    const by = y + depth * 16 / sy, top = by - 16 / sy;
+    const line = pond.querySelector(".fishing-line");
+    line.setAttribute("d", `M${tip[0]} ${tip[1]}Q${(tip[0]+x)/2+bend} ${(tip[1]+top)/2+slack/sy+Math.abs(bend)*.32} ${x} ${top}`);
+    const bob = pond.querySelector(".sea-float");
+    bob.setAttribute("transform", `translate(${x} ${by})`);
+    bob.style.opacity = String(Math.min(1, Math.max(.05, (1-depth)*1.6)));
+    return [tip[0],tip[1],x,top];
+  }
+  function drawTarget(pond, g, x, y) {
     const ring = pond.querySelector(".aim-ring");
     ring.setAttribute("cx", x); ring.setAttribute("cy", y);
-    return { tip, control };
-  }
-  function paintAim(pond, point, phase = "idle", animate = false) {
-    stopTracking();
-    if (swingFrame) {
-      cancelAnimationFrame(swingFrame);swingFrame=0;
-      const rod=pond.querySelector(".rod-body");
-      rod.style.removeProperty("transform");rod.style.removeProperty("transform-origin");
+    pond.querySelector(".sea-ripples").setAttribute("transform", `translate(${x} ${y})`);
+    const path = pond.querySelector(".aim-flight");
+    if (path) {
+      const [tx, ty] = hanging(g);
+      path.setAttribute("d", `M${tx} ${ty}Q${x} ${ty} ${x} ${y}`);
     }
+  }
+  function paintAim(pond, point) {
+    stopTracking();
     const g = fishingGeometry(mobile());
     const matrix = pond.querySelector(".pond-art").getScreenCTM();
     const sx = Math.hypot(matrix?.a || 1, matrix?.b || 0), sy = Math.hypot(matrix?.c || 0, matrix?.d || 1);
@@ -136,23 +101,11 @@ const GardenCourtyard = (() => {
     // 内层一单位对应一个屏幕像素，避免视口放大或非等比舞台让浮漂变胖。
     pond.querySelector(".float-size").setAttribute("transform", `scale(${1 / sx} ${1 / sy})`);
     pond.querySelector(".ripples-size").setAttribute("transform", `scale(${1 / sx} ${1 / sy})`);
-    // 待机时让浮漂垂在竿尖正下方。手动瞄准仍按真实水面落点牵动竿尖。
+    // 准星记录真实落点，瞄准时不移动竿梢和浮漂。
     const [x, y] = landing(...(point || [g.tip[0], g.center[1]]), g);
     pond.dataset.landing = `${x},${y}`;
-    const { tip, control } = drawAim(pond, g, sx, sy, x, y, phase);
-    if (phase === "bite") {
-      const cue = pond.querySelector(".reel-cue");
-      if (cue && matrix) {
-        const bounds = pond.getBoundingClientRect();
-        const floatX = matrix.a*x+matrix.e;
-        const left = Math.min(innerWidth-40,Math.max(40,floatX));
-        cue.style.setProperty("--cue-offset", (floatX-left)+"px");
-        cue.style.left = (left-bounds.left)+"px";
-        cue.style.top = (matrix.d*y+matrix.f-bounds.top)+"px";
-      }
-      if (animate && GardenFX.enabled()) strike(pond,g.origin,control,tip,x,y,sx,sy);
-    }
-    if (animate && (phase==="cast" || phase==="retrieve") && GardenFX.enabled()) swing(pond,phase,ox,oy,tip,x,y,sx,sy);
+    drawGear(pond,g,sx,sy,hanging(g));
+    drawTarget(pond,g,x,y);
   }
   // 一次跟随只读取一次舞台矩阵。重排、锁定落点或进入垂钓阶段时由 paintAim 接管。
   let tracking = null, ripple = null;
@@ -179,13 +132,13 @@ const GardenCourtyard = (() => {
     a.vx = (a.vx-ax*dt/tau)*decay;
     a.vy = (a.vy-ay*dt/tau)*decay;
     const speed = Math.hypot(a.vx, a.vy);
-    // 停稳前让浮漂轻沉再浮起一次，与线尾共用位置。
+    // 停稳前让准星轻沉再浮起一次，与线尾共用位置。
     const settle = (now-a.changed-90)/110;
     const dip = settle > 0 && settle < 1 ? Math.min(1.6, a.travel/40)*Math.sin(Math.PI*settle)**2 : 0;
     const enabled = GardenFX.enabled();
     if ((distance < .4 && speed < .02 && dip < .1) || !enabled) {
       tracking = null;
-      drawAim(pond,g,sx,sy,...target,"idle");
+      drawTarget(pond,g,...target);
       if (a.travel > 8 && enabled) {
         ripple = pond.querySelector(".cast-ring").animate([
           {opacity:.7,transform:"scale(.55)"}, {opacity:0,transform:"scale(1.65)"}
@@ -195,9 +148,8 @@ const GardenCourtyard = (() => {
     }
     a.travel += speed*dt;
     const lift = Math.min(9, speed*5) - dip;
-    const bend = Math.max(-14,Math.min(14,a.vx*9));
     const [x,y] = landing(a.x,a.y-lift/sy,g);
-    drawAim(pond,g,sx,sy,x,y,"idle",bend);
+    drawTarget(pond,g,x,y);
     a.frame = requestAnimationFrame(followPointer);
   }
   function aimAtPointer(event) {
@@ -230,12 +182,13 @@ const GardenCourtyard = (() => {
     tracking.target = target;
     pond.dataset.landing = target.join(",");
   }
-  function bindAim(hit, canAim, move) {
+  function bindAim(hit, canAim, move, preview = () => {}) {
     let pointer = null;
     const down = e => {
-      if (!canAim() || e.isPrimary === false) return;
+      if (!canAim() || e.isPrimary === false || e.button !== 0) return;
       pointer = e.pointerId;
       hit.setPointerCapture?.(pointer);
+      preview(true);
       move(e);
     };
     const drag = e => {
@@ -246,11 +199,12 @@ const GardenCourtyard = (() => {
       if (e.pointerId !== pointer) return;
       if (e.type === "pointerup" && canAim()) move(e);
       pointer = null;
+      preview(false);
       if (hit.hasPointerCapture?.(e.pointerId)) hit.releasePointerCapture(e.pointerId);
     };
     const listeners = [["pointerdown",down],["pointermove",drag],["pointerup",release],["pointercancel",release],["lostpointercapture",release]];
     listeners.forEach(([name, listener]) => hit.addEventListener(name,listener));
-    return () => {pointer = null;listeners.forEach(([name, listener]) => hit.removeEventListener(name,listener));};
+    return () => {pointer = null;preview(false);listeners.forEach(([name, listener]) => hit.removeEventListener(name,listener));};
   }
   function mount() {
     const scene = document.querySelector(".garden-scene");
@@ -262,9 +216,15 @@ const GardenCourtyard = (() => {
     const cal = FarmStage.cal();
     const path = `knowledge-garden-v19/${cal.asset}`;
     const source = typeof GardenStartup!=="undefined"&&GardenStartup.url?GardenStartup.url(path):path;
-    const srcset=FarmStage.sourceSet(cal);
-    if(srcset){if(img.srcset!==srcset)img.srcset=srcset;img.sizes="100vw";}
-    else {img.removeAttribute("srcset");img.removeAttribute("sizes");}
+    const srcset = FarmStage.sourceSet(cal);
+    if (srcset) {
+      // 重写相同的 sizes 也会触发浏览器重新选图，收获时可能短暂露出底色。
+      if (img.sizes !== "100vw") img.sizes = "100vw";
+      if (img.srcset !== srcset) img.srcset = srcset;
+    } else {
+      img.removeAttribute("srcset");
+      img.removeAttribute("sizes");
+    }
     if (img.getAttribute("src") !== source) img.src = source;
     img.dataset.water = `knowledge-garden-v19/${cal.water}`;
     img.dataset.smooth = `knowledge-garden-v19/${cal.smooth}`;
@@ -280,8 +240,16 @@ const GardenCourtyard = (() => {
     if (root === scene) return;
     root = scene;
     const hit = pond.querySelector(".pond-hit");
-    // 点击抛竿后到结算返回前，禁止鼠标移动覆盖已锁定的落点。
-    bindAim(hit, () => !pond.classList.contains("casting") && !window.GardenLive?.busy, aimAtPointer);
+    // 仅按住时显示抛物线，松手、取消和触控丢失都要清除。
+    const ring = pond.querySelector(".aim-ring");
+    const trajectory = document.createElementNS(ring.namespaceURI, "path");
+    trajectory.setAttribute("class","aim-flight");
+    trajectory.setAttribute("vector-effect","non-scaling-stroke");
+    bindAim(hit, () => !pond.classList.contains("casting") && !window.GardenLive?.busy, aimAtPointer, show => {
+      if (!show) return trajectory.remove();
+      ring.before(trajectory);
+      drawTarget(pond, fishingGeometry(mobile()), ...pond.dataset.landing.split(",").map(Number));
+    });
     hit.addEventListener("focus", () => {
       // 指针按下后浏览器才派发 focus；不能在这里覆盖刚选好的落点。
       if (document.documentElement.classList.contains("kbd-nav") && !pond.classList.contains("casting")) paintAim(pond);
@@ -289,13 +257,20 @@ const GardenCourtyard = (() => {
   }
   function refreshAim() {
     const pond = document.querySelector("#pondSpot");
-    if (pond) paintAim(pond, pond.dataset.landing?.split(",").map(Number), pond.dataset.phase || "idle");
+    if (!pond) return;
+    if (pond.classList.contains("casting")) FishingMotion.resize(pond);
+    else paintAim(pond, pond.dataset.landing?.split(",").map(Number));
   }
   function updateFishing(phase) {
     const pond = document.querySelector("#pondSpot");
     if (!pond) return;
-    paintAim(pond, pond.dataset.landing?.split(",").map(Number), phase, true);
+    if (phase === "idle") paintAim(pond, pond.dataset.landing?.split(",").map(Number));
+    else {
+      stopTracking();
+      // 切换端型会重建场景节点。保证第一次绘制就接管新水面。
+      if (!pond.querySelector(".fishing-water")) FishingMotion.resize(pond);
+    }
   }
-  return { refreshAim, mount, updateFishing, fishingGeometry, landing, aimAtPointer, bindAim };
+  return { hanging, drawGear, refreshAim, mount, updateFishing, fishingGeometry, landing, aimAtPointer, bindAim };
 })();
 if (typeof module !== "undefined") module.exports = GardenCourtyard;

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { createVisitorExampleMaintenancePoller } from './util/services/visitorExampleScheduleService.js';
+import { scanMemberHistory } from './util/memberHistory.js';
+import { processMemberTags } from './util/memberTagWorker.js';
 import os from 'node:os';
 import { ensureBookmarkArchiveSchema, processBookmarkArchive } from './util/bookmarkArchiveJobs.js';
 import pool from './db/index.js';
@@ -72,7 +74,13 @@ async function run() {
     resourceGovernanceCleanupEnabled(),
   );
   // 存档单独循环，不用等一批检查结束。
-  await Promise.all([repeat('loop', govern), repeat('archive', processBookmarkArchive)]);
+  await Promise.all([repeat('loop', govern), repeat('archive', processBookmarkArchive), repeat('auto-tags', async () => {
+    await scanMemberHistory(pool);
+    const worked = await processMemberTags();
+    // 不持有连接或租约等待下一轮。
+    if (worked) await wait(4000);
+    return worked;
+  })]);
   console.log('[resource-governance-worker] stopped');
 }
 

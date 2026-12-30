@@ -15,6 +15,8 @@ const GardenAnimalPose = (() => {
   }
   function targets(kind,mode,age=0,hop=0) {
     if(kind==='rabbit') {
+      if(mode==='notice')return {head:-.22,neck:-.016,ears:.32};
+      if(mode==='sniff')return {head:.04-.24*Math.cos(age*8),neck:.018,ears:.18};
       const flight=Math.sin(Math.PI*clamp((hop-.22)/.56));
       const crouch=mode==='hop'?(hop<.22?Math.sin(hop/.22*Math.PI):hop>.78?Math.sin((hop-.78)/.22*Math.PI):0):0;
       return {head:mode==='alert'?-.24:mode==='hop'?-.08:0,neck:mode==='alert'?-.018:0,ears:mode==='alert'?-.10:Math.sin(age*2)*.025,stretch:mode==='hop'?flight*.24:0,squat:crouch*.13};

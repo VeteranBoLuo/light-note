@@ -35,6 +35,7 @@ import { hasVisitedMobileLanding } from '@/utils/mobileLandingVisit.ts';
 import { syncRouteSeoMeta } from '@/utils/seoMeta.ts';
 import { prepareRouteLocale } from '@/i18n';
 import { installRoutePending } from '@/utils/routePending';
+import { installMobileOverlayHistory } from '@/utils/mobileOverlayHistory';
 import { resolveSettingsAndInventoryRedirect } from './settingsNavigation';
 
 function getStoredPreferences() {
@@ -201,7 +202,8 @@ export const routes: RouteRecordRaw[] = [
   },
 ];
 
-// 创建路由实例
+// 浮层必须先于 createWebHistory 注册 popstate，避免关闭确认框再次进入路由守卫。
+installMobileOverlayHistory(() => router.options.history.location !== router.currentRoute.value.fullPath);
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,

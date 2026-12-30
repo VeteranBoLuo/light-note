@@ -1,11 +1,14 @@
 <template>
   <section class="community-notification-settings" :class="{ 'is-compact': compact, 'is-sidebar': sidebar }">
-    <h2 v-if="sidebar" class="community-notification-settings__section-title">{{ t('communityChat.history.settingsHeading') }}</h2>
     <div class="community-notification-settings__head">
       <span v-if="compact && !sidebar" class="community-notification-settings__head-icon" aria-hidden="true">
         <SvgIcon :src="icon.settings.notification" size="17" />
       </span>
-      <div class="community-notification-settings__head-copy">
+      <h2 v-if="sidebar" class="community-notification-settings__section-title">
+        <SvgIcon :src="icon.ai.conversations" size="17" aria-hidden="true" />
+        {{ t('communityChat.history.settingsHeading') }}
+      </h2>
+      <div v-else class="community-notification-settings__head-copy">
         <strong>{{ t('communityChat.notifications.title') }}</strong>
         <span>
           {{
@@ -25,18 +28,23 @@
       />
     </div>
 
-    <div v-if="loading" class="community-notification-settings__state" role="status">
+    <div v-if="loading && !returning" class="community-notification-settings__state" role="status">
       <BLoading inline loading :title="t('communityChat.notifications.loading')" />
     </div>
     <div v-else-if="error" class="community-notification-settings__state is-error" role="status">
       <span>{{ t('communityChat.notifications.loadFailed') }}</span>
-      <BButton size="small" @click="loadSettings">{{ t('communityChat.notifications.retry') }}</BButton>
+      <BButton size="small" @click="loadSettings()">{{ t('communityChat.notifications.retry') }}</BButton>
     </div>
     <template v-else>
-      <div v-if="isRoot && typeof settings.rootAllMessages === 'boolean'" class="community-notification-settings__head">
+      <div
+        v-if="(!sidebar || settings.enabled) && isRoot && typeof settings.rootAllMessages === 'boolean'"
+        class="community-notification-settings__head community-chat-subscription"
+      >
         <div class="community-notification-settings__head-copy">
-          <strong>{{ t('communityChat.notifications.rootAllMessages') }}</strong>
-          <span>{{ t('communityChat.notifications.rootAllMessagesDescription') }}</span>
+          <strong>{{ subscriptionLabel }}</strong>
+          <span>{{
+            t(mobileList ? 'community.feed.subscribeAllChatHint' : 'communityChat.notifications.rootAllMessagesDescription')
+          }}</span>
           <span v-if="!settings.enabled || user.preferences.notificationsInApp === false">{{
             t('communityChat.notifications.rootAllMessagesPaused')
           }}</span>
@@ -46,13 +54,29 @@
         </div>
         <BSwitch
           :checked="settings.rootAllMessages"
-          :disabled="saving || !settings.enabled"
-          :aria-label="t('communityChat.notifications.rootAllMessages')"
+          :disabled="loading || saving || !settings.enabled"
+          :aria-label="subscriptionLabel"
           @change="changeRootAllMessages"
         />
       </div>
-      <div v-if="sidebar" class="community-notification-settings__badge-label">{{ t('communityChat.history.badgeHeading') }}</div>
+      <template v-if="sidebar">
+        <template v-if="settings.enabled">
+          <div class="community-notification-settings__badge-label">{{ t('community.feed.badgeScope') }}</div>
+          <BRadio
+            class="community-badge-options"
+            vertical
+            :value="settings.level"
+            :options="badgeOptions"
+            :aria-label="t('community.feed.badgeScope')"
+            :disabled="loading"
+            :aria-busy="saving"
+            @update:value="changeLevel"
+          />
+        </template>
+        <p class="community-notification-settings__scope-note" aria-live="polite">{{ sidebarNotice }}</p>
+      </template>
       <div
+        v-else
         class="community-notification-settings__rail"
         :class="{ 'is-disabled': !settings.enabled || saving }"
         role="radiogroup"
@@ -63,7 +87,7 @@
           :key="option.value"
           class="community-notification-settings__option"
           :class="{ 'is-current': settings.level === option.value }"
-          :disabled="!settings.enabled || saving"
+          :disabled="loading || !settings.enabled || saving"
           role="radio"
           :aria-checked="settings.level === option.value"
           @click="changeLevel(option.value)"
@@ -73,7 +97,7 @@
         </BButton>
       </div>
 
-      <div v-if="compact" class="community-notification-settings__compact-results" aria-live="polite">
+      <div v-if="!sidebar && compact" class="community-notification-settings__compact-results" aria-live="polite">
         <span class="community-notification-settings__compact-result is-badge">
           <i aria-hidden="true"></i>{{ currentCompactBadgeDescription }}
         </span>
@@ -82,7 +106,7 @@
         </span>
       </div>
 
-      <div v-else class="community-notification-settings__explanation" aria-live="polite">
+      <div v-else-if="!sidebar" class="community-notification-settings__explanation" aria-live="polite">
         <strong>{{ currentExplanationLabel }}</strong>
         <span>{{ currentExplanationDescription }}</span>
       </div>
@@ -105,6 +129,12 @@
   </section>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const settingsEntry = createRecentPageRead<Awaited<ReturnType<typeof getCommunityChatNotificationSettings>>>(RESOURCE_ENTRY_MAX_AGE_MS);
+</script>
+
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useUserStore } from '@/store';
@@ -118,9 +148,11 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useNotification } from '@/composables/useNotification';
   import icon from '@/config/icon';
 
@@ -130,6 +162,11 @@
   const props = withDefaults(defineProps<{ compact?: boolean; sidebar?: boolean }>(), { compact: false });
   const emit = defineEmits<{ saved: [settings: CommunityChatNotificationSettings] }>();
   const { t } = useI18n();
+  const isMobile = useMobileLayout();
+  const mobileList = computed(() => props.sidebar && isMobile.value);
+  const subscriptionLabel = computed(() =>
+    t(mobileList.value ? 'community.feed.subscribeAllChat' : 'communityChat.notifications.rootAllMessages'),
+  );
   const communityUnread = useCommunityChatUnread();
   const { refreshUnread } = useNotification();
 
@@ -146,6 +183,7 @@
   };
   const settings = ref<CommunityChatNotificationSettings>({ ...DEFAULT_SETTINGS });
   const loading = ref(true);
+  const returning = ref(false);
   const saving = ref(false);
   const error = ref(false);
   let loadGeneration = 0;
@@ -172,6 +210,17 @@
       description: t('communityChat.notifications.levelAllDescription'),
     },
   ]);
+  const badgeOptions = computed(() => levelOptions.value.map(({ value, label }) => ({ value, label })));
+  const sidebarNotice = computed(() => {
+    if (!settings.value.enabled) return t('communityChat.notifications.disabledCompactDescription');
+    if (user.preferences?.notificationsInApp === false) return t('community.feed.chatCenterPaused');
+    if (isRoot.value && settings.value.rootAllMessages) {
+      return t(
+        mobileList.value ? 'community.feed.subscribedBadgeHint' : 'communityChat.notifications.rootAllMessagesChannel',
+      );
+    }
+    return t('community.feed.chatCenter_' + settings.value.level);
+  });
   const activeLevelIndex = computed(() =>
     Math.max(
       0,
@@ -241,12 +290,16 @@
     } as CommunityChatNotificationSettings;
   }
 
-  async function loadSettings() {
+  async function loadSettings(entry = false) {
     const generation = ++loadGeneration;
     loading.value = true;
     error.value = false;
     try {
-      const response = await getCommunityChatNotificationSettings();
+      const key = resourceEntryKey(user);
+      const recent = entry ? settingsEntry.peek(key) : undefined;
+      returning.value = Boolean(recent?.data);
+      if (recent?.data) settings.value = normalizeSettings(recent.data as CommunityChatNotificationSettings);
+      const response = await settingsEntry.read(key, getCommunityChatNotificationSettings, !entry);
       if (generation !== loadGeneration) return;
       settings.value = normalizeSettings(response.data as CommunityChatNotificationSettings);
     } catch {
@@ -257,7 +310,7 @@
   }
 
   async function save(next: { enabled: boolean; level: CommunityChatNotificationLevel; rootAllMessages?: boolean }) {
-    if (saving.value) return;
+    if (loading.value || saving.value) return;
     const generation = loadGeneration;
     const previous = settings.value;
     rootSaveFailed.value = false;
@@ -265,12 +318,17 @@
     saving.value = true;
     try {
       const response = await updateCommunityChatNotificationSettings(next);
+      settingsEntry.clear();
       if (generation !== loadGeneration) return;
       settings.value = normalizeSettings(response.data as CommunityChatNotificationSettings);
       emit('saved', settings.value);
       if (!settings.value.enabled) communityUnread.reset();
       await Promise.allSettled([refreshUnread(), communityUnread.refresh()]);
-      if (next.rootAllMessages === undefined) message.success(t('communityChat.notifications.saved'));
+      if (next.rootAllMessages === undefined) {
+        const content = t('communityChat.notifications.saved');
+        if (props.sidebar) message.open({ key: 'community-chat-settings', type: 'success', content });
+        else message.success(content);
+      }
     } catch (saveError: any) {
       if (generation !== loadGeneration) return;
       settings.value = previous;
@@ -300,7 +358,7 @@
       settings.value = { ...DEFAULT_SETTINGS };
       saving.value = false;
       rootSaveFailed.value = false;
-      void loadSettings();
+      void loadSettings(true);
     },
     { immediate: true },
   );
@@ -539,13 +597,16 @@
   }
 
   .community-notification-settings__section-title {
-    margin: 0 0 var(--ui-space-4, 4px);
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin: 0;
     font-size: var(--ui-font-14, 14px);
   }
 
-  .is-sidebar .community-notification-settings__head {
-    padding-block: var(--ui-space-5, 5px);
-    border-bottom: 1px solid var(--workspace-divider);
+  .is-sidebar > .community-notification-settings__head:first-child {
+    align-items: center;
+    min-height: var(--ui-control-28, 28px);
   }
 
   .community-notification-settings__badge-label {
@@ -553,40 +614,41 @@
     color: var(--desc-color);
   }
 
-  .is-sidebar .community-notification-settings__rail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-6, 6px);
+  .community-badge-options {
+    gap: var(--ui-space-2, 2px);
+    margin-inline: calc(-1 * var(--ui-space-8, 8px));
   }
-
-  .is-sidebar .community-notification-settings__option {
-    justify-content: flex-start;
-    min-height: var(--ui-control-36, 36px);
-    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    border-color: var(--workspace-border);
-    background: transparent;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.35;
-    text-align: start;
-    white-space: normal;
-  }
-
-  .is-sidebar .community-notification-settings__option.is-current {
-    border-color: var(--primary-color);
-    background: var(--workspace-purple-selected);
-    color: var(--workspace-purple-text);
-  }
-
-  .is-sidebar .community-notification-settings__compact-results {
-    display: grid;
-    min-height: 0;
-    padding: 0;
+  .community-badge-options :deep(.b-radio-option.b_btn) {
+    min-height: var(--ui-control-34, 34px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
+    align-items: center;
     border: 0;
-    background: transparent;
+    border-radius: var(--ui-space-8, 8px);
+    color: var(--text-color);
+  }
+  .community-badge-options :deep(.b-radio-option__indicator) {
+    flex-basis: var(--ui-layout-14, 14px);
+    width: var(--ui-layout-14, 14px);
+    height: var(--ui-layout-14, 14px);
+    margin: 0;
+  }
+  .community-badge-options :deep(.b-radio-option__body strong) {
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 400;
+  }
+  .community-badge-options :deep(.b-radio-option.b_btn.is-selected) {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+  }
+  .community-badge-options :deep(.is-selected .b-radio-option__body strong) {
+    font-weight: 600;
   }
 
-  .is-sidebar .community-notification-settings__compact-result {
-    white-space: normal;
+  .community-notification-settings__scope-note {
+    margin: 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.6;
   }
 
   .community-notification-settings__compact-result {
@@ -659,8 +721,53 @@
       overflow-wrap: anywhere;
     }
 
-    .is-sidebar .community-notification-settings__option {
+    .community-badge-options :deep(.b-radio-option.b_btn) {
       min-height: var(--ui-control-44, 44px);
+    }
+    .is-sidebar > .community-notification-settings__head:first-child {
+      min-height: var(--ui-control-44, 44px);
+    }
+    .is-sidebar .community-notification-settings__head {
+      position: relative;
+    }
+    .is-sidebar .community-notification-settings__head .b-switch::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      height: var(--ui-control-44, 44px);
+    }
+    .community-notification-settings__section-title {
+      font-size: var(--ui-font-16, 16px);
+      font-weight: 600;
+    }
+    .is-sidebar .community-chat-subscription {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: var(--ui-space-4, 4px);
+    }
+    .is-sidebar .community-chat-subscription .community-notification-settings__head-copy {
+      display: contents;
+    }
+    .is-sidebar .community-chat-subscription .b-switch {
+      grid-area: 1 / 2;
+    }
+    .is-sidebar .community-chat-subscription strong {
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 500;
+    }
+    .is-sidebar .community-notification-settings__head-copy > span,
+    .community-notification-settings__scope-note {
+      grid-column: 1 / -1;
+      font-size: var(--ui-font-13, 13px);
+      line-height: 1.6;
+    }
+    .community-notification-settings__badge-label {
+      margin-top: var(--ui-space-6, 6px);
+      font-size: var(--ui-font-14, 14px);
+    }
+    .community-badge-options :deep(.b-radio-option__body strong) {
+      font-size: var(--ui-font-15, 15px);
     }
   }
 

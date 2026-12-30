@@ -121,7 +121,14 @@ try {
         await page.screenshot({
           path: `${process.env.LIGHTNOTE_SCREENSHOT_DIR}/${mobile ? 'mobile' : 'desktop'}-${theme}-batch.png`,
         });
+      const previousCalls = (await read(page)).calls.length;
+      await page.locator('.organize-filter-bar__submit').click();
+      assert.equal((await read(page)).calls.length, previousCalls, 'Unchanged filters keep the loaded list');
+      assert.equal(await page.locator('.organize-resource-row.is-selected').count(), 1);
       await page.locator('.organize-filter-bar__batch').click();
+      await page.locator('.organize-filter-bar__search .input-clear-btn').click();
+      await settled(page);
+      assert.equal((await read(page)).calls.at(-1).keyword, '', 'Clearing the field also clears the applied keyword');
       await page.locator('.organize-filter-bar__search input').fill('无结果');
       await page.locator('.organize-filter-bar__submit').click();
       await page.waitForSelector('.organize-state--empty');

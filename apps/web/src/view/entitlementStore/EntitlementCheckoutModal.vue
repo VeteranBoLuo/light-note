@@ -3,22 +3,41 @@
     v-model:visible="visible"
     :title="t('entitlementStore.confirm.title')"
     :show-footer="false"
-    width="var(--ui-layout-420, 420px)"
+    :width="isPackage ? 'var(--ui-layout-430, 430px)' : 'var(--ui-layout-420, 420px)'"
     initial-focus=".checkout-modal__confirm"
   >
-    <div v-if="item" class="checkout-modal">
-      <div class="checkout-modal__summary">
+    <div v-if="item" class="checkout-modal" :class="{ 'is-package': isPackage }">
+      <template v-if="item.skuId === 'lifetime-member'">
+        <div class="pay-intro">
+          <header>
+            <h3><SvgIcon :src="icon.growth.crown" size="20" aria-hidden="true" />{{ packageName }}</h3>
+            <strong>{{ formatPrice(item.amount) }}</strong>
+          </header>
+          <p>{{ t('membership.terms') }}</p>
+          <footer>
+            {{ t('membership.checkoutBenefits', { amount: n(memberDailyTokens), storage: expectedBenefit.storageMb }) }}
+            <br />{{ t('membership.checkoutIncludes') }}
+          </footer>
+        </div>
+        <div class="pay-user"
+          >{{ t('entitlementStore.confirm.account') }}<strong>{{ accountName }}</strong></div
+        >
+      </template>
+      <div v-else class="checkout-modal__summary">
         <div class="checkout-modal__details">
           <h3>{{ packageName }}</h3>
           <p v-if="benefit"
             >{{ benefit }}<template v-if="!isCampaign"> · {{ t('entitlementStore.aiPermanentTitle') }}</template></p
           >
           <p v-if="baseBenefit">{{ t('entitlementStore.confirm.baseArrival') }} · {{ baseBenefit }}</p>
-          <p>{{ t('entitlementStore.confirm.account') }} · {{ accountName }}</p>
+          <p v-if="!isPackage">{{ t('entitlementStore.confirm.account') }} · {{ accountName }}</p>
         </div>
         <strong class="checkout-modal__amount">{{ formatPrice(item.amount) }}</strong>
       </div>
 
+      <div v-if="isPackage" class="pay-user">
+        {{ t('entitlementStore.confirm.account') }}<strong>{{ accountName }}</strong>
+      </div>
       <div v-if="providerOptions.length" class="checkout-modal__methods">
         <h4>{{ t('entitlementStore.confirm.provider') }}</h4>
         <BRadio
@@ -40,7 +59,12 @@
         </BRadio>
         <div v-else class="checkout-modal__single-method">
           <SvgIcon :src="icon.payment[provider]" size="28" class="checkout-modal__brand" aria-hidden="true" />
-          <strong>{{ providerOptions[0]?.label }}</strong>
+          <div>
+            <strong>{{ providerOptions[0]?.label }}</strong>
+            <p v-if="providerOptions[0]?.description" class="checkout-modal__notice">{{
+              providerOptions[0].description
+            }}</p>
+          </div>
         </div>
         <p v-if="notice" class="checkout-modal__notice">{{ notice }}</p>
       </div>
@@ -48,7 +72,7 @@
       <div class="checkout-modal__actions">
         <BButton type="text" @click="visible = false">{{ t('entitlementStore.confirm.cancel') }}</BButton>
         <BButton class="checkout-modal__confirm" type="primary" :disabled="!canPay" @click="confirm">
-          {{ t(actionKey) }}
+          {{ t(actionKey) }}<template v-if="isPackage && canPay"> · {{ formatPrice(item.amount) }}</template>
         </BButton>
       </div>
     </div>
@@ -69,9 +93,11 @@
     SupportCampaignPackage,
     SupportPackage,
   } from '@/api/supportApi';
+  import { memberDailyTokens } from '@/view/membership/membershipBenefits';
   import { formatStorePackageBenefit } from '@/utils/storePackagePresentation';
 
-  type StoreItem = SupportPackage | SupportCampaignPackage | { skuId: 'lifetime-member'; amount: number; firstPurchaseScope: 'none' };
+  type StoreItem =
+    SupportPackage | SupportCampaignPackage | { skuId: 'lifetime-member'; amount: number; firstPurchaseScope: 'none' };
 
   const props = defineProps<{
     item: StoreItem | null;
@@ -81,10 +107,11 @@
     canConfirm: boolean;
     providers?: CheckoutPaymentProvider[];
     previewAfdian?: boolean;
+    alipayWap?: boolean;
   }>();
   const emit = defineEmits<{ confirm: [provider: CheckoutPaymentProvider] }>();
   const visible = defineModel<boolean>('visible', { required: true });
-  const { t, locale } = useI18n();
+  const { t, n, locale } = useI18n();
   const selectedProvider = ref<CheckoutPaymentProvider>('afdian');
   const providers = computed<CheckoutPaymentProvider[]>(() => props.providers ?? ['afdian']);
   const showAfdianPreview = computed(() => props.previewAfdian && !providers.value.includes('afdian'));
@@ -96,17 +123,24 @@
       ? selectedProvider.value
       : (providers.value[0] ?? 'afdian'),
   );
+  const isPackage = computed(() => !!props.item && 'base' in props.item);
+  function methodDescription(value: CheckoutPaymentProvider) {
+    if (value === 'afdian' && showAfdianPreview.value) return t('entitlementStore.confirm.localPreview');
+    if (!isPackage.value) return undefined;
+    if (value === 'afdian') return t('entitlementStore.sponsor.external');
+    return t(props.alipayWap ? 'entitlementStore.layout.alipayWapAction' : 'entitlementStore.sponsor.inline');
+  }
   const providerOptions = computed(() =>
     displayedProviders.value.map((value) => ({
       value,
       label: t(`entitlementStore.confirm.${value}`),
-      description:
-        value === 'afdian' && showAfdianPreview.value ? t('entitlementStore.confirm.localPreview') : undefined,
+      description: methodDescription(value),
     })),
   );
   const canPay = computed(() => props.canConfirm && providers.value.includes(provider.value));
   const actionKey = computed(() => {
-    if (provider.value === 'alipay') return 'entitlementStore.layout.alipayScanAction';
+    if (provider.value === 'alipay')
+      return props.alipayWap ? 'entitlementStore.layout.createOrder' : 'entitlementStore.layout.alipayScanAction';
     return showAfdianPreview.value ? 'entitlementStore.confirm.previewUnavailable' : 'autumn.pay';
   });
   function confirm() {
@@ -151,6 +185,82 @@
   .checkout-modal {
     display: grid;
     gap: var(--ui-space-16, 16px);
+  }
+  .pay-intro {
+    padding: var(--ui-space-16, 16px);
+    border-radius: var(--ui-space-12, 12px);
+    line-height: 1.5;
+    background: linear-gradient(115deg, #37203e, #24132c);
+    color: #fff6e7;
+    font-size: var(--ui-font-13, 13px);
+  }
+  .pay-intro h3,
+  .pay-intro header,
+  .pay-user {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+  }
+  .pay-intro header,
+  .pay-user {
+    justify-content: space-between;
+  }
+  .pay-intro h3 {
+    margin: 0;
+    font-weight: 600;
+    font-size: var(--ui-font-16, 16px);
+  }
+  .pay-intro h3 > :first-child {
+    color: #ffdc97;
+    flex: none;
+  }
+  .pay-intro strong {
+    font-size: var(--ui-font-24, 24px);
+    color: #ffe0a8;
+    letter-spacing: -0.015em;
+  }
+  .pay-intro p {
+    margin: 0 0 var(--ui-space-12, 12px);
+    color: #f6ddbe;
+  }
+  .pay-intro footer {
+    border-top: 1px solid #ffffff30;
+    padding-top: var(--ui-space-10, 10px);
+    line-height: 1.7;
+    text-wrap: balance;
+    color: #fff0d8;
+  }
+  .pay-user {
+    font-size: var(--ui-font-14, 14px);
+    color: var(--sub-text-color);
+  }
+  .pay-user strong {
+    color: var(--text-color);
+    overflow-wrap: anywhere;
+    text-align: end;
+    max-width: 65%;
+  }
+  .pay-intro ~ .checkout-modal__actions .b_btn {
+    min-height: var(--ui-control-40, 40px);
+  }
+  .pay-intro ~ .checkout-modal__actions .checkout-modal__confirm {
+    min-width: var(--ui-layout-148, 148px);
+  }
+  @media (max-width: 767px) {
+    .pay-intro {
+      padding: var(--ui-space-13, 13px);
+    }
+    .pay-intro strong {
+      font-size: var(--ui-font-23, 23px);
+    }
+    .pay-intro ~ .checkout-modal__actions .b_btn {
+      min-height: var(--ui-control-44, 44px);
+    }
+  }
+  @media (max-width: 350px) {
+    .pay-intro footer {
+      font-size: var(--ui-font-12, 12px);
+    }
   }
   .checkout-modal__summary {
     display: flex;
@@ -217,5 +327,37 @@
   }
   .checkout-modal__actions .b_btn {
     white-space: normal;
+  }
+  .is-package .checkout-modal__summary {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .is-package .checkout-modal__details h3 {
+    font-size: var(--ui-font-16, 16px);
+    font-weight: 600;
+  }
+  .is-package .checkout-modal__amount {
+    font-size: var(--ui-font-25, 25px);
+  }
+  .is-package .pay-user {
+    border-bottom: 1px solid var(--surface-divider-color);
+    padding-bottom: var(--ui-space-16, 16px);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .is-package :deep(.b-radio-options.is-card) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-package :deep(.b-radio-option__body) {
+    text-align: start;
+  }
+  .is-package .checkout-modal__actions .b_btn {
+    min-height: var(--ui-control-44, 44px);
+    height: auto;
+    padding-block: var(--ui-space-8, 8px);
+  }
+  .is-package .checkout-modal__confirm {
+    flex: 1 1 auto;
+    border-radius: 11px;
+    font-size: var(--ui-font-15, 15px);
   }
 </style>

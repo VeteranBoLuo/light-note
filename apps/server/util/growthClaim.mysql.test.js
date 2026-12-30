@@ -1,10 +1,11 @@
+import { SUMMIT_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { ensureMembershipSchema } from './lifetimeMembership.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ db: null, failReceipt: false, failQuest: false }));
+const state = vi.hoisted(() => ({ db: null, failReceipt: false, failQuest: false, achievements: [] }));
 vi.mock('../db/index.js', () => ({
   default: {
     query: (...args) => state.db.query(...args),
@@ -35,7 +36,7 @@ vi.mock('./growth.js', async (original) => {
       const growth = await actual.getGrowth(userId, options);
       const daily = await actual.getDailyQuestState(userId, growth, options);
       const questBonus = await actual.getDailyQuestBonus(userId, growth, { ...options, questState: daily });
-      return { quests: daily.quests, questBonus, achievements: [], stats: {} };
+      return { quests: daily.quests, questBonus, achievements: state.achievements, stats: {} };
     },
   };
 });
@@ -86,6 +87,10 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
       ADD equipped_title VARCHAR(64), ADD equipped_frame VARCHAR(64), ADD equipped_background VARCHAR(64),
       ADD storage_bonus_mb INT NOT NULL DEFAULT 0`);
     await ensureMembershipSchema(state.db);
+    await state.db.query('CREATE TABLE user_cosmetics (user_id VARCHAR(64), cosmetic_id VARCHAR(64), PRIMARY KEY(user_id,cosmetic_id))');
+    await state.db.query(`CREATE TABLE user_achievements (user_id VARCHAR(64), achievement_key VARCHAR(64), unlocked_at DATETIME,
+      claimed_at DATETIME, reward_points_snapshot INT, reward_frame_id_snapshot VARCHAR(64), policy_version VARCHAR(32),
+      PRIMARY KEY(user_id,achievement_key))`);
     await state.db.query(`CREATE TABLE user_growth_preferences (
       user_id VARCHAR(64) PRIMARY KEY, weekly_active_target INT, streak_reminder_enabled INT,
       celebration_enabled INT, low_pressure_mode INT, timezone VARCHAR(64), utc_offset_minutes INT,
@@ -114,7 +119,9 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
     vi.stubEnv('KNOWLEDGE_MANOR_AUDIENCE', 'all');
     state.failReceipt = false;
     state.failQuest = false;
+    state.achievements = [];
     for (const table of [
+      'user_achievements', 'user_cosmetics',
       'knowledge_manor_operations',
       'knowledge_manors',
       'growth_events',
@@ -140,6 +147,32 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
       await admin?.end();
     }
   });
+  it('连续前三的头像框与积分并发只发一次，累计前三可独立领取', async () => {
+    state.achievements = [
+      { key: 'rank_podium_streak', unlocked: true, reward: 100 },
+      { key: 'rank_podium', unlocked: true, reward: 50 },
+    ];
+    await state.db.query("INSERT INTO user_achievements (user_id,achievement_key,unlocked_at,reward_points_snapshot) VALUES (?,'rank_podium',NOW(),30)", [owner]);
+    const results = await Promise.all([['rank_podium_streak'], undefined].map(keys =>
+      claimGrowthRewards(owner, { scopes: ['achievements'], keys: { achievements: keys } }, { userRole: 'user' }),
+    ));
+    expect(results.reduce((sum, result) => sum + result.points, 0)).toBe(150);
+    expect((await state.db.query('SELECT * FROM user_cosmetics'))[0]).toEqual([{ user_id: owner, cosmetic_id: 'frame_summit' }]);
+    expect((await state.db.query('SELECT reward_points_snapshot FROM user_achievements ORDER BY achievement_key'))[0])
+      .toEqual([{ reward_points_snapshot: 50 }, { reward_points_snapshot: 100 }]);
+  });
+
+  it('连冠单领与批量并发领取共用一笔积分和一份永久气泡', async () => {
+    state.achievements = [{ key: 'rank_streak', unlocked: true, reward: 100, bubbleId: SUMMIT_CHAT_BUBBLE_ID }];
+    const results = await Promise.all([['rank_streak'], undefined].map(keys =>
+      claimGrowthRewards(owner, { scopes: ['achievements'], keys: { achievements: keys } }, { userRole: 'user' }),
+    ));
+    expect(results.map(r => r.points).sort()).toEqual([0, 100]);
+    expect(results.find(r => r.claimed)?.bubbleId).toBe(SUMMIT_CHAT_BUBBLE_ID);
+    expect((await state.db.query('SELECT * FROM user_cosmetics'))[0]).toEqual([{ user_id: owner, cosmetic_id: SUMMIT_CHAT_BUBBLE_ID }]);
+    expect((await state.db.query('SELECT points FROM user_growth WHERE user_id=?', [owner]))[0][0].points).toBe(100);
+  });
+
   async function prepare({ adopted = true, water = 0, actions = 2 } = {}) {
     const sources =
       process.env.POINTS_EARNING_C8_ENABLED === 'true'

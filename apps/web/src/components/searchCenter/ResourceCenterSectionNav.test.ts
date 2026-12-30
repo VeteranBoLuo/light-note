@@ -128,8 +128,27 @@ describe('ResourceCenterSectionNav', () => {
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     tabs[1].click();
     await settleNavigation();
-    expect(router.currentRoute.value.fullPath).toBe('/organize');
+    expect(router.currentRoute.value.fullPath).toBe('/organize?issue=pending');
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('当前分区重复点击不清空条件，往返排除一次性参数，切换身份清空历史', async () => {
+    const { host, router, organizer } = await mountNav('/search?q=abc&type=note&view=list&_rt=once');
+    const [search, organize] = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    search.click();
+    await settleNavigation();
+    expect(router.currentRoute.value.query._rt).toBe('once');
+    organize.click();
+    await settleNavigation();
+    search.click();
+    await settleNavigation();
+    expect(router.currentRoute.value.fullPath).toBe('/search?q=abc&type=note&view=list');
+    organize.click();
+    await settleNavigation();
+    organizer.resetForOwner('other');
+    search.click();
+    await settleNavigation();
+    expect(router.currentRoute.value.fullPath).toBe('/search');
   });
 
   it('一级导航的相邻状态保留间距，选中面不叠加短下划线或角标描边', () => {
@@ -153,6 +172,10 @@ describe('ResourceCenterSectionNav', () => {
     expect(badge.getAttribute('aria-label')).toBe('资源整理共有 6 项待处理事项');
     expect(badge.textContent?.trim()).toBe('6');
 
+    organizer.summary!.totals.hasMore = true;
+    await nextTick();
+    expect(badge.getAttribute('aria-hidden')).toBe('true');
+    organizer.summary!.totals.hasMore = false;
     organizer.summary!.totals.findingTotal = 120;
     await nextTick();
     expect(badge.textContent?.trim()).toBe('99+');

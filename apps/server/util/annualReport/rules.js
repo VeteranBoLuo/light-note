@@ -2,7 +2,7 @@
  * 年度报告的纯规则：年度区间、批量识别、逐日/逐时聚合、章节门槛与称号。
  * 不访问数据库，便于用固定样例覆盖边界；SQL 取数与明细补读在 build.js。
  */
-import { ANNUAL_REPORT_CHAPTERS, ANNUAL_REPORT_LIGHT_CHAPTERS } from '@lightnote/shared/annual-report';
+import { ANNUAL_REPORT_CHAPTERS } from '@lightnote/shared/annual-report';
 import { DEFAULT_GROWTH_PREFERENCES, dayKeyAtOffset } from '../growthPreferences.js';
 import { addUtcDays, compactDay, dayKeyToUtcDate, isoDay, serverLocalSql } from '../weeklyReport.js';
 
@@ -189,7 +189,7 @@ export function summarizeAnnualRecords(records = [], range) {
   };
 }
 
-/** 少数据：活跃不足 7 天或记录不足 10 条；一条都没有时不生成报告。 */
+/** 分级只控制称号与统计摘要，不限制可阅读的章节。 */
 export function classifyAnnualTier(summary) {
   if (!summary?.total) return 'empty';
   if (summary.activeDays < ANNUAL_THRESHOLDS.lightActiveDays || summary.total < ANNUAL_THRESHOLDS.lightRecords) {
@@ -201,7 +201,6 @@ export function classifyAnnualTier(summary) {
 /** 数据不够的章节整页跳过，不出现“0 篇”的页。门槛只在这里定义。 */
 export function selectAnnualChapters(tier, facts = {}) {
   if (tier === 'empty') return [];
-  if (tier === 'light') return [...ANNUAL_REPORT_LIGHT_CHAPTERS];
   const keep = {
     cover: true,
     overview: true,

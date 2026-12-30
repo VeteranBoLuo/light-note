@@ -1,5 +1,5 @@
 import type { TodoItem } from '@/api/todoApi';
-import { normalizeTodoDateOnly, parseTodoDate } from '@/utils/todoPlanning';
+import { normalizeTodoDateOnly, parseTodoDate, todoDueOccurrenceDate } from '@/utils/todoPlanning';
 
 export type TodoMatrixQuadrantKey = 'importantUrgent' | 'importantNotUrgent' | 'otherUrgent' | 'otherNotUrgent';
 
@@ -10,7 +10,7 @@ export const TODO_MATRIX_QUADRANT_ORDER: TodoMatrixQuadrantKey[] = [
   'otherNotUrgent',
 ];
 
-type TodoMatrixSource = Pick<TodoItem, 'priority'> & Partial<Pick<TodoItem, 'dueAt' | 'occurrenceDate'>>;
+type TodoMatrixSource = Pick<TodoItem, 'priority' | 'dueAt' | 'startAt' | 'seriesId' | 'occurrenceDate'>;
 
 /**
  * 四象限中的“紧急”使用本地日历日判断：已逾期、今天截止或今天/此前的固定实例都算紧急。
@@ -18,7 +18,7 @@ type TodoMatrixSource = Pick<TodoItem, 'priority'> & Partial<Pick<TodoItem, 'due
  */
 export function isTodoMatrixUrgent(item: TodoMatrixSource, now = new Date()) {
   if (!item.dueAt) {
-    const occurrenceDate = normalizeTodoDateOnly(item.occurrenceDate);
+    const occurrenceDate = todoDueOccurrenceDate(item);
     return Boolean(occurrenceDate && occurrenceDate <= normalizeTodoDateOnly(now));
   }
   const dueAt = parseTodoDate(item.dueAt).getTime();

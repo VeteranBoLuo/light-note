@@ -175,16 +175,33 @@ describe.skipIf(!socket)('workspace SQL against isolated MySQL', () => {
     expect(work.nodes.map(nodeId)).toEqual(['ordinary']);
   });
 
+  it('今日已逾期只包含当天已过截止时间的未完成任务', async () => {
+    await db.query("SET timestamp = UNIX_TIMESTAMP('2026-12-29 12:00:00')");
+    try {
+      await add('yesterday', { due_at: '2026-12-28 23:59:59' });
+      await add('midnight', { due_at: '2026-12-29 00:00:00' });
+      await add('now', { due_at: '2026-12-29 12:00:00' });
+      await add('done', { status: 'completed', due_at: '2026-12-29 08:00:00' });
+      await add('other', { user_id: 'other', due_at: '2026-12-29 10:00:00' });
+      const counts = await todoWorkspaceCounts(db, 'owner', { scope: 'today' });
+      expect(counts.overview).toMatchObject({ today: 2, overdue: 2, todayOverdue: 1 });
+    } finally {
+      await db.query('SET timestamp = 0');
+    }
+  });
+
   it('角标与需关注范围完全对应，包含无截止实例、系列与分页，完成后同时归零', async () => {
     const { queryTodoAttentionCounts } = await vi.importActual('./todoService.js');
     const today = await date(0), yesterday = await date(-1), tomorrow = await date(1);
     await add('overdue', { due_at: `${yesterday} 23:59:59` });
     await add('today-deadline', { due_at: `${today} 23:59:59` });
-    await add('series-old', { series_id: 'series-a', occurrence_date: yesterday });
+    await add('series-old', { series_id: 'series-a', occurrence_date: yesterday, start_at: `${yesterday} 07:00:00` });
     await add('series-today', { series_id: 'series-a', occurrence_date: today });
     await add('series-future', { series_id: 'series-a', occurrence_date: tomorrow });
     await add('deadline-wins', { occurrence_date: yesterday, due_at: `${tomorrow} 00:00:00` });
-    await add('starts-today', { start_at: `${today} 00:00:00` });
+    await add('starts-today', { start_at: `${today} 00:00:00`, occurrence_date: today });
+    await add('started', { start_at: `${yesterday} 09:00:00`, occurrence_date: yesterday });
+    await add('later-start', { start_at: `${tomorrow} 10:00:00`, occurrence_date: tomorrow });
     await add('reminder-only');
     await remind('reminder-only', `${today} 12:00:00`);
     await add('undated');

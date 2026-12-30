@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { todoOccurrenceDueSql } from './todoAttentionSql.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { DEFAULT_AGENT_STORAGE_TIME_ZONE } from '../agent/timeRange.js';
 import {
@@ -22,7 +23,7 @@ export async function compileBriefTodoFacts(database, userId, calendar, definiti
         AND r.status='sent'
         AND r.scheduled_at>=? AND r.scheduled_at<?))`;
   const base = `SELECT i.id,i.title,i.priority,DATE_FORMAT(i.due_at,'%Y-%m-%d %H:%i:%s') AS dueAt,DATE_FORMAT(i.start_at,'%Y-%m-%d %H:%i:%s') AS startAt,
-      DATE_FORMAT(i.occurrence_date,'%Y-%m-%d') AS occurrenceDate,${reminder} AS reminderAt
+      IF(${todoOccurrenceDueSql('i')},DATE_FORMAT(i.occurrence_date,'%Y-%m-%d'),NULL) AS occurrenceDate,${reminder} AS reminderAt
     FROM todo_items i ${todoReminderPauseJoinSql('i')}
     WHERE i.user_id=? AND i.del_flag=0 AND i.status='pending'
       AND NOT EXISTS(SELECT 1 FROM onboarding_seed_resources seed

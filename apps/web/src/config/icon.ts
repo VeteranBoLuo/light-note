@@ -385,7 +385,7 @@ export default {
     cloud: achievementGlyph('<path d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>'),
     bookmark:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M7 4.75A2.25 2.25 0 0 1 9.25 2.5h5.5A2.25 2.25 0 0 1 17 4.75V20.5l-5-3.1l-5 3.1V4.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 7h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".55"/></svg>',
-    note: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M6.5 2.75h7.25l3.75 3.75v14.75h-11V2.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.75 2.75V6.5h3.75M9.25 10.5h5.5M9.25 14h5.5M9.25 17.5h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    note: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.25" y="2.75" width="15.5" height="18.5" rx="2.75"/><path d="M8.5 3v18"/><path opacity=".67" d="M12 7.25h4.25"/></svg>',
     noteHtml:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><rect x="2.75" y="5" width="18.5" height="14" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="m7.25 9.5l-2.5 2.5l2.5 2.5M16.75 9.5l2.5 2.5l-2.5 2.5M10 9v6M14 9v6M10 12h4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     noteMarkdown:
@@ -501,6 +501,8 @@ export default {
   },
   // 待办总览：对应原型中的「逾期 / 今日 / 本周」三个紫色概览符号。
   communityChat: {
+    directMessage:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><circle cx="8" cy="9" r="3.5"/><path d="M2 20a6 6 0 0 1 12 0M14 4h5.5A2.5 2.5 0 0 1 22 6.5v4a2.5 2.5 0 0 1-2.5 2.5H18l-2.75 2.5V13H14"/></svg>',
     reply:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="m10 5-6 6 6 6M4 11h9a7 7 0 0 1 7 7v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     defaultAvatar:
@@ -523,6 +525,9 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 0 1-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 12a8 8 0 0 1 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".35"/></svg>',
   },
   growth: {
+    showcaseCard: achievementGlyph('<path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 15q2-4 5 0M10.5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM15 10h4M15 14h3"/>'),
+    claimedCheck: achievementGlyph('<path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM8 12l2.7 2.8 5.5-5.5"/>'),
+    rewardCoin: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lncoin1" x2=".4" y2="1"><stop stop-color="#fff4a6"/><stop offset=".38" stop-color="#ffcf53"/><stop offset=".72" stop-color="#ed8d16"/><stop offset="1" stop-color="#be610a"/></linearGradient><linearGradient id="lncoin2" x2=".55" y2="1"><stop stop-color="#ffd047"/><stop offset=".5" stop-color="#fff3a6"/><stop offset=".51" stop-color="#ffe27c"/><stop offset="1" stop-color="#ffb62c"/></linearGradient></defs><circle cx="24" cy="25" r="20.7" fill="url(#lncoin1)" stroke="#e59421" stroke-width=".7"/><circle cx="24" cy="22.8" r="19.8" fill="url(#lncoin2)" stroke="#ffcf59" stroke-width="1.4"/><circle cx="24" cy="23" r="16" fill="url(#lncoin1)" stroke="#fff4b4" stroke-width="1.2"/><path d="M24 10.9 27.8 19 36 22.8 27.8 26.5 24 35 20.1 26.5 12 22.8 20.1 19Z" fill="#c47617"/><path d="M24 9.4 27.8 17.7 36 21.5 27.8 25.2 24 33.4 20.1 25.2 12 21.5 20.1 17.7Z" fill="#fff6b8"/></svg>',
     trophy: achievementGlyph('<path d="M8 3h8v6a4 4 0 0 1-8 0V3ZM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 3h8m-6-3h4v3"/>'),
     medal: achievementGlyph('<path d="m6 3 3 6m9-6-3 6M6 3h4l2 4 2-4h4"/><circle cx="12" cy="14" r="5"/><path d="m10.5 14 1 1 2-2"/>'),
     guarantee: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.5c1.1 6.3 4.2 9.4 10.5 10.5C16.2 13.1 13.1 16.2 12 22.5 10.9 16.2 7.8 13.1 1.5 12 7.8 10.9 10.9 7.8 12 1.5Z"/></svg>',
@@ -555,6 +560,7 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M12 21c-3.9 0-6.5-2.6-6.5-6.1c0-3.4 2.4-5.4 3.6-8.4c.4 1.9 1.4 3 2.6 3.6C11.5 7 12.6 4.6 14.6 3c-.2 3 1.7 4.6 2.9 6.6c.8 1.3 1 2.5 1 3.9c0 4.7-2.6 7.5-6.5 7.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 21c-1.7 0-2.75-1.15-2.75-2.6c0-1.6 1.3-2.4 2.1-3.9c.5 1 1.1 1.5 1.7 1.8c.55.3 1.7 1.05 1.7 2.25C14.75 19.9 13.6 21 12 21Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
     // 成就徽记：每个成就拥有独立图形，统一由 AchievementEmblem 组合成同一套徽章视觉。
     achievement: {
+      rank_podium_streak: achievementGlyph('<path d="m2 20 6-10 3 5 4-8 7 13H2Zm9-5-2 5M12 3H6v4l3-1 3 1V3ZM6 3v10"/>'),
       public_resource_1: achievementGlyph('<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c-5 4-5 12 0 16M12 4c5 4 5 12 0 16"/>'),
       public_resource_10: achievementGlyph('<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v14M6 9h3M15 9h3"/>'),
       public_resource_50: achievementGlyph('<path d="M9 11h6v8H9zM8 11h8M10 8h4M12 8V4M7 21h10M5 7l-2-2M19 7l2-2"/><path d="M12 15v1"/>'),

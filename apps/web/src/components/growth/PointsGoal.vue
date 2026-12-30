@@ -1,5 +1,10 @@
 <template>
-  <section ref="root" class="points-goal" :class="{ 'is-mobile': mobile }" :aria-busy="loading || saving">
+  <section
+    ref="root"
+    class="points-goal"
+    :class="{ 'is-mobile': mobile, 'is-tracking': !mobile && summary?.goal?.enabled && !editing && !goalUnavailable }"
+    :aria-busy="loading || saving"
+  >
     <div v-if="loading && !summary" class="points-goal-state"><BLoading delayed inline loading /></div>
     <div v-if="error" class="points-goal-state" role="alert">
       <span>{{ t('growth.pointsCenterLoadFailed') }}</span>
@@ -21,7 +26,7 @@
             {{ t('growth.pointsCenterGoalDisable') }}
           </BButton>
         </div>
-        <BButton v-else-if="!editing" type="primary" data-goal-edit :disabled="actionDisabled" @click="startEditing">
+        <BButton v-else-if="!editing" type="soft" data-goal-edit :disabled="actionDisabled" @click="startEditing">
           {{ t('growth.pointsCenterGoalSet') }}
         </BButton>
       </header>
@@ -57,11 +62,12 @@
       <div v-else-if="summary.goal?.enabled" class="points-goal-progress">
         <div class="points-goal-product-row">
           <div class="points-goal-product">
-            <img v-if="mobile && goalItem?.effect === 'storage'" class="goal-art" src="@/assets/growth/storage.svg" alt="" />
-            <img v-else-if="mobile && goalItem?.effect === 'ai_pack'" class="goal-art" src="@/assets/growth/power.svg" alt="" />
-            <img v-else-if="mobile && goalItem?.effect === 'makeup_card'" class="goal-art" src="@/assets/growth/checkcard.svg" alt="" />
-            <span v-else class="points-goal-product__icon" aria-hidden="true"><SvgIcon :src="goalIcon" size="25" /></span>
-            <div class="points-goal-product__copy">
+            <img v-if="goalItem?.effect === 'storage'" class="goal-art" src="@/assets/growth/storage.svg" alt="" />
+            <img v-else-if="goalItem?.effect === 'ai_pack'" class="goal-art" src="@/assets/growth/power.svg" alt="" />
+            <img v-else-if="goalItem?.effect === 'makeup_card'" class="goal-art" src="@/assets/growth/checkcard.svg" alt="" />
+            <span v-else class="points-goal-product__icon" aria-hidden="true"><SvgIcon :src="icon.growth.reward" size="25" /></span>
+            <div class="points-goal-product__copy" :title="goalDescription">
+              <h3 class="points-goal-caption" :title="t('growth.pointsCenterGoalHint')">{{ t('growth.pointsCenterGoal') }}</h3>
               <strong>{{ goalName }}</strong>
               <p v-if="mobile && !goalUnavailable && !goalReached">{{ t('growth.pointsCenterGoalShortfall', { n: formatNumber(shortfall) }) }}</p>
               <p v-else-if="!mobile && goalDescription">{{ goalDescription }}</p>
@@ -87,12 +93,14 @@
         </div>
         <BProgress
           v-if="!goalUnavailable"
+          class="points-goal-bar"
+          :trail-color="mobile ? undefined : 'color-mix(in srgb, var(--primary-color) 14%, var(--workspace-purple-selected))'"
           :percent="progress"
           :aria-label="t('growth.pointsCenterGoalProgress')"
           size="small"
-          :show-info="!mobile"
+          :show-info="false"
         />
-        <div v-if="!goalUnavailable && (!mobile || goalReached || estimate)" class="points-goal-meta">
+        <div v-if="!goalUnavailable && (goalReached || estimate || (!mobile && summary.lowPressureMode))" class="points-goal-meta">
           <div class="points-goal-meta__copy">
             <template v-if="goalReached">
               <p>{{ redemptionRestriction || t('growth.pointsCenterGoalReachedHint') }}</p>
@@ -104,7 +112,7 @@
               <strong>{{
                 t('growth.pointsCenterGoalEstimate', { min: estimate.minDays, max: estimate.maxDays })
               }}</strong>
-              <p class="points-goal-disclaimer">{{ t('growth.pointsCenterGoalDisclaimer') }}</p>
+              <p :title="t('growth.pointsCenterGoalDisclaimer')">{{ t(mobile ? 'growth.pointsCenterGoalDisclaimer' : 'growth.goalEstimateBrief') }}</p>
             </template>
           </div>
           <BButton
@@ -232,11 +240,6 @@
       item.effect === 'background' ? `profileBackgrounds.${item.id}Description` : `growth.shopItems.${item.id}.desc`;
     return te(key) ? t(key) : item.desc;
   });
-  const goalIcon = computed(() => {
-    if (goalItem.value?.effect === 'storage') return icon.growth.storage;
-    if (goalItem.value?.effect === 'ai_pack') return icon.growth.ai;
-    return icon.growth.reward;
-  });
   const balance = computed(() => Number(props.balance ?? summary.value?.goal?.balance ?? summary.value?.balance ?? 0));
   const shortfall = computed(() => Math.max(0, price.value - balance.value));
   const progress = computed(() =>
@@ -304,12 +307,12 @@
       if (current === generation) loading.value = false;
     }
   }
-  async function saveGoal(enabled: boolean) {
-    if (actionDisabled.value || (enabled && (!goalItemId.value || !isAvailable(goalItemId.value)))) return;
+  async function saveGoal(enabled: boolean, selection = goalItemId.value) {
+    if (actionDisabled.value || (enabled && (!selection || !isAvailable(selection)))) return;
     saving.value = true;
     saveError.value = false;
     const current = generation;
-    const itemId = enabled ? goalItemId.value : summary.value?.goal?.itemId || null;
+    const itemId = enabled ? selection : summary.value?.goal?.itemId || null;
     try {
       const response = await growthApi.updatePointsGoal({ itemId, enabled });
       if (current !== generation) return;
@@ -317,6 +320,7 @@
       editing.value = false;
       message.success(t('growth.pointsCenterGoalSaved'));
       await load();
+      return true;
     } catch {
       if (current === generation) saveError.value = true;
     } finally {
@@ -335,6 +339,14 @@
       if (readOnly) editing.value = false;
     },
   );
+  // 商店预览沿用目标编辑器的可选目录、保存互斥与刷新逻辑。
+  const currentGoal = computed(() => summary.value?.goal?.enabled ? summary.value.goal.itemId : null);
+  const availableGoals = computed(() => actionDisabled.value ? [] : goalOptions.value.map(option => option.value));
+  async function setItemGoal(id: string) {
+    if (!availableGoals.value.includes(id)) return false;
+    return Boolean(await saveGoal(currentGoal.value !== id, id));
+  }
+  defineExpose({ currentGoal, availableGoals, setItemGoal });
   onMounted(load);
 </script>
 
@@ -344,10 +356,12 @@
     gap: var(--ui-space-16, 16px);
     min-width: 0;
     padding: var(--ui-space-18, 18px);
-    border: 1px solid var(--surface-border-color);
-    border-color: color-mix(in srgb, var(--primary-color) 25%, var(--surface-border-color));
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--surface-card-bg);
+  }
+  .points-goal:not(.is-mobile) {
+    padding-inline: var(--ui-space-26, 26px);
+    .points-goal-heading__copy { flex: 1 1 var(--ui-layout-260, 260px); }
   }
   .points-goal-state,
   .points-goal-actions,
@@ -374,14 +388,11 @@
     align-items: center;
     gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
   }
-  .points-goal-heading__copy {
-    display: contents;
-  }
   .points-goal-heading h3 {
     flex: 1 1 min-content;
     min-width: 0;
     margin: 0;
-    font-size: var(--ui-font-15, 15px);
+    font-size: var(--ui-font-16, 16px);
     font-weight: 600;
     overflow-wrap: break-word;
   }
@@ -393,9 +404,13 @@
     overflow-wrap: anywhere;
   }
   .points-goal-heading p {
-    flex: 0 0 100%;
-    order: 1;
-    margin: 0;
+    font-size: var(--ui-font-13, 13px);
+    text-wrap: pretty;
+  }
+  .points-goal-heading > [data-goal-edit] {
+    min-height: var(--ui-control-36, 36px);
+    border-radius: 9px;
+    font-size: var(--ui-font-13, 13px);
   }
   .points-goal-heading > .points-goal-actions,
   .points-goal-heading > :deep(.b_btn) {
@@ -496,12 +511,76 @@
   .points-goal-meta__copy > p:first-child {
     margin-top: 0;
   }
+  .goal-art {
+    width: var(--ui-layout-52, 52px);
+  }
+  .points-goal-caption {
+    display: none;
+  }
+  @media (min-width: 1100px) {
+    .points-goal.is-tracking {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--ui-space-24, 24px);
+      .points-goal-heading,
+      .points-goal-product-row {
+        display: contents;
+      }
+      .points-goal-heading__copy,
+      .points-goal-product__copy > p {
+        display: none;
+      }
+      .points-goal-caption {
+        display: block;
+        margin: 0 0 var(--ui-space-4, 4px);
+        font-size: var(--ui-font-12, 12px);
+        color: var(--desc-color);
+        font-weight: 500;
+      }
+      .points-goal-actions {
+        grid-area: 1 / 2;
+        [data-goal-edit] {
+          color: var(--workspace-purple-text);
+          background: var(--surface-card-bg);
+        }
+      }
+      .points-goal-progress {
+        grid-area: 1 / 1;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) fit-content(30%);
+        align-items: center;
+        gap: var(--ui-space-6, 6px) var(--ui-space-24, 24px);
+      }
+      .points-goal-product { grid-area: 1 / 1 / 3; }
+      .points-goal-balance {
+        grid-area: 1 / 2;
+        display: flex;
+        flex-flow: row-reverse wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        > span, strong {
+          color: var(--text-color);
+          font-size: var(--ui-font-13, 13px);
+        }
+        .points-goal-reached { color: var(--success-color); }
+      }
+      .points-goal-bar { grid-area: 2 / 2; }
+      .points-goal-meta {
+        grid-area: 1 / 3 / 3;
+        align-items: center;
+        gap: var(--ui-space-4, 4px);
+      }
+      .points-goal-state, .points-goal-save-error { grid-column: 1 / -1; }
+    }
+  }
   .points-goal.is-mobile {
+    background: var(--surface-card-bg);
     padding: var(--ui-space-8, 8px) var(--ui-space-16, 16px) var(--ui-space-16, 16px);
     gap: var(--ui-space-8, 8px);
     border: 0;
     border-radius: 16px;
     .goal-art { width: var(--ui-layout-44, 44px); }
+    .points-goal-heading__copy { display: contents; }
+    .points-goal-heading p { flex: 0 0 100%; order: 1; margin: 0; }
     .points-goal-heading h3 { flex-basis: min(var(--ui-layout-128, 128px), 100%); font-size: var(--ui-font-16, 16px); }
     .points-goal-heading > .b_btn { margin-inline-start: auto; }
     .points-goal-product { flex-basis: min-content; gap: var(--ui-space-8, 8px); }

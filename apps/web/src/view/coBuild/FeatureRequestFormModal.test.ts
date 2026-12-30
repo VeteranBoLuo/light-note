@@ -40,7 +40,11 @@ async function settle() {
 }
 let cleanup: (() => void) | undefined;
 const saved = vi.fn();
-async function open(mode: 'user' | 'plan' | 'edit' = 'user', source?: Partial<FeatureRequestItem>) {
+async function open(
+  mode: 'user' | 'plan' | 'edit' = 'user',
+  source?: Partial<FeatureRequestItem>,
+  initialTitle?: string,
+) {
   cleanup?.();
   document.body.innerHTML = '<div id="host"></div>';
   const state = reactive({ visible: true });
@@ -52,6 +56,7 @@ async function open(mode: 'user' | 'plan' | 'edit' = 'user', source?: Partial<Fe
     render: () =>
       h(FeatureRequestFormModal, {
         mode,
+        initialTitle,
         source: source as FeatureRequestItem,
         visible: state.visible,
         'onUpdate:visible': (visible: boolean) => (state.visible = visible),
@@ -105,12 +110,13 @@ describe('提建议', () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it('关闭后草稿还在，提交成功后清空', async () => {
-    await open();
+  it('搜索词只预填空草稿，关闭后保留编辑，提交成功后清空', async () => {
+    await open('user', undefined, '笔记绘图');
+    expect(title().value).toBe('笔记绘图');
     await fill('笔记里画流程图', '整理方案时要来回切换，希望直接画');
     document.querySelector<HTMLButtonElement>('.modal-close')!.click();
     await vi.waitFor(() => expect(mocks.info).toHaveBeenCalledWith('草稿已保留，下次打开继续写'));
-    const state = await open();
+    const state = await open('user', undefined, '另一个搜索词');
     expect(title().value).toBe('笔记里画流程图');
     await send();
     expect(mocks.create).toHaveBeenCalledWith({

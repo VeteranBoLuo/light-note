@@ -301,6 +301,14 @@ export async function createBookmark({
       userId,
       source: tagSource,
     });
+    // 仅交互新增才排队，回执重放、代管、示例和恢复不触发。与书签同事务提交。
+    if (['root', 'user', 'test'].includes(userRole) && !request?.adminContext && !suppressUserRewards) {
+      await connection.query(
+        `INSERT INTO membership_tag_jobs(bookmark_id,user_id,url_hash,revision)
+        SELECT ?,user_id,?,tag_revision FROM lifetime_memberships WHERE user_id=? AND auto_tag_enabled=1`,
+        [data.id, data.url_exact_hash, userId],
+      );
+    }
     if (addToInbox) {
       await enqueueResources(connection, {
         userId,

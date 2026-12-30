@@ -11,7 +11,7 @@ const releaseId = '20261025000100';
 const checksumFile = '.lightnote-release-checksums';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
-function fixture(t, { changed = false, revision = 'r1', transfer = 'incremental' } = {}) {
+function fixture(t, { changed = false, revision = 'r1', transfer = 'incremental', sync } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ln-manor-release-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, value) => {
@@ -33,6 +33,11 @@ function fixture(t, { changed = false, revision = 'r1', transfer = 'incremental'
     ['manor/scene-' + revision + '.webp']: changed ? 'new art' : 'same art',
     'manor/sprite.webp': 'stable sprite',
   };
+  if (sync) {
+    mkdirSync(join(root, 'light-note-back'));
+    files['manor/index.html'] = 'manor';
+    files['.lightnote-static-sync.mjs'] = sync;
+  }
   const checksums = Object.entries(files).map(([path, content]) => `${digest(content)}  ./${path}\n`).join('');
   for (const [path, content] of Object.entries(files)) write(`package/dist/${path}`, content);
   write(`package/dist/${checksumFile}`, checksums);
@@ -144,3 +149,20 @@ test('a failed final rename restores the previous release', t => {
   assert.equal(existsSync(stage), false);
   assert.equal(existsSync(join(root, '.lightnote-web-release-lock')), false);
 });
+
+for (const transfer of ['incremental', 'archive']) {
+  test(transfer + ': OBS failure keeps old dist, success removes the sync helper', t => {
+    const failed = fixture(t, { transfer, sync: 'process.exit(21)' });
+    assert.equal(failed.run().status, 21);
+    assert.equal(readFileSync(join(failed.root,'dist/index.html'),'utf8'),'old');
+    const ok = fixture(t, { transfer, sync: `
+      import {writeFileSync} from 'node:fs';
+      if (process.argv[2] !== '--sync') process.exit(1);
+      writeFileSync(process.argv[3]+'/light-note-sw.js','verified');
+    ` });
+    const result = ok.run();
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(readFileSync(join(ok.root,'dist/light-note-sw.js'),'utf8'),'verified');
+    assert.equal(existsSync(join(ok.root,'dist/.lightnote-static-sync.mjs')),false);
+  });
+}

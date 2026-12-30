@@ -18,12 +18,12 @@ const firstScreenArt = (scene: PreloadScene) => [
   'farm/bed-dry-r55.webp', 'farm/bed-wet-soil-r55.webp',
   'incoming/farm-r2/sprites/icon-sprout.webp', 'incoming/farm-r2/sprites/hand-open.webp',
   ...['backpack', 'shop', 'atlas', 'aquarium'].map(key => `incoming/dock-r3/${key}.webp`),
-  ...(scene.area === 'bay' ? [] : ['farm/hive-states-r53.webp', 'farm/composter-sealed-r68.webp', 'farm/composter-lv1-r68.webp']),
-  ...(scene.area === 'garden' ? [] : [
+  ...(scene.area === 'bay' ? [] : [scene.area === 'garden' ? 'farm/hive-states-r18.webp' : 'farm/hive-states-r53.webp', 'farm/composter-sealed-r68.webp', 'farm/composter-lv1-r68.webp']),
+  ...(scene.area === 'garden' ? [] : ['incoming/farm-r2/sprites/icon-bait.webp', 'courtyard/tank-lagoon-r1.webp']),
+  // Mobile machines are selected from the snapshot, including mixed built/sealed states.
+  ...(scene.area ? [] : [
     'farm/purifier-states-r53.webp', 'farm/purifier-plinth-r53.webp',
-    'farm/workshop-states-r53.webp',
-    'incoming/farm-r2/sprites/icon-bait.webp', 'courtyard/tank-lagoon-r1.webp',
-    ...(scene.area ? [] : ['farm/bait-box-r57.webp']),
+    'farm/workshop-states-r53.webp', 'farm/bait-box-r57.webp',
   ]),
 ];
 // Each classic script is minified on its own: esbuild keeps top-level names, which
@@ -56,6 +56,9 @@ export default function manorRuntime(): Plugin {
     classicSource(),
     ...['fish-art.js', 'farm-art.js'].map(name => readFileSync(new URL('knowledge-garden-v19/' + name, publicRoot), 'utf8')),
   ].join(';\n');
+  const fixedArt = (scene: PreloadScene) =>
+    [...(scene.detailTiles || []).map(tile => tile.asset), ...firstScreenArt(scene)]
+      .filter(file => !/^farm\/(?:composter-|hive-|plot-canvas-|bed-)/.test(file));
   const skyFade = 48; // .garden-backdrop mask in garden-r19.css
   const skySource = (scene: PreloadScene, strip?: { src: string }) =>
     scene.skyBleed && (strip?.src || 'knowledge-garden-v19/' + scene.skyBleed.asset);
@@ -131,14 +134,17 @@ export default function manorRuntime(): Plugin {
       },
       // Water inputs are requested by the post-ready renderer. Plot and
       // facility variants are picked once the player's snapshot arrives.
-      ...[...(scene.detailTiles || []).map((tile) => tile.asset), ...firstScreenArt(scene)]
-        .filter(file => !/^farm\/(?:composter-|hive-|plot-canvas-|bed-)/.test(file))
+      ...fixedArt(scene)
         .map((file) => ({ src: `knowledge-garden-v19/${file}`, variable: imageVariable(`knowledge-garden-v19/${file}`) })),
       // The centered desktop frame includes 48 scene pixels of sky blend.
       // The stage checks the final (HUD-adjusted) view again on layout.
       ...(scene.skyBleed && scene.safe ? [{ src: skySource(scene, index.sky),
         skyRatio: (scene.safe[3] - 2 * skyFade) / scene.safe[2] }] : []),
     ];
+    const mobileBayExtras = [
+      calibration.mobileBay.water, calibration.mobileBay.smooth,
+      'courtyard/frog-jump-r5.webp', 'incoming/farm-r2/sprites/tool-rod.webp',
+    ].filter(Boolean).map(path => `knowledge-garden-v19/${path}`);
     const svgUrl = (svg: string, color?: string) =>
       'data:image/svg+xml,' + encodeURIComponent(color ? svg.replace('<svg ', `<svg style="color:${color}" `) : svg);
     const icons = {
@@ -149,7 +155,7 @@ export default function manorRuntime(): Plugin {
     };
     html = html.replace(
       '</head>',
-      `<script type="application/json" id="manor-icon-assets">${JSON.stringify(icons)}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
+      `<script type="application/json" id="manor-icon-assets">${JSON.stringify(icons)}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), mobileBayExtras, curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
     );
     html = html.replace('</head>', `<script type="application/json" id="manor-catalog-art">${JSON.stringify(index)}</script></head>`);
     return { html, files };
@@ -169,6 +175,11 @@ export default function manorRuntime(): Plugin {
         .map(file => `/manor/knowledge-garden-v19/${file}`);
       if (sky) paths.push('/manor/' + sky);
       return paths;
+    };
+    const critical = (scene: PreloadScene) => {
+      const sky = skySource(scene, index.sky);
+      return [...new Set([...code, ...[scene.asset, ...fixedArt(scene)].map(file => `/manor/knowledge-garden-v19/${file}`),
+        ...(sky ? ['/manor/' + sky] : [])])];
     };
     const common = (scene: PreloadScene) => firstScreenArt(scene).map(file => `/manor/knowledge-garden-v19/${file}`);
     // Derive the catalog from the actual renderers, including SVG image atlases
@@ -211,15 +222,16 @@ export default function manorRuntime(): Plugin {
       '/manor/knowledge-garden-v19/farm/hive-built-r33.webp',
       '/manor/knowledge-garden-v19/farm/wildlife-rabbit-action-3-r14.webp',
       '/manor/knowledge-garden-v19/farm/composter-residue-r64.webp',
-      '/manor/knowledge-garden-v19/farm/seed-ground-r69.webp',
+      '/manor/knowledge-garden-v19/farm/seed-ground-r72.webp',
+      '/manor/knowledge-garden-v19/farm/rabbit-ground-r72.webp',
       ...['lv1','lv2','lv3','sealed'].map(frame=>`/manor/knowledge-garden-v19/farm/composter-${frame}-r68.webp`),
     ])];
     return JSON.stringify({
       catalog, panels,
       // three.js serves only the idle 3D enhancement; it is prewarmed, never part of the first screen.
       desktop: [...new Set([...art(calibration.desktop), ...common(calibration.desktop), ...code, `/manor/${threeVendor}`])],
-      desktopCritical: [...new Set([...code, ...art(calibration.desktop), ...common(calibration.desktop)])],
-      mobileCritical: [...new Set([...code, ...art(calibration.mobileGarden), ...common(calibration.mobileGarden)])],
+      desktopCritical: critical(calibration.desktop),
+      mobileCritical: critical(calibration.mobileGarden),
       mobile: [...new Set([...art(calibration.mobileGarden), ...common(calibration.mobileGarden), ...art(calibration.mobileBay), ...common(calibration.mobileBay), `/manor/${curtainAsset}`, ...code, `/manor/${threeVendor}`])],
       desktopScene: calibration.desktop.assetSources?.map(({ asset, width }) => ({
         url: `/manor/knowledge-garden-v19/${asset}`, width,

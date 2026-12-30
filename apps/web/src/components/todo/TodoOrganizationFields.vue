@@ -1,7 +1,7 @@
 <template>
   <section class="todo-organization-fields">
     <label v-if="showList">
-      <span>{{ t('todoWorkspace.list') }}</span>
+      <span v-if="!compact">{{ t('todoWorkspace.list') }}</span>
       <BSelect
         variant="default"
         :value="listId || 'unassigned'"
@@ -16,6 +16,10 @@
         :disabled="disabled || loading || listFailed || listDialogOpen"
         @change="emit('update:listId', $event === 'unassigned' ? null : $event)"
       >
+        <template v-if="compact" #prefix>
+          <SvgIcon :src="icon.common.folderOutline" size="16" />
+          <i v-if="listColor" class="list-dot" :style="{ background: listColor }"></i>
+        </template>
         <template #dropdown-footer="{ close }">
           <BButton :disabled="disabled || user.adminContext?.mode === 'readonly'" @click="openListDialog(close)">
             <SvgIcon :src="icon.common.add" size="16" aria-hidden="true" />
@@ -53,13 +57,26 @@
           </BButton>
         </template>
       </BSelect>
-      <TagEditorDialog v-if="tagDialogOpen" v-model:visible="tagDialogOpen" tag-id="add" @saved="tagCreated" />
+      <TagEditorDialog
+        v-if="tagDialogOpen"
+        v-model:visible="tagDialogOpen"
+        tag-id="add"
+        origin="todo"
+        :draft-todo-ids="draftTodoIds"
+        @saved="tagCreated"
+      />
     </div>
     <p v-if="listFailed || tagsFailed" role="alert"
-      >{{ t('todoWorkspace.loadFailed') }} <BButton size="small" @click="load">{{ t('common.retry') }}</BButton></p
+      >{{ t('todoWorkspace.loadFailed') }} <BButton size="small" @click="load()">{{ t('common.retry') }}</BButton></p
     >
   </section>
 </template>
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const listEntry = createRecentPageRead<Awaited<ReturnType<typeof getTodoLists>>>();
+</script>
+
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -80,8 +97,10 @@
     defineProps<{
       listId?: string | null;
       tagIds?: string[];
+      draftTodoIds?: string[];
       disabled?: boolean;
       showList?: boolean;
+      compact?: boolean;
       showTags?: boolean;
     }>(),
     { tagIds: () => [], showList: true, showTags: true },
@@ -89,13 +108,15 @@
   const emit = defineEmits<{
     'update:listId': [value: string | null];
     'update:tagIds': [value: string[]];
-    'selection-summary': [value: { listName: string; tags: Array<{ id: string; name: string }> }];
+    'selection-summary': [value: { listName: string; listColor?: string; tags: Array<{ id: string; name: string }> }];
   }>();
   const { t } = useI18n();
   const lists = ref<TodoList[]>([]),
     tags = ref<Array<{ id: string; name: string }>>([]);
+  const listColor = computed(() => lists.value.find((list) => list.id === props.listId)?.color || undefined);
   watch(
     () => ({
+      listColor: listColor.value,
       listName: lists.value.find((list) => list.id === props.listId)?.name || '',
       tags: tags.value.filter((tag) => props.tagIds.includes(tag.id)),
     }),
@@ -135,6 +156,7 @@
     listDialogOpen.value = true;
   }
   function listCreated(list: TodoList) {
+    listEntry.clear();
     lists.value = [...lists.value, list];
     if (todo.ownerId === todoCalendarOwnerKey(user) && !todo.lists.some((existing) => existing.id === list.id)) {
       todo.lists = [...todo.lists, { ...list, pendingTotal: 0, completedTotal: 0 }];
@@ -142,14 +164,14 @@
     }
     if (!props.disabled) emit('update:listId', list.id);
   }
-  async function load() {
+  async function load(entry = false) {
     const current = ++sequence;
     loading.value = true;
     listFailed.value = false;
     tagsFailed.value = false;
     const [listResult, tagResult] = await Promise.allSettled([
-      props.showList ? getTodoLists() : undefined,
-      props.showTags ? fetchSelectableTags() : undefined,
+      props.showList ? listEntry.read(resourceEntryKey(user), getTodoLists, !entry) : undefined,
+      props.showTags ? fetchSelectableTags(entry ? resourceEntryKey(user) : undefined) : undefined,
     ] as const);
     if (current !== sequence) return;
     if (props.showList) {
@@ -186,8 +208,11 @@
     restoreListFocus?.();
     restoreListFocus = undefined;
   });
-  watch(() => [props.showList, props.showTags], load);
-  onMounted(load);
+  watch(
+    () => [props.showList, props.showTags],
+    () => void load(),
+  );
+  onMounted(() => void load(true));
   onBeforeUnmount(() => {
     sequence++;
     restoreListFocus = undefined;
@@ -224,5 +249,12 @@
   .todo-organization-fields label {
     display: grid;
     gap: var(--ui-space-8, 8px);
+  }
+  .list-dot {
+    width: var(--ui-layout-8, 8px);
+    height: var(--ui-layout-8, 8px);
+    border-radius: 50%;
+    margin-left: var(--ui-space-6, 6px);
+    flex: none;
   }
 </style>

@@ -27,6 +27,16 @@ function stream() {
 }
 
 describe('foreground notification runtime', () => {
+  it('skips the synthetic snapshot for a mounted reader but still processes stream hints', async () => {
+    const s = stream(), onChange = vi.fn();
+    stop = createNotificationRealtime({ readStream: s.read, onChange, initialSnapshot: false });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(onChange).not.toHaveBeenCalled();
+    s.hints[0]();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
   it('bounds sustained hints and does not reopen a healthy stream on duplicate wake signals', async () => {
     const s = stream(), onChange = vi.fn();
     stop = createNotificationRealtime({ readStream: s.read, onChange });

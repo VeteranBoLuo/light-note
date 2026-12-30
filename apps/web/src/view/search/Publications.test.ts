@@ -149,6 +149,20 @@ beforeEach(() => {
     })),
   }));
 });
+it('权限检查尚未返回时离开并重进，只有仍在显示的页面发起列表查询', async () => {
+  let finish!: () => void;
+  const checking = new Promise<void>((resolve) => { finish = resolve; });
+  mocks.scope.ensure.mockReturnValue(checking);
+  await mount();
+  app.unmount();
+  host.remove();
+  await mount();
+  expect(mocks.get).not.toHaveBeenCalled();
+  finish();
+  await settle();
+  expect(mocks.get.mock.calls.filter(([path, query]) => path === 'workspace' && query.status === 'submitted')).toHaveLength(1);
+});
+
 afterEach(() => {
   vi.useRealTimers();
   app?.unmount();
@@ -172,6 +186,24 @@ it('提交过内容时默认看已提交，并打开排在最前的一项', asyn
   expect(document.body.textContent).toContain('请移除联系方式');
   expect(document.body.textContent).toContain('预览正文1');
   expect(button('重新提交')).toBeDefined();
+});
+
+it('每份资源单独显示累计人数，列表隐藏零值，切换详情不沿用上一份资源的数字', async () => {
+  catalogue[0].publication = { ...publication('0', 'published', [null, 1]), saveCount: 2 };
+  catalogue[1].kind = 'bookmark';
+  catalogue[1].publication = { ...publication('1', 'withdrawn', [null, null]), kind: 'bookmark', saveCount: 1 };
+  catalogue[2].publication = { ...publication('2', 'published', [null, 1]), saveCount: 0 };
+  await mount();
+  const pane = () => host.querySelector('.publication-reading-pane')?.textContent;
+  expect(listed()[0].textContent).toContain('2 人保存');
+  expect(listed()[1].textContent).toContain('1 人收藏');
+  expect(listed()[2].textContent).not.toContain('0 人保存');
+  expect(pane()).toContain('累计 2 人保存');
+  await open(1);
+  expect(pane()).toContain('累计 1 人收藏');
+  expect(pane()).not.toContain('2 人保存');
+  await open(2);
+  expect(pane()).toContain('累计 0 人保存');
 });
 
 it('输入停顿后才搜索，拼音未上屏时不搜索，清空后恢复列表', async () => {
@@ -347,4 +379,33 @@ it('按 Esc 退出批量并清空选择', async () => {
   await settle();
   expect(batchToggle().getAttribute('aria-pressed')).toBe('false');
   expect(listed()[0].querySelector('[role=checkbox]')).toBeNull();
+});
+
+it('驳回时能核对旧版，切换只读内容不允许重新提交且不追加请求', async () => {
+  catalogue[0].publication = {
+    ...publication('0', 'rejected', [null, 1]),
+    oldVersionPublic: true, latestRevision: 2, publishedAt: '2026-10-20T00:00:00Z',
+  };
+  const get = mocks.get.getMockImplementation()!;
+  mocks.get.mockImplementation((path: string, query: any) => path === 'own/publication-0'
+    ? Promise.resolve({ version: 1, revisions: [
+        { revision: 1, fingerprint: 'old', title: '旧标题', body: '公开正文', status: 'approved' },
+        { revision: 2, fingerprint: 'rejected', title: '提交标题', body: '未通过正文', status: 'rejected' },
+      ] })
+    : get(path, query));
+  await mount();
+  expect(listed()[0].textContent).toContain('旧版仍公开');
+  expect(host.textContent).toContain('预览正文0');
+  const count = mocks.get.mock.calls.length;
+  button('查看公开版').click();
+  await settle();
+  expect(host.textContent).toContain('旧标题');
+  expect(host.textContent).toContain('公开正文');
+  expect(host.textContent).not.toContain('预览正文0');
+  expect(button(publicResourcesZh.manage.resubmit)).toBeUndefined();
+  button('返回原稿').click();
+  await settle();
+  expect(button(publicResourcesZh.manage.resubmit)).toBeTruthy();
+  expect(mocks.get).toHaveBeenCalledTimes(count);
+  expect(mocks.send).not.toHaveBeenCalled();
 });

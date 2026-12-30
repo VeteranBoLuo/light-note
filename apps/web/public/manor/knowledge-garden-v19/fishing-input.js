@@ -8,16 +8,14 @@ const FishingInput = (() => {
       token.target?.classList?.remove("fishing-session");
       doc.removeEventListener("click", token.click, true);
       doc.removeEventListener("keydown", token.key, true);
-      doc.removeEventListener("visibilitychange", token.visibility);
-      doc.defaultView?.removeEventListener("blur", token.blur);
     }
     function start({ target, canReel, onReel, passThrough = () => false }) {
       stop();
-      const token = { target, reeled: false };
+      const token = { target };
       active = token;
       const inside = element => element === target || !!target?.contains?.(element);
       const reel = () => {
-        if (!token.reeled && canReel()) { token.reeled = true; onReel(); }
+        if (canReel()) onReel();
       };
       token.click = e => {
         // The game back button stays usable while the scene catches reel input.
@@ -29,19 +27,14 @@ const FishingInput = (() => {
         reel();
       };
       token.key = e => {
-        if (e.key === "Escape") { stop(token); return; }
         if (e.key !== " " && e.code !== "Space") return;
         if (doc.activeElement && doc.activeElement !== doc.body && !inside(doc.activeElement)) return;
         e.preventDefault();e.stopImmediatePropagation();
         if (!e.repeat) reel();
       };
-      token.visibility = () => { if (doc.hidden) stop(token); };
-      token.blur = () => stop(token);
       target?.classList?.add("fishing-session");
       doc.addEventListener("click", token.click, true);
       doc.addEventListener("keydown", token.key, true);
-      doc.addEventListener("visibilitychange", token.visibility);
-      doc.defaultView?.addEventListener("blur", token.blur);
       return token;
     }
     return { start, stop };

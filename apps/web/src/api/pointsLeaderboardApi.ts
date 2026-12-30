@@ -9,6 +9,7 @@ export interface LeaderboardRange {
 }
 
 export interface LeaderboardHonor {
+  streak?: number;
   board: 'week' | 'month';
   rank: number;
   range: LeaderboardRange;
@@ -24,6 +25,8 @@ export interface LeaderboardEntry {
   qualified: boolean;
   isMe: boolean;
   champion: boolean;
+  previousMonthChampion?: boolean;
+  streak?: number;
   previousWeekRank?: 1 | 2 | 3 | null;
   rewardSlot: number | null;
   rewardPoints: number;
@@ -49,7 +52,7 @@ export interface LeaderboardData {
   previousAvailable: boolean;
   canParticipate?: boolean;
   rows: LeaderboardRow[];
-  mine: (LeaderboardEntry & { sources?: Record<string, number> }) | null;
+  mine: (LeaderboardEntry & { sources?: Record<string, number>; gapToPrevious?: number }) | null;
   ownDays: number;
   total: number;
   registeredUserCount?: number;

@@ -48,7 +48,7 @@ export async function workspace({ user, input = {}, db = pool, env = process.env
     WHEN p.published_revision_id IS NOT NULL THEN 'published' ELSE 'withdrawn' END`;
   const projection = `SELECT s.kind,s.source_id,COALESCE(s.title,r.title,'') AS title,s.source_unavailable,
     CAST(GREATEST(COALESCE(s.update_time,'1970-01-01 00:00:00'),COALESCE(p.updated_at,'1970-01-01 00:00:00')) AS DATETIME(6)) AS updated_at,
-    p.public_id,p.version,p.reason,p.created_at,p.updated_at AS publication_updated_at,p.published_at,
+    p.id AS publication_id,p.public_id,p.version,p.reason,p.created_at,p.updated_at AS publication_updated_at,p.published_at,
     r.title AS revision_title,r.revision AS latest_revision,a.revision AS published_revision,nr.revision AS pending_revision,
     (p.published_revision_id IS NOT NULL AND p.removed=0 AND p.withdrawn=0 AND p.latest_revision_id<>p.published_revision_id) AS old_public,
     j.status AS ai_status,(j.result_json IS NOT NULL) AS ai_completed,${state} AS status
@@ -78,6 +78,18 @@ export async function workspace({ user, input = {}, db = pool, env = process.env
     ORDER BY ${status === 'submitted' ? `${priority},` : ''}updated_at DESC,source_id DESC,kind ASC LIMIT ? OFFSET ?`,
     [...params, ...(status === 'all' ? [] : wanted), pageSize, (page - 1) * pageSize],
   );
+  // Only count publications from this owner's page, after pagination. Never join events
+  // into the catalogue: that would multiply rows and change the status totals.
+  const publicationIds = rows.filter((row) => row.published_at).map((row) => row.publication_id);
+  const saves = new Map();
+  if (publicationIds.length) {
+    const [saveRows] = await db.query(
+      `SELECT publication_id,COUNT(*) AS people FROM public_resource_events
+       WHERE publication_id IN (?) AND kind IN ('save','save_history') GROUP BY publication_id`,
+      [publicationIds],
+    );
+    for (const row of saveRows) saves.set(row.publication_id, Number(row.people));
+  }
   return {
     items: rows.map((row) => ({
       kind: row.kind,
@@ -88,6 +100,7 @@ export async function workspace({ user, input = {}, db = pool, env = process.env
       publication: row.public_id
         ? {
             publicId: row.public_id,
+            ...(row.published_at ? { saveCount: saves.get(row.publication_id) || 0 } : {}),
             kind: row.kind,
             sourceId: String(row.source_id),
             title: row.revision_title || row.title,

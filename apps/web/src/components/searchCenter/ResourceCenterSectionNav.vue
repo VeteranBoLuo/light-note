@@ -47,6 +47,7 @@
   import icon from '@/config/icon';
   import { organizeStore, useUserStore } from '@/store';
 
+  const emit = defineEmits<{ switching: [path: string] }>();
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
@@ -71,8 +72,15 @@
   });
 
   function goTo(section: 'resources' | 'organize') {
-    const target = section === 'organize' ? '/organize' : '/search';
-    if (router.resolve(target).fullPath === route.fullPath) return;
+    if (activeSection.value === section) return;
+    const keys = section === 'organize'
+      ? ['q', 'type', 'sort', 'view', 'tags', 'date', 'untagged', 'public', 'browse']
+      : route.query.issue === 'pending' ? ['issue', 'resourceType'] : ['issue', 'health'];
+    const query = Object.fromEntries(Object.entries(route.query).filter(([key]) => keys.includes(key)));
+    const path = router.resolve({ path: route.path, query }).fullPath;
+    organizer.sectionPaths[activeSection.value] = path;
+    emit('switching', path);
+    const target = organizer.sectionPaths[section];
     recordOperation({
       module: '资源中心',
       operation: section === 'organize' ? '切换整理中心视图' : '切换查找视图',
@@ -85,7 +93,7 @@
     organizeOwnerKey,
     (ownerKey) => {
       organizer.resetForOwner(ownerKey);
-      void organizer.loadSummary({ silent: Boolean(organizer.summary) });
+      void organizer.loadSummary({ silent: true, entry: true });
     },
     { immediate: true },
   );

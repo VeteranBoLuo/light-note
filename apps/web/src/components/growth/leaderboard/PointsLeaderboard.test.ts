@@ -16,15 +16,15 @@ vi.mock('@/api/pointsLeaderboardApi', () => ({ getPointsLeaderboard: vi.fn() }))
 vi.mock('@/api/communityFeedApi', { spy: true });
 
 it.each([
-  { registeredUserCount: 1234, expected: '1,234 人上榜 · 前 20 名' },
-  { registeredUserCount: 0, expected: '0 人上榜 · 前 20 名' },
-  { registeredUserCount: undefined, expected: '前 20 名' },
+  { registeredUserCount: 1234, expected: '3 人上榜 · 1,234 位注册用户' },
+  { registeredUserCount: 0, expected: '0 人上榜 · 0 位注册用户' },
+  { registeredUserCount: undefined, expected: '3 人上榜' },
 ])('总榜呈现独立注册数，并兼容未提供注册数的响应（$registeredUserCount）', async ({
   registeredUserCount, expected,
 }) => {
   vi.mocked(getPointsLeaderboard).mockImplementation(async (board) => ({
     board, phase: 'live', range: null, previousAvailable: false, canParticipate: false,
-    rows: [], mine: null, ownDays: 0, total: board === 'total' ? 0 : 5, weekly: null,
+    rows: [], mine: null, ownDays: 0, total: board === 'total' ? (registeredUserCount === 0 ? 0 : 3) : 5, weekly: null,
     rules: { limit: 20, minimumScore: 0, minimumDays: 0, prizes: [] },
     ...(board === 'total' ? { registeredUserCount } : {}),
   }));
@@ -37,12 +37,12 @@ it.each([
   const summary = () => host.querySelector('.list-heading > span')?.textContent?.replace(/\s+/g, ' ').trim();
   try {
     app.mount(host);
-    await vi.waitFor(() => expect(summary()).toBe('5 人上榜 · 前 20 名'));
+    await vi.waitFor(() => expect(summary()).toBe('5 人上榜'));
     const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
     tabs.find((tab) => tab.textContent?.trim() === '总榜')!.click();
     await vi.waitFor(() => expect(summary()).toBe(expected));
     tabs.find((tab) => tab.textContent?.trim() === '月榜')!.click();
-    await vi.waitFor(() => expect(summary()).toBe('5 人上榜 · 前 20 名'));
+    await vi.waitFor(() => expect(summary()).toBe('5 人上榜'));
   } finally {
     app.unmount();
     host.remove();
@@ -67,6 +67,11 @@ it('手机切榜保留卡片和榜单，分期复用数据，取消的请求不�
           resolve({
             board, phase: period === 'previous' ? 'settled' : 'live', range: null, previousAvailable: true,
             rows: [mine], mine, ownDays: 1, total: 1, weekly: null,
+            ...(board === 'total' ? {
+              rows: [{ ...mine, nickname: '同分玩家', isMe: false }, { ...mine, rank: 2 }],
+              mine: { ...mine, rank: 2, gapToPrevious: 0 },
+              total: 2,
+            } : {}),
             rules: { limit: 20, minimumScore: 0, minimumDays: 0, prizes: [] },
           });
         },
@@ -99,12 +104,13 @@ it('手机切榜保留卡片和榜单，分期复用数据，取消的请求不�
     expect(host.querySelector('.leaderboard-heading')).toBeNull();
     expect(mine()).toBe(elements[0]);
     expect(rows()).toBe(elements[1]);
-    expect(mine()?.textContent).toContain('本周表现');
+    expect(mine()?.textContent).toContain('本周榜分');
     expect(host.querySelector('.leaderboard-list')?.getAttribute('aria-busy')).toBe('true');
     await change('total');
     expect(calls[1].signal.aborted).toBe(true);
     calls[2].finish(456);
     await vi.waitFor(() => expect(rows()?.textContent).toContain('456'));
+    expect(mine()?.textContent).toMatch(/距上一名\s*0\s*分/);
     calls[1].finish(789);
     await nextTick();
     expect(mine()).toBe(elements[0]);
@@ -112,6 +118,7 @@ it('手机切榜保留卡片和榜单，分期复用数据，取消的请求不�
     expect(rows()?.textContent).toContain('456');
     await change('week');
     expect(rows()?.textContent).toContain('123');
+    expect(mine()?.textContent).not.toContain('距上一名');
     await change('week', 'previous');
     calls[4].finish(321);
     await vi.waitFor(() => expect(mine()?.textContent).toContain('321'));
@@ -226,7 +233,7 @@ it('周榜显示上周前三称呼，自己的头衔和「你」同时展示', a
     { ...entry, previousWeekRank: 2, isMe: true },
     { ...entry, rank: 2, nickname: '普通上榜者', communityId: null },
     { ...entry, rank: 3, nickname: '上周第三名', communityId: null, previousWeekRank: 3 },
-    { ...entry, rank: 4, nickname: '上周第一名', communityId: null, champion: true },
+    { ...entry, rank: 4, nickname: '上周第一名', communityId: 'ln_7K2M8B', champion: true, streak: 5 },
   ];
   vi.mocked(getPointsLeaderboard).mockResolvedValue({
     board: 'week', phase: 'live', range: null, previousAvailable: true,
@@ -243,7 +250,7 @@ it('周榜显示上周前三称呼，自己的头衔和「你」同时展示', a
     await vi.waitFor(() => expect(host.querySelectorAll('.leaderboard-identity')).toHaveLength(4));
     const identities = Array.from(host.querySelectorAll('.leaderboard-identity'));
     expect(identities.map((identity) => Array.from(identity.querySelectorAll('.b-chip'), (chip) => chip.textContent?.trim()))).toEqual([
-      ['你', '上周亚军'], [], ['上周季军'], ['上周冠军'],
+      ['你', '上周亚军'], [], ['上周季军'], ['连续5周霸榜', '上周冠军'],
     ]);
   } finally {
     app.unmount();
@@ -277,7 +284,14 @@ it.each([
   app.use(createPinia()).use(createI18n({ legacy: false, locale, messages: { 'zh-CN': zh, 'en-US': en } }));
   try {
     app.mount(host);
-    await vi.waitFor(() => expect(host.querySelector('.my-detail span')?.textContent).toBe(expected));
+    await vi.waitFor(() => expect(host.querySelector('.my-detail button')).not.toBeNull());
+    expect(host.textContent).not.toContain(expected.split(' · ')[0]);
+    host.querySelector<HTMLButtonElement>('.my-detail button')!.click();
+    await vi.waitFor(() => {
+      const rows = [...document.querySelectorAll('.source-list > div')];
+      expect(rows.slice(0, -1).map(row => [...row.children].map(cell => cell.textContent).join(' ')).join(' · ')).toBe(expected);
+      expect(rows.at(-1)?.querySelector('dd')?.textContent).toBe('20');
+    });
   } finally {
     app.unmount();
     host.remove();
@@ -353,8 +367,8 @@ it.each([false, true])('上月排名按原名次区分榜分、达标顺位与�
   app.use(router).use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   try {
     app.mount(host);
-    await vi.waitFor(() => expect(host.textContent).toContain('上月排名'));
-    const tab = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find((element) => element.textContent?.trim() === '上月排名');
+    await vi.waitFor(() => expect(host.textContent).toContain('上月'));
+    const tab = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find((element) => element.textContent?.trim() === '上月');
     expect(tab).toBeDefined();
     tab?.click();
     await vi.waitFor(() => expect(host.textContent).toContain('达标第 10 位'));
@@ -380,13 +394,23 @@ it.each([false, true])('上月排名按原名次区分榜分、达标顺位与�
 
 it.each([
   { live: false, slot: null, points: 0, storage: undefined, heading: '月榜奖励', projected: '' },
-  { live: true, slot: 10, points: 60, storage: undefined, heading: '本月奖励', projected: '达标顺位第 10，预计获奖 60 积分。' },
-  { live: true, slot: 1, points: 150, storage: 128, heading: '本月奖励', projected: '达标顺位第 1，预计获得 150 积分和 128 MB 永久云空间。' },
+  { live: true, slot: 10, points: 60, storage: undefined, heading: '本月奖励', projected: '达标第 10 位 · 预计获得 60 积分' },
+  { live: true, slot: 1, points: 150, storage: 128, heading: '本月奖励', projected: '达标第 1 位 · 预计获得 150 积分 +128 MB' },
 ])('月榜按期次显示奖励档位和预计奖励（live=$live, storage=$storage）', async ({ live, slot, points, storage, heading, projected }) => {
   vi.mocked(getPointsLeaderboard).mockResolvedValue({
     board: 'month', phase: 'live', previousAvailable: false,
     range: { start: live ? '2026-12-01' : '2026-11-01', end: live ? '2027-01-01' : '2026-12-01' },
-    rows: [],
+    rows: live ? [{
+      rank: 1, nickname: '上月第一名', communityId: null, avatar: null, score: 250, activeDays: 9,
+      qualified: true, isMe: false, champion: false, rewardSlot: 1, rewardPoints: 150, rewardState: 'none',
+      previousMonthChampion: true, streak: 2, rewardStorageMb: storage,
+    }, {
+      rank: 2, nickname: '待达标', communityId: null, avatar: null, score: 180, activeDays: 4,
+      qualified: false, isMe: false, champion: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none',
+    }, {
+      rank: 3, nickname: '刚上榜', communityId: null, avatar: null, score: 110, activeDays: 1,
+      qualified: false, isMe: false, champion: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none',
+    }] : [],
     mine: {
       rank: 11, nickname: 'Player', communityId: null, avatar: null, score: 190, activeDays: 8,
       qualified: true, isMe: true, champion: false, rewardSlot: slot,
@@ -414,16 +438,32 @@ it.each([
   app.use(router).use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   try {
     app.mount(host);
-    await vi.waitFor(() => expect(host.querySelector('aside h3')?.textContent).toBe(heading));
+    if (live) {
+      await vi.waitFor(() => expect(host.querySelector('.prize-trigger')?.textContent).toContain(heading));
+      expect(document.querySelector('.prize-details')).toBeNull();
+      host.querySelector<HTMLButtonElement>('.prize-trigger')!.click();
+    }
+    await vi.waitFor(() => expect(document.querySelector('.prize-details h3')?.textContent).toBe(heading));
     expect(getPointsLeaderboard).toHaveBeenLastCalledWith('month', 'current', expect.any(AbortSignal));
+    if (live) {
+      const row = host.querySelector('.rank-mobile')!;
+      expect(row.textContent).toContain('榜分 250');
+      expect(row.textContent).toContain('预计 150 积分');
+      expect(Array.from(row.querySelectorAll('.unqualified'), el => el.textContent?.trim())).toEqual([
+        '还差 2 天', '还差 5 天\n还差 40 分',
+      ]);
+      expect(row.textContent?.includes('永久 +128 MB')).toBe(Boolean(storage));
+      expect(host.querySelector('.previous-week-title')?.textContent).toContain('上月冠军');
+      expect(host.querySelector('.streak-chip')?.textContent).toContain('连续2个月霸榜');
+    }
     const ownMetrics = Array.from(host.querySelectorAll('.my-metrics > div'), (metric) => [
       metric.querySelector('dt')?.textContent,
       metric.querySelector('dd')?.textContent,
     ]);
     expect(ownMetrics).toContainEqual(['有效日', '8 天']);
-    const labels = Array.from(host.querySelectorAll('aside dl dt'), (node) => node.textContent?.trim());
+    const labels = Array.from(document.querySelectorAll('.prize-details dl dt'), (node) => node.textContent?.trim());
     expect(labels).toEqual(['第 4–6 位', '第 7–10 位']);
-    const storagePrizes = Array.from(host.querySelectorAll('aside [role="img"]'), (node) => node.getAttribute('aria-label'));
+    const storagePrizes = Array.from(document.querySelectorAll('.prize-details [role="img"]'), (node) => node.getAttribute('aria-label'));
     expect(storagePrizes).toEqual(storage ? [128, 64, 32].map((mb) => `永久云空间增加 ${mb} MB`) : []);
     expect(host.querySelector('.my-detail strong')?.textContent?.trim() ?? '').toBe(projected);
   } finally {

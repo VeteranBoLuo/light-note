@@ -139,6 +139,21 @@ describe('CommunityChat workspace bootstrap', () => {
     }
     expect(mocks.getRooms).toHaveBeenCalledOnce();
   });
+  it('离开后立即返回共用同一轮未完成的目录，完成后再次进入重新校验权限', async () => {
+    let resolveRooms!: (value: unknown) => void;
+    mocks.getRooms.mockReturnValueOnce(new Promise((resolve) => { resolveRooms = resolve; }));
+    await mountPage({ flush: false });
+    cleanup?.();
+    const host = await mountPage({ flush: false });
+    expect(mocks.getRooms).toHaveBeenCalledTimes(1);
+    resolveRooms({ data: { access: access(), messagingEnabled: true, items: [room] } });
+    await flushAsync();
+    expect(host.querySelector('.community-workspace-stub')).not.toBeNull();
+    cleanup?.();
+    await mountPage();
+    expect(mocks.getRooms).toHaveBeenCalledTimes(2);
+  });
+
   it('切号后的旧目录响应不能恢复上一个账号的发言权', async () => {
     let finish!: (value: unknown) => void;
     mocks.getRooms.mockReturnValueOnce(

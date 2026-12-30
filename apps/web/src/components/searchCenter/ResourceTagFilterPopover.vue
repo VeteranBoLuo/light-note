@@ -3,7 +3,7 @@
     v-model:open="open"
     class="resource-tag-filter"
     :class="{ compact }"
-    overlay-class-name="resource-tag-filter-overlay"
+    overlay-class-name="b-popover-panel--dropdown"
     trigger="click"
     placement="bottom-left"
   >
@@ -355,16 +355,6 @@
     place-items: center;
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-  }
-
-  :global(.b-popover-panel.resource-tag-filter-overlay) {
-    border-color: var(--surface-border-color);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
-  }
-
-  :global([data-theme='night'] .b-popover-panel.resource-tag-filter-overlay) {
-    border-color: var(--surface-border-color);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
   }
 
   @media (max-width: 767px) {

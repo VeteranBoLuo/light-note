@@ -75,6 +75,7 @@ async function claimJob(id) {
     const [rows] = await connection.query(
       `SELECT j.*, r.target_email AS targetEmail,
               DATE_FORMAT(j.stop_at_utc, '%Y-%m-%d %H:%i:%s') AS stopAtUtc,
+              (r.mode = 'nudge' AND r.stop_type = 'same_day' AND UTC_TIMESTAMP() >= j.stop_at_utc) AS nudgeExpired,
               i.title, i.description, i.due_at AS dueAt, i.status AS todoStatus,
               i.del_flag AS todoDeleted, i.instance_state AS instanceState,
               s.status AS seriesStatus, u.preferences,
@@ -122,6 +123,11 @@ async function claimJob(id) {
       (job.series_id && job.seriesStatus !== 'active')
     ) {
       await markClaimSkipped(connection, id, job.seriesStatus === 'paused' ? 'series_paused' : 'todo_inactive');
+      await connection.commit();
+      return null;
+    }
+    if (job.nudgeExpired) {
+      await markClaimSkipped(connection, id, 'nudge_window_ended');
       await connection.commit();
       return null;
     }

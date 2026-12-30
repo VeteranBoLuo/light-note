@@ -57,6 +57,10 @@
       </div>
     </div>
   </div>
+  <!-- 没有装备背景，或背景已失效时，所有位置都显示同一张默认背景；深浅主题各有一张。 -->
+  <div v-else class="profile-background-art is-default" :class="{ 'is-thumbnail': thumbnail }" aria-hidden="true">
+    <div class="profile-background-art__scene" />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -184,6 +188,16 @@
     inset: 0;
     background-size: cover;
     background-position: 72% center;
+  }
+  .is-default .profile-background-art__scene {
+    /* 很宽的横幅只露出中间一条，稍微上移才不会裁掉纸飞机。 */
+    background-position: 72% 24%;
+    background-color: #edeafa;
+    background-image: url('@/assets/profile-backgrounds/default-day.webp');
+  }
+  html[data-theme='night'] .is-default .profile-background-art__scene {
+    background-color: #24232f;
+    background-image: url('@/assets/profile-backgrounds/default-night.webp');
   }
   .profile-background-art__scene > img {
     display: block;

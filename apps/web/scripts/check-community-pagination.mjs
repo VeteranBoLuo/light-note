@@ -14,19 +14,28 @@ try {
       await route.abort();
     } else await route.continue();
   });
-  await p.goto('http://localhost:5173/e2e/community-p2.html?account=a');
+  await p.goto(new URL('/e2e/community-p2.html?account=a', process.env.LIGHTNOTE_WEB_ORIGIN || 'http://localhost:5173').href);
   await p.locator('.feed-post').first().waitFor();
-  await p.locator('.community-layout-content').evaluate((e) => (e.scrollTop = e.scrollHeight));
+  const stream = p.locator('.feed-stream-scroll');
+  const fixedPositions = () =>
+    p.locator('.feed-hero, .community-context').evaluateAll((items) => items.map((el) => el.getBoundingClientRect().top));
+  const positions = await fixedPositions();
+  assert.equal(positions.length, 2);
+  await stream.evaluate((e) => (e.scrollTop = e.scrollHeight));
   await p.locator('.feed-loading-region .feed-error').waitFor();
   await p.waitForTimeout(800);
   assert.equal(failures, 1);
+  assert.deepEqual(await fixedPositions(), positions);
+  assert.ok(await stream.evaluate((el) => el.scrollTop > 0));
+  assert.ok(await p.locator('.community-layout-content').evaluate((el) => el.scrollHeight === el.clientHeight));
+  assert.equal((await p.locator('.feed-filters').boundingBox()).y, (await stream.boundingBox()).y);
   assert.ok((await p.locator('.feed-post').count()) > 0);
   fail = false;
   await p.locator('.feed-loading-region .feed-error button').click();
   await p.waitForFunction(() => document.querySelectorAll('.feed-loading-region .feed-error').length === 0);
   await p.waitForTimeout(500);
-  await p.locator('.community-layout-content').evaluate((e) => (e.scrollTop += 300));
-  const anchor = await p.locator('.community-layout-content').evaluate((e) => {
+  await stream.evaluate((e) => (e.scrollTop += 300));
+  const anchor = await stream.evaluate((e) => {
     const top = e.getBoundingClientRect().top;
     const c = [...e.querySelectorAll('[data-post-id]')].find((c) => c.getBoundingClientRect().bottom > top);
     return { id: c.dataset.postId, offset: c.getBoundingClientRect().top - top };
@@ -38,8 +47,14 @@ try {
   await p.waitForTimeout(500);
   const offset = await p
     .locator(`[data-post-id="${anchor.id}"]`)
-    .evaluate((e) => e.getBoundingClientRect().top - e.closest('.community-layout-content').getBoundingClientRect().top);
+    .evaluate((e) => e.getBoundingClientRect().top - e.closest('.feed-stream-scroll').getBoundingClientRect().top);
   assert.ok(Math.abs(offset - anchor.offset) < 5, JSON.stringify({ anchor, offset }));
+  await p.locator('.b-back-to-top').click();
+  await p.waitForFunction(() => document.querySelector('.feed-stream-scroll').scrollTop === 0);
+  await p.locator('.feed-search input').fill('no-matching-post-271828');
+  await p.locator('.feed-search input').press('Enter');
+  await p.locator('.feed-empty').waitFor();
+  assert.ok(await stream.evaluate((el) => el.scrollHeight === el.clientHeight));
   console.log('PASS: failed continuation pauses, keeps posts, retries; virtual list returns to reading anchor');
 } finally {
   await b.close();

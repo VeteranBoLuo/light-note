@@ -1,13 +1,21 @@
 import { featureShortcutItemsZh } from '@lightnote/shared/feature-navigation';
 // 快捷搜索「功能直达」与「最近上线」。功能的说法（别名）在 config/featureShortcuts.ts 中英混写，不进词典。
 export const featureShortcutZh = {
-  subtitle: '从书签、笔记、文件、待办和标签里一起找，也能直达常用功能',
+  quickHelp: '用中文、拼音或首字母搜索书签、笔记、文件、待办、标签和常用功能',
+  mobileHelp: '用中文、拼音或首字母搜索资料和功能',
+  tryExample: '试一试',
+  hideHelp: '收起帮助',
+  searchAll: '搜索全部',
+  browseAll: '查看全部',
+  allResults: '查看全部结果',
+  clearRecent: '清空',
+  available: '可搜索的内容',
   placeholder: '搜索资料或功能，例如：导入书签',
-  mobilePlaceholder: '搜资料或功能',
+  mobilePlaceholder: '搜索资料或功能',
   resourcePlaceholder: '搜资源，支持全拼和首字母',
   searchHelp: '搜索用法',
   searchHelpHint: '支持用中文、全拼或拼音首字母搜索名称。',
-  group: '功能',
+  group: '功能直达',
   featured: '最近上线',
   featuredSummary: {
     agentIntegration: '连接外部智能体',
@@ -20,7 +28,6 @@ export const featureShortcutZh = {
   open: '打开',
   guide: '带你过去',
   resourceNoMatch: '没有找到包含「{keyword}」的资料',
-  resourceNoMatchDesc: '换个关键词，或按 Enter 在全部资源里继续找。',
   rootEmpty: '还没有最近上线的功能，添加后所有用户在这里可见',
   searchable: '功能',
   guideDismiss: '知道了',
@@ -47,7 +54,15 @@ export const featureShortcutZh = {
 };
 
 export const featureShortcutEn: typeof featureShortcutZh = {
-  subtitle: 'Search bookmarks, notes, files, todos and tags, or jump straight to a feature',
+  quickHelp: 'Search bookmarks, notes, files, to-dos, tags and features by name, pinyin or initials.',
+  mobileHelp: 'Search by name, pinyin or initials.',
+  tryExample: 'Try',
+  hideHelp: 'Hide tips',
+  searchAll: 'Search all',
+  browseAll: 'Browse all',
+  allResults: 'View all results',
+  clearRecent: 'Clear',
+  available: 'What you can search',
   placeholder: 'Search items or features, e.g. import bookmarks',
   mobilePlaceholder: 'Items or features',
   resourcePlaceholder: 'Search by name, pinyin or initials',
@@ -66,7 +81,6 @@ export const featureShortcutEn: typeof featureShortcutZh = {
   open: 'Open',
   guide: 'Show me',
   resourceNoMatch: 'No items contain “{keyword}”',
-  resourceNoMatchDesc: 'Try another keyword, or press Enter to keep searching all resources.',
   rootEmpty: 'No new releases yet. Items you add appear here for everyone.',
   searchable: 'Features',
   guideDismiss: 'Got it',

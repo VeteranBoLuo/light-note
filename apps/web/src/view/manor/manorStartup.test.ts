@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const facilities = readFileSync(resolve(process.cwd(), 'public/manor/knowledge-garden-v19/farm-facilities.js'), 'utf8');
 const source = readFileSync(resolve(process.cwd(), 'public/manor/knowledge-garden-v19/garden-loader.js'), 'utf8');
 function deferred() {
   let resolve!: () => void;
@@ -17,7 +18,7 @@ function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; ba
     '<div id="app"><section class="garden-scene"><span id="paint"></span></section></div><div id="modal"></div>';
   if(asset){
     const manifest=document.createElement('script');manifest.type='application/json';manifest.id='manor-boot-images';manifest.dataset.manorTest='true';
-    manifest.textContent=JSON.stringify({desktop:[{src:asset.path,variable:'--manor-test-image'}],...(asset.bay?{mobileBay:[{src:asset.path},{src:'http://localhost/manor/bay.webp'}]}:{})});document.head.append(manifest);
+    manifest.textContent=JSON.stringify({desktop:[{src:asset.path,variable:'--manor-test-image'}],...(asset.bay?{mobile:[{src:asset.path}],mobileBay:[{src:asset.path},{src:'http://localhost/manor/bay.webp'}]}:{})});document.head.append(manifest);
   }
   vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
     { width: 100, height: 100 },
@@ -40,10 +41,10 @@ function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; ba
     win = new EventTarget(),
     mark = vi.fn(),
     module = {
-      exports: {} as { ready: () => Promise<boolean>; mounted: () => void; track: (p: Promise<void>) => void; afterReady: (run: () => void, options?: {idle?: boolean}) => void; assetsReady: Promise<boolean>; bindingsReady: Promise<boolean>; prepareState: (state: object) => Promise<void>; html: (markup: string) => string; prepareArea: (area: string, background?: boolean) => Promise<boolean> },
+      exports: {} as { image: (url: string) => Promise<unknown>; ready: () => Promise<boolean>; mounted: () => void; track: (p: Promise<void>) => void; afterReady: (run: () => void, options?: {idle?: boolean}) => void; assetsReady: Promise<boolean>; bindingsReady: Promise<boolean>; prepareState: (state: object) => Promise<void>; html: (markup: string) => string; prepareArea: (area: string, background?: boolean, state?: object, allowed?: () => boolean) => Promise<boolean>; prepareResidents: (state: object) => Promise<unknown> },
     };
   let blobId=0;
-  runInNewContext(source, {
+  runInNewContext(facilities + "\n" + source, {
     document,
     window: win,
     navigator: { connection: asset?.connection },
@@ -54,9 +55,13 @@ function setup(mounted = true, asset?: { path: string; fetcher: typeof fetch; ba
     Image,
     FarmArt: { BASE: 'http://localhost/manor/farm/', spriteStage: () => 5, cropSrc: (name: string, stage: number) => `http://localhost/manor/farm/${name}-${stage}.webp` },
     GardenModel: {
+      purifierStatus: (s: { purifier?: { level: number } }) => ({ level: s.purifier?.level ?? 0 }),
+      workshopStatus: (s: { workshop?: { ready?: boolean } }) => ({ phase: s.workshop?.ready ? 'ready' : 'idle' }),
+      farmFish: (_state: object, slot: object) => slot,
       plotState: () => 'ripe', growthStage: () => 4,
       composterStatus: () => ({ owned: true, level: 3 }),
     },
+    FISH_SPRITES: { clown: { file: 'reef.webp' }, neon: { file: 'reef.webp' } },
     fetch: asset?.fetcher,
     AbortController,
     innerWidth: 1003,
@@ -269,6 +274,70 @@ describe('庄园真实启动进度', () => {
     expect(await background).toBe(true);expect(await foreground).toBe(true);
     expect(fetcher.mock.calls.map(([path])=>path)).toEqual(['http://localhost/manor/paint.webp','http://localhost/manor/bay.webp']);
   });
+  it('切区等待实际设施解码，复用在途预取，按当前等级、成品和作物重新补图', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'image/webp' } }));
+    const startup = setup(true, { path: 'http://localhost/manor/main.webp', fetcher, bay: true });
+    const base = document.createElement('base');
+    base.dataset.manorTest = 'true';
+    base.href = 'http://localhost/manor/';
+    document.head.append(base);
+    const files = () => fetcher.mock.calls.map(([url]) => String(url).split('/').pop());
+    await vi.advanceTimersByTimeAsync(1);
+    startup.loaded[0].onload();
+    startup.decoded.resolve();
+    await startup.assetsReady;
+    const built = { adopted: true, workshop: {}, purifier: { level: 1 } };
+    const idle = startup.prepareArea('bay', true, built);
+    const entered = vi.fn();
+    const trip = startup.prepareArea('bay', false, built).then(entered);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(files()).toEqual(['main.webp', 'bay.webp', 'mobile-machines-built-r48.webp']);
+    startup.loaded[1].onload();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(entered).not.toHaveBeenCalled();
+    startup.loaded[2].onload();
+    expect(await idle).toBe(true);
+    await trip;
+    expect(entered).toHaveBeenCalledWith(true);
+    expect(startup.html('<img src="knowledge-garden-v19/farm/mobile-machines-built-r48.webp">')).toContain('src="blob:');
+
+    for (const [area, snapshot, expected] of [
+      ['bay', { ...built, workshop: null }, ['mobile-machines-sealed-r48.webp']],
+      ['bay', { ...built, workshop: { ready: true }, purifier: { level: 3 } }, ['purifier-states-r53.webp', 'crafted-baits-scene-r1.webp']],
+      ['garden', { adopted: true, beehive: {}, plots: [{ crop: 'carrot' }] },
+        ['bed-wet-soil-r55.webp', 'carrot-5.webp', 'composter-lv3-r68.webp', 'hive-states-r18.webp', 'bee-r18.webp']],
+    ] as const) {
+      const count = startup.loaded.length;
+      const next = startup.prepareArea(area, false, snapshot);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(files().slice(count)).toEqual(expected);
+      startup.loaded.slice(count).forEach(img => img.onload());
+      expect(await next).toBe(true);
+    }
+  });
+  it('面板打开时不追加住客下载，前往海湾时共用鱼图并加载观赏生物', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'image/webp' } }));
+    const startup = setup(true, { path: 'http://localhost/manor/paint.webp', fetcher, bay: true });
+    await vi.advanceTimersByTimeAsync(1);
+    startup.loaded[0].onload();
+    startup.decoded.resolve();
+    await startup.assetsReady;
+    const residents = { fishSlots: [{ kind: 'clown' }, { kind: 'neon' }], showSlots: [{ kind: 'shrimp' }] };
+    let idle = true;
+    const background = startup.prepareArea('bay', true, residents, () => idle);
+    idle = false;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(startup.loaded.some(img => img.src.includes('shrimp'))).toBe(false);
+    startup.loaded.slice(1).forEach(img => img.onload());
+    expect(await background).toBe(false);
+    const trip = startup.prepareResidents(residents);
+    const art = startup.loaded.filter(img => img.src.includes('knowledge-garden-v19'));
+    expect(art.map(img => img.src.split('/').at(-1))).toEqual(['reef.webp', 'creature-shrimp.webp']);
+    art.forEach(img => img.onload());
+    await trip;
+  });
   it('装饰动物等到核心画面与操作准备好后才开始；失败时不启动后台工作', async () => {
     const startup = setup(), wildlife = vi.fn();
     startup.afterReady(wildlife);
@@ -279,6 +348,19 @@ describe('庄园真实启动进度', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(await ready).toBe(true);
     expect(wildlife).toHaveBeenCalledTimes(1);
+  });
+  it('光标图片失败后可重新加载，并发与成功后的请求仍然复用', async () => {
+    const startup = setup(), path = 'http://localhost/manor/seed.webp';
+    const failed = startup.image(path);
+    expect(startup.image(path)).toBe(failed);
+    startup.loaded[0].onerror();
+    await expect(failed).rejects.toThrow('scene image');
+    const retry = startup.image(path);
+    expect(startup.loaded).toHaveLength(2);
+    startup.loaded[1].onload();
+    startup.decoded.resolve();
+    await expect(retry).resolves.toBe(startup.loaded[1]);
+    expect(startup.image(path)).toBe(retry);
   });
   it('核心素材失败后不启动已排队的装饰工作', async () => {
     const startup = setup(), wildlife = vi.fn();

@@ -275,7 +275,7 @@
 
   onMounted(() => {
     inbox.resetForOwner(user.id || 'visitor');
-    inbox.refreshCount().catch(() => {});
+    inbox.refreshCount('entry').catch(() => {});
   });
 
   watch(
@@ -383,14 +383,14 @@
     line-height: 1;
     pointer-events: none;
   }
-  /* 为最大计数 99+ 保留固定间隔，未读数变化时不推移其他入口。 */
+  /* 为右上角的 99+ 和相邻入口留出间距，计数变化时保持导航位置稳定。 */
   .navigation-todo-entry {
-    margin-inline-end: max(0px, calc(var(--ui-layout-22, 22px) - var(--nav-entry-gap)));
+    margin-inline-end: max(0px, calc(var(--ui-layout-34, 34px) - var(--nav-entry-gap)));
   }
   .navigation-attention-badge {
     position: absolute;
-    top: calc(-1 * var(--ui-space-13, 13px));
-    inset-inline-start: calc(100% - var(--ui-space-10, 10px));
+    top: calc(-1 * var(--ui-space-8, 8px));
+    inset-inline-start: calc(100% - var(--ui-space-1, 1px));
     display: inline-flex;
     min-width: var(--ui-layout-16, 16px);
     height: var(--ui-layout-16, 16px);

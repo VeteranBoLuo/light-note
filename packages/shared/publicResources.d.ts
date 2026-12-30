@@ -25,6 +25,7 @@ export interface PublicResourceItem {
   version: number;
 }
 export interface PublicResourceDetail extends PublicResourceItem {
+  isOwn?: boolean;
   body: string;
   url: string;
   description: string;
@@ -75,7 +76,8 @@ export interface PublicationCandidate {
 export interface PublicationWorkspaceItem extends PublicationCandidate {
   updatedAt: string;
   sourceUnavailable: boolean;
-  publication: PublicationRecord | null;
+  /** Unique lifetime savers, available only to the author for previously published resources. */
+  publication: (PublicationRecord & { saveCount?: number }) | null;
 }
 export type PublicationOwnState = Pick<
   PublicationRecord,

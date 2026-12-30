@@ -1,3 +1,4 @@
+import { searchIdentityVersion } from './searchCache';
 import { apiBaseHead, apiBasePost } from '@/http/request';
 import { createDrawingThumbnailDataUrl } from '@/utils/drawingThumbnail';
 import { DRAWING_THUMBNAIL_RENDERER_VERSION } from '@lightnote/shared/drawing-note';
@@ -9,15 +10,40 @@ export function drawingThumbnailUrl(noteId: string, revision?: number | null) {
   return `/api/note/drawing-thumbnail/${encodeURIComponent(id)}/v${DRAWING_THUMBNAIL_RENDERER_VERSION}-${normalizedRevision}.webp`;
 }
 
+// 缺图时已有 scene 兜底。短时间回访直接复用兜底，换账号或新版本仍立即尝试原图。
+const failedThumbnails = new Map<string, number>();
+const thumbnailKey = (url: string) => `${searchIdentityVersion()}:${url}`;
+
+export function markDrawingThumbnailFailure(url: string) {
+  if (!url) return;
+  const key = thumbnailKey(url);
+  failedThumbnails.delete(key);
+  if (failedThumbnails.size >= 128) {
+    const oldest = failedThumbnails.keys().next();
+    if (!oldest.done) failedThumbnails.delete(oldest.value);
+  }
+  failedThumbnails.set(key, Date.now() + 15_000);
+}
+
+export function drawingThumbnailRecentlyFailed(url: string) {
+  const key = thumbnailKey(url);
+  if ((failedThumbnails.get(key) ?? 0) > Date.now()) return true;
+  failedThumbnails.delete(key);
+  return false;
+}
+
 export async function uploadDrawingThumbnail(noteId: string, revision: number, content: string) {
   const thumbnail = createDrawingThumbnailDataUrl(content);
   if (!thumbnail) return false;
+  const key = thumbnailKey(drawingThumbnailUrl(noteId, revision));
   const response = await apiBasePost(
     '/api/note/uploadDrawingThumbnail',
     { id: noteId, revision, rendererVersion: DRAWING_THUMBNAIL_RENDERER_VERSION, thumbnail },
     { silent: true, feedback: false },
   );
-  return response?.status === 200;
+  if (response?.status !== 200) return false;
+  failedThumbnails.delete(key);
+  return true;
 }
 
 const ensureTasks = new Map<string, Promise<boolean>>();

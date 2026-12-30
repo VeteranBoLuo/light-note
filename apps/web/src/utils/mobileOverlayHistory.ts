@@ -26,6 +26,7 @@ const entries: MobileOverlayHistoryEntry[] = [];
 const pendingEntries: MobileOverlayHistoryEntry[] = [];
 let sequence = 0;
 let listening = false;
+let routeTraversalPending: (() => boolean) | undefined;
 
 function readOverlayId(state: unknown = window.history.state): string {
   if (!state || typeof state !== 'object') return '';
@@ -85,14 +86,19 @@ function flushPendingEntries() {
   });
 }
 
+// Window 上的 popstate 在部分内核按注册顺序触发，capture 不能保证先于路由器。
+// 应用启动时先接管浮层返回，不能等打开第一层时再注册。
+export function installMobileOverlayHistory(isTraversing: () => boolean) {
+  routeTraversalPending = isTraversing;
+  syncListener();
+}
+
 function syncListener() {
   if (typeof window === 'undefined') return;
-  if (entries.length && !listening) {
-    // capture 阶段先于仍在迁移期的旧浮层监听器执行。当前管理器确实消费了
-    // 一层时会阻止旧监听器重复关闭下层浮层；若只是弹出了旧浮层，则继续放行。
+  if ((routeTraversalPending || entries.length) && !listening) {
     window.addEventListener('popstate', handlePopState, true);
     listening = true;
-  } else if (!entries.length && listening) {
+  } else if (!routeTraversalPending && !entries.length && listening) {
     window.removeEventListener('popstate', handlePopState, true);
     listening = false;
   }
@@ -129,6 +135,7 @@ function removeEntry(entry: MobileOverlayHistoryEntry, invoke: boolean) {
 }
 
 function handlePopState(event: PopStateEvent) {
+  if (!entries.length) return;
   const currentId = readOverlayId(event.state);
   let poppedEntries: MobileOverlayHistoryEntry[] = [];
 
@@ -159,8 +166,13 @@ function scheduleFallback(entry: MobileOverlayHistoryEntry, invoke: boolean) {
   }, 400);
 }
 
-export function registerMobileOverlayHistory(onBack: () => void): MobileOverlayHistoryHandle | null {
+export function registerMobileOverlayHistory(
+  onBack: () => void,
+  options?: { confirmation?: boolean },
+): MobileOverlayHistoryHandle | null {
   if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return null;
+  // 浏览器已经后退但离开守卫仍在等待。此时 pushState 会覆盖“继续编辑”所需的前进记录。
+  if (options?.confirmation && routeTraversalPending?.()) return null;
 
   const entry: MobileOverlayHistoryEntry = {
     id: `overlay-${Date.now().toString(36)}-${(++sequence).toString(36)}`,
@@ -301,5 +313,6 @@ export function resetMobileOverlayHistoryForTests() {
   });
   if (typeof window !== 'undefined' && listening) window.removeEventListener('popstate', handlePopState, true);
   listening = false;
+  routeTraversalPending = undefined;
   sequence = 0;
 }

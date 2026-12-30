@@ -36,7 +36,7 @@ const settle = async () => {
   for (let i = 0; i < 8; i += 1) await nextTick();
 };
 
-async function mount(type: 'note' | 'file' = 'note', current: string[] = [], resourceId: string | undefined = 'r1') {
+async function mount(type: 'note' | 'file' | 'bookmark' = 'note', current: string[] = [], resourceId: string | undefined = 'r1') {
   const ok = (data: unknown = null) => () => ({ status: 200, data });
   const own = LIBRARY.filter((tag) => current.includes(tag.id));
   responses = {
@@ -119,6 +119,23 @@ afterEach(() => {
 });
 
 describe('关联标签', () => {
+  it('收藏书签只能追加本人选择的标签，保留现有关联', async () => {
+    apiQueryPost.mockImplementation(async (url: string) => ({
+      status: 200, data: url.endsWith('/getRelatedTag') ? [LIBRARY[0]] : LIBRARY,
+    }));
+    responses['/api/search/batchUpdateResourceTags'] = () => ({
+      status: 200, data: { validItemCount: 1, validTagCount: 1 },
+    });
+    const view = await mount('bookmark');
+    expect(view.chips()).toEqual(['工作']);
+    await view.toggle('t2');
+    await view.save();
+    expect(apiBasePost).toHaveBeenCalledWith('/api/search/batchUpdateResourceTags', {
+      action: 'add', items: [{ type: 'bookmark', id: 'r1' }], tagIds: ['t2'],
+    });
+    expect(view.visible.value).toBe(false);
+  });
+
   it('一栏列出全部标签并保留层级，勾选后保存到笔记', async () => {
     const view = await mount('note', ['t3']);
     expect(view.rows()).toEqual(['工作', '会议', '证书', '椅子']);

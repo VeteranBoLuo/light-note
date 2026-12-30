@@ -123,6 +123,7 @@ const isActiveIpBan = (ipReputation) => {
 const normalizeEmail = (value) => (typeof value === 'string' ? value.trim() : '');
 // 资料提交与历史列表读取共用的头像上限；大图通过独立的受保护读取展示。
 const MAX_INLINE_AVATAR_BYTES = 1024 * 1024;
+const MAX_ALIAS_LENGTH = 20;
 const ADMIN_LIST_INLINE_AVATAR_BYTES = 16 * 1024;
 const INLINE_RASTER_AVATAR = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([a-z0-9+/]+={0,2})$/i;
 
@@ -1241,6 +1242,32 @@ export const saveUserInfo = async (req, res) => {
             L(req, '头像图片过大，请压缩后再上传', 'Avatar image is too large. Please compress it before uploading.'),
           ),
         );
+      }
+    }
+    if (finalBody.alias !== undefined) {
+      const alias = typeof finalBody.alias === 'string' ? finalBody.alias.trim() : '';
+      if (!alias) {
+        return res.send(resultData(null, 400, L(req, '昵称不能为空', 'Nickname cannot be empty')));
+      }
+      finalBody.alias = alias;
+      // 按字数而不是 UTF-16 长度计算，与编辑页一致。
+      if (Array.from(alias).length > MAX_ALIAS_LENGTH) {
+        const [[current]] = await pool.query('SELECT alias FROM user WHERE id = ? LIMIT 1', [id]);
+        if (current?.alias?.trim() !== alias) {
+          return res.send(
+            resultData(
+              null,
+              400,
+              L(
+                req,
+                `昵称最多 ${MAX_ALIAS_LENGTH} 个字`,
+                `Use up to ${MAX_ALIAS_LENGTH} characters for your nickname`,
+              ),
+            ),
+          );
+        }
+        // 历史超长昵称原样带回时视为未修改，不影响保存其他资料。
+        delete finalBody.alias;
       }
     }
     if (!Object.keys(finalBody).length) {

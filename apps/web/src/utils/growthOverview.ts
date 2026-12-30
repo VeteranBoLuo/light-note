@@ -19,9 +19,23 @@ export function hasFinishedDailyQuests(quests: Quest[], signed = false): boolean
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** 浏览器本地自然日 YYYYMMDD，与签到日历的“今天”口径一致。 */
+/** 按日期的本地年月日生成 YYYYMMDD。 */
 export function localDayKey(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+}
+
+export function checkinPrompt(t: Composer['t'], streak: number, totalCheckins: number) {
+  if (streak > 0) return t('growth.overview.checkinStreakDay', { n: streak + 1 });
+  return t(totalCheckins > 0 ? 'growth.overview.checkinRestart' : 'growth.overview.checkinFirst');
+}
+
+/** 按年月日还原账号日，避免将零点按浏览器时区偏移。旧快照缺少日期时沿用本地日。 */
+export function growthToday(key?: string): Date {
+  if (key && /^\d{8}$/.test(key)) {
+    const date = new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6)), 12);
+    if (localDayKey(date) === key) return date;
+  }
+  return new Date();
 }
 
 /** 下一个仍可获得的连签里程碑：每档只发一次，已发放或当前连签已越过的档位都跳过。 */
@@ -37,7 +51,7 @@ export function pickNextStreakMilestone(
   );
 }
 
-function formatStorage(mb: number) {
+export function formatStorage(mb: number) {
   return mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
 }
 export function formatMilestoneReward(milestone: StreakMilestone | null, t: Composer['t']) {
@@ -48,38 +62,40 @@ export function formatMilestoneReward(milestone: StreakMilestone | null, t: Comp
   return parts.join(' · ');
 }
 
-export type WeekStripState = 'checked' | 'makeup' | 'missed' | 'pending' | 'future';
+type SigninDayState = 'checked' | 'makeup' | 'missed' | 'pending' | 'future';
 
-export interface WeekStripDay {
+export interface SigninDay {
   key: string;
   date: number;
   weekday: number;
   isToday: boolean;
-  state: WeekStripState;
+  state: SigninDayState;
 }
 
-/**
- * 本周（周日起）签到条。逐日明细为准；只有免账本账号（无明细但今天已签）才按连签天数回推，
- * 与 SigninCalendar 的高亮规则保持一致。未签的过去日期只有在补签窗口内才提示可补，其余保持中性。
- */
-export function buildWeekStrip(input: {
+interface SigninHistory {
   now: Date;
   checkinDays?: string[] | null;
   makeupDays?: string[] | null;
   checkedInToday?: boolean;
   streak?: number;
-}): WeekStripDay[] {
+}
+
+export function buildWeekStrip(input: SigninHistory): SigninDay[] {
+  const start = new Date(input.now);
+  start.setDate(start.getDate() - start.getDay());
+  return buildSigninDays(input, start, 7);
+}
+
+/** 周历和月历只允许补签返回名单中的漏签日。仅今天已签且无逐日明细时，按连签天数回推。 */
+export function buildSigninDays(input: SigninHistory, start: Date, count: number): SigninDay[] {
   const checked = new Set(input.checkinDays || []);
   const makeup = new Set(input.makeupDays || []);
   const today = new Date(input.now.getFullYear(), input.now.getMonth(), input.now.getDate());
   const todayKey = localDayKey(today);
   const derivedFromStreak = Boolean(input.checkedInToday) && checked.size === 0;
   const streak = Math.max(1, Number(input.streak) || 1);
-  const start = new Date(today);
-  start.setDate(today.getDate() - today.getDay());
-  return Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(start);
-    day.setDate(start.getDate() + index);
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
     const key = localDayKey(day);
     const offset = Math.round((today.getTime() - day.getTime()) / 86_400_000);
     const isToday = key === todayKey;
@@ -87,7 +103,7 @@ export function buildWeekStrip(input: {
       checked.has(key) ||
       (isToday && Boolean(input.checkedInToday)) ||
       (derivedFromStreak && offset >= 0 && offset < streak);
-    let state: WeekStripState;
+    let state: SigninDayState;
     if (isChecked) state = 'checked';
     else if (offset < 0) state = 'future';
     else if (isToday) state = 'pending';
@@ -175,19 +191,55 @@ export function achievementCondition(item: Achievement, t: Composer['t']): strin
   return condition;
 }
 
+/** 主目标完成后，进度条显示仍缺的解锁条件。保留原排序和筛选口径。 */
+export function achievementMeter(item: Achievement, t: Composer['t']) {
+  const ratio = (current: number, target: number) =>
+    target > 0 ? Math.max(0, Math.min(100, Math.round(current * 100 / target))) : 0;
+  if (!item.unlocked && item.cur >= item.target) {
+    const { minActiveDays, currentActiveDays, minLevel, currentLevel } = item;
+    if (minActiveDays && currentActiveDays != null && currentActiveDays < minActiveDays) {
+      return {
+        percent: ratio(currentActiveDays, minActiveDays),
+        label: t('growth.overview.activeDaysLeft', { n: minActiveDays - currentActiveDays }),
+        pending: true,
+      };
+    }
+    if (minLevel && currentLevel != null && currentLevel < minLevel) {
+      return {
+        percent: ratio(currentLevel, minLevel),
+        label: t('growth.overview.reachLevel', { n: minLevel }),
+        pending: true,
+      };
+    }
+  }
+  const percent = ratio(item.cur, item.target);
+  return {
+    percent,
+    label: item.bestStreaks ? percent + '%' : Math.min(item.cur, item.target) + ' / ' + item.target,
+    pending: false,
+  };
+}
+
 const achievementTime = (value?: string | null) => {
   const number = value ? Date.parse(value) : 0;
   return Number.isFinite(number) ? number : 0;
 };
 const achievementProgress = (item: Achievement) => (item.target ? Math.min(100, (item.cur / item.target) * 100) : 0);
 
-/** 最近解锁按解锁时间倒序；最接近达成按进度降序、目标升序。成就页与概览共用同一排序。 */
-export function rankAchievements(achievements: Achievement[] | null | undefined, limit = 3) {
+/** 概览可将待领项前置，组内按解锁时间倒序。最接近达成始终按进度降序、目标升序。 */
+export function rankAchievements(
+  achievements: Achievement[] | null | undefined,
+  limit = 3,
+  order: 'recent' | 'claimable' = 'recent',
+) {
   const list = achievements || [];
   return {
     recent: list
       .filter((item) => item.unlocked)
-      .sort((a, b) => achievementTime(b.unlockedAt) - achievementTime(a.unlockedAt) || a.key.localeCompare(b.key))
+      .sort((a, b) => {
+        if (order === 'claimable' && Boolean(a.claimable) !== Boolean(b.claimable)) return a.claimable ? -1 : 1;
+        return achievementTime(b.unlockedAt) - achievementTime(a.unlockedAt) || a.key.localeCompare(b.key);
+      })
       .slice(0, limit),
     near: list
       .filter((item) => !item.unlocked)

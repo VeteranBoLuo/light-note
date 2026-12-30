@@ -1,6 +1,13 @@
 import { apiBasePost } from '@/http/request';
 import { isAdminLoginPreview } from '@/utils/authStorage';
-export type EntitlementEvent = 'quota_insufficient' | 'enter_points' | 'enter_store' | 'select_item' | 'return_task';
+export type EntitlementEvent =
+  | 'quota_insufficient'
+  | 'enter_points'
+  | 'enter_store'
+  | 'select_item'
+  | 'membership_view'
+  | 'membership_details'
+  | 'membership_start';
 export function recordEntitlementEvent(
   event: EntitlementEvent,
   data: { flowId?: string; source?: string; skuId?: string; asset?: string } = {},

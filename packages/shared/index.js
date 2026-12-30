@@ -1034,15 +1034,15 @@ export const RESOURCE_REF_TEST_VECTORS = Object.freeze([
  * 两者必须来自同一次 Release 构建。前端仍从 @/config/androidRelease 引用，那边只做转出。
  */
 export const ANDROID_RELEASE = Object.freeze({
-  versionName: '1.0.4',
-  versionCode: 10004,
+  versionName: '2.0.0',
+  versionCode: 20000,
   packageName: 'top.boluo66.lightnote',
-  releaseDate: '2026-11-04',
-  fileSizeBytes: 2333814,
-  sha256: 'd26125426024b23be1ff69aba3956220cd12aee8ffc70c61bd6d9f3f944ee80e',
+  releaseDate: '2026-12-30',
+  fileSizeBytes: 2336946,
+  sha256: '6212d758e16cc69458c7efba25d9d760aacd37d1acc3b507767c0d57970752bf',
   certificateSha256:
     '23:D3:65:AA:C9:33:A3:8D:71:07:0E:0C:2B:DD:C0:CD:B7:E1:7B:41:67:7F:FC:5E:45:2C:96:D8:9A:1C:77:B4',
-  downloadPath: '/downloads/android/light-note-1.0.4-d26125426024.apk',
+  downloadPath: '/downloads/android/light-note-2.0.0-6212d758e16c.apk',
   minAndroidVersion: '8.0',
   permissions: Object.freeze([
     'android.permission.POST_NOTIFICATIONS',

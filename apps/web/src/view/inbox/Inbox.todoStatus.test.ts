@@ -141,6 +141,15 @@ describe('待办页签请求与列表分组一致', () => {
     expect(todo.items.map((item) => item.id)).toEqual(['completed']);
   });
 
+  it('返回需关注时忽略四象限留下的已完成状态', async () => {
+    const todo = useTodoStore();
+    todo.status = 'completed';
+    todo.filters.scope = 'attention';
+    await pageRefresh(todo, 'list')();
+    expect(listTodos).toHaveBeenCalledWith(expect.objectContaining({ scope: 'attention', status: 'pending' }));
+    expect(todo.status).toBe('pending');
+  });
+
   it('已完成为空时清除旧未完成数据，使页面进入空状态', async () => {
     const todo = useTodoStore();
     todo.status = 'pending';
@@ -158,7 +167,7 @@ describe('待办页签请求与列表分组一致', () => {
 describe('议程空态', () => {
   const nodes = ast.statements.filter((node) =>
     (ts.isVariableStatement(node) && node.declarationList.declarations.some((item) =>
-      ['emptyAgenda', 'emptyStateAction'].includes(item.name.getText(ast)))) ||
+      ['emptyAgenda', 'emptyFilteredTodos', 'emptyStateAction'].includes(item.name.getText(ast)))) ||
     (ts.isFunctionDeclaration(node) && node.name?.text === 'handleEmptyStateAction'),
   );
   const actions = ts.transpile(nodes.map((node) => node.getText(ast)).join('\n'), { target: ts.ScriptTarget.ES2022 });
@@ -177,6 +186,7 @@ describe('议程空态', () => {
     const create = vi.fn();
     const reset = vi.fn();
     const action = new Function('computed', 'todo', 'todoView', 'openTodoEditor', 'resetTodoView', `
+      const todoViewUsesStatusFilter = () => false;
       const t = key => key, inbox = {filterType: 'todo'}, isMobileTodoPrimary = {value: false};
       let entryViewChange = false;
       ${actions}
@@ -223,6 +233,10 @@ describe('连续处理', () => {
         data: { nodes: [{ kind: 'series', key: 's', representative: { id: 'two', status: 'pending' } }] },
       });
     expect((await run.start('focus'))?.id).toBe('one');
+    expect(groupPage).toHaveBeenCalledTimes(1);
+    expect(run.progress.value).toMatchObject({ index: 1, total: 2, next: true, previous: false });
+    run.prefetch();
+    expect((await run.next())?.id).toBe('two');
     expect(groupPage).toHaveBeenCalledTimes(2);
     expect(groupPage.mock.calls.every(([query]) => query.groupKey === 'focus')).toBe(true);
     expect(run.progress.value).toMatchObject({ index: 1, total: 2, next: true, previous: false });
@@ -234,6 +248,24 @@ describe('连续处理', () => {
     run.reset();
     expect(run.progress.value).toBeUndefined();
   });
+  it('跨组续页失败仍可重试，关闭后不跳到迟到的下一项', async () => {
+    const { run } = setup();
+    const page = (id: string) => ({ status: 200, data: {
+      nodes: [{ kind: 'item', key: id, item: { id, status: 'pending' } }], total: 1,
+    } });
+    groupPage.mockResolvedValueOnce(page('one')).mockResolvedValueOnce({ status: 500 });
+    expect((await run.start())?.id).toBe('one');
+    await expect(run.next()).rejects.toThrow('TODO_GROUP_LOAD_FAILED');
+    expect(run.progress.value?.next).toBe(true);
+    const result = deferred<any>();
+    groupPage.mockReturnValueOnce(result.promise);
+    const step = run.next();
+    run.reset();
+    result.resolve(page('two'));
+    expect(await step).toBeUndefined();
+    expect(run.progress.value).toBeUndefined();
+  });
+
   it('筛选条件变化会丢弃准备中的旧列表', async () => {
     const { todo, run } = setup();
     const first = run.start();
@@ -268,7 +300,7 @@ it.each([
   todo.seriesPresentation = previous === 'list';
   const refresh = vi.fn(pageRefresh(todo, view!));
   const invoke = new Function('todo', 'refreshList', 'nextTick', `
-    const scopeDrawerOpen = {}, openSwipeTodoId = {}, scrollContainer = {};
+    const dayOverviewOpen = { value: true }, scopeDrawerOpen = {}, openSwipeTodoId = {}, scrollContainer = {};
     const todoSelectionMode = {}, selectedTodoIds = {}, todoBatchActionsOpen = {};
     const user = { preferences: { todoView: '${view}' } };
     let savedTodoRange = null;
@@ -276,9 +308,10 @@ it.each([
     const updateScrollFade = () => {};
     ${ts.transpile(viewNode.getText(ast), { target: ts.ScriptTarget.ES2022 })}
     ${watcherCode}
-    return onViewChange;
+    return { onViewChange, dayOverviewOpen };
   `)(todo, refresh, async () => {});
-  invoke(view, previous);
+  invoke.onViewChange(view, previous);
+  expect(invoke.dayOverviewOpen.value).toBe(false);
   await Promise.all(refresh.mock.results.map((result) => result.value));
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(listTodos).toHaveBeenCalledTimes(1);

@@ -1,16 +1,19 @@
 <template>
   <div class="ledger" :class="{ 'is-settings': settingsLayout }">
     <div class="ledger-head">
-      <h3>{{ t(settingsLayout ? 'growth.pointsLedgerHeading' : 'growth.pointsLogTitle') }}</h3>
+      <h3>
+        {{ t(settingsLayout ? 'growth.pointsLedgerHeading' : 'growth.pointsLogTitle') }}
+        <small v-if="settingsLayout">{{ t('growth.pointsAllDates') }}</small>
+      </h3>
       <p v-if="!settingsLayout">{{ t('growth.pointsLedgerSubtitle') }}</p>
+      <BTabs
+        v-model:active-tab="filter"
+        v-click-log="{ module: '成长', operation: '筛选积分明细' }"
+        variant="pill"
+        :options="filterOptions"
+        @change="reload"
+      />
     </div>
-    <BTabs
-      v-model:active-tab="filter"
-      v-click-log="{ module: '成长', operation: '筛选积分明细' }"
-      variant="pill"
-      :options="filterOptions"
-      @change="reload"
-    />
     <div v-if="settingsLayout" class="ledger-columns" aria-hidden="true">
       <span>{{ t('growth.pointsLedgerEvent') }}</span
       ><span>{{ t('settingsRefine.ledger.source') }}</span> <span>{{ t('settingsRefine.ledger.time') }}</span
@@ -29,7 +32,7 @@
         :show-loading-indicator="!!moreHint"
         class="ledger-list"
         :items="rows"
-        :item-height="64"
+        :item-height="settingsLayout ? 52 : 64"
         dynamic-height
         scroll-mode="ancestor"
         :loading="loading"
@@ -44,7 +47,9 @@
             @click="settingsLayout && (selected = row)"
           >
             <div class="ledger-main">
-              <SvgIcon v-if="settingsLayout" class="ledger-icon" :src="icon.growth.coin" size="20" aria-hidden="true" />
+              <span v-if="settingsLayout" class="ledger-icon" :class="{ 'is-earned': row.delta > 0 || row.assetChange }">
+                <SvgIcon :src="row.delta > 0 || row.assetChange ? icon.growth.reward : icon.growth.coin" size="16" aria-hidden="true" />
+              </span>
               <b>{{ labelOf(row.reason) }}</b>
               <span
                 >{{ sourceOf(row)
@@ -308,12 +313,22 @@
     gap: var(--ui-space-12, 12px);
     .ledger-head {
       display: flex;
-      align-items: baseline;
+      align-items: center;
+      justify-content: space-between;
       flex-wrap: wrap;
       gap: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
     }
+    .ledger-head :deep(.tab-container) { width: auto; }
     .ledger-head h3 {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-10, 10px);
       font-size: var(--ui-font-16, 16px);
+      small {
+        color: var(--desc-color);
+        font-size: var(--ui-font-12, 12px);
+        font-weight: 400;
+      }
     }
     .ledger-head p {
       font-size: var(--ui-font-13, 13px);
@@ -326,8 +341,8 @@
       white-space: normal;
       background: transparent;
       line-height: 1.6;
-      padding: var(--ui-space-14, 14px) var(--ui-space-8, 8px);
-      min-height: var(--ui-layout-64, 64px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      min-height: var(--ui-layout-52, 52px);
       display: grid;
       grid-template-columns:
         minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(var(--ui-layout-140, 140px), 1fr) minmax(
@@ -335,7 +350,7 @@
           0.5fr
         )
         auto;
-      border-inline: 1px solid var(--workspace-border);
+      border-bottom-color: var(--workspace-divider);
       &:hover {
         background: var(--workspace-hover);
       }
@@ -353,7 +368,7 @@
     .ledger-main b {
       font-size: var(--ui-font-14, 14px);
     }
-    .ledger-main > span {
+    .ledger-main > span:not(.ledger-icon) {
       display: none;
       grid-column: 2;
       font-size: var(--ui-font-12, 12px);
@@ -374,7 +389,14 @@
     .ledger-icon {
       grid-column: 1;
       grid-row: 1 / span 2;
-      color: var(--primary-color);
+      display: grid;
+      place-items: center;
+      width: var(--ui-layout-28, 28px);
+      height: var(--ui-layout-28, 28px);
+      background: var(--surface-panel-bg);
+      border-radius: 8px;
+      color: var(--desc-color);
+      &.is-earned { background: var(--chip-pending-bg); color: var(--warning-color); }
     }
     .ledger-chevron {
       color: var(--desc-color);
@@ -391,12 +413,10 @@
         )
         var(--ui-layout-14, 14px);
       gap: var(--ui-space-12, 12px);
-      padding: var(--ui-space-12, 12px) var(--ui-space-8, 8px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
       margin-bottom: calc(-1 * var(--ui-space-12, 12px));
-      border: 1px solid var(--workspace-border);
-      border-bottom: none;
-      border-radius: 10px 10px 0 0;
-      background: var(--workspace-content);
+      border-radius: 9px;
+      background: var(--surface-panel-bg);
       color: var(--desc-color);
       font-size: var(--ui-font-12, 12px);
       > span:nth-child(4) {
@@ -413,7 +433,19 @@
   @media (max-width: 767px) {
     .ledger.is-settings {
       .ledger-head {
-        display: none;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--ui-space-10, 10px);
+      }
+      .ledger-head :deep(.tab-container) {
+        width: 100%;
+        flex-wrap: wrap;
+      }
+      .ledger-head :deep(.tab) {
+        flex-grow: 1;
+        justify-content: center;
+        padding-inline: var(--ui-space-6, 6px);
+        font-size: var(--ui-font-13, 13px);
       }
       .ledger-row {
         grid-template-columns: minmax(0, 1fr) auto auto;
@@ -425,7 +457,7 @@
       .ledger-columns {
         display: none;
       }
-      .ledger-main > span {
+      .ledger-main > span:not(.ledger-icon) {
         display: block;
       }
       .ledger-time-inline {

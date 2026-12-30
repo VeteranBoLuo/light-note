@@ -79,7 +79,31 @@
 }
 #modal .growth-dialog .gr-tasks h3 {font-size:1.12em}
 #modal #dialog.growth-dialog .gr-tasks :is(.button,.gr-done) {display:flex;align-items:center;justify-content:center;width:77%;min-height:2.9em;font-size:1em}
-.gr-done {background:#ecf0c5;color:var(--gr-leaf);border-radius:.8em;border:.08em solid #d0d998;font-weight:800}
+#modal #dialog.growth-dialog .gr-tasks .button {
+  background:var(--wheat-button);color:var(--gr-ink);border-color:#c78224;
+  box-shadow:inset 0 0 0 .14em #fff0b6,0 .22em #bf8632;
+}
+.gr-done {
+  gap:.42em;white-space:nowrap;font-weight:800;color:#41651d;text-shadow:0 .08em #fffde1;
+  background:linear-gradient(#f7f7d7,#e4edb6);border:.1em solid #c5ae60;border-radius:.8em;
+  box-shadow:inset 0 .16em .28em #95884638,inset 0 0 0 .13em #fff9d7;
+}
+.gr-badge {position:relative;flex:none;width:1.95em;height:1.75em}
+.gr-badge .gr-tick {
+  inset:0 0 0 auto;width:1.75em;height:1.75em;font-size:1em;line-height:1;
+  border:.13em solid #ffe392;background:radial-gradient(circle at 40% 22%,#a6d338,#649d1f 58%,#416f19);
+  box-shadow:0 0 0 .09em #ad792e,inset 0 .1em #d1eb69,0 .14em .14em #76440954;
+  text-shadow:0 .1em .1em #34570f;
+}
+.gr-badge .game-icon {position:absolute;width:1.22em;height:1.22em;left:-.26em;bottom:-.22em;transform:rotate(-26deg)}
+@media (prefers-reduced-motion:no-preference) {
+  .gr-done.stamped .gr-badge {animation:gr-stamp .32s ease-out}
+}
+@keyframes gr-stamp {
+  0% {opacity:0;transform:translateY(-.3em) scale(1.28) rotate(-12deg)}
+  56% {opacity:1;transform:scale(.91) rotate(3deg)}
+  100% {transform:none}
+}
 .gr-illustration {
   display:grid;place-items:center;position:relative;width:100%;height:100%;isolation:isolate;
   background:radial-gradient(ellipse,#fff8cb,transparent 73%),linear-gradient(#fff6dc8a,#fffdf3),url(farm/facility-garden-r1.webp) center 46%/cover;
@@ -206,6 +230,10 @@ html.light-note-mobile-rendering #modal #dialog.growth-dialog .dialog-foot .butt
   .gr-detail > b {font-size:.9em}
 }
 @media(max-width:380px) {
+  .gr-done {gap:.24em}
+  .gr-badge {font-size:.82em}
+  .gr-badge .game-icon {left:-.05em;bottom:-.3em}
+  .gr-done .gr-label {font-size:.92em}
   .growth-dialog .growth-tabs .game-icon {display:none}
   .growth-dialog .gr-page {padding:.65em .42em}
   #modal .growth-dialog .gr-page h3 {font-size:.97em}

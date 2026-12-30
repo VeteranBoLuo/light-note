@@ -38,7 +38,7 @@ export function settingsEntries(ctx: Context) {
   ) {
     items.push({ section, key, focus, selector, group, alias });
   }
-  add('appearance', 'settings.theme', 'theme', '#set-theme');
+  add('appearance', 'settings.theme', 'theme', '#set-theme', undefined, 'settingsRefine.themeAlias');
   add('appearance', 'settings.language', 'lang', '[data-pref="lang"]');
   if (ctx.desktop) add('appearance', 'settings.uiScale', 'density', '#set-ui-density', undefined, 'settingsRefine.sizeAlias');
 
@@ -78,7 +78,7 @@ export function settingsEntries(ctx: Context) {
   pref('resourceSort', 'generalFields.sort', 'navigation.resourceCenter');
   if (!ctx.mobile) {
     if (!ctx.android) add('general', 'settings.installTitle', 'install', '#set-install');
-    add('general', 'settings.shortcutSearch', 'shortcuts', '#set-install .shortcut-field');
+    add('general', 'settings.shortcutSearch', 'shortcuts', '#set-install .shortcut-field', undefined, 'settingsRefine.install');
   }
 
   const notificationAliases: Record<string, string> = {
@@ -93,14 +93,17 @@ export function settingsEntries(ctx: Context) {
     add('notification', 'settings.notificationsDnd', 'quiet-hours', '.browser-push-quiet-hours');
   }
   if (!ctx.guest) add('notification', 'settingsRefine.chat', 'chat', '.settings-chat-panel');
-  if (ctx.manor) add('notification', 'settings.manorTitle', 'manor', '#set-manor');
+  if (ctx.manor && !ctx.guest) {
+    add('notification', 'settings.manorTitle', 'manor', '#set-manor');
+    add('notification', 'settings.manorEntryDot', 'manorEntryDot', '[data-pref="manorEntryDot"]');
+  }
 
-  items.push({ section: 'agent', key: 'agentIntegration.title' });
+  items.push({ section: 'agent', key: 'agentIntegration.title', alias: 'settingsRefine.agentAlias' });
   if (!ctx.guest) {
     add('agent', 'agentIntegration.addAuthorization', 'authorize', '.agent-connection', undefined, 'settingsRefine.authorizationAlias');
     add('agent', 'agentIntegration.grantsTitle', 'grants', '.agent-history-heading');
-    add('account', 'accountSettings.changeEmail', 'email', '#set-email');
-    add('account', 'accountSettings.configurePassword', 'password', '#set-password');
+    add('account', 'accountSettings.changeEmail', 'email', '#set-email', undefined, 'accountSettings.loginEmail');
+    add('account', 'accountSettings.configurePassword', 'password', '#set-password', undefined, 'accountSettings.loginPassword');
     add('account', 'accountSettings.binding', 'binding', '.binding', undefined, 'settingsRefine.bindingAlias');
     add('account', 'accountSettings.devices', 'devices', '#set-devices', undefined, 'settingsRefine.deviceAlias');
     add('account', 'accountSettings.delete', 'deletion', '.danger-zone');

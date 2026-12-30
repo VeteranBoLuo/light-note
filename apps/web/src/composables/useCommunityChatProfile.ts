@@ -1,3 +1,4 @@
+import { createRecentPageRead } from '@/utils/recentPageRead';
 import { computed, ref } from 'vue';
 import { useProfileCardOpening } from '@/composables/useProfileCardOpening';
 import { feedGet } from '@/api/communityFeedApi';
@@ -13,6 +14,8 @@ import {
   type CommunityChatOwnProfile,
   type CommunityChatPublicAchievement,
 } from '@/api/communityChatApi';
+
+const editorProfileEntry = createRecentPageRead<Awaited<ReturnType<typeof getCommunityChatOwnProfile>>>();
 
 const PROFILE_CACHE_TTL_MS = 60_000;
 const PROFILE_CACHE_MAX_ENTRIES = 100;
@@ -276,7 +279,7 @@ export function useCommunityChatProfile() {
     }
   }
 
-  async function loadOwnProfile(options: { force?: boolean } = {}) {
+  async function loadOwnProfile(options: { force?: boolean; entryKey?: string } = {}) {
     if (ownProfile.value && !options.force) {
       ownError.value = false;
       if (isOwn.value) profile.value = ownProfile.value.publicPreview;
@@ -292,7 +295,9 @@ export function useCommunityChatProfile() {
       profileError.value = false;
     }
     try {
-      const response = await getCommunityChatOwnProfile();
+      const response = options.entryKey
+        ? await editorProfileEntry.read(options.entryKey, getCommunityChatOwnProfile)
+        : await getCommunityChatOwnProfile();
       const value = response.data as unknown;
       if (!validOwnProfile(value)) throw new Error('COMMUNITY_OWN_PROFILE_INVALID');
       if (generation !== ownGeneration) return null;

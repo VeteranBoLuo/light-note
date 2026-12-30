@@ -1,5 +1,10 @@
 import { ref, watch, onScopeDispose } from 'vue';
 import { getVisitorBrief, type VisitorBriefState } from '@/api/dailyBriefApi';
+import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+import { searchIdentityVersion } from '@/api/searchCache';
+
+const visitorRead = createRecentPageRead<VisitorBriefState>(RESOURCE_ENTRY_MAX_AGE_MS);
+
 export function useVisitorBrief(input: { enabled: () => boolean; owner: () => string; locale: () => string }) {
   const state = ref<VisitorBriefState | null>(null),
     loading = ref(false),
@@ -7,19 +12,25 @@ export function useVisitorBrief(input: { enabled: () => boolean; owner: () => st
   let generation = 0,
     timer: ReturnType<typeof setTimeout> | undefined,
     lastAttemptAt = -Infinity;
-  async function refresh() {
+  async function refresh(entry = false) {
     if (!input.enabled() || document.hidden || loading.value) return;
     const request = ++generation;
     lastAttemptAt = Date.now();
+    const locale = input.locale();
+    const key = JSON.stringify([searchIdentityVersion(), input.owner(), locale]);
+    const recent = entry && visitorRead.peek(key);
+    if (recent && !recent.stale && Date.parse(recent.nextDateAt) > Date.now()) state.value = recent;
     loading.value = true;
     failed.value = false;
     clearTimeout(timer);
     try {
-      const response = await getVisitorBrief(input.locale());
-      if (request !== generation) return;
-      if (response?.status !== 200 || response.data?.kind !== 'visitor_example')
-        throw new Error('visitor brief unavailable');
-      state.value = response.data;
+      const brief = await visitorRead.read(key, async () => {
+        const response = await getVisitorBrief(locale);
+        if (response?.status !== 200 || response.data?.kind !== 'visitor_example')
+          throw new Error('visitor brief unavailable');
+        return response.data;
+      }, !entry);
+      if (request === generation) state.value = brief;
     } catch {
       if (request === generation) failed.value = true;
     } finally {
@@ -43,7 +54,7 @@ export function useVisitorBrief(input: { enabled: () => boolean; owner: () => st
       failed.value = false;
       loading.value = false;
       lastAttemptAt = -Infinity;
-      void refresh();
+      void refresh(true);
     },
     { immediate: true },
   );

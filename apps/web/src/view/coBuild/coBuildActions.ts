@@ -1,12 +1,17 @@
 import { isAxiosError } from 'axios';
 import { reactive } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, type Router } from 'vue-router';
 import { recordOperation } from '@/api/commonApi';
 import { toggleFeatureRequestVote, type FeatureRequestItem } from '@/api/featureRequestApi';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import type { ApiResponse } from '@/http/request';
 import { bookmarkStore, useUserStore } from '@/store';
 import { useCoBuildLists } from './useCoBuildLists';
+
+export function openRelease(router: Router, url: string) {
+  if (/^\/(?![\/\\])/.test(url)) void router.push(url);
+  else if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+}
 
 export const logCoBuild = (operation: string, title = '') =>
   recordOperation({
@@ -34,7 +39,7 @@ export function useCoBuildLogin() {
   const router = useRouter();
   return (source: 'co_build' | 'co_build_vote') => {
     if (user.id && user.role !== 'visitor') return false;
-    bookmark.openAuthModal('注册', source, router.currentRoute.value.fullPath);
+    bookmark.openAuthModal('登录', source, router.currentRoute.value.fullPath);
     return true;
   };
 }
@@ -56,12 +61,14 @@ export function useFeatureVote(refresh: () => unknown) {
       Object.assign(item, vote);
       lists.patchVote(item.id, vote);
     };
+    let voteDelta = 0;
     votingIds.add(item.id);
     apply({ viewerVoted: !before.viewerVoted, voteCount: before.voteCount + (before.viewerVoted ? -1 : 1) });
     try {
       const res = await toggleFeatureRequestVote(item.id);
       if (res?.status !== 200) throw new Error('VOTE_FAILED');
       const voted = Boolean(res.data?.voted);
+      voteDelta = Number(voted) - Number(before.viewerVoted);
       apply({ viewerVoted: voted, voteCount: Number(res.data?.voteCount || 0) });
       logCoBuild(voted ? '支持需求' : '取消支持需求', item.title);
     } catch (error) {
@@ -70,7 +77,7 @@ export function useFeatureVote(refresh: () => unknown) {
       if (user.id === account && isAxiosError(error) && error.response) void refresh();
     } finally {
       votingIds.delete(item.id);
-      if (user.id === account) lists.restartReading();
+      if (user.id === account) lists.restartReading(voteDelta);
     }
   }
   return { votingIds, toggleVote };

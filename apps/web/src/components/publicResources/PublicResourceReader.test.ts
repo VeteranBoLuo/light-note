@@ -80,6 +80,15 @@ afterEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: initialViewportWidth });
 });
 describe('公开资源只读边界', () => {
+  it('作者从通知查看公开版时可进入公开管理，不提示保存或举报自己的内容', async () => {
+    mocks.get.mockResolvedValue({ ...item, isOwn: true });
+    await mount(false);
+    expect(host.textContent).toContain(item.title);
+    expect(host.querySelector('.public-reader-save, .public-reader-report, .public-reader-copy-hint')).toBeNull();
+    button('公开管理')!.click();
+    expect(mocks.push).toHaveBeenCalledWith('/search/publications');
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
   it('纯文本展示，只有保存、阅读全文和举报；保存携带当前版本', async () => {
     await mount();
     expect(host.querySelector('img')).toBeNull();

@@ -103,7 +103,14 @@ app.use(earlyAnonymousRateLimiter);
 app.use('/public/forms', publicFormsRouter);
 // Only generated bookmark icons are public in the shared uploads directory.
 for (const directory of getUploadStaticDirectories(process.env)) {
-  const sendIcon = express.static(directory, { index: false, redirect: false });
+  const sendIcon = express.static(directory, {
+    index: false,
+    redirect: false,
+    setHeaders(res, file) {
+      if (/[/\\]bookmark-icon-[a-f0-9]{64}\.(?:png|ico|jpe?g|webp|gif|svg)$/.test(file))
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  });
   app.use('/uploads', (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     let fileName;

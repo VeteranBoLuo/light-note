@@ -3,11 +3,27 @@
     <div class="settings-lane">
       <SettingsSectionCard :title="t('settingsRefine.channels')">
         <SettingsPreferenceField
-          v-for="key in ['notificationsInApp', 'notificationsEmail']"
-          :key="key"
-          :pref-key="key"
-          :label="t(`settings.${key}`)"
-          :description="t(`settings.${key}Desc`)"
+          pref-key="notificationsInApp"
+          :label="t('settings.notificationsInApp')"
+          :description="t('settings.notificationsInAppDesc')"
+          kind="switch"
+          :default-value="true"
+        />
+        <SettingsFieldRow
+          v-if="isGuestUser()"
+          data-pref="notificationsEmail"
+          :label="t('settings.notificationsEmail')"
+          :description="t('settingsRefine.emailGuest')"
+        >
+          <BButton type="text" @click="bookmark.openAuthModal('登录', 'preview_guide', route.fullPath)">
+            {{ t('auth.login') }}
+          </BButton>
+        </SettingsFieldRow>
+        <SettingsPreferenceField
+          v-else
+          pref-key="notificationsEmail"
+          :label="t('settings.notificationsEmail')"
+          :description="t('settings.notificationsEmailDesc')"
           kind="switch"
           :default-value="true"
         />
@@ -49,6 +65,7 @@
   import { notificationTypes } from '../settingsRegistry';
   import { computed } from 'vue';
   import NativeNotificationStatus from '@/components/notification/NativeNotificationStatus.vue';
+  import { useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { useGrowth } from '@/composables/useGrowth';
@@ -59,9 +76,12 @@
   import BrowserPushSettings from '@/components/notification/BrowserPushSettings.vue';
   import BrowserPushQuietHoursSettings from '@/components/notification/BrowserPushQuietHoursSettings.vue';
   import CommunityChatNotificationSettingsPanel from '@/components/communityChat/CommunityChatNotificationSettingsPanel.vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import SettingsFieldRow from './SettingsFieldRow.vue';
   import SettingsSectionCard from './SettingsSectionCard.vue';
   import SettingsPreferenceField from './SettingsPreferenceField.vue';
   const { t } = useI18n();
+  const route = useRoute();
   const user = useUserStore();
   const { growth } = useGrowth();
   const manorVisible = computed(() => !isGuestUser() && canOpenManor(growth.value, user.adminContext));
@@ -101,9 +121,16 @@
     padding-inline: var(--ui-space-4, 4px);
     line-height: 1.4;
     text-wrap: balance;
+    font-size: var(--ui-font-12, 12px);
+  }
+  .settings-chat-panel :deep(.community-notification-settings__option.is-current) {
+    color: var(--workspace-purple-text);
+  }
+  .settings-chat-panel :deep(.community-notification-settings__head-copy > span) {
+    font-size: var(--ui-font-12, 12px);
   }
   // 以设置栏的实际宽度为准。优先放下完整选项，较短的选项平分剩余空间。
-  @container chat-alerts (min-width: 28.25em) {
+  @container chat-alerts (min-width: 31em) {
     .settings-chat-panel:lang(zh) :deep(.community-notification-settings__rail) {
       column-gap: var(--ui-space-4, 4px);
       grid-template-columns: repeat(4, minmax(max-content, 1fr));
@@ -121,6 +148,7 @@
   }
   .settings-chat-panel :deep(.community-notification-settings__compact-results) {
     display: grid;
+    font-size: var(--ui-font-12, 12px);
     gap: var(--ui-space-7, 7px);
   }
   .settings-chat-panel.community-notification-settings {

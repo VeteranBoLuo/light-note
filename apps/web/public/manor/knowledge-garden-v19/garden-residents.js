@@ -294,7 +294,8 @@ const GardenResidents = (() => {
     let text = "", focus, entered = [], returned, coins = 0;
     if (op === "collect") {
       const n = await M.collect(state,FISH);
-      text = n ? `收肥 +${n} · 已放入背包` : "暂无可收肥料";
+      if (n) announce(`收集了 ${n} 份催熟肥`);
+      else text = "暂无可收肥料";
     } else if (op === "fill") {
       const plan = await M.fillEmptySlots(state,FISH);
       entered = plan.map(item => item.index + (item.area === "show" ? R.farmSlots : 0));
@@ -353,7 +354,7 @@ const GardenResidents = (() => {
     if (returned) GardenFX.flyTo(from,byOp("wait"),fishArt(returned.kind),{panel:true,size:64,lift:52});
     if (coins) GardenFX.receive(from,[{key:"coin",art:coinSprite,count:coins}]);
     GardenFX.receiveFertilizers(from,before,state.fertilizers);
-    message(text);
+    if (text) message(text);
   }
 
   async function handle(button) {

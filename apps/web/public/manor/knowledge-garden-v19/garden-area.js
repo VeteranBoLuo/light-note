@@ -27,8 +27,9 @@ const GardenArea = (() => {
     prepared.set(path, promise);
     return promise;
   }
-  async function prepare(cal, background=false) {
-    const shared=typeof GardenStartup!=="undefined"&&GardenStartup.prepareArea?GardenStartup.prepareArea(cal.area,background):null;
+  async function prepare(cal, background=false, canContinue) {
+    const shared = typeof GardenStartup !== "undefined" &&
+      GardenStartup.prepareArea?.(cal.area, background, state, canContinue);
     if(shared)return shared;
     return (await Promise.all([cal.asset, cal.water, cal.smooth, curtain].filter(Boolean).map(imageReady))).every(Boolean);
   }
@@ -58,7 +59,9 @@ const GardenArea = (() => {
     const title=document.createElement("div");title.className="area-route-name";
     // 目的地是内部两项枚举；保留小木牌和已有道具插画，文字不会盖到 HUD。
     const bay=cal.area==="bay";
-    title.innerHTML=`<img src="knowledge-garden-v19/incoming/farm-r2/sprites/${bay?"tool-rod":"icon-sprout"}.webp" alt="" draggable="false"><b>${bay?"海湾":"菜园"}</b>`;
+    const icon=`knowledge-garden-v19/incoming/farm-r2/sprites/${bay?"tool-rod":"icon-sprout"}.webp`;
+    const src=typeof GardenStartup!=="undefined"&&GardenStartup.url?GardenStartup.url(icon):icon;
+    title.innerHTML=`<img src="${src}" alt="" draggable="false"><b>${bay?"海湾":"菜园"}</b>`;
     trip.cover.append(title);
   }
   async function animateCurtain(trip, closing) {
@@ -84,13 +87,24 @@ const GardenArea = (() => {
     };
     lock();
     try {
-      const ready = await prepare(cal);
+      const assets = prepare(cal);
+      const residents = cal.area === "bay" && typeof GardenStartup !== "undefined"
+        ? GardenStartup.prepareResidents?.(state) : null;
+      const ready = await assets;
       if (!current()) return false;
       if (!ready) { failed(); return false; }
       if (!reduced) {
         createCurtain(trip,cal);
         trip.scene.append(trip.cover);
         await animateCurtain(trip,true);
+        if (!current()) return false;
+      }
+      // Decode during the curtain animation. An unavailable sprite must not
+      // hold the scene closed indefinitely, even with reduced motion.
+      if (residents) {
+        let timer;
+        await Promise.race([residents, new Promise(resolve => { timer = setTimeout(resolve, 450); })]);
+        clearTimeout(timer);
         if (!current()) return false;
       }
       unlock(trip);

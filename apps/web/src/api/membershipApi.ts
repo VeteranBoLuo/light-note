@@ -13,6 +13,7 @@ export interface MembershipCenterData {
   skuId: 'lifetime-member';
   catalogVersion: string;
   providers: CheckoutPaymentProvider[];
+  alipayWapAvailable?: boolean;
   remaining: Record<MembershipTool, number> | null;
   frame: string | null;
   background: string | null;

@@ -144,6 +144,7 @@ export function useBookmarkIconBatchTracking<T extends IconBookmarkItem>({
   let lastProgressAt = now();
   let wasWaitingForRetry = false;
   let generation = 0;
+  let disposed = false;
   let loadingBookmarkIds = new Set<string>();
 
   function replaceLoadingBookmarkIds(nextIds: string[] = []) {
@@ -287,6 +288,8 @@ export function useBookmarkIconBatchTracking<T extends IconBookmarkItem>({
   }
 
   async function start(batchId: string, total = 0, initialBookmarkIds: string[] = []) {
+    // 恢复批次可能晚于管理页卸载。新页面会自行接管本地记录。
+    if (disposed) return;
     const normalizedBatchId = String(batchId || '').trim();
     if (!normalizedBatchId) return;
     generation += 1;
@@ -320,6 +323,7 @@ export function useBookmarkIconBatchTracking<T extends IconBookmarkItem>({
   }
 
   function stopForUnmount() {
+    disposed = true;
     generation += 1;
     clearTimer();
     activeBatchId = '';
@@ -336,9 +340,10 @@ export function useBookmarkIconBatchTracking<T extends IconBookmarkItem>({
   }
 
   async function retryFailures(batchId: string) {
-    if (!requestRetry) return false;
+    if (disposed || !requestRetry) return false;
     try {
       const response = await requestRetry(batchId);
+      if (disposed) return false;
       if (Number(response?.status) !== 200) {
         notifyRetryFailed();
         return false;
@@ -348,7 +353,7 @@ export function useBookmarkIconBatchTracking<T extends IconBookmarkItem>({
       await start(batchId, state.value?.total || 0);
       return true;
     } catch {
-      notifyRetryFailed();
+      if (!disposed) notifyRetryFailed();
       return false;
     }
   }

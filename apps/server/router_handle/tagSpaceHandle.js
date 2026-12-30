@@ -2,7 +2,7 @@ import pool from '../db/index.js';
 import { L, resultData } from '../util/common.js';
 import { ensureNotVisitor, ensureUserOrAdminPolicy } from '../util/auth.js';
 import { ADMIN_POLICIES } from '../util/adminRoutePolicy.js';
-import { getTagEditorBootstrap } from '../util/services/tagEditorService.js';
+import { getTagEditorBootstrap, getTagTodoPage } from '../util/services/tagEditorService.js';
 import { getTagSpaceOverview, queryTagSpaceList, queryTagSpaceResources } from '../util/services/tagSpaceService.js';
 
 function getResourceUserId(req) {
@@ -19,7 +19,11 @@ function ensureTagSpaceRead(req, res) {
 export async function getTagEditorData(req, res) {
   if (!ensureUserOrAdminPolicy(req, res, [ADMIN_POLICIES.READ])) return;
   try {
+    if (req.body?.todoPage) {
+      return res.send(resultData(await getTagTodoPage(pool, getResourceUserId(req), null, req.body.todoPage)));
+    }
     const data = await getTagEditorBootstrap(pool, {
+      details: req.body?.details === true,
       userId: getResourceUserId(req),
       tagId: req.body?.tagId,
     });
@@ -88,6 +92,7 @@ export async function queryTagSpaceResourceList(req, res) {
       keyword: req.body?.keyword,
       type: req.body?.type,
       sharedTagId: req.body?.sharedTagId,
+      groupByType: req.body?.groupByType === true,
       includeDescendants: req.body?.includeDescendants === true,
       sort: req.body?.sort,
       page: req.body?.page ?? req.body?.currentPage,

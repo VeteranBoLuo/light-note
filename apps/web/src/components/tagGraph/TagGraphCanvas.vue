@@ -14,7 +14,7 @@
     <div v-if="loadingHint && nodes.length" class="graph-refresh-indicator">
       <BLoading inline :loading="!!loadingHint" :title="loadingHint" />
     </div>
-    <div v-if="nodes.length" class="graph-zoom-hint">{{ t('tagGraph.zoomHint') }}</div>
+    <div v-if="nodes.length" class="graph-zoom-hint">{{ t(touchHint ? 'tagGraph.touchHint' : 'tagGraph.zoomHint') }}</div>
     <div class="graph-actions" :inert="loading || undefined" :class="{ 'graph-actions--loading': loadingHint }">
       <slot name="actions" />
     </div>
@@ -37,6 +37,7 @@
     activeNodeId?: string;
     compact?: boolean;
     fullHeight?: boolean;
+    touchHint?: boolean;
   }>();
 
   const emit = defineEmits<{

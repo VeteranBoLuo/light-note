@@ -44,7 +44,16 @@ applyUiDensity(params.get('density') === 'compact' ? 'small' : params.get('densi
 const locale = params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN'; setLocale(locale);
 const account = ref(user.id), balance = ref(60), requests = ref(0);
 const trace = ref('');
-let clock = new Date('2026-10-24T02:00:00Z'), loseResponse = false, concurrentNext = false;
+let loseResponse = false, concurrentNext = false;
+const clock = Date.parse('2026-10-24T02:00:00Z');
+// 普通截图使用固定时间。抛竿和设施验收使用连续时间，跨刷新保留进度。
+const clockKey = 'manor-cast-clock:' + params.get('scenario');
+let castStart = Number(sessionStorage.getItem(clockKey));
+function startClock() {
+  if (!castStart) sessionStorage.setItem(clockKey, String(castStart = Date.now()));
+}
+const now = () => new Date(clock + (castStart ? Date.now() - castStart : 0));
+const qualityRoll = new Map([['reel-rare', .8], ['reel-epic', .95], ['reel-legend', .999]]).get(params.get('scenario') || '');
 const saves = new Map<string, { state: ManorState; revision: number; receipts: Map<string, { result: unknown; hash: string }> }>();
 const fixtureKey = () => `manor-fixture:${params.get('scenario') || 'garden'}:${user.id}`;
 const persist = () => {
@@ -52,9 +61,9 @@ const persist = () => {
   if (save) sessionStorage.setItem(fixtureKey(), JSON.stringify({ ...save, receipts: [...save.receipts] }));
 };
 const ctx = (points: number): ManorContext & { random: () => number } => ({
-  now: clock, points, calendar: { dayKey: '20261024', weekKey: '202643', utcOffsetMinutes: 480 },
+  now: now(), points, calendar: { dayKey: '20261024', weekKey: '202643', utcOffsetMinutes: 480 },
   supplyEligibility: params.get('scenario') === 'guide-rewards' ? { 'streak-7': true, 'streak-100': true, 'week-all': true } : {},
-  dailyDone: [true, true, params.get('scenario')?.startsWith('daily-') || false], random: () => params.get('scenario') === 'fishing-pity' ? .999 : 0,
+  dailyDone: [true, true, params.get('scenario')?.startsWith('daily-') || false], random: () => params.get('scenario') === 'fishing-pity' ? .999 : (qualityRoll ?? 0),
 });
 const get = () => {
   if (!saves.has(user.id)) {
@@ -78,7 +87,11 @@ const get = () => {
       state.plots[0].next = state.now - 1;
       state.plots[1].next = state.now - 1;
       state.wallet = 320;
-      if (params.get('scenario') === 'cast-pending') state = executeManorCommand(state, { action: 'beginCast', args: ['bait'] }, ctx(320)).state;
+      if (qualityRoll) { state.firstCastDone = true; state.emptyCastStreak = M.RULES.pityCasts - 1; }
+      if (params.get('scenario') === 'cast-pending') {
+        startClock();
+        state = executeManorCommand(state, { action: 'beginCast', args: ['bait'] }, ctx(320)).state;
+      }
       if (params.get('scenario') === 'guide-fish') { state.guide = null; state.discoveryGuide = 'fish'; state.fish = []; state.fishSlots = Array.from({length:M.RULES.farmSlots},()=>null); }
       if (params.get('scenario') === 'guide-observe') { state.discoveryGuide = 'observe'; state.firstCastDone = true; }
       if (params.get('scenario') === 'claimed') { state.xp=M.RULES.levels[1]+38;M.claimAllLevelRewards(state); }
@@ -124,8 +137,20 @@ const get = () => {
         state.cropDex = Object.fromEntries(['carrot', 'tomato', 'radish', 'corn', 'strawberry'].map(key => [key, {first:1, count:1}]));
         M.claimCollection(state, 'harvest', MANOR_SPECIES);
       }
-      if (params.get('scenario') === 'fishing-pity') { state.firstCastDone=true;state.bait=2; }
+      if (params.get('scenario') === 'fishing-pity') { state.firstCastDone=true;state.bait=M.RULES.pityCasts-M.RULES.dailyFree; }
       if (params.get('scenario') === 'pickups') { state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null; }
+      if (params.get('scenario') === 'wildlife') {
+        // 用正式收获规则生成可补水的复收番茄。访客沿用正式场景的时机与概率。
+        state.discoveryGuide = null;
+        state.firstCastDone = true;
+        state.birdSeedDay = M.day(state);
+        state.birdSeedPickedDay = null;
+        M.harvest(state, [1]);
+        state.seeds.sunflower = 1;
+        M.plant(state, 2, 'sunflower');
+        M.water(state, [2]);
+        state.plots[2].next = state.now - 1;
+      }
       if (params.get('scenario') === 'sync') {state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null;(state.fertilizers as Record<string,number>).rabbit=1;}
       // 三项都已完成。daily-legacy 用迁移后保留的 v5 已领 25 滴验证降档；daily-partial 只剩 2 滴容量。
       if (params.get('scenario')?.startsWith('daily-')) {
@@ -142,6 +167,32 @@ const get = () => {
       if (params.get('scenario') === 'hive-pollen') {
         M.buyFacility(state,'beehive');state.crops={lavender:2,sunflower:1,rosemary:2};
         state.plots[1].next=state.now+6;
+      }
+      if (params.get('scenario') === 'facilities') {
+        // 保留正式生产时长，进入时这批鱼饵仅剩 20 秒。刷新后也能检查离线完成的展示。
+        const current = state.now;
+        state.xp = M.RULES.levels[12] + 40;
+        state.wallet = 1200;
+        state.discoveryGuide = null;
+        state.firstCastDone = true;
+        state.now = current - 25;
+        M.buyPurifier(state);
+        for (const key of ['workshop', 'composter', 'beehive']) M.buyFacility(state, key);
+        state.now = current - M.FACILITY_RULES.craftHours + 20 / 3600;
+        state.crops = { lavender: 1, tomato: 2 };
+        state.bait = 2;
+        M.refillPollen(state, 'lavender');
+        M.startCraft(state, 'fruit', 2);
+        state.now = current;
+        state.water = 60;
+        state.plots[1].next = current + 5; // 留一株生长期番茄供授粉。
+        for (const [i, key] of [[2, 'tomato'], [3, 'lavender']] as const) {
+          state.seeds[key] = 1;
+          M.plant(state, i, key);
+          M.water(state, [i]);
+          Object.assign(state.plots[i], { done: M.CROPS[key].harvests - 1, next: current - 1 });
+        }
+        startClock();
       }
       if (['crops','compost'].includes(params.get('scenario') || '')) {
         state.xp=M.RULES.levels[19]+40;state.water=60;state.plots=M.create().plots;
@@ -197,7 +248,10 @@ const get = () => {
 };
 const snapshot = (result?: unknown) => {
   const save = get(); balance.value = save.state.wallet;
-  return { version: params.get('serverVersion') || MANOR_VERSION, revision: save.revision, state: structuredClone(save.state), result,
+  const state = structuredClone(save.state);
+  delete state.castDraw;
+  if (state.casting || params.get('scenario') === 'facilities') state.now = (now().getTime() - Number(state.clockOrigin)) / 3600000;
+  return { version: params.get('serverVersion') || MANOR_VERSION, revision: save.revision, state, result,
     leaderboardAvailable: params.has('leaderboard'),
     runtime: {mode:params.get('maintenance')==='1'?'maintenance':'open',message:'庄园维护中，已有进度与资源保留。',revision:1},
     quests: ['checkin','daily_note','daily_bookmark'].map((key,index)=>({key,done:ctx(balance.value).dailyDone![index]})) };
@@ -236,6 +290,7 @@ request.defaults.adapter = async config => {
     else if(params.get('maintenance')==='1'&&body.action!=='resolveCast')data={status:423,data:{code:'MANOR_MAINTENANCE'}};
     else if (body.revision !== save.revision) data = { status: 409, data: { code: 'MANOR_REVISION_CONFLICT' } };
     else {
+      if (body.action === 'beginCast') startClock();
       const next = executeManorCommand(save.state, body, ctx(save.state.wallet));
       save.state = next.state; save.revision++; save.receipts.set(body.requestId, { result: next.result, hash });
       persist();

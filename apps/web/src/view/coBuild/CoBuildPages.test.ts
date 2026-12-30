@@ -209,6 +209,30 @@ afterEach(() => {
 });
 
 describe('共建首页', () => {
+  it('没有支持记录显示 0，支持后刷新计数，快速切回时忽略迟到的列表', async () => {
+    const mine = ok({ items: [request('mine')], total: 1, counts: { mine: 1, supported: 0 } });
+    mocks.mine.mockResolvedValueOnce(mine);
+    const { host } = await mount();
+    const supported = find(host, '[role="tab"]', '我支持的')!;
+    expect(supported.textContent).toContain('0');
+    voteButton(host).click();
+    await settle();
+    expect(supported.textContent).toContain('1');
+    const delayed = deferred();
+    mocks.mine
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce(ok({ items: [request('mine')], total: 1, counts: { mine: 1, supported: 1 } }));
+    supported.click();
+    await settle();
+    expect(mocks.mine).toHaveBeenLastCalledWith({ scope: 'supported', currentPage: 1, pageSize: 40 });
+    find(host, '[role="tab"]', '我提出的')!.click();
+    await settle();
+    delayed.resolve(ok({ items: [request('late')], total: 1, counts: { mine: 0, supported: 1 } }));
+    await settle();
+    expect(host.querySelector('.co-build-request')?.textContent).toContain('建议mine');
+    expect(find(host, '[role="tab"]', '我提出的')?.textContent).toContain('1');
+  });
+
   it('联系开发者直接打开对应私聊，重复点击只查询一次', async () => {
     const pending = deferred();
     mocks.contact.mockReturnValueOnce(pending.promise);
@@ -349,7 +373,7 @@ describe('共建首页', () => {
     act('visitor');
     const { host } = await mount();
     voteButton(host).click();
-    expect(mocks.auth).toHaveBeenCalledWith('注册', 'co_build_vote', '/co-build');
+    expect(mocks.auth).toHaveBeenCalledWith('登录', 'co_build_vote', '/co-build');
     button(host, '登录或注册').click();
     expect(mocks.auth).toHaveBeenLastCalledWith('登录', 'co_build', '/co-build');
     expect(mocks.vote).not.toHaveBeenCalled();
@@ -495,7 +519,7 @@ describe('建议详情', () => {
     });
     const { host, router, path } = await mount('/co-build/a');
     expect(host.querySelector('button[aria-pressed]')).toBeNull();
-    expect(host.textContent).toContain('审核前只有你和开发者能看到');
+    expect(host.textContent).toContain('审核前仅你和开发者可见，通过后随建议公开');
     await type(textarea(host), '这是补充后的场景');
     button(host, '发送').click();
     await settle();

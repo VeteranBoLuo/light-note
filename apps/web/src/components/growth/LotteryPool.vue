@@ -143,17 +143,11 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: .ui-layout(122px) [];
+    box-sizing: border-box;
+    min-height: .ui-layout(116px) [];
     padding: .ui-space(12px) [];
     border-radius: 14px;
-    background:
-      radial-gradient(
-        120% 90% at 18% 8%,
-        rgba(var(--lt-tint), var(--lt-tint-strong)),
-        rgba(var(--lt-tint), 0.07) 70%
-      ),
-      var(--lt-glass);
-    box-shadow: inset 0 0 0 1px rgba(var(--lt-tint), 0.42);
+    background: linear-gradient(rgba(var(--lt-tint), 0.24), rgba(var(--lt-tint), 0.18)), var(--lt-glass);
     img {
       width: .ui-layout(50px) [];
       height: .ui-layout(50px) [];

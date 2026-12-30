@@ -2,13 +2,13 @@
   <BModal
     v-model:visible="visible"
     :title="t('entitlementStore.sponsor.title')"
-    width="var(--ui-layout-420, 420px)"
+    :width="store ? 'var(--ui-layout-430, 430px)' : 'var(--ui-layout-420, 420px)'"
     :show-footer="false"
   >
-    <template #title>
+    <template v-if="!store" #title>
       <span class="sponsor-heading"><img src="/icon-192.png" alt="" />{{ t('entitlementStore.sponsor.title') }}</span>
     </template>
-    <div class="sponsor-form">
+    <div class="sponsor-form" :class="{ 'is-store': store }">
       <p>{{ t('entitlementStore.sponsor.intro') }}</p>
       <section>
         <label for="store-donation-amount">{{ t('entitlementStore.sponsor.amount') }}</label>
@@ -27,10 +27,10 @@
           <BButton
             v-for="preset in presets"
             :key="preset"
-            size="small"
+            :size="store ? 'default' : 'small'"
             block
             :aria-pressed="amount === preset"
-            :type="amount === preset ? 'primary' : undefined"
+            :type="amount === preset ? (store ? 'soft' : 'primary') : undefined"
             @click="raw = preset.toFixed(2)"
             >¥{{ preset }}</BButton
           >
@@ -61,15 +61,17 @@
           </template>
         </BRadio>
       </section>
-      <BButton
-        type="primary"
-        block
-        :disabled="amount === null || (provider === 'alipay' && !alipayAvailable)"
-        @click="submit"
-      >
-        {{ t(provider === 'alipay' ? 'entitlementStore.sponsor.payAlipay' : 'entitlementStore.sponsor.payAfdian')
-        }}<template v-if="amount !== null"> ¥{{ amount.toFixed(2) }}</template>
-      </BButton>
+      <div class="sponsor-actions">
+        <BButton v-if="store" type="text" @click="visible = false">{{ t('entitlementStore.confirm.cancel') }}</BButton>
+        <BButton
+          type="primary"
+          block
+          :disabled="amount === null || (provider === 'alipay' && !alipayAvailable)"
+          @click="submit"
+        >
+          {{ t(actionKey) }}<template v-if="amount !== null"> · ¥{{ amount.toFixed(2) }}</template>
+        </BButton>
+      </div>
     </div>
   </BModal>
 </template>
@@ -88,7 +90,7 @@
   import { useUserStore } from '@/store';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
 
-  const props = defineProps<{ desktop: boolean; alipayAvailable: boolean }>();
+  const props = defineProps<{ desktop: boolean; alipayAvailable: boolean; store?: boolean }>();
   const visible = defineModel<boolean>('visible', { required: true });
   const emit = defineEmits<{ alipay: [amount: number] }>();
   const user = useUserStore();
@@ -103,17 +105,24 @@
       chosenProvider.value = value;
     },
   });
+  const actionKey = computed(() => {
+    if (provider.value === 'afdian') return 'entitlementStore.sponsor.payAfdian';
+    if (props.store) return 'entitlementStore.sponsor.confirm';
+    return props.desktop ? 'entitlementStore.sponsor.payAlipay' : 'entitlementStore.layout.createOrder';
+  });
   const options = computed(() => [
     {
       value: 'alipay',
       label: t('entitlementStore.confirm.alipay'),
       disabled: !props.alipayAvailable,
       description: t(
-        !props.desktop
-          ? 'entitlementStore.sponsor.desktop'
-          : props.alipayAvailable
+        props.alipayAvailable
+          ? props.desktop
             ? 'entitlementStore.sponsor.inline'
-            : 'entitlementStore.sponsor.unavailable',
+            : 'entitlementStore.layout.alipayWapAction'
+          : props.desktop
+            ? 'entitlementStore.sponsor.unavailable'
+            : 'entitlementStore.sponsor.desktop',
       ),
     },
     {
@@ -194,5 +203,26 @@
   }
   .sponsor-form :deep(.is-card .b-radio-option__body) {
     text-align: start;
+  }
+  .is-store .sponsor-presets .b_btn {
+    height: var(--ui-control-34, 34px);
+  }
+  .is-store .sponsor-presets [aria-pressed='true'] {
+    box-shadow: inset 0 0 0 1px var(--workspace-purple-stat);
+  }
+  .is-store .sponsor-actions {
+    display: flex;
+    gap: var(--ui-space-14, 14px);
+    .b_btn {
+      min-height: var(--ui-control-44, 44px);
+      height: auto;
+      white-space: normal;
+    }
+    .b_btn:last-child {
+      flex: 1;
+      min-width: 0;
+      border-radius: 11px;
+      font-size: var(--ui-font-15, 15px);
+    }
   }
 </style>

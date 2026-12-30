@@ -59,34 +59,40 @@
             :disabled="upload.disabled"
             @change="emit('files', $event)"
           >
-            <BButton
-              class="community-composer__attach"
-              icon-only
-              :disabled="upload.disabled"
-              :loading="upload.loading"
-              :aria-label="upload.label"
-              :title="upload.label"
-            >
-              <SvgIcon :src="icon.file_upload" size="19" aria-hidden="true" />
-            </BButton>
+            <BTooltip :title="upload.hint" :disabled="mobile" keyboard always>
+              <BButton
+                class="community-composer__attach"
+                icon-only
+                :disabled="upload.disabled"
+                :loading="upload.loading"
+                :aria-label="upload.label"
+                :aria-description="upload.hint"
+                :title="mobile ? upload.label : undefined"
+              >
+                <SvgIcon :src="icon.file_upload" size="19" aria-hidden="true" />
+              </BButton>
+            </BTooltip>
           </BUpload>
           <slot name="extra-tools" />
-          <span v-if="upload" class="community-composer__upload-hint">{{ upload.hint }}</span>
+          <span v-if="mobile && upload" class="community-composer__upload-hint">{{ upload.hint }}</span>
         </div>
         <div class="community-composer__actions">
-          <span :class="{ 'is-near-limit': length > 1800 }">{{ length }}/2000</span>
+          <span v-if="mobile || length > 1800" :class="{ 'is-near-limit': length > 1800 }">{{ length }}/2000</span>
+          <span v-else class="community-composer__shortcut">{{ t('communityChat.sendShortcut') }}</span>
           <BButton
-            icon-only
+            :icon-only="mobile"
+            :leading-icon="mobile ? undefined : icon.opinion.send"
             type="primary"
             class="community-composer__send"
             :loading="sending"
             :disabled="!canSend"
             :aria-label="t('communityChat.sendAction')"
-            :title="t('communityChat.sendAction')"
+            :title="mobile ? t('communityChat.sendAction') : t('communityChat.sendShortcut')"
             @pointerdown="emit('send-pointerdown', $event)"
             @click="emit('send')"
           >
-            <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+            <SvgIcon v-if="mobile" :src="icon.arrow_right" size="16" aria-hidden="true" />
+            <template v-else>{{ t('communityChat.sendAction') }}</template>
           </BButton>
         </div>
       </div>
@@ -106,6 +112,7 @@
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
@@ -312,7 +319,7 @@
     font-weight: 700;
   }
 
-  .community-composer__send {
+  .community-composer__send.is-icon-only {
     width: var(--ui-layout-34, 34px);
     min-width: var(--ui-layout-34, 34px);
     height: var(--ui-layout-34, 34px);
@@ -325,6 +332,67 @@
 
   .community-composer__send :deep(.btn-spinner) {
     margin-right: 0;
+  }
+
+  @media (min-width: 768px) {
+    .community-composer__input,
+    .community-composer__input :deep(.b-textarea) {
+      font-size: var(--ui-font-15, 15px);
+    }
+
+    .community-composer__input :deep(.b-textarea) {
+      padding: var(--ui-space-11, 11px) var(--ui-space-15, 15px) var(--ui-space-2, 2px) !important;
+      line-height: 1.6;
+    }
+
+    .community-composer__toolbar {
+      padding: var(--ui-space-3, 3px) var(--ui-space-12, 12px) var(--ui-space-9, 9px) var(--ui-space-9, 9px);
+    }
+
+    .community-composer__tools {
+      flex: none;
+    }
+
+    .community-composer__actions {
+      flex: 0 1 auto;
+      gap: var(--ui-space-14, 14px);
+    }
+
+    .community-composer__actions > span {
+      font-size: var(--ui-font-12, 12px);
+    }
+
+    .community-composer__send.b_btn {
+      flex: none;
+      height: var(--ui-control-34, 34px);
+    }
+  }
+
+  @media (max-width: 1199px) {
+    .community-composer.has-history .community-composer__shortcut {
+      display: none;
+    }
+  }
+
+  @media (min-width: 768px) and (max-width: 899px) {
+    // 记录侧栏展开后，给投票入口、完整字数和发送按钮留出空间。
+    .community-composer.has-history {
+      .community-composer__toolbar {
+        padding-inline: var(--ui-space-6, 6px);
+        flex-wrap: wrap;
+        gap: var(--ui-space-6, 6px);
+      }
+
+      .community-composer__tools,
+      .community-composer__actions {
+        flex: none;
+        gap: var(--ui-space-4, 4px);
+      }
+
+      .community-composer__actions {
+        margin-inline-start: auto;
+      }
+    }
   }
 
   .community-composer__locked {

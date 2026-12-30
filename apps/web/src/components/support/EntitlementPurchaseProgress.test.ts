@@ -41,10 +41,10 @@ let root: HTMLDivElement;
 const flush = async () => {
   for (let i = 0; i < 8; i++) await nextTick();
 };
-function mount(alipayDesktop = false) {
+function mount(alipayDesktop = false, alipayWap = false) {
   root = document.createElement('div');
   document.body.append(root);
-  app = createApp(Progress, { alipayDesktop, onCredited: mocks.credited, onCancelled: mocks.cancelled });
+  app = createApp(Progress, { alipayDesktop, alipayWap, onCredited: mocks.credited, onCancelled: mocks.cancelled });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
   return app.mount(root) as unknown as {
     start: (sku: string, version: string, flow?: string, provider?: 'alipay') => Promise<void>;
@@ -154,6 +154,51 @@ describe('safe checkout recovery', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(mocks.query).toHaveBeenCalledTimes(2);
     expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('手机支付宝在点击后才打开，回到前台只核对原单，续付=%s', async (resume) => {
+    const intentId = '11111111-1111-4111-8111-111111111111';
+    const pending = { intentId, status: 'pending', paymentProvider: 'alipay', amount: 49.9,
+      skuId: 'lifetime-member', benefit: { aiTokens: 0, storageMb: 512 } };
+    const target = 'http://localhost:15173/store?paymentOrder=' + intentId;
+    const params = new URLSearchParams({
+      method: 'alipay.trade.wap.pay', sign: 'example', return_url: target,
+      biz_content: JSON.stringify({ quit_url: target, product_code: 'QUICK_WAP_WAY',
+        out_trade_no: 'LN_' + intentId.replaceAll('-', '') }),
+    });
+    const url = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do?' + params;
+    mocks.create.mockResolvedValue({ intentId, url });
+    mocks.query.mockResolvedValue(pending);
+    mocks.sync.mockResolvedValue(pending);
+    mocks.resume.mockResolvedValue(url);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      const vm = mount(false, true);
+      if (resume) vm.showOrder(intentId);
+      else await vm.start('lifetime-member', 'v', undefined, 'alipay');
+      await flush();
+      expect(mocks.create).toHaveBeenCalledTimes(resume ? 0 : 1);
+      if (resume) expect(mocks.resume).toHaveBeenCalledExactlyOnceWith(intentId, 'wap');
+      expect(open).not.toHaveBeenCalled();
+      expect(root.querySelector('iframe')).toBeNull();
+      expect(root.textContent).not.toContain('电脑');
+      [...root.querySelectorAll('button')].find(button => button.textContent === '前往支付宝付款')!.click();
+      expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer');
+      expect(mocks.credited).not.toHaveBeenCalled();
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(mocks.sync).toHaveBeenCalledTimes(1);
+      mocks.sync.mockResolvedValue({ ...pending, status: 'credited' });
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+      expect(mocks.credited).toHaveBeenCalledOnce();
+      expect(root.textContent).toContain('永久会员已开通');
+      expect(root.textContent).not.toContain('前往支付宝付款');
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it('恢复支付宝订单时在弹窗展示二维码，超过一分钟仍查询并在到账后移除二维码', async () => {

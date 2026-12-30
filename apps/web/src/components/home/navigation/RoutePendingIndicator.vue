@@ -14,11 +14,8 @@
       </svg>
     </div>
     <div class="route-pending__label">
-      <span v-if="module" class="route-pending__module" aria-hidden="true">
-        <SvgIcon :src="module.icon" :size="module.linear ? 20 : 24" />
-      </span>
-      <span v-if="module">
-        {{ t('routePending.opening') }}<span class="route-pending__name">{{ t(module.labelKey) }}</span>
+      <span v-if="moduleLabel">
+        {{ t('routePending.opening') }}<span class="route-pending__name">{{ t(moduleLabel) }}</span>
       </span>
       <span v-else>{{ t('routePending.openingPage') }}</span>
     </div>
@@ -30,8 +27,6 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { RouteLocationNormalized } from 'vue-router';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon';
 
   const props = defineProps<{ target: RouteLocationNormalized; slow: boolean }>();
   const { t } = useI18n();
@@ -40,32 +35,23 @@
   const KNOT_PETAL = 'M132 24h48c28.72 0 52 23.28 52 52v48h-48l-52-52V24z';
   const KNOT_TONES = ['#8079f8', '#655eed', '#5047d5', '#a09bfc'];
 
-  interface PendingModule {
-    labelKey: string;
-    icon: string;
-    /** 页头没有彩色标识的模块使用线性图标；彩色标识细节较多，显示得略大。 */
-    linear?: boolean;
-  }
-
-  // 只为常用一级入口展示模块身份；其余页面使用通用文案，避免为每个页面维护一份配置。
-  // 图标与模块页标题旁的彩色标识保持一致，打开前后看到的是同一个标识。
-  function resolveModule(name: string): PendingModule | null {
-    if (name === 'workbenches') return { labelKey: 'navigation.workbench', icon: icon.resource.workbenchEmblem };
+  function resolveModule(name: string): string | null {
+    if (name === 'workbenches') return 'navigation.workbench';
     if (['home', 'home:id', 'home:search'].includes(name))
-      return { labelKey: 'navigation.bookmark', icon: icon.resource.bookmarkEmblem };
+      return 'navigation.bookmark';
     if (['noteLibrary', 'noteDetail'].includes(name))
-      return { labelKey: 'navigation.note', icon: icon.noteTree.libraryEmblem };
-    if (name === 'cloudSpace') return { labelKey: 'navigation.cloudSpace', icon: icon.resource.cloudEmblem };
-    if (name === 'tagMg' || name === 'tagDetail') return { labelKey: 'navigation.tag', icon: icon.resource.tagEmblem };
-    if (name === 'inbox') return { labelKey: 'navigation.todo', icon: icon.todoWorkspace.emblem };
-    if (name === 'searchCenter') return { labelKey: 'navigation.resourceCenter', icon: icon.resource.centerEmblem };
-    if (name === 'growth') return { labelKey: 'growth.pageTitle', icon: icon.userCenter.growth, linear: true };
+      return 'navigation.note';
+    if (name === 'cloudSpace') return 'navigation.cloudSpace';
+    if (name === 'tagMg' || name === 'tagDetail') return 'navigation.tag';
+    if (name === 'inbox') return 'navigation.todo';
+    if (name === 'searchCenter') return 'navigation.resourceCenter';
+    if (name === 'growth') return 'growth.pageTitle';
     if (name.startsWith('community') && !name.toLowerCase().includes('admin'))
-      return { labelKey: 'mobileNavigation.community', icon: icon.ai.conversations, linear: true };
+      return 'mobileNavigation.community';
     return null;
   }
 
-  const module = computed(() => resolveModule(String(props.target.name || '')));
+  const moduleLabel = computed(() => resolveModule(String(props.target.name || '')));
 </script>
 
 <style lang="less" scoped>
@@ -112,16 +98,9 @@
     display: inline-flex;
     align-items: center;
     margin-top: var(--ui-space-10, 10px);
-    gap: var(--ui-space-6, 6px);
     font-size: var(--ui-font-15, 15px);
     line-height: 1.5;
     color: var(--desc-color);
-  }
-
-  .route-pending__module {
-    display: inline-flex;
-    flex: none;
-    color: var(--primary-color);
   }
 
   .route-pending__name {

@@ -91,9 +91,10 @@
     loading.value = true;
     loadError.value = false;
     try {
+      const entry = router.currentRoute.value;
       const entryId = await resolveTagSpaceEntryId();
-      if (entryId) {
-        await router.replace(`/tag/${entryId}`);
+      if (entry === router.currentRoute.value && entryId) {
+        await router.replace({ name: 'tagDetail', params: { id: entryId } });
         return;
       }
     } catch {
@@ -125,6 +126,12 @@
     if (String(route.query.create || '') === '1' && !isReadOnly.value) {
       loading.value = false;
       tagEditorVisible.value = true;
+      return;
+    }
+    // 入口守卫已经查过的空结果或失败直接展示，只有显式重试才重新请求。
+    if (route.meta.tagEntryResult) {
+      loading.value = false;
+      loadError.value = route.meta.tagEntryResult === 'error';
       return;
     }
     void enterTagSpace();

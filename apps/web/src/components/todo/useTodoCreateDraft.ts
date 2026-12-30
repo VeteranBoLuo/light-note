@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { generateUUID } from '@/utils/common';
 import { toTodoLocalInput } from '@/utils/todoPlanning';
-import type { TodoCreateInitialValues, TodoItem } from '@/api/todoApi';
+import type { TodoCreateInitialValues, TodoItem, TodoPlanScope } from '@/api/todoApi';
 import { applyQuickPreset, normalizeCurrentTodoPlanDraft, suggestTodoPlanEndDate, type TodoCreateDraftV3 } from './todoDraftNormalizer';
 
 function baseDraft(): TodoCreateDraftV3 {
@@ -32,6 +32,15 @@ function baseDraft(): TodoCreateDraftV3 {
         channels: [],
       },
     },
+  };
+}
+
+export function todoScopeTiming(item: TodoItem | null, range: TodoPlanScope) {
+  const timing = item?.series?.timing;
+  if (range === 'current' || !timing) return undefined;
+  return {
+    ...timing,
+    anchorDate: range === 'series' ? timing.anchorDate : item?.occurrenceDate || timing.anchorDate,
   };
 }
 

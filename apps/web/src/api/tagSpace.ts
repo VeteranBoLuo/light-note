@@ -1,3 +1,4 @@
+import { createRecentPageRead } from '@/utils/recentPageRead';
 import { apiBasePost } from '@/http/request.ts';
 
 export type TagSpaceFilter = 'all' | 'bookmark' | 'note' | 'file' | 'empty';
@@ -93,6 +94,7 @@ export interface TagSpaceResourceItem {
 }
 
 export interface TagSpaceResourceListResponse {
+  matchedCounts?: TagSpaceCounts;
   counts?: TagSpaceCounts;
   items: TagSpaceResourceItem[];
   total: number;
@@ -146,8 +148,14 @@ export async function deleteTags(ids: string[], fingerprint: string) {
   return ensureSuccess<{ affectedRows: number }>(response);
 }
 
-/** 与书签编辑器共用完整标签列表，供本地搜索和关联选择。 */
-export async function fetchSelectableTags(): Promise<Array<{ id: string; name: string }>> {
+const selectableTags = createRecentPageRead<Array<{ id: string; name: string }>>();
+
+/** 与书签编辑器共用完整标签列表。只有页面入场时共享同范围的在途读取。 */
+export function fetchSelectableTags(entryKey?: string) {
+  return selectableTags.read(entryKey || '', querySelectableTags, !entryKey);
+}
+
+async function querySelectableTags() {
   const response = await apiBasePost('/api/bookmark/queryTagList', {}, { silent: true, feedback: false });
   const items = ensureSuccess<Array<{ id: string; name: string }>>(response);
   if (!Array.isArray(items)) throw new Error('TAG_LIST_INVALID');
@@ -187,6 +195,7 @@ export async function fetchTagSpaceResources(params: {
   type?: TagSpaceResourceFilter;
   includeDescendants?: boolean;
   sharedTagId?: string;
+  groupByType?: boolean;
   sort?: TagSpaceResourceSort;
   page?: number;
   pageSize?: number;

@@ -79,3 +79,30 @@ it('renders custom emoji inside the editable draft and returns to plain text whe
   app.unmount();
   host.remove();
 });
+
+it('keeps resource-only comments actionable and updates the review hint when the last copy is removed', async () => {
+  const resources = ref([
+    { publicId: 'link', kind: 'bookmark' as const, title: 'Public', createdAt: '', mode: 'public' as const },
+    { publicId: 'copy', kind: 'note' as const, title: 'Copy', createdAt: '', mode: 'copy' as const },
+  ]);
+  const host = document.createElement('div');
+  const submit = vi.fn();
+  const app = createApp({
+    setup: () => () => h(Composer, {
+      modelValue: '', busy: false, resources: resources.value, onSubmit: submit,
+      onRemoveResource: (item) => { resources.value = resources.value.filter((r) => r.publicId !== item.publicId); },
+    }),
+  });
+  app.mount(host);
+  await nextTick();
+  const action = () => host.querySelector<HTMLButtonElement>('.comment-composer-tools > button:last-child')!;
+  expect(host.textContent).toContain('community.feed.copyReview');
+  expect(action().textContent).toContain('community.feed.submit');
+  host.querySelectorAll<HTMLButtonElement>('.resource-remove')[1].click();
+  await nextTick();
+  expect(host.textContent).not.toContain('community.feed.copyReview');
+  expect(action().textContent).toContain('community.feed.comment');
+  action().click();
+  expect(submit).toHaveBeenCalledOnce();
+  app.unmount();
+});

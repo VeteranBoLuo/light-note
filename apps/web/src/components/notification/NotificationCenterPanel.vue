@@ -33,7 +33,14 @@
         t('browserPush.retry')
       }}</BButton>
     </div>
-    <div class="nt-list" ref="list" v-auto-scrollbar @scroll.passive="checkEnd">
+    <div
+      class="nt-list"
+      :class="{ 'is-waiting': waiting }"
+      :aria-busy="loading"
+      ref="list"
+      v-auto-scrollbar
+      @scroll.passive="checkEnd"
+    >
       <div v-if="mobile" class="nt-mobile-heading">
         <h3 class="nt-group-label">{{
           groups[0]?.label ||
@@ -49,9 +56,12 @@
           />
         </div>
       </div>
-      <div v-if="loading && !items.length && locateState !== 'loading'" class="nt-state"
-        ><BLoading inline :loading="true" :title="t('notification.loading')"
-      /></div>
+      <div v-if="waiting" class="nt-skeleton" role="status" :aria-label="t('notification.loading')">
+        <div v-for="index in 12" :key="index" class="nt-placeholder" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </div>
+      </div>
       <div v-else-if="!items.length && !loadFailed && locateState === 'idle'" class="nt-state" role="status">
         <img :src="emptyArt" alt="" />
         <strong>{{ t(unreadOnly ? 'notification.noUnread' : 'notification.empty') }}</strong>
@@ -63,96 +73,102 @@
           >{{ t('notification.viewAll') }}</BButton
         >
       </div>
-      <section v-for="(group, index) in groups" :key="group.key" class="nt-group">
+      <section v-for="(group, index) in rowsByGroup" :key="group.key" class="nt-group">
         <h3 v-if="!mobile || index > 0" class="nt-group-label">{{ group.label }}</h3>
         <div class="nt-group-surface">
           <article
-            v-for="item in group.items"
-            :key="item.id"
+            v-for="row in group.rows"
+            :key="row.item.id"
             class="nt-item"
-            :class="{ unread: !item.isRead, 'is-target': item.id === targetId }"
-            :data-notification-id="item.id"
-            @click="emit('item-click', item)"
+            :class="{ unread: !row.item.isRead, 'is-target': row.item.id === targetId }"
+            :data-notification-id="row.item.id"
+            @click="emit('item-click', row.item)"
             v-click-log="{ module: '通知中心', operation: '查看通知' }"
           >
             <span class="nt-dot" aria-hidden="true"></span>
-            <span v-if="desktopPage" class="nt-type-icon" :class="iconTone(item)" aria-hidden="true">
-              <template v-if="annual(item)">🎉</template>
-              <SvgIcon v-else :src="notificationIcon(item)" size="18" />
+            <span v-if="!mobile" class="nt-type-icon" :class="iconTone(row)" aria-hidden="true">
+              <template v-if="row.meta.annualReport && desktopPage">🎉</template>
+              <SvgIcon v-else :src="notificationIcon(row)" :size="compact ? 17 : 19" />
             </span>
             <div class="nt-item-main">
               <BButton
                 class="nt-open"
                 :aria-label="
-                  item.isRead ? renderTitle(item) : t('notification.unreadTitle', { title: renderTitle(item) })
+                  row.item.isRead ? row.title : t('notification.unreadTitle', { title: row.title })
                 "
               >
                 <span class="nt-item-title">{{
-                  annual(item) ? renderTitle(item).replace(/^🎉\s*/u, '') : renderTitle(item)
+                  row.meta.annualReport && desktopPage ? row.title.replace(/^🎉\s*/u, '') : row.title
                 }}</span>
               </BButton>
               <div class="nt-summary">
-                <div v-if="renderContent(item)" class="nt-item-content">{{ renderContent(item) }}</div>
-                <div v-if="mobile || item.type === 'todo_reminder'" class="nt-item-meta">
-                  <time v-if="mobile" class="nt-item-time">{{ formatTime(item.createTime) }}</time>
-                  <template v-if="item.type === 'todo_reminder'">
-                    <BButton
-                      v-if="todoActionState(item) === 'pending'"
-                      size="small"
-                      type="soft"
-                      class="nt-todo-action"
-                      :leading-icon="icon.settings.notificationReadAll"
-                      :loading="completingTodoId === todoId(item)"
-                      :disabled="readStateDisabled"
-                      @click.stop="emit('complete-todo', item)"
-                    >
-                      {{ t('notification.todoComplete') }}
-                    </BButton>
-                    <BChip
-                      v-else
-                      class="nt-todo-state"
-                      :tone="todoActionState(item) === 'completed' ? 'success' : 'neutral'"
-                    >
-                      {{
-                        t(
-                          todoActionState(item) === 'completed'
-                            ? 'notification.todoCompletedState'
-                            : 'notification.todoUnavailable',
-                        )
-                      }}
-                    </BChip>
-                  </template>
+                <div
+                  v-if="row.content"
+                  class="nt-item-content"
+                  :class="{ 'has-book-title': row.content.startsWith('《') }"
+                >
+                  {{ row.content }}
+                </div>
+                <div v-if="mobile || row.hasTotal || row.state" class="nt-item-meta">
+                  <time v-if="mobile" class="nt-item-time">{{ formatTime(row.item.createTime) }}</time>
+                  <span v-if="row.hasTotal" class="nt-save-total">{{
+                    t(
+                      row.saved === 'note'
+                        ? 'publicResources.workspace.lifetimeNoteSaves'
+                        : 'publicResources.workspace.lifetimeBookmarkSaves',
+                      row.meta.total,
+                    )
+                  }}</span>
+                  <span v-if="row.state" class="nt-todo-state" :class="{ 'is-done': row.state === 'completed' }">
+                    <SvgIcon v-if="row.state === 'completed'" :src="icon.growth.action" size="16" aria-hidden="true" />
+                    {{ t(row.state === 'completed' ? 'notification.todoCompletedState' : 'notification.todoUnavailable') }}
+                  </span>
                 </div>
               </div>
             </div>
             <div class="nt-item-actions" @click.stop>
               <template v-if="!mobile">
-                <time class="nt-item-time">{{ formatTime(item.createTime) }}</time>
-                <BTooltip :title="readStateLabel(item)">
+                <time class="nt-item-time">{{ formatTime(row.item.createTime) }}</time>
+                <span v-if="desktopPage" class="nt-complete-slot">
+                  <BTooltip v-if="row.pending" :title="t('notification.todoComplete')" keyboard always>
+                    <BButton
+                      class="nt-item-action nt-todo-action"
+                      type="ghost"
+                      icon-only
+                      :aria-label="t('notification.todoComplete') + ' · ' + row.title"
+                      :loading="completingTodoId === row.meta.todoId"
+                      :disabled="loading || readStateDisabled"
+                      @click="emit('complete-todo', row.item)"
+                    >
+                      <SvgIcon :src="icon.growth.action" size="19" aria-hidden="true" />
+                    </BButton>
+                  </BTooltip>
+                </span>
+                <BTooltip :title="readStateLabel(row.item)">
                   <BButton
                     class="nt-item-action nt-read-state"
                     type="ghost"
                     icon-only
-                    :aria-label="readStateLabel(item) + ' · ' + renderTitle(item)"
-                    :loading="readStatePendingId === item.id"
+                    :aria-label="readStateLabel(row.item) + ' · ' + row.title"
+                    :loading="readStatePendingId === row.item.id"
                     :disabled="loading || readStateDisabled"
-                    @click="emit('toggle-read', item)"
+                    @click="emit('toggle-read', row.item)"
                   >
-                    <SvgIcon :src="readStateIcon(item)" size="16" aria-hidden="true" />
+                    <SvgIcon :src="readStateIcon(row.item)" size="16" aria-hidden="true" />
                   </BButton>
                 </BTooltip>
                 <BActionMenu
-                  :items="itemActions(item)"
+                  :items="itemActions(row.item)"
                   placement="bottom-right"
                   :disabled="readStateDisabled"
-                  :aria-label="renderTitle(item)"
-                  @select="(key) => selectAction(key, item)"
+                  :aria-label="row.title"
+                  @select="(key) => selectAction(key, row.item)"
                 >
                   <BButton
                     class="nt-item-action nt-item-more"
                     type="ghost"
                     icon-only
-                    :aria-label="t('common.more') + ' · ' + renderTitle(item)"
+                    :aria-label="t('common.more') + ' · ' + row.title"
                     :disabled="readStateDisabled"
                   >
                     <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
@@ -164,9 +180,9 @@
                 class="nt-item-action nt-item-more"
                 type="ghost"
                 icon-only
-                :aria-label="t('common.more')"
+                :aria-label="t('common.more') + ' · ' + row.title"
                 :disabled="readStateDisabled"
-                @click="emit('more', item)"
+                @click="emit('more', row.item)"
               >
                 <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
               </BButton>
@@ -182,7 +198,7 @@
         v-else-if="items.length < total"
         class="nt-more"
         type="text"
-        :disabled="loading || readStateDisabled"
+        :disabled="loading || validating || readStateDisabled"
         @click="emit('load-more')"
       >
         {{ loading ? t('notification.loading') : t('notification.loadMore') }}
@@ -196,12 +212,11 @@
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import NotificationCategories from './NotificationCategories.vue';
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
-  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import emptyArt from '@/assets/img/notifications-read.webp';
   import { useI18n } from 'vue-i18n';
   import type { NotificationItem } from '@/composables/useNotification';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import { notificationRow, reminderAction, reminderState } from './notificationRow';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -230,16 +245,13 @@
       loadFailed: boolean;
       total: number;
       loading: boolean;
+      validating?: boolean;
       completingTodoId: string;
       readStatePendingId?: string;
       readStateDisabled?: boolean;
       mobile?: boolean;
       desktopPage?: boolean;
-      renderTitle: (item: NotificationItem) => string;
-      renderContent: (item: NotificationItem) => string;
       formatTime: (value: string) => string;
-      todoId: (item: NotificationItem) => string;
-      todoActionState: (item: NotificationItem) => 'pending' | 'completed' | 'unavailable';
     }>(),
     {
       targetId: '',
@@ -262,10 +274,26 @@
     delete: [item: NotificationItem];
     'load-more': [];
   }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const rowsByGroup = computed(() =>
+    props.groups.map((group) => ({
+      ...group,
+      rows: group.items.map((item) => {
+        const row = notificationRow(item, locale.value, t);
+        const state = item.type === 'todo_reminder' ? reminderState(item) : null;
+        return {
+          ...row,
+          pending: state === 'pending',
+          state: state === 'pending' ? null : state,
+          hasTotal: Boolean(row.saved) && Number.isSafeInteger(row.meta.total) && row.meta.total > 0,
+        };
+      }),
+    })),
+  );
   const readStateLabel = (item: NotificationItem) =>
     t(item.isRead ? 'notification.markUnread' : 'notification.markRead');
 
+  const waiting = computed(() => props.loading && !props.items.length && props.locateState !== 'loading');
   const compact = computed(() => !props.mobile && !props.desktopPage);
   const list = ref<HTMLElement | null>(null);
   defineExpose({ list });
@@ -279,6 +307,7 @@
       !el ||
       !el.clientHeight ||
       props.loading ||
+      props.validating ||
       props.readStateDisabled ||
       props.loadFailed ||
       props.items.length >= props.total
@@ -286,32 +315,48 @@
       return;
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - el.clientHeight / 5) emit('load-more');
   }
-  watch([() => props.items.length, () => props.loading, () => props.readStateDisabled], checkEnd, { flush: 'post' });
+  watch(
+    [() => props.items.length, () => props.loading, () => props.validating, () => props.readStateDisabled],
+    checkEnd,
+    { flush: 'post' },
+  );
   const readStateIcon = (item: NotificationItem) =>
     item.isRead ? icon.settings.notificationMarkUnread : icon.settings.notificationMarkRead;
   function itemActions(item: NotificationItem) {
     return [
+      ...(compact.value ? reminderAction(item, t('notification.todoComplete'), props.loading) : []),
       { key: 'toggle-read', label: readStateLabel(item), icon: readStateIcon(item), disabled: props.loading },
       { key: 'separator', divider: true },
       { key: 'delete', label: t('notification.deleteNotice'), icon: icon.noteDetail.delete, danger: true },
     ];
   }
   function selectAction(key: string, item: NotificationItem) {
+    if (key === 'complete-todo') emit('complete-todo', item);
     if (key === 'toggle-read') emit('toggle-read', item);
     if (key === 'delete') emit('delete', item);
   }
-  const annual = (item: NotificationItem) => props.desktopPage && Boolean(item.meta?.annualReport);
-  const approved = (item: NotificationItem) =>
-    item.type === 'community_feed' && item.meta?.kind === 'result' && item.meta.action === 'approve';
-  function iconTone(item: NotificationItem) {
-    if (annual(item) || item.type === 'streak_risk') return 'is-warm';
-    if (approved(item)) return 'is-success';
+  type Row = ReturnType<typeof notificationRow>;
+  function iconTone({ item, meta, review, saved }: Row) {
+    if (saved === 'note') return 'is-note';
+    if (saved === 'bookmark') return 'is-bookmark';
+    if (item.type === 'todo_reminder') return 'is-todo';
+    if (meta.weeklyReport) return 'is-report';
+    if (meta.annualReport || item.type === 'streak_risk' || review === 'reject' || review === 'remove') return 'is-warm';
+    if (review === 'approve' || review === 'unlock' || approvedPost(item, meta)) return 'is-success';
     if (item.type === 'community_feed' || item.type === 'community_chat') return 'is-info';
     return '';
   }
 
-  function notificationIcon(item: NotificationItem) {
-    if (item.type === 'todo_reminder') return icon.growth.action;
+  const approvedPost = (item: NotificationItem, meta: Row['meta']) =>
+    item.type === 'community_feed' && meta.kind === 'result' && meta.action === 'approve';
+
+  function notificationIcon({ item, meta, review, saved }: Row) {
+    if (saved === 'note') return icon.resource.note;
+    if (saved === 'bookmark') return icon.resource.bookmark;
+    if (review === 'approve' || review === 'unlock') return icon.growth.action;
+    if (review === 'reject' || review === 'remove') return icon.message.warning;
+    if (meta.weeklyReport) return icon.growth.rank;
+    if (item.type === 'todo_reminder') return icon.todoWorkspace.clock;
     if (item.type === 'level_up') return icon.growth.level;
     if (item.type === 'collection_form_reward') return icon.growth.coin;
     if (item.type === 'streak_risk') return icon.growth.checkin;
@@ -320,7 +365,7 @@
     if (item.type === 'opinion_reply' || item.type === 'opinion_received' || item.type === 'feature_request') {
       return icon.userCenter.menu.feedback;
     }
-    if (approved(item)) return icon.todoWorkspace.checkSquare;
+    if (approvedPost(item, meta)) return icon.todoWorkspace.checkSquare;
     if (item.type === 'community_chat' || item.type === 'community_feed') return icon.ai.conversations;
     return icon.settings.notification;
   }
@@ -333,7 +378,7 @@
     min-height: 0;
     width: 100%;
     overflow: hidden;
-    --nt-indent: var(--ui-space-19, 19px);
+    --nt-indent: var(--ui-space-42, 42px);
     --nt-row-padding: var(--ui-space-12, 12px);
     --nt-line: var(--surface-border-color);
     --nt-muted: var(--desc-color);
@@ -348,7 +393,7 @@
   .nt-toolbar {
     flex: none;
     gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-20, 20px);
     border-bottom: 1px solid var(--nt-line);
   }
   .nt-filter {
@@ -394,6 +439,52 @@
     padding: 0 var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     scrollbar-width: thin;
   }
+  // 首帧就预留列表空间。普通请求直接显示结果，慢请求才显出骨架。
+  .nt-list.is-waiting {
+    overflow: hidden;
+  }
+  .nt-skeleton {
+    animation: nt-reveal 100ms ease-out 150ms backwards;
+    padding: var(--ui-space-12, 12px) var(--nt-row-padding);
+  }
+  @keyframes nt-reveal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .nt-placeholder {
+    display: grid;
+    grid-template-columns: var(--ui-space-16, 16px) 1fr;
+    gap: var(--ui-space-8, 8px);
+    padding-block: var(--ui-space-16, 16px);
+    &::before,
+    span {
+      background: var(--note-detail-skeleton-bg);
+      border-radius: var(--ui-space-4, 4px);
+    }
+    &::before {
+      content: '';
+      grid-row: span 2;
+      height: var(--ui-space-16, 16px);
+      border-radius: 50%;
+    }
+    span {
+      width: 42%;
+      height: var(--ui-space-12, 12px);
+    }
+    span + span {
+      width: 68%;
+    }
+    &:nth-child(even) span {
+      width: 55%;
+    }
+    &:nth-child(even) span + span {
+      width: 36%;
+    }
+  }
   .nt-state {
     display: flex;
     flex-direction: column;
@@ -428,19 +519,24 @@
     font-weight: 600;
     line-height: 1.45;
     padding: 0 var(--nt-row-padding);
+    &::after {
+      content: '';
+      flex: 1;
+      border-top: 1px solid var(--surface-divider-color);
+    }
   }
   .nt-item {
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: var(--ui-space-12, 12px);
+    gap: var(--ui-space-10, 10px);
     cursor: pointer;
-    padding: var(--ui-space-14, 14px) var(--nt-row-padding);
+    padding: var(--ui-space-13, 13px) var(--nt-row-padding);
     border-radius: var(--ui-space-10, 10px);
     & + .nt-item:before {
       content: '';
       position: absolute;
-      left: calc(var(--nt-row-padding) + var(--nt-indent));
+      left: var(--nt-indent);
       right: var(--nt-row-padding);
       top: 0;
       border-top: 1px solid var(--surface-divider-color);
@@ -463,23 +559,39 @@
   }
   .nt-type-icon {
     flex: none;
-    width: var(--ui-space-36, 36px);
-    height: var(--ui-space-36, 36px);
+    width: var(--ui-space-34, 34px);
+    height: var(--ui-space-34, 34px);
     border-radius: var(--ui-space-11, 11px);
     display: grid;
     place-items: center;
     font-size: var(--ui-font-20, 20px);
     color: var(--button-soft-fg);
     background: var(--button-soft-bg);
-    align-self: center;
+    margin-top: calc(-1 * var(--ui-space-5, 5px));
+    &.is-todo {
+      color: var(--chip-todo-fg);
+      background: var(--chip-todo-bg);
+    }
+    &.is-report {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+    }
     &.is-info {
       color: var(--info-color);
     }
     &.is-warm {
       color: var(--warning-color);
     }
+    &.is-note {
+      color: var(--workspace-note-text);
+      background: var(--workspace-note-selected);
+    }
+    &.is-bookmark {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+    }
     &.is-success {
-      color: var(--success-color);
+      color: var(--workspace-note-text);
     }
     &.is-info,
     &.is-warm,
@@ -506,21 +618,25 @@
   }
   .nt-item-title {
     display: block;
-    font-weight: 500;
+    font-weight: 400;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .unread .nt-item-title {
-    font-weight: 650;
+    font-weight: 600;
   }
   .nt-summary {
-    margin-top: var(--ui-space-3, 3px);
+    margin-top: var(--ui-space-2, 2px);
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
   }
   .nt-item-content {
+    min-width: 0;
+    &.has-book-title {
+      margin-inline-start: calc(-0.4 * var(--ui-font-13, 13px));
+    }
     font-size: var(--ui-font-13, 13px);
     line-height: 1.55;
     color: var(--nt-muted);
@@ -533,8 +649,27 @@
   .nt-item-meta {
     display: flex;
     align-items: center;
-    flex: none;
-    gap: var(--ui-space-10, 10px);
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+  }
+  .nt-panel:not(.is-mobile) .nt-item-meta {
+    flex-shrink: 0;
+    max-width: 65%;
+  }
+  .nt-panel:not(.is-mobile) .nt-item-content + .nt-item-meta::before,
+  .nt-item-meta > * + *::before {
+    content: '·';
+    color: var(--nt-muted);
+  }
+  .nt-item-meta > * + *::before {
+    margin-inline-end: var(--ui-space-6, 6px);
+  }
+  .nt-save-total {
+    font-size: var(--ui-font-12, 12px);
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-muted);
+    line-height: 1.5;
   }
   .nt-item-time {
     font-size: var(--ui-font-12, 12px);
@@ -542,21 +677,26 @@
     color: var(--nt-muted);
     white-space: nowrap;
   }
-  .nt-item-meta .nt-todo-action {
+  .nt-todo-state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-3, 3px);
+    color: var(--nt-muted);
     font-size: var(--ui-font-12, 12px);
-    gap: var(--ui-space-4, 4px);
-    padding: 0 var(--ui-space-8, 8px);
+    &.is-done {
+      color: var(--success-color);
+      font-weight: 500;
+    }
   }
-  .nt-item-meta .nt-todo-state {
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1.4;
-    white-space: nowrap;
+  .nt-complete-slot {
+    display: flex;
+    width: var(--ui-space-32, 32px);
   }
   .nt-item-actions {
     flex: none;
     display: flex;
     align-items: center;
-    gap: var(--ui-space-2, 2px);
+    gap: var(--ui-space-4, 4px);
     margin-top: calc(-1 * var(--ui-space-5, 5px));
     .nt-item-time {
       margin-right: var(--ui-space-6, 6px);
@@ -568,6 +708,11 @@
       height: var(--ui-space-32, 32px);
       min-height: var(--ui-space-32, 32px);
     }
+  }
+  .is-menu-open .nt-item-more,
+  .nt-item-actions .nt-item-action:focus-visible {
+    background: var(--button-soft-bg);
+    color: var(--button-soft-fg);
   }
   @media (hover: hover) and (pointer: fine) {
     .nt-item:not(.is-target) {
@@ -588,38 +733,17 @@
     border-radius: var(--ui-space-16, 16px);
     background: var(--card-background);
     box-sizing: border-box;
-    --nt-indent: var(--ui-space-67, 67px);
-    --nt-row-padding: var(--ui-space-12, 12px);
+    --nt-indent: var(--ui-space-71, 71px);
+    --nt-row-padding: var(--ui-space-10, 10px);
     .nt-list {
-      padding: 0 var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+      padding: 0 var(--ui-space-10, 10px) var(--ui-space-6, 6px);
     }
     .nt-group-label {
-      min-height: var(--ui-space-44, 44px);
-      &:after {
-        content: '';
-        flex: 1;
-        border-top: 1px solid var(--surface-divider-color);
-      }
+      min-height: var(--ui-space-36, 36px);
+      padding-inline: var(--ui-space-14, 14px);
     }
-    .nt-item-main {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: var(--ui-space-16, 16px);
-    }
-    .nt-open {
+    .nt-item-main .nt-open {
       font-size: var(--ui-font-15, 15px);
-    }
-    .nt-summary {
-      display: contents;
-    }
-    .nt-item-content {
-      grid-column: 1;
-      margin-top: var(--ui-space-3, 3px);
-    }
-    .nt-item-meta {
-      grid-column: 2;
-      grid-row: 1 / span 2;
-      align-self: start;
     }
     .nt-item-time {
       min-width: var(--ui-space-70, 70px);
@@ -627,42 +751,74 @@
     }
   }
   .nt-panel.is-compact {
-    --nt-row-padding: var(--ui-space-10, 10px);
+    --nt-row-padding: var(--ui-space-5, 5px);
+    &,
+    .nt-list {
+      flex: 0 1 auto;
+    }
+    .nt-list {
+      padding-bottom: var(--ui-space-4, 4px);
+    }
+    .nt-state {
+      min-height: var(--ui-layout-100, 100px);
+      padding-block: var(--ui-space-12, 12px);
+    }
     .nt-toolbar {
-      padding: var(--ui-space-4, 4px) var(--ui-space-14, 14px) var(--ui-space-10, 10px);
+      padding: 0 var(--ui-space-14, 14px) var(--ui-space-8, 8px);
     }
     .nt-group-label {
-      min-height: var(--ui-space-34, 34px);
-      font-size: var(--ui-font-12, 12px);
+      min-height: var(--ui-space-30, 30px);
+      padding-inline: var(--ui-space-10, 10px);
     }
     .nt-item {
-      padding-block: var(--ui-space-10, 10px);
-      column-gap: var(--ui-space-10, 10px);
+      padding-block: var(--ui-space-8, 8px);
+      column-gap: var(--ui-space-6, 6px);
     }
-    .nt-item-main .nt-open {
-      font-size: var(--ui-font-13, 13px);
-    }
-    .nt-summary {
-      flex-wrap: wrap;
-      gap: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
+    .nt-type-icon {
+      margin-top: var(--ui-space-2, 2px);
+      width: var(--ui-space-17, 17px);
+      height: var(--ui-space-17, 17px);
+      background: transparent;
     }
     .nt-item-content {
       -webkit-line-clamp: 1;
     }
     .nt-item-actions {
       gap: 0;
-      margin-right: calc(-1 * var(--ui-space-5, 5px));
-    }
-    .nt-item-time {
-      font-size: var(--ui-font-11, 11px);
     }
     .nt-item-action {
       width: var(--ui-space-30, 30px);
       min-width: var(--ui-space-30, 30px);
     }
+    @media not all and (min-width: 1800px) {
+      .nt-toolbar {
+        padding-inline: var(--ui-space-9, 9px);
+      }
+      // 标题与操作分列，摘要用满第二行，给资源名和累计人数留出空间。
+      .nt-item {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        row-gap: 0;
+      }
+      .nt-item-main {
+        display: contents;
+      }
+      .nt-open {
+        min-width: 0;
+      }
+      .nt-item-actions {
+        grid-area: 1 / 4;
+        align-self: center;
+        margin-top: 0;
+        height: var(--ui-space-20, 20px);
+      }
+      .nt-summary {
+        grid-column: 3 / -1;
+      }
+    }
   }
   .nt-panel.is-mobile {
-    --nt-indent: var(--ui-space-15, 15px);
+    --nt-indent: var(--ui-space-25, 25px);
     --nt-row-padding: var(--ui-space-10, 10px);
     .nt-toolbar {
       padding: 0 var(--ui-space-2, 2px) var(--ui-space-6, 6px) var(--ui-space-14, 14px);
@@ -675,8 +831,11 @@
     }
     .nt-group-label {
       padding: 0 var(--ui-space-2, 2px);
-      min-height: var(--ui-space-40, 40px);
+      min-height: var(--ui-space-44, 44px);
       font-size: var(--ui-font-14, 14px);
+      &::after {
+        content: none;
+      }
     }
     .nt-filter {
       font-size: var(--ui-font-12, 12px);
@@ -693,11 +852,15 @@
     }
     .nt-item {
       gap: var(--ui-space-8, 8px);
-      padding-block: var(--ui-space-8, 8px);
+      padding-block: var(--ui-space-12, 12px);
       min-height: var(--ui-space-44, 44px);
     }
     .nt-item-main .nt-open {
       display: block;
+      font-size: var(--ui-font-15, 15px);
+    }
+    .unread .nt-item-title {
+      font-weight: 700;
     }
     .nt-item-title {
       display: -webkit-box;
@@ -713,31 +876,14 @@
       gap: var(--ui-space-4, 4px);
     }
     .nt-item-meta {
-      flex-wrap: wrap;
       min-height: var(--ui-space-20, 20px);
-      max-width: 100%;
     }
     .nt-item-actions {
-      margin: calc(-1 * var(--ui-space-12, 12px)) calc(-1 * var(--ui-space-10, 10px)) 0 0;
+      margin: calc(-1 * var(--ui-space-10, 10px)) calc(-1 * var(--ui-space-10, 10px)) 0 0;
     }
     .nt-item-action {
       min-width: var(--ui-space-44, 44px);
       min-height: var(--ui-space-44, 44px);
-    }
-    .nt-todo-action {
-      position: relative;
-      min-height: var(--ui-space-44, 44px);
-      margin-block: calc(-1 * var(--ui-space-10, 10px));
-      background: transparent;
-      &:before {
-        content: '';
-        position: absolute;
-        inset: var(--ui-space-10, 10px) 0;
-        z-index: -1;
-        border-radius: 6px;
-        background: var(--button-soft-bg);
-      }
-      isolation: isolate;
     }
     .nt-more {
       min-height: var(--ui-space-44, 44px);

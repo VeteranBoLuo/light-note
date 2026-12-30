@@ -3,6 +3,37 @@ import { createApp, h } from 'vue';
 import { useAdminCursorList } from './useAdminCursorList';
 
 describe('useAdminCursorList', () => {
+  it('首屏成功之前禁止自动翻页，后台刷新失败保留原行并允许重试', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'old' }], nextCursor: 'next', hasMore: true } })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'new' }] } });
+    let list!: ReturnType<typeof useAdminCursorList<{ id: string }>>;
+    const app = createApp({
+      setup() {
+        list = useAdminCursorList({ request });
+        return () => h('div');
+      },
+    });
+    app.mount(document.createElement('div'));
+    await list.loadMore();
+    expect(request).not.toHaveBeenCalled();
+    await list.reload();
+    await list.loadMore();
+    expect(request).toHaveBeenCalledOnce();
+    await list.reload();
+    const refresh = list.reload({ preserveRows: true });
+    expect(list.items.value).toEqual([{ id: 'old' }]);
+    await refresh;
+    expect(list.failed.value).toBe(true);
+    expect(list.items.value).toEqual([{ id: 'old' }]);
+    expect(list.hasMore.value).toBe(false);
+    await list.reload({ preserveRows: true });
+    expect(list.items.value).toEqual([{ id: 'new' }]);
+    app.unmount();
+  });
+
   it('ignores an old request failure after a new filter has loaded', async () => {
     let rejectOld!: (reason: Error) => void;
     const request = vi

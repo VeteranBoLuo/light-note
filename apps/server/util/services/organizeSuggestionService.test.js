@@ -1004,3 +1004,17 @@ it('合并范围保留已有图标的标签，预检不把它们计为跳过', a
   });
   expect(result.summary).toMatchObject({ total: 2, skipped: 0 });
 });
+
+it('总览只检查最近已结束任务的可审核建议，运行中不查建议', async () => {
+  const { listSuggestionRuns } = await import('./organizeSuggestionService.js');
+  const query = vi.fn()
+    .mockResolvedValueOnce([[{ id: 'last', status: 'completed' }, { id: 'old', status: 'ended' }]])
+    .mockResolvedValueOnce([[{ found: 1 }]])
+    .mockResolvedValueOnce([[{ id: 'current', status: 'running' }]]);
+  const runs = await listSuggestionRuns({ query }, { userId: 'owner' });
+  expect(runs[0].hasPendingReview).toBe(true);
+  expect(query.mock.calls[1][1]).toEqual(['owner', 'last']);
+  expect(runs[1].hasPendingReview).toBeUndefined();
+  await listSuggestionRuns({ query }, { userId: 'owner' });
+  expect(query).toHaveBeenCalledTimes(3);
+});

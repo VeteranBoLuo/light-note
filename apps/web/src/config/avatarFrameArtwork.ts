@@ -1,5 +1,4 @@
-import memberSailSeat from '@/assets/avatar-frames/frame_member_sail_seat_v5.webp';
-import memberSailMoon from '@/assets/avatar-frames/frame_member_sail_moon_v5.webp';
+import memberSail from '@/assets/avatar-frames/frame_member_sail_v6.webp';
 import frameLanternBearer from '@/assets/avatar-frames/frame_lantern_bearer_v1.webp';
 import frameSharedReading from '@/assets/avatar-frames/frame_shared_reading_v1.webp';
 import frameKnowledgeLighthouse from '@/assets/avatar-frames/frame_knowledge_lighthouse_v3.webp';
@@ -46,6 +45,7 @@ import frameStreakEternalBase from '@/assets/avatar-frames/frame_streak_eternal_
 import frameStreakEternalWingSpring from '@/assets/avatar-frames/frame_streak_eternal_wing_spring_v1.webp';
 import frameStreakEternalWingAutumn from '@/assets/avatar-frames/frame_streak_eternal_wing_autumn_v1.webp';
 import frameStreakEternalWingWinter from '@/assets/avatar-frames/frame_streak_eternal_wing_winter_v1.webp';
+import frameSummit from '@/assets/avatar-frames/frame_summit.webp';
 import frameStreakMonth from '@/assets/avatar-frames/frame_streak_month_v2.webp';
 import frameStreakSeed from '@/assets/avatar-frames/frame_streak_seed_v5.webp';
 import frameSunsetCloudLeft from '@/assets/avatar-frames/frame_sunset_cloud_left_v1.webp';
@@ -91,7 +91,7 @@ export interface AvatarFrameArtwork {
 // static 严格不启用自动动效；advanced 以上按规范逐级增加动效通道。
 export const AVATAR_FRAME_ARTWORK = {
   'member-sail': {
-    src: memberSailSeat, motionSrc: memberSailMoon, foregroundShell: true, artSize: 114, innerArtSize: 114, outerSize: 118,
+    src: memberSail, foregroundShell: true, artSize: 114, innerArtSize: 114, outerSize: 118,
     accent: '#ad8f69', glow: 'rgba(146, 101, 142, 0.22)', motion: 'legendary',
   },
   mint: {
@@ -230,6 +230,16 @@ export const AVATAR_FRAME_ARTWORK = {
     accent: '#ffad91',
     glow: 'rgba(251, 113, 133, 0.4)',
     motion: 'advanced',
+  },
+  summit: {
+    src: frameSummit,
+    foregroundShell: true,
+    artSize: 112,
+    innerArtSize: 112,
+    outerSize: 102,
+    accent: '#ffe7a6',
+    glow: 'rgba(151, 104, 246, 0.4)',
+    motion: 'colorful',
   },
   'streak-month': {
     src: frameStreakMonth,

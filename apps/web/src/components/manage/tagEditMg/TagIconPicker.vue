@@ -1,62 +1,131 @@
 <template>
   <div class="tag-icon-picker">
-    <span v-if="!libraryOnly" class="picker-label">{{ t('tagManage.icon') }}</span>
-    <div class="picker-controls">
-      <span class="icon-preview" :class="{ empty: !previewSrc }">
-        <SvgIcon :src="previewSrc || icon.nullImg" :color="savedPreviewColor" size="20" />
-      </span>
+    <template v-if="!compact">
+      <span v-if="!libraryOnly" class="picker-label">{{ t('tagManage.icon') }}</span>
+      <div class="picker-controls">
+        <span class="icon-preview" :class="{ empty: !previewSrc }">
+          <SvgIcon :src="previewSrc || icon.nullImg" :color="savedPreviewColor" size="20" />
+        </span>
 
-      <BButton
-        class="picker-smart"
-        :disabled="disabled"
-        :type="libraryOnly ? undefined : 'primary'"
-        @click="openPicker"
-      >
-        {{ t(libraryOnly ? 'organizeIcons.change' : 'tagManage.smartChooseIcon') }}
-      </BButton>
-      <BButton v-if="!libraryOnly" class="picker-upload" @click="uploadIcon">{{ t('tagManage.uploadIcon') }}</BButton>
+        <BButton
+          class="picker-smart"
+          :disabled="disabled"
+          :type="libraryOnly ? undefined : 'primary'"
+          @click="openPicker"
+        >
+          {{ t(libraryOnly ? 'organizeIcons.change' : 'tagManage.smartChooseIcon') }}
+        </BButton>
+        <BButton v-if="!libraryOnly" class="picker-upload" @click="uploadIcon">{{ t('tagManage.uploadIcon') }}</BButton>
 
-      <BInput
-        v-if="!libraryOnly"
-        v-model:value="value"
-        class="advanced-input"
-        :placeholder="t('tagManage.iconPlaceholder')"
-        clearable
-        @blur="normalizeIconInput"
-      />
-    </div>
-
-    <BModal
+        <BInput
+          v-if="!libraryOnly"
+          v-model:value="value"
+          class="advanced-input"
+          :placeholder="t('tagManage.iconPlaceholder')"
+          clearable
+          @blur="normalizeIconInput"
+        />
+      </div>
+    </template>
+    <component
+      :is="compact ? TagIconDropdown : BModal"
       v-model:visible="pickerVisible"
-      :title="t('tagManage.iconPickerTitle')"
-      :show-footer="false"
-      width="min(var(--ui-layout-720, 720px), calc(100vw - var(--ui-space-32, 32px)))"
+      v-bind="
+        compact
+          ? { disabled, value, onOpen: openPicker, onPick: applyValue, onUpload: uploadIcon }
+          : {
+              title: t('tagManage.iconPickerTitle'),
+              showFooter: false,
+              width: 'min(var(--ui-layout-720, 720px), calc(100vw - var(--ui-space-32, 32px)))',
+            }
+      "
     >
-      <div class="picker-modal-body">
-        <div class="search-row">
+      <div class="picker-modal-body" :class="{ 'picker-inline': compact }">
+        <div class="search-row" role="search" :aria-label="t('tagManage.searchLibrary')">
           <BInput
             v-model:value="searchQuery"
-            :placeholder="t('tagManage.iconSearchPlaceholder')"
+            :placeholder="t(compact ? 'tagManage.searchLibrary' : 'tagManage.iconSearchPlaceholder')"
             :maxlength="80"
             clearable
-            @enter="runSearch(0)"
-          />
-          <BButton type="primary" :loading="searching" @click="runSearch(0)">{{
-            t('tagManage.iconSearchButton')
-          }}</BButton>
+            @enter.prevent="runSearch(0)"
+          >
+            <template v-if="compact" #prefix><SvgIcon :src="icon.navigation.phone_search" size="16" /></template>
+          </BInput>
+          <BButton
+            :loading="searching"
+            :disabled="compact && (!searchQuery.trim() || resolving)"
+            :type="hasDraft ? 'soft' : 'primary'"
+            @click="runSearch(0)"
+            >{{ t('tagManage.iconSearchButton') }}</BButton
+          >
         </div>
 
         <BButton v-if="freeSearch" :loading="searching" @click="runSearch(0, true)">{{
           t('organizeIcons.aiExpand')
         }}</BButton>
         <p v-if="freeSearch" class="translation-hint">{{ t('organizeIcons.aiHint') }}</p>
-        <div v-if="translatedQuery" class="translation-hint">
+        <div v-if="!compact && translatedQuery" class="translation-hint">
           {{ t('tagManage.iconSearchKeywords', { keywords: translatedQuery }) }}
         </div>
 
+        <template v-if="compact">
+          <div class="icon-section">
+            <strong>{{ t(searched ? 'tagManage.iconResults' : 'tagManage.suggestedIcons') }}</strong>
+            <BButton v-if="searched" type="text" @click="showSuggestions">{{ t('tagManage.showSuggested') }}</BButton>
+          </div>
+          <BLoading
+            v-auto-scrollbar
+            class="icon-options"
+            :loading="searching || resolving"
+            :content-inert="searching || resolving"
+          >
+            <div v-if="searchFailed || (searched && !resultIcons.length)" class="icon-empty" role="status">
+              <strong>{{ t(searchFailed ? 'tagManage.iconSearchRetry' : 'tagManage.iconSearchEmptyTitle') }}</strong>
+              <span v-if="!searchFailed">{{ t('tagManage.iconSearchEmptyDesc') }}</span>
+            </div>
+            <TagIconGrid
+              v-else
+              :key="searched ? submittedQuery + ':' + page : 'suggestions'"
+              :icons="searched ? resultIcons : undefined"
+              :tag-name="tagName"
+              :value="previewSrc"
+              :style="{ '--swatch-bg': searched || tinted ? contrastSurface : undefined }"
+              :color="selectedPreviewColor"
+              :tint="tinted ? selectedColor : undefined"
+              :selected-icon="selectedIcon"
+              @pick="applyValue"
+              @resolve="chooseIcon"
+            />
+          </BLoading>
+          <div v-if="searched && !searchFailed" class="library-nav">
+            <a href="https://icon-sets.iconify.design/" target="_blank" rel="noopener noreferrer">{{
+              t('tagManage.openIconify')
+            }}</a>
+            <div v-if="page > 0 || hasMore" class="page-actions">
+              <BButton
+                type="text"
+                :aria-label="t('tagManage.previousIcons')"
+                :disabled="page === 0 || searching || resolving"
+                @click="runSearch(page - 1, aiMode)"
+              >
+                <SvgIcon :src="icon.arrow_left" size="13" />
+              </BButton>
+              <span>{{ page + 1 }}</span>
+              <BButton
+                type="text"
+                :aria-label="t('tagManage.nextIcons')"
+                :disabled="!hasMore || searching || resolving"
+                @click="runSearch(page + 1, aiMode)"
+              >
+                <SvgIcon :src="icon.arrow_right" size="13" />
+              </BButton>
+            </div>
+          </div>
+        </template>
+
         <div class="color-picker-row">
-          <span class="color-picker-label">{{ t('tagManage.iconColor') }}</span>
-          <div class="color-options">
+          <span class="color-picker-label">{{ t(compact ? 'tagManage.paletteLabel' : 'tagManage.iconColor') }}</span>
+          <div class="color-options" role="group" :aria-label="t('tagManage.iconColor')">
             <BButton
               v-for="color in colorOptions"
               :key="color"
@@ -73,7 +142,7 @@
                 :class="{ 'color-dot--theme': color === DEFAULT_TAG_ICON_COLOR }"
                 :style="color === DEFAULT_TAG_ICON_COLOR ? undefined : { backgroundColor: color }"
               ></span>
-              <span v-if="color === DEFAULT_TAG_ICON_COLOR" class="default-color-text">
+              <span v-if="!compact && color === DEFAULT_TAG_ICON_COLOR" class="default-color-text">
                 {{ t('tagManage.iconColorDefault') }}
               </span>
             </BButton>
@@ -82,6 +151,7 @@
               trigger="click"
               placement="bottom-right"
               overlay-class-name="tag-icon-color-popover"
+              :get-popup-container="compact ? colorContainer : undefined"
             >
               <BButton
                 size="small"
@@ -96,7 +166,7 @@
                   :class="{ 'has-custom-color': isCustomColor }"
                   :style="isCustomColor ? { background: selectedColor } : undefined"
                 ></span>
-                <span class="custom-color-text">{{ t('tagManage.iconColorCustom') }}</span>
+                <span v-if="!compact" class="custom-color-text">{{ t('tagManage.iconColorCustom') }}</span>
               </BButton>
               <template #content>
                 <div class="tag-icon-color-picker">
@@ -145,8 +215,8 @@
           </div>
         </div>
 
-        <BLoading :loading="searching || resolving" style="min-height: var(--ui-layout-240, 240px)">
-          <div v-if="resultIcons.length" class="icon-grid">
+        <BLoading v-if="!compact" :loading="searching || resolving" style="min-height: var(--ui-layout-240, 240px)">
+          <div v-if="resultIcons.length" :key="page" v-auto-scrollbar class="icon-grid">
             <BButton
               v-for="iconName in resultIcons"
               :key="iconName"
@@ -174,7 +244,7 @@
           </div>
         </BLoading>
 
-        <div class="picker-footer">
+        <div v-if="!compact" class="picker-footer">
           <div class="page-actions">
             <BButton v-if="page > 0" size="small" @click="runSearch(page - 1, aiMode)">{{
               t('tagManage.previousIcons')
@@ -188,7 +258,21 @@
           </a>
         </div>
       </div>
-    </BModal>
+      <template v-if="compact" #apply>
+        <BButton
+          v-if="hasDraft"
+          class="apply-icon"
+          type="primary"
+          :disabled="resolving"
+          @click="applyValue(normalizeTagIconValue(candidate))"
+        >
+          <span class="candidate" :style="{ backgroundColor: contrastSurface }"
+            ><SvgIcon :src="candidate" :color="selectedPreviewColor" size="16"
+          /></span>
+          {{ t('tagManage.useIcon') }}
+        </BButton>
+      </template>
+    </component>
   </div>
 </template>
 
@@ -197,9 +281,12 @@
   import { useI18n } from 'vue-i18n';
   import { Icon } from '@iconify/vue';
   import { useUiDensity } from '@/composables/useUiDensity';
+  import { vAutoScrollbar } from '@/directives/autoScrollbar';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import TagIconGrid from './TagIconGrid.vue';
+  import TagIconDropdown from './TagIconDropdown.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -223,6 +310,7 @@
     tagName?: string;
     freeSearch?: boolean;
     libraryOnly?: boolean;
+    compact?: boolean;
     initialIconName?: string;
     disabled?: boolean;
   }>();
@@ -231,7 +319,31 @@
   const { t } = useI18n();
   const { dimension } = useUiDensity();
   const pickerVisible = ref(false);
+  // 下拉内搜索、调色只更新预览，确认后才写回外层表单。
+  const draft = ref('');
+  const candidate = computed({
+    get: () => (props.compact ? draft.value : value.value),
+    set: (next: string) => {
+      if (props.compact) draft.value = next;
+      else value.value = next;
+    },
+  });
+  const colorContainer = (trigger: HTMLElement) => trigger.closest<HTMLElement>('.tag-icon-overlay');
+  function applyValue(next: string) {
+    value.value = next;
+    if (props.compact) pickerVisible.value = false;
+  }
+  function dismiss() {
+    if (!pickerVisible.value) return false;
+    if (customColorOpen.value) customColorOpen.value = false;
+    else pickerVisible.value = false;
+    return true;
+  }
+  defineExpose({ dismiss });
   const searchQuery = ref('');
+  const submittedQuery = ref('');
+  const searchFailed = ref(false);
+  const tinted = ref(false);
   const resultIcons = ref<string[]>([]);
   const translatedQuery = ref('');
   const selectedIcon = ref('');
@@ -254,6 +366,7 @@
   );
   watch(pickerVisible, (visible) => {
     if (!visible) {
+      customColorOpen.value = false;
       requestGeneration++;
       searching.value = false;
       resolving.value = false;
@@ -272,23 +385,26 @@
   const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
   const MAX_ICON_SIDE = 256;
 
-  const previewSrc = computed(() => {
-    const raw = normalizeTagIconValue(value.value);
-    if (!raw) return '';
-    if (raw.startsWith('data:image/') || raw.includes('<svg')) return raw;
-    if (/^[A-Za-z0-9+/=]+$/.test(raw) && raw.length > 64) return `data:image/svg+xml;base64,${raw}`;
-    return raw;
-  });
   const selectedPreviewColor = computed(() => colorPreviewValue(selectedColor.value));
+  const hasDraft = computed(() => props.compact && !!draft.value && draft.value !== value.value);
+  // 极深或极浅的自选色在同色主题下容易消失。只调整预览底色，保留实际图标颜色。
+  const contrastSurface = computed(() => {
+    const color = selectedColor.value;
+    if (color === DEFAULT_TAG_ICON_COLOR) return;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (brightness < 112) return 'var(--icon-dark-ink-bg)';
+    if (brightness > 185) return 'var(--icon-light-ink-bg)';
+  });
   const isCustomColor = computed(
     () =>
       selectedColor.value !== DEFAULT_TAG_ICON_COLOR &&
       !TAG_ICON_COLOR_OPTIONS.includes(selectedColor.value as (typeof TAG_ICON_COLOR_OPTIONS)[number]),
   );
-  const savedPreviewColor = computed(() => {
-    const color = getTagIconColor(value.value || '');
-    return color && color !== DEFAULT_TAG_ICON_COLOR ? color : 'var(--text-color)';
-  });
+  const previewSrc = computed(() => normalizeTagIconValue(value.value));
+  const savedPreviewColor = computed(() =>
+    colorPreviewValue(getTagIconColor(value.value || '') || DEFAULT_TAG_ICON_COLOR),
+  );
 
   function colorPreviewValue(color: string) {
     return color === DEFAULT_TAG_ICON_COLOR ? 'var(--text-color)' : color;
@@ -299,11 +415,12 @@
   }
 
   function selectIconColor(color: string) {
+    tinted.value = true;
     selectedColor.value = color;
-    if (getTagIconColor(value.value || '') !== null) {
-      const next = applyTagIconColor(value.value || '', color);
-      value.value = next;
-      if (selectedIcon.value) emit('choice', { iconName: selectedIcon.value, iconUrl: next, color });
+    if (getTagIconColor(candidate.value || '') !== null) {
+      const next = applyTagIconColor(candidate.value || '', color);
+      candidate.value = next;
+      if (!props.compact && selectedIcon.value) emit('choice', { iconName: selectedIcon.value, iconUrl: next, color });
     }
   }
 
@@ -374,11 +491,19 @@
   }
 
   function openPicker() {
-    const tagName = String(props.tagName || '').trim();
     if (props.disabled) return;
     selectedIcon.value = props.initialIconName || '';
+    tinted.value = false;
+    draft.value = value.value || '';
     pickerVisible.value = true;
     selectedColor.value = getTagIconColor(value.value || '') || DEFAULT_TAG_ICON_COLOR;
+    // 下拉里的标签名只用于本地推荐，搜索框只显示用户输入的内容。
+    if (props.compact) {
+      showSuggestions();
+      return;
+    }
+
+    const tagName = String(props.tagName || '').trim();
     const currentQuery = String(searchQuery.value || '').trim();
     const canUseAutoQuery = !currentQuery || currentQuery === lastAutoQuery.value;
     if (tagName && canUseAutoQuery) {
@@ -389,7 +514,28 @@
       lastAutoQuery.value = '';
     }
 
-    // 打开弹框只预填标签名，不自动调用模型；搜索必须由用户明确点击或按回车触发。
+    resetSearchResults();
+  }
+
+  watch(searchQuery, (query) => {
+    if (props.compact && (searched.value || searching.value) && query.trim() !== submittedQuery.value)
+      resetSearchResults();
+  });
+
+  function showSuggestions() {
+    searchQuery.value = '';
+    resetSearchResults();
+  }
+
+  function resetSearchResults() {
+    if (searching.value || resolving.value) {
+      requestGeneration++;
+      searching.value = false;
+      if (resolving.value) selectedIcon.value = '';
+      resolving.value = false;
+    }
+    submittedQuery.value = '';
+    searchFailed.value = false;
     resultIcons.value = [];
     translatedQuery.value = '';
     searched.value = false;
@@ -401,6 +547,7 @@
     const query = String(searchQuery.value || '').trim();
     if (!query || searching.value || resolving.value) return;
     const generation = ++requestGeneration;
+    submittedQuery.value = query;
     searching.value = true;
     try {
       // 只保留统一语义搜索入口。服务端会让中文走 AI 关键词转换，英文仍直接匹配 Iconify。
@@ -410,6 +557,7 @@
       if (generation !== requestGeneration) return;
       aiMode.value = useAi;
       if (res.status !== 200) throw new Error(res.msg || 'search failed');
+      searchFailed.value = false;
       const data = (res.data || {}) as TagIconSearchResult;
       resultIcons.value = data.icons || [];
       translatedQuery.value = data.translatedQuery || '';
@@ -419,6 +567,11 @@
       if (!props.libraryOnly) recordOperation({ module: '标签详情', operation: `搜索标签图标【${query}】` });
     } catch (error: any) {
       if (generation !== requestGeneration) return;
+      if (props.compact && targetPage === 0) {
+        searched.value = true;
+        searchFailed.value = true;
+        resultIcons.value = [];
+      }
       console.error('search tag icons failed', error);
       const quotaFailure = getAiQuotaErrorPresentation(error, (key, params) => t(key, params));
       if (quotaFailure) {
@@ -442,8 +595,8 @@
       const iconUrl = String(res?.data?.iconUrl || '');
       if (res.status !== 200 || !iconUrl) throw new Error(res.msg || 'resolve failed');
       const next = applyTagIconColor(iconUrl, selectedColor.value);
-      value.value = next;
-      emit('choice', { iconName, iconUrl: next, color: selectedColor.value });
+      candidate.value = next;
+      if (!props.compact) emit('choice', { iconName, iconUrl: next, color: selectedColor.value });
       // 选图不是终点：用户挑完图往往还要调颜色、或者换一个再比较，所以既不关弹框也不弹「成功」。
       // 选中态已经由候选图的 selected 描边表达；图标真正生效要用户点「保存标签」，
       // 这里提前说「成功」会让人以为已经存下了。
@@ -459,21 +612,27 @@
   }
 
   function uploadIcon() {
+    const generation = ++requestGeneration;
+    searching.value = false;
+    resolving.value = false;
     // 项目暂无 B 系列文件选择器；文件选择必须由浏览器原生 file input 触发。
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
-      if (!file) return;
+      if (!file || generation !== requestGeneration) return;
       if (file.size > MAX_UPLOAD_SIZE) {
         message.warning(t('tagManage.iconUploadTooLarge'));
         return;
       }
       try {
-        value.value = await createUploadedIconDataUrl(file);
+        const next = await createUploadedIconDataUrl(file);
+        if (generation !== requestGeneration) return;
+        applyValue(next);
         recordOperation({ module: '标签详情', operation: '上传标签图标' });
       } catch (error) {
+        if (generation !== requestGeneration) return;
         console.error('process tag icon upload failed', error);
         message.error(t('tagManage.iconUploadFailed'));
       }
@@ -531,6 +690,162 @@
     min-width: 0;
   }
 
+  // 以标题和说明的底边定位下拉面板，只让图标本身接收点击。
+  .tag-icon-picker :deep(.tag-icon-anchor) {
+    flex: 1;
+    align-items: flex-start;
+    pointer-events: none;
+  }
+
+  .picker-inline {
+    .search-row {
+      gap: var(--ui-space-8, 8px);
+      .input-container {
+        flex: 1;
+        min-width: 0;
+        color: var(--desc-color);
+      }
+      :deep(.b-input),
+      .b_btn {
+        height: var(--ui-control-36, 36px);
+      }
+      :deep(.b-input) {
+        font-size: var(--ui-font-14, 14px);
+      }
+      .b_btn {
+        min-width: var(--ui-control-64, 64px);
+      }
+    }
+    .icon-section {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-8, 8px);
+      margin: var(--ui-space-10, 10px) 0 var(--ui-space-6, 6px);
+      min-height: var(--ui-control-26, 26px);
+      font-size: var(--ui-font-13, 13px);
+      strong {
+        flex: none;
+        font-weight: 600;
+      }
+      .b_btn {
+        height: var(--ui-control-26, 26px);
+        padding: 0;
+        color: var(--workspace-purple-text);
+        font-size: inherit;
+        margin-left: auto;
+        flex: none;
+      }
+    }
+    .icon-empty {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      gap: var(--ui-space-6, 6px);
+      height: var(--icon-grid-min, var(--ui-layout-148, 148px));
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      strong {
+        color: var(--text-color);
+      }
+    }
+    .color-picker-row {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      flex-direction: row;
+      align-items: center;
+      gap: var(--ui-space-8, 8px);
+      margin-top: var(--ui-space-12, 12px);
+    }
+    .color-picker-label {
+      font-size: var(--ui-font-12, 12px);
+      color: var(--desc-color);
+    }
+    .color-options {
+      flex: 1;
+      min-width: 0;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 0;
+    }
+    .color-option.b_btn {
+      border-radius: 50%;
+      padding: 0;
+      width: var(--ui-control-26, 26px);
+      height: var(--ui-control-26, 26px);
+      min-width: 0;
+      border: 1px solid transparent;
+      box-shadow: none;
+      background: transparent;
+      &.selected,
+      &:focus-visible {
+        border-color: var(--workspace-purple-text);
+      }
+      &:hover {
+        background: var(--surface-panel-bg);
+      }
+    }
+    .color-dot {
+      width: var(--ui-layout-16, 16px);
+      height: var(--ui-layout-16, 16px);
+    }
+    .library-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: var(--ui-control-28, 28px);
+      margin-top: var(--ui-space-6, 6px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-12, 12px);
+      a {
+        color: inherit;
+        text-decoration: none;
+        &:hover {
+          color: var(--workspace-purple-text);
+        }
+      }
+      .page-actions {
+        gap: var(--ui-space-6, 6px);
+        font-variant-numeric: tabular-nums;
+      }
+      .b_btn {
+        width: var(--ui-control-28, 28px);
+        height: var(--ui-control-28, 28px);
+        padding: 0;
+        color: var(--text-color);
+        background: var(--surface-panel-bg);
+      }
+      .b_btn:not(:disabled):hover {
+        color: var(--workspace-purple-text);
+        background: var(--workspace-purple-selected);
+      }
+      .b_btn:disabled {
+        opacity: 0.4;
+      }
+    }
+  }
+  .apply-icon.b_btn {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    padding-inline: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    font-size: var(--ui-font-13, 13px);
+    height: var(--ui-control-32, 32px);
+    .candidate {
+      display: grid;
+      place-items: center;
+      width: var(--ui-layout-22, 22px);
+      height: var(--ui-layout-22, 22px);
+      border-radius: 6px;
+      background: var(--card-background);
+    }
+  }
+  @media (max-width: 360px) {
+    .picker-inline .color-picker-label {
+      display: none;
+    }
+  }
   .picker-controls {
     display: grid;
     grid-template-columns: var(--ui-layout-32, 32px) auto auto minmax(var(--ui-layout-180, 180px), 1fr);

@@ -317,7 +317,7 @@ try {
             const calendarRequest = page.waitForRequest(
               (request) => request.url().endsWith('/api/todo/workspace') && request.postDataJSON()?.rangeStart,
             );
-            await page.locator('.inbox-toolbar__todo-views').getByText('日历', { exact: true }).click();
+            await page.locator('.todo-view-switch').getByText('日历', { exact: true }).click();
             assert.equal(
               (await calendarRequest).postDataJSON().presentation,
               'calendar',
@@ -327,7 +327,7 @@ try {
               (request) =>
                 request.url().endsWith('/api/todo/workspace') && request.postDataJSON()?.presentation === 'agenda',
             );
-            await page.locator('.inbox-toolbar__todo-views').getByText('议程', { exact: true }).click();
+            await page.locator('.todo-view-switch').getByText('议程', { exact: true }).click();
             assert.equal((await agendaRequest).postDataJSON().rangeStart, undefined, 'agenda clears calendar range');
           }
           assert(

@@ -2,14 +2,13 @@
   <section
     id="growth-checkin"
     class="today-panel"
-    :class="{ 'today-panel--stacked': stacked }"
+    :class="{ 'today-panel--stacked': stacked, 'today-panel--columns': !stacked && (showSkeleton || (growth && (!error || quests.length))) }"
     :aria-busy="loading"
     :aria-label="t('growth.overview.todayTitle')"
   >
-    <template v-if="!stacked && loading && (!growth || !quests.length)">
+    <template v-if="showSkeleton">
       <div class="today-content"><GrowthOverviewSkeleton kind="tasks" /></div>
       <div class="today-habit"><GrowthOverviewSkeleton kind="streak" /></div>
-      <div v-if="nextStep || manor" class="today-next-placeholder" aria-hidden="true"></div>
     </template>
     <template v-else>
     <div class="today-content" :class="{ 'is-wide': !growth || (error && !quests.length) }">
@@ -25,8 +24,6 @@
       <div class="today-panel__title">
         <h2 :title="todayLabel">{{ t('growth.mobileGrowth.today') }}</h2>
         <span v-if="quests.length">{{ questDone }}/{{ questTotal }}</span>
-      </div>
-      <div class="today-panel__meta">
         <span v-if="growth" class="today-panel__exp" :title="t('growth.todayExpCapHint')">
           <span>{{ t('growth.overview.dailyExp') }}</span>
           <span class="today-panel__exp-value"
@@ -41,10 +38,17 @@
             :aria-label="t('growth.questExperienceDailyProgress', { current: dailyExp, cap: dailyCap })"
           />
         </span>
+      </div>
+      <div class="today-panel__meta">
         <GrowthClaimReceipt v-if="receipt" :receipt="receipt" @dismiss="$emit('dismiss-receipt')" />
+        <GrowthClaimSources
+          v-else-if="showClaimAll && claimableCount > 0 && !onlyAchievements && claimSources"
+          class="today-panel__sources"
+          :sources="claimSources"
+        />
         <BButton
           v-if="showClaimAll && claimableCount > 0"
-          :type="claimIsPrimary ? 'primary' : undefined"
+          :type="claimIsPrimary ? 'primary' : 'soft'"
           size="small"
           class="today-panel__claim"
           :class="{ 'is-secondary': !claimIsPrimary }"
@@ -54,8 +58,9 @@
           @click="$emit('claim-all')"
         >
           <SvgIcon :src="icon.growth.reward" size="15" />
-          {{ t('growth.claimAllCount', { n: claimableCount }) }}
+          {{ t(onlyAchievements ? 'growth.claimAchievementCount' : 'growth.claimAllCount', { n: claimableCount }) }}
         </BButton>
+        <BButton class="today-more" type="text" tone="muted" size="small" trailing-chevron @click="$emit('tasks')">{{ t('growth.mobileGrowth.tasks') }}</BButton>
       </div>
     </header>
     <InlineReceipt v-model="checkinResult">
@@ -147,7 +152,7 @@
       <template v-else>
         <div class="today-track">
           <template v-for="stage in stages" :key="stage.key">
-            <BButton v-if="stage.claimable && !stage.claimed && !readOnly" class="today-track__node is-ready" type="soft"
+            <BButton v-if="claimableStages === 1 && stage.claimable && !stage.claimed && !readOnly" class="today-track__node is-ready" type="soft"
               :disabled="claiming" @click="$emit('claim-stage')" v-click-log="{module:'成长',operation:'领取日常任务阶段奖励'}">
               <SvgIcon :src="icon.growth.reward" size="18"/>
               <span>{{ stageTitle(stage.required) }}<small>{{ stageReward(stage) }}</small></span>
@@ -156,12 +161,18 @@
             <div v-else class="today-track__node" :class="{'is-ready':stage.claimable && !stage.claimed, 'is-claimed':stage.claimed}">
               <SvgIcon :src="stage.claimable || stage.claimed ? icon.growth.reward : icon.growth.lock" size="18"/>
               <span>{{ stageTitle(stage.required) }}<small>{{ stageReward(stage) }}</small></span>
-              <b>{{ stage.claimed ? t('growth.questStageClaimed') : stage.claimable ? t('growth.questStageReady') : questDone + '/' + stage.required }}</b>
+              <b v-if="stage.claimed">{{ t('growth.questStageClaimed') }}</b>
+              <b v-else-if="!stage.claimable">{{ t('growth.mobileGrowth.left', { n: Math.max(0, stage.required - questDone) }) }}</b>
+              <b v-else-if="readOnly">{{ t('growth.questStageReady') }}</b>
             </div>
           </template>
+          <BButton v-if="claimableStages > 1 && !readOnly" type="text" size="small" :loading="claiming" @click="$emit('claim-stage')">
+            {{ t('growth.overview.claimTiers', { n: claimableStages }) }}
+          </BButton>
         </div>
-        <BButton class="today-more" type="text" size="small" trailing-chevron @click="$emit('tasks')">{{ t('growth.mobileGrowth.tasks') }}</BButton>
       </template>
+      <GrowthNextStep v-if="!stacked" :next-step="nextStep" :manor="manor" :read-only="readOnly"
+          :low-pressure="lowPressure" @next-step="$emit('next-step')" @manor="$emit('manor')" @tasks="$emit('tasks', $event)" />
     </template>
     </div>
     <template v-if="quests.length || (!loading && !error)">
@@ -169,11 +180,7 @@
         <div class="today-streak">
           <span class="today-streak__icon" aria-hidden="true"><SvgIcon :src="icon.growth.streak" size="20" /></span>
           <span>
-            <b v-if="stacked">{{ streak ? t('growth.mobileGrowth.streak', { n: streak }) : t('growth.calTitle') }}</b>
-            <span v-else class="today-streak__num"
-              ><b>{{ streak }}</b
-              ><span>{{ t('growth.overview.streakUnit') }}</span></span
-            >
+            <b>{{ stacked && !streak ? t('growth.calTitle') : t('growth.mobileGrowth.streak', { n: streak }) }}</b>
             <small v-if="!stacked || !totalCheckins || protectCards">{{ streakSummary }}</small>
           </span>
         </div>
@@ -183,13 +190,9 @@
             v-for="day in week"
             :key="day.key"
             class="today-week__day"
-            :class="[`is-${day.state}`, { 'is-today': day.isToday }]"
-            :title="weekDayTitle(day)"
+            :class="{ 'is-today': day.isToday }"
           >
-            <span class="today-week__mark">
-              <SvgIcon v-if="day.state === 'checked'" :src="icon.filterPanel.check" size="12" />
-              <template v-else>{{ day.date }}</template>
-            </span>
+            <SigninDay :day="day" :busy="usingProtectCard" @makeup="$emit('makeup', $event)" />
             <span class="today-week__name">{{
               day.isToday ? t('growth.overview.today') : weekdayLabel(day.weekday)
             }}</span>
@@ -217,24 +220,27 @@
         <div class="today-calendar">
           <BButton
             size="small"
+            type="text"
+            tone="muted"
             class="today-calendar__btn"
             v-click-log="{ module: '成长', operation: '打开签到日历' }"
             @click="$emit('open-calendar')"
           >
             <SvgIcon v-if="!stacked" :src="icon.growth.checkin" size="14" />{{ t(stacked && !streak ? 'growth.mobileGrowth.month' : 'growth.calTitle') }}
-            <SvgIcon v-if="stacked" :src="icon.arrow_right" size="14" />
+            <SvgIcon :src="icon.arrow_right" size="14" />
           </BButton>
-          <small v-if="makeupCount > 0 && protectCards > 0" class="is-warning">{{
-            t('growth.overview.makeupHint', { n: makeupCount, cards: protectCards })
+          <small v-if="makeupDays.length > 0 && protectCards > 0" class="is-warning">{{
+            t('growth.overview.makeupHint', { n: makeupDays.length, cards: protectCards })
           }}</small>
           <small v-else-if="protectCards > 0">{{ t('growth.overview.cardsHint', { n: protectCards }) }}</small>
         </div>
       </div>
 
-      <GrowthNextStep v-if="!stacked || allDone" :next-step="nextStep" :manor="manor" :read-only="readOnly"
-        :stacked="stacked" :low-pressure="lowPressure" @next-step="$emit('next-step')" @manor="$emit('manor')" @tasks="$emit('tasks')" />
+      <GrowthNextStep v-if="stacked && allDone" :next-step="nextStep" :manor="manor" :read-only="readOnly"
+        :stacked="stacked" :low-pressure="lowPressure" @next-step="$emit('next-step')" @manor="$emit('manor')" @tasks="$emit('tasks', $event)" />
     </template>
     </template>
+    <slot />
   </section>
 </template>
 
@@ -251,19 +257,22 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import GrowthNextStep from './GrowthNextStep.vue';
   import GrowthTaskIcon from '@/components/growth/GrowthTaskIcon.vue';
+  import SigninDay from '../SigninDay.vue';
   import MobileGrowthClaim from '../MobileGrowthClaim.vue';
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
+  import GrowthClaimSources from '@/components/growth/GrowthClaimSources.vue';
   import icon from '@/config/icon.ts';
   import type { Growth, Quest, QuestBonus, StreakMilestone } from '@/composables/useGrowth.ts';
   import type { ManorAttention } from '@/composables/useManorAttention';
   import type { ClaimReceiptState } from '@/composables/useGrowthClaimFeedback';
   import {
     buildWeekStrip,
+    checkinPrompt,
+    growthToday,
     hasFinishedDailyQuests,
     pickNextStreakMilestone,
     formatMilestoneReward,
     type OverviewNextStep,
-    type WeekStripDay,
   } from '@/utils/growthOverview';
 
   const checkinResult = defineModel<CheckinReceipt | null>('checkinResult', { default: null });
@@ -277,6 +286,7 @@
       maxStreak: number;
       milestones: StreakMilestone[];
       claimableCount?: number;
+      achievementClaimableCount?: number;
       claimSources?: string;
       /** 最近一次在概览领取的回执，原位展示后由页面定时清除。 */
       receipt?: ClaimReceiptState | null;
@@ -289,6 +299,7 @@
       lowPressure?: boolean;
       claiming?: boolean;
       checking?: boolean;
+      usingProtectCard?: boolean;
       stacked?: boolean;
     }>(),
     {
@@ -307,13 +318,14 @@
     },
   );
   defineEmits<{
-    tasks: [];
+    tasks: [view?: 'onboarding' | 'weekly'];
     checkin: [];
     'claim-all': [];
     'claim-stage': [];
     quest: [key: string];
     'next-step': [];
     'open-calendar': [];
+    makeup: [date: string];
     manor: [];
     retry: [];
     'dismiss-receipt': [];
@@ -338,19 +350,22 @@
     return label && te(label) ? t(label) : t('growth.questUnknown');
   }
 
+  const showSkeleton = computed(() => !props.stacked && props.loading && (!props.growth || !props.quests.length));
   const signed = computed(() => Boolean(props.growth?.checkedInToday));
   const streak = computed(() => Math.max(0, Number(props.growth?.streak || 0)));
   const dailyExp = computed(() => Math.max(0, Number(props.growth?.dailyExp || 0)));
   const dailyCap = computed(() => Math.max(0, Number(props.growth?.dailyCap || 0)));
   const dailyPercent = computed(() => (dailyCap.value ? Math.min(100, (dailyExp.value / dailyCap.value) * 100) : 0));
   const protectCards = computed(() => Number(props.growth?.protectCards || 0));
-  const makeupCount = computed(() => (props.growth?.makeupDays || []).length);
+  const makeupDays = computed(() => props.readOnly ? [] : (props.growth?.makeupDays || []));
+  const onlyAchievements = computed(() => props.claimableCount === props.achievementClaimableCount);
   // 同一时间只保留一个实心主按钮：未签到时主操作是签到，签到后才轮到一键领取。
   const claimIsPrimary = computed(() => signed.value || props.readOnly);
 
+  const today = computed(() => growthToday(props.growth?.today));
   const todayLabel = computed(() => {
     const date = new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'short' }).format(
-      new Date(),
+      today.value,
     );
     if (props.stacked) return date;
     return `${date} · ${t('growth.dailyResetTime')}`;
@@ -370,11 +385,7 @@
     }
     return list;
   });
-  const checkinHint = computed(() =>
-    props.totalCheckins > 0 || streak.value > 0
-      ? t('growth.overview.checkinStreakDay', { n: streak.value + 1 })
-      : t('growth.overview.checkinFirst'),
-  );
+  const checkinHint = computed(() => checkinPrompt(t, streak.value, props.totalCheckins));
 
   const stages = computed(
     () =>
@@ -404,13 +415,15 @@
   const visibleTiles = computed(() => props.stacked ? tiles.value.filter(item => !item.done) : tiles.value);
   const completed = computed(() => tiles.value.filter(item => item.done));
   const allDone = computed(() => hasFinishedDailyQuests(props.quests, signed.value));
+  // 领取接口会一次发放所有达标档位，多档待领时只显示一个操作。
+  const claimableStages = computed(() => stages.value.filter(stage => stage.claimable && !stage.claimed).length);
   const pendingStage = computed(() => stages.value.find(stage => !stage.claimed));
 
   const week = computed(() =>
     buildWeekStrip({
-      now: new Date(),
+      now: today.value,
       checkinDays: props.checkinDays,
-      makeupDays: props.growth?.makeupDays,
+      makeupDays: makeupDays.value,
       checkedInToday: signed.value,
       streak: streak.value,
     }),
@@ -419,11 +432,6 @@
   const WEEKDAYS_EN = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   function weekdayLabel(weekday: number) {
     return (locale.value.startsWith('zh') ? WEEKDAYS_ZH : WEEKDAYS_EN)[weekday];
-  }
-  function weekDayTitle(day: WeekStripDay) {
-    if (day.state === 'checked') return t('growth.calCheckedLegend');
-    if (day.state === 'makeup') return t('growth.overview.weekMakeup');
-    return '';
   }
   const streakSummary = computed(() =>
     props.totalCheckins > 0
@@ -452,9 +460,9 @@
   }
   .today-panel__title {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
-    gap: .ui-space(4px) [] .ui-space(12px) [];
+    gap: .ui-space(4px) [] .ui-space(10px) [];
     min-width: 0;
   }
   .today-panel__title h2 {
@@ -471,10 +479,15 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    gap: .ui-space(16px) [];
+    gap: .ui-space(12px)[];
+    flex-wrap: wrap;
     margin-left: auto;
   }
   .today-panel__exp {
+    margin-inline-start: .ui-space(8px)[];
+    padding-inline-start: .ui-space(18px)[];
+    border-inline-start: 1px solid var(--surface-divider-color);
+    line-height: .ui-font(16px)[];
     display: inline-flex;
     align-items: center;
     gap: .ui-space(4px) [];
@@ -493,13 +506,22 @@
     width: .ui-layout(88px) [];
     margin-left: .ui-space(6px) [];
   }
+  .today-panel__sources {
+    max-width: .ui-layout(180px) [];
+    color: var(--desc-color);
+    font-size: .ui-font(12px) [];
+    line-height: 1.5;
+  }
   .today-panel__claim.b_btn {
     gap: .ui-space(6px) [];
+    min-height: .ui-control(32px)[];
+    border-radius: 8px;
+    padding-inline: .ui-space(12px)[];
   }
-  .today-panel__claim.b_btn.is-secondary {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
-    background: transparent;
+  .today-panel--columns .today-quest__action.b_btn {
+    min-width: .ui-layout(60px)[];
+    border-radius: 7px;
+    min-height: .ui-control(30px)[];
   }
   .today-panel__state {
     display: flex;
@@ -568,19 +590,58 @@
   }
   .today-quest__go.b_btn {
     gap: .ui-space(2px) [];
-    color: var(--primary-color);
     font-weight: 600;
   }
 
 
-  .today-track {display:flex;flex-wrap:wrap;gap:var(--ui-space-12, 12px);margin:var(--ui-space-12, 12px) 0}
+  .today-track {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .ui-space(4px)[];
+    margin-top: .ui-space(8px)[];
+    padding: .ui-space(4px)[];
+    background: var(--surface-panel-bg);
+    border-radius: 10px;
+  }
+  .today-track__node + .today-track__node {
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      inset-inline-start: calc(-1 * var(--ui-space-2, 2px));
+      top: 30%;
+      height: 40%;
+      border-inline-start: 1px solid var(--surface-divider-color);
+    }
+  }
   .today-track .today-track__node {
-    flex:1 1 var(--ui-layout-200, 200px);display:flex;align-items:center;justify-content:flex-start;text-align:left;white-space:normal;
-    gap:var(--ui-space-10, 10px);padding:var(--ui-space-12, 12px);height:auto;border-radius:12px;background:var(--surface-panel-bg);font-size:var(--ui-font-13, 13px);
-    small {display:block;margin-top:var(--ui-space-4, 4px);color:var(--desc-color);font-size:var(--ui-font-12, 12px)}
-    b {margin-left:auto}
-    &.is-ready {background:color-mix(in srgb,var(--primary-color) 10%,var(--surface-card-bg));color:var(--workspace-purple-text)}
-    &.is-claimed b {color:var(--success-color)}
+    flex: 1 1 .ui-layout(200px)[];
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+    gap: .ui-space(8px)[];
+    padding: .ui-space(8px)[] .ui-space(10px)[];
+    height: auto;
+    box-sizing: border-box;
+    min-height: .ui-control(44px)[];
+    border-radius: 9px;
+    color: var(--desc-color);
+    font-size: .ui-font(12px)[];
+    span {
+      display: flex;
+      gap: .ui-space(2px)[] .ui-space(12px)[];
+      flex-wrap: wrap;
+      color: var(--text-color);
+      font-weight: 600;
+    }
+    small { color: var(--desc-color); font-size: inherit; font-weight: 400; }
+    b { margin-left: auto; white-space: nowrap; }
+    &.is-ready { background: var(--workspace-purple-selected); color: var(--workspace-purple-text); }
+    &.is-ready.b_btn:hover { background: var(--surface-card-hover-bg); }
+    &.is-claimed b { color: var(--success-color); }
   }
   .today-habit {
     display: grid;
@@ -608,22 +669,6 @@
     background: color-mix(in srgb, var(--warning-color) 10%, transparent);
     color: var(--warning-color);
   }
-  .today-streak__num {
-    display: flex;
-    align-items: baseline;
-    gap: .ui-space(4px) [];
-  }
-  .today-streak__num b {
-    color: var(--text-color);
-    font-size: .ui-font(24px) [];
-    font-weight: 700;
-    line-height: 1;
-  }
-  .today-streak__num span {
-    color: var(--text-color);
-    font-size: .ui-font(13px) [];
-    font-weight: 600;
-  }
   .today-streak small {
     display: block;
     margin-top: .ui-space(5px) [];
@@ -638,6 +683,9 @@
     list-style: none;
   }
   .today-week__day {
+    --signin-day-size: .ui-layout(28px)[];
+    --signin-day-font: .ui-font(12px)[];
+    width: var(--signin-day-size);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -645,43 +693,9 @@
     color: var(--desc-color);
     font-size: .ui-font(11px) [];
   }
-  .today-week__mark {
-    display: grid;
-    width: .ui-layout(28px) [];
-    height: .ui-layout(28px) [];
-    place-items: center;
-    border: 1.5px solid var(--card-border-color);
-    border-radius: 50%;
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-    box-sizing: border-box;
-  }
-  .today-week__day.is-checked .today-week__mark {
-    border-color: var(--primary-color);
-    background: var(--primary-color);
-    color: #fff;
-  }
-  .today-week__day.is-today .today-week__mark {
-    border: 2px solid var(--primary-color);
-    color: var(--primary-color);
-    font-weight: 700;
-  }
-  .today-week__day.is-today.is-checked .today-week__mark {
-    color: #fff;
-  }
   .today-week__day.is-today .today-week__name {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-weight: 700;
-  }
-  .today-week__day.is-makeup .today-week__mark {
-    border-style: dashed;
-    border-color: var(--warning-color);
-    color: var(--warning-color);
-    font-weight: 700;
-  }
-  .today-week__day.is-future .today-week__mark {
-    border-style: dashed;
-    opacity: 0.6;
   }
   .today-milestone {
     min-width: 0;
@@ -720,7 +734,6 @@
   .today-calendar__btn.b_btn {
     gap: .ui-space(4px) [];
     border-color: color-mix(in srgb, var(--primary-color) 45%, var(--card-border-color));
-    color: var(--primary-color);
   }
   .today-calendar small {
     color: var(--desc-color);
@@ -819,13 +832,16 @@
       .mobile-card();
       margin: 0;
       padding-block: .ui-space(12px)[];
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) fit-content(52%);
       gap: .ui-space(12px)[];
     }
     .today-streak {
       gap: .ui-space(6px)[];
       b { .mobile-heading(); }
       &__icon { width: auto; height: auto; background: none; border: 0; }
+      @media (max-width: 359px) {
+        &__icon { display: none; }
+      }
     }
     .today-calendar {
       grid-area: 1 / 2;
@@ -835,11 +851,13 @@
       grid-column: 1 / -1;
       justify-content: space-between;
       gap: 0;
-      &__day { flex-direction: column-reverse; font-size: .ui-font(12px)[]; }
-      &__mark { width: .ui-layout(32px)[]; height: .ui-layout(32px)[]; font-size: .ui-font(13px)[]; }
-      &__day:not(.is-makeup,.is-future,.is-today) .today-week__mark { border: 0; background: var(--surface-panel-bg); }
-      &__day.is-checked:not(.is-today) .today-week__mark, &__day.is-today .today-week__name,
-      &__day.is-today:not(.is-checked) .today-week__mark { color: var(--workspace-purple-text); }
+      &__day {
+        --signin-day-size: .ui-layout(32px)[];
+        --signin-day-font: .ui-font(13px)[];
+        flex-direction: column-reverse;
+        font-size: .ui-font(12px)[];
+      }
+      &__day.is-today .today-week__name { color: var(--workspace-purple-text); }
     }
     .today-milestone:not([aria-hidden]) {
       grid-column: 1 / -1;
@@ -856,29 +874,66 @@
   }
 
   .today-panel:not(.today-panel--stacked) {
-    display:grid; grid-template-columns:minmax(0,1.75fr) minmax(var(--ui-layout-320, 320px),1fr);gap:var(--ui-space-18, 18px);align-items:stretch;
-    .today-content,.today-habit {
-      background:var(--workbench-subcard-bg);border:1px solid var(--card-border-color);border-radius:16px;padding:var(--ui-space-20, 20px);
-      min-width:0; margin:0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .ui-space(18px)[];
+    @media (min-width: 1200px) {
+      &.today-panel--columns {
+        grid-template-columns: minmax(0, 1.75fr) minmax(.ui-layout(320px)[], 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        .today-content { grid-area: 1 / 1 / 3; }
+        .today-habit { grid-area: 1 / 2; }
+      }
     }
-    .today-content {display:flex;flex-direction:column;}
-    .today-next-placeholder {grid-column:1/-1;height:var(--ui-layout-48, 48px)}
-    .today-content.is-wide,.today-habit > .overview-placeholder {grid-column:1/-1}
-    .today-panel__meta {flex-wrap:wrap}
-    .today-panel__quests {grid-template-columns:1fr;gap:0}
-    .today-quest {padding:var(--ui-space-8, 8px) 0;min-height:var(--ui-layout-54, 54px);border:0;border-radius:0;background:transparent;
-      & + .today-quest {border-top:1px solid var(--surface-divider-color)}}
-    .today-quest__copy {flex:1;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;}
-    .today-more {margin:auto 0 0 auto;}
-    .today-habit {grid-template-columns:minmax(0,1fr) auto;gap:var(--ui-space-14, 14px) var(--ui-space-8, 8px);align-content:start;}
-    .today-calendar {grid-column:2;grid-row:1}
-    .today-week,.today-milestone {grid-column:1/-1}
-    .today-week {justify-content:space-between;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;}
-    .today-week__day {flex-direction:column-reverse;}
-    .today-milestone:not(:empty) {background:color-mix(in srgb,var(--warning-color) 8%,var(--surface-card-bg));border-radius:12px;padding:var(--ui-space-12, 12px);}
-    .today-milestone__reward {color:var(--warning-color)}
-    .today-next {grid-column:1/-1;margin:0;flex-wrap:wrap}
-    @media(max-width:1199px) {grid-template-columns:minmax(0,1fr)}
+    .today-content, .today-habit {
+      background: var(--surface-card-bg);
+      border: 1px solid var(--surface-divider-color);
+      box-shadow: var(--surface-card-shadow);
+      border-radius: 16px;
+      padding: .ui-space(16px)[] .ui-space(20px)[];
+      min-width: 0;
+      margin: 0;
+    }
+    .today-content { display: flex; flex-direction: column; }
+    .today-habit > .overview-placeholder { grid-column: 1 / -1; }
+    .today-panel__head { margin-bottom: .ui-space(6px)[]; }
+    .today-panel__title { align-items: center; }
+    .today-panel__title h2 { font-size: .ui-font(18px)[]; }
+    .today-panel__meta { flex-wrap: wrap; gap: .ui-space(10px)[]; }
+    .today-panel__exp-bar { width: .ui-layout(68px)[]; }
+    .today-panel__quests { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .today-quest {
+      box-sizing: border-box;
+      padding: .ui-space(8px)[] 0;
+      min-height: .ui-layout(54px)[];
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      & + .today-quest { border-top: 1px solid var(--surface-divider-color); }
+      &.is-done b { color: var(--desc-color); }
+    }
+    .today-quest__copy { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .today-habit {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: .ui-space(14px)[] .ui-space(8px)[];
+      align-content: space-between;
+    }
+    .today-streak { gap: .ui-space(8px)[]; }
+    .today-streak__icon { width: auto; height: auto; background: none; border: 0; align-self: flex-start; }
+    .today-calendar { grid-column: 2; grid-row: 1; align-self: start; }
+    .today-calendar__btn.b_btn { border: 0; padding-inline: 0; }
+    .today-calendar__btn.b_btn:not(:hover) { color: var(--desc-color); }
+    .today-week, .today-milestone { grid-column: 1 / -1; }
+    .today-week { justify-content: space-between; gap: 0; }
+    .today-week__day {
+      flex-direction: column-reverse;
+      font-size: .ui-font(12px)[];
+    }
+    .today-milestone:not(:empty) {
+      background: color-mix(in srgb, var(--warning-color) 8%, var(--surface-card-bg));
+      border-radius: 12px;
+      padding: .ui-space(10px)[] .ui-space(12px)[];
+    }
+    .today-milestone__reward { color: var(--warning-color); }
   }
-
 </style>

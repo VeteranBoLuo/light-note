@@ -40,51 +40,56 @@
         </BButton>
       </div>
     </div>
-    <SearchArtwork v-if="resource.type !== 'todo'" class="resource-inspector-cover" :item="resource" />
-    <h2>{{ resource.title || '-' }}</h2>
-    <p v-auto-scrollbar class="resource-inspector-description" :class="{ 'is-note': resource.type === 'note' }">
-      {{ preview }}
-    </p>
+    <div :key="resource.type + ':' + resource.id" v-auto-scrollbar class="inspector-content">
+      <SearchArtwork v-if="resource.type !== 'todo'" class="resource-inspector-cover" :item="resource" />
+      <h2>{{ resource.title || '-' }}</h2>
+      <p class="resource-inspector-description">
+        {{ excerpt && !expanded ? excerpt : preview }}
+        <BButton v-if="excerpt" class="toggle-preview" type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ t(expanded ? 'resourceCenter.discover.collapsePreview' : 'resourceCenter.discover.expandPreview') }}
+        </BButton>
+      </p>
 
-    <TodoSearchMeta v-if="resource.type === 'todo'" :item="resource" />
-    <dl class="resource-inspector-meta">
-      <div v-if="resource.type === 'todo'">
-        <dt>{{ t('resourceCenter.todo.priority') }}</dt>
-        <dd>{{ t(`resourceCenter.todo.priority${resource.priority ?? 1}`) }}</dd>
-      </div>
-      <div v-if="resource.type === 'note'">
-        <dt>{{ t('resourceCenter.noteType') }}</dt>
-        <dd>{{ noteTypeLabel }}</dd>
-      </div>
-      <div v-if="resource.type === 'note'">
-        <dt>{{ t('resourceCenter.location') }}</dt>
-        <dd>{{ resource.path || t('resourceCenter.rootLocation') }}</dd>
-      </div>
-      <div v-else-if="resource.fileMeta">
-        <dt>{{ t('resourceCenter.fileInfo') }}</dt>
-        <dd>{{ resource.fileMeta }}</dd>
-      </div>
-      <div v-else-if="resource.domain">
-        <dt>{{ t('resourceCenter.source') }}</dt>
-        <dd>{{ resource.domain }}</dd>
-      </div>
-      <div v-if="time?.value">
-        <dt>{{ t(time.key) }}</dt>
-        <dd>{{ time.value }}</dd>
-      </div>
-      <div v-if="resource.tagNames.length">
-        <dt class="resource-inspector-tags__label">{{ t('resourceCenter.tags') }}</dt>
-        <dd class="resource-inspector-tags">
-          <ResourceTagChip
-            v-for="tag in resource.tagNames.slice(0, 6)"
-            :key="tag"
-            :tag="{ name: tag }"
-            size="small"
-            max-width="min(100%, var(--ui-layout-180, 180px))"
-          />
-        </dd>
-      </div>
-    </dl>
+      <TodoSearchMeta v-if="resource.type === 'todo'" :item="resource" />
+      <dl class="resource-inspector-meta">
+        <div v-if="resource.type === 'todo'">
+          <dt>{{ t('resourceCenter.todo.priority') }}</dt>
+          <dd>{{ t(`resourceCenter.todo.priority${resource.priority ?? 1}`) }}</dd>
+        </div>
+        <div v-if="resource.type === 'note'">
+          <dt>{{ t('resourceCenter.noteType') }}</dt>
+          <dd>{{ noteTypeLabel }}</dd>
+        </div>
+        <div v-if="resource.type === 'note'">
+          <dt>{{ t('resourceCenter.location') }}</dt>
+          <dd>{{ resource.path || t('resourceCenter.rootLocation') }}</dd>
+        </div>
+        <div v-else-if="resource.fileMeta">
+          <dt>{{ t('resourceCenter.fileInfo') }}</dt>
+          <dd>{{ resource.fileMeta }}</dd>
+        </div>
+        <div v-else-if="resource.domain">
+          <dt>{{ t('resourceCenter.source') }}</dt>
+          <dd>{{ resource.domain }}</dd>
+        </div>
+        <div v-if="time?.value">
+          <dt>{{ t(time.key) }}</dt>
+          <dd>{{ time.value }}</dd>
+        </div>
+        <div v-if="resource.tagNames.length">
+          <dt class="resource-inspector-tags__label">{{ t('resourceCenter.tags') }}</dt>
+          <dd class="resource-inspector-tags">
+            <ResourceTagChip
+              v-for="tag in resource.tagNames.slice(0, 6)"
+              :key="tag"
+              :tag="{ name: tag }"
+              size="small"
+              max-width="min(100%, var(--ui-layout-180, 180px))"
+            />
+          </dd>
+        </div>
+      </dl>
+    </div>
 
     <div class="resource-inspector-actions" :class="{ 'has-todo-actions': canEditTodo }">
       <BButton
@@ -152,7 +157,7 @@
   import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { memberToolLimits } from '@/view/membership/membershipBenefits';
   import { useMemberToolRemaining } from '@/composables/useMemberToolRemaining';
-  import { computed } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import TodoSearchMeta from './TodoSearchMeta.vue';
   import { isTaggableResourceType } from '@/utils/globalSearchTypes';
   import { useI18n } from 'vue-i18n';
@@ -192,6 +197,13 @@
     publicationAction: [];
   }>();
   const { t } = useI18n();
+  const expanded = ref(false);
+  const excerpt = computed(() => {
+    if (props.presentation !== 'sidebar' || props.resource?.type !== 'note') return '';
+    const chars = Array.from(props.preview || '');
+    return chars.length > 90 ? chars.slice(0, 90).join('').trimEnd() + '…' : '';
+  });
+  watch([() => props.resource?.type, () => props.resource?.id], () => { expanded.value = false; });
   const time = computed(() => props.resource && inspectorTime(props.resource));
   const canEditTodo = computed(() =>
     props.todoWritable && props.resource?.type === 'todo' && props.resource.origin !== 'public',
@@ -225,7 +237,7 @@
 <style scoped lang="less">
   .resource-inspector-cover {
     width: 100%;
-    height: clamp(var(--ui-layout-96, 96px), 17vh, var(--ui-layout-144, 144px));
+    height: clamp(var(--ui-layout-96, 96px), 16vh, var(--ui-layout-144, 144px));
   }
 
   .resource-inspector-panel {
@@ -236,6 +248,33 @@
     flex: 1 0 auto;
   }
 
+  .inspector-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-10, 10px);
+    > * { flex: none; }
+  }
+  .resource-inspector-panel:not(.resource-inspector-panel--drawer) {
+    flex: 1 1 auto;
+    min-height: 0;
+    .resource-inspector-identity, .resource-inspector-actions { flex: none; }
+    .inspector-content {
+      min-height: var(--ui-layout-96, 96px);
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+    }
+    h2 { font-size: var(--ui-font-18, 18px); }
+    .resource-inspector-actions {
+      --action-gap: var(--ui-space-8, 8px);
+      padding-top: var(--ui-space-12, 12px);
+    }
+    .resource-inspector-actions:not(.has-todo-actions) > .b_btn:not(.primary_btn) {
+      flex-basis: max(calc((100% - 2 * var(--action-gap)) / 3), var(--ui-layout-108, 108px));
+      font-size: var(--ui-font-12, 12px);
+      padding-inline: var(--ui-space-6, 6px);
+      gap: var(--ui-space-4, 4px);
+    }
+  }
   .resource-inspector-identity,
   .resource-inspector-tools,
   .resource-inspector-type {
@@ -322,21 +361,19 @@
     overflow-wrap: anywhere;
   }
 
+  .toggle-preview.b_btn {
+    display: inline-flex;
+    padding: 0;
+    height: auto;
+    line-height: inherit;
+    vertical-align: baseline;
+  }
   .resource-inspector-description {
     margin: 0;
     color: var(--workspace-muted);
     font-size: var(--ui-font-14, 14px);
     line-height: 1.65;
     overflow-wrap: anywhere;
-  }
-
-  .resource-inspector-description.is-note {
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    background: var(--workspace-canvas);
-    border-radius: 10px;
-    font-size: var(--ui-font-13, 13px);
-    max-height: var(--ui-layout-144, 144px);
-    overflow: hidden auto;
   }
 
   .resource-inspector-meta {
@@ -417,12 +454,6 @@
     flex-basis: max(calc((100% - var(--action-gap)) / 2), var(--ui-layout-124, 124px));
   }
 
-  .resource-inspector-panel:not(.resource-inspector-panel--drawer) .resource-inspector-actions:not(.has-todo-actions) > .b_btn:not(.primary_btn) {
-    font-size: var(--ui-font-12, 12px);
-    padding-inline: var(--ui-space-6, 6px);
-    gap: var(--ui-space-4, 4px);
-  }
-
   .resource-inspector-actions > .primary_btn {
     flex-basis: 100%;
     font-size: var(--ui-font-14, 14px);
@@ -436,12 +467,6 @@
 
   .resource-inspector-panel--drawer {
     min-height: 100%;
-
-    // 长笔记只使用抽屉的滚动区，避免嵌套滚动。
-    .resource-inspector-description.is-note {
-      max-height: none;
-      overflow: visible;
-    }
 
     .resource-inspector-actions > .b_btn:not(.primary_btn) {
       min-height: var(--ui-control-44, 44px);

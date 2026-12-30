@@ -62,6 +62,7 @@ function mount() {
 beforeEach(() => {
   communityUnreadTotal.value = 0;
   openQuickCapture.mockClear();
+  inbox.refreshCount.mockClear();
   routerPush.mockClear();
   routerReplace.mockClear();
   inbox.todoAttentionTotal = 0;
@@ -77,6 +78,21 @@ afterEach(() => {
 });
 
 describe('移动底栏 · 聊天室未读角标', () => {
+  it('底栏快速重挂只合并同一账号未结束的待办角标请求', async () => {
+    let finish!: (value: boolean) => void;
+    inbox.refreshCount.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    mount();
+    cleanup?.();
+    mount();
+    expect(inbox.refreshCount).toHaveBeenCalledTimes(1);
+    finish(true);
+    await nextTick();
+    await nextTick();
+    cleanup?.();
+    mount();
+    expect(inbox.refreshCount).toHaveBeenCalledTimes(2);
+  });
+
   it.each([0, 1])('待办角标为 %s 时进入所有任务的未完成列表', async (count) => {
     inbox.todoAttentionTotal = count;
     inbox.todoDueTodayTotal = count;

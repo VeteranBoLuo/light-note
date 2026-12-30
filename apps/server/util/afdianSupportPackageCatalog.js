@@ -271,10 +271,12 @@ export async function getSupportCatalog({
 } = {}) {
   const feature = getSupportPackageFeatureState(env);
   const effectiveUserId = authenticated && userId ? String(userId) : '';
-  const canUseAlipay = canOpenAlipayCheckout(getSupportAlipayConfig(env), effectiveUserId);
+  const alipay = getSupportAlipayConfig(env);
+  const canUseAlipay = canOpenAlipayCheckout(alipay, effectiveUserId);
+  const alipayWapAvailable = Boolean(effectiveUserId && canUseAlipay && alipay?.wapEnabled);
   const donationAlipayAvailable = Boolean(effectiveUserId && canUseAlipay);
   if (!feature.catalogEnabled) {
-    return { ...feature, donationAlipayAvailable, packages: [], campaigns: [] };
+    return { ...feature, alipayWapAvailable, donationAlipayAvailable, packages: [], campaigns: [] };
   }
   const campaigns = feature.campaignsEnabled
     ? await loadActiveCampaignPackages({ userId: effectiveUserId, db, now })
@@ -293,6 +295,7 @@ export async function getSupportCatalog({
   return {
     ...feature,
     donationAlipayAvailable,
+    alipayWapAvailable,
     checkoutEnabled: feature.checkoutEnabled && [...packages, ...campaigns].some((item) => item.checkoutAvailable),
     packages,
     campaigns,

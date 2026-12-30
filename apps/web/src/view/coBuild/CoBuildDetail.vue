@@ -26,7 +26,13 @@
             <template v-if="detail && !isMobile">
               <div v-if="isOpen" class="co-build-band__support">
                 <CoBuildSupport :detail="detail" :quiet="isRoot" @toggle="vote" />
-                <span v-if="!isRoot">{{
+                <RouterLink
+                  v-if="!isRoot && notificationsOff"
+                  class="co-build-settings"
+                  to="/settings?section=notification"
+                  >{{ t('coBuild.notificationsOffLink') }}</RouterLink
+                >
+                <span v-else-if="!isRoot">{{
                   t(willBeNotified ? 'coBuild.detail.followingHint' : 'coBuild.detail.followHint')
                 }}</span>
               </div>
@@ -137,7 +143,7 @@
   import { isAxiosError } from 'axios';
   import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRoute, useRouter } from 'vue-router';
+  import { RouterLink, useRoute, useRouter } from 'vue-router';
   import {
     addFeatureRequestUpdate,
     addFeatureSceneNote,
@@ -167,7 +173,7 @@
   import CoBuildSteps from './CoBuildSteps.vue';
   import CoBuildSupport from './CoBuildSupport.vue';
   import CoBuildTrack from './CoBuildTrack.vue';
-  import { logCoBuild, showRejection, useFeatureVote, type CoBuildRun } from './coBuildActions';
+  import { logCoBuild, openRelease, showRejection, useFeatureVote, type CoBuildRun } from './coBuildActions';
   import { isOpenRequest } from './coBuildData';
 
   const { t, locale } = useI18n();
@@ -198,6 +204,7 @@
   /** 还在推进的建议才能投票和补充。 */
   const isOpen = computed(() => Boolean(detail.value) && isOpenRequest(detail.value!));
   /** 提出者不用投票也会收到进展。 */
+  const notificationsOff = computed(() => isMember.value && user.preferences?.notifyFeatureRequest === false);
   const willBeNotified = computed(() => Boolean(detail.value?.viewerVoted || detail.value?.viewerIsOwner));
 
   const authorName = computed(() => {
@@ -278,7 +285,8 @@
       if (res?.status !== 200) throw new Error('CO_BUILD_ACTION_FAILED');
       logCoBuild(operation, target.title);
       if (current !== context) return false;
-      message.success(done);
+      if (isMobile.value) message.open({ type: 'success', content: done, placement: 'top' });
+      else message.success(done);
       await load();
       return true;
     } catch (error) {
@@ -311,9 +319,7 @@
 
   function openChangelog() {
     const url = detail.value?.releaseUrl;
-    if (!url) return;
-    if (url.startsWith('/')) void router.push(url);
-    else window.open(url, '_blank', 'noopener,noreferrer');
+    if (url) openRelease(router, url);
   }
   function goBack() {
     // 桌面的返回写着「共建轻笺」，从别处进来时也要回到看板；手机按系统习惯回到来处。
@@ -421,6 +427,10 @@
       opacity: 0.6;
       vertical-align: middle;
     }
+  }
+  .co-build-settings {
+    color: var(--workspace-purple-text);
+    text-decoration: none;
   }
   .co-build-band__support {
     display: grid;

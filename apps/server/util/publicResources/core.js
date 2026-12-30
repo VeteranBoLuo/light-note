@@ -30,6 +30,9 @@ export const receiptValue = (value) => {
 const receiptBucket =
   "COALESCE(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.__publicResourceBatch')) USING ascii) COLLATE ascii_bin,request_id)";
 export const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Copies are revision-specific. The anonymous contribution survives later revisions and copy deletion.
+export const publicCopyKey = (userId, id, revision) => `public-resource-save:${userId}:${id}:${revision}`;
+export const publicSaveEventKey = (userId, id) => `save:${digest([id, userId])}`;
 export function uuid(value) {
   if (
     typeof value !== 'string' ||

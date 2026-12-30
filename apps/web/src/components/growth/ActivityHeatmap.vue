@@ -1,9 +1,8 @@
 <template>
   <div class="activity-heatmap" :class="{ 'is-loading': loading }" :aria-busy="loading">
-    <div class="activity-heatmap__head">
+    <div class="activity-heatmap__head" :class="{ 'has-years': yearOptions.length > 1 }">
       <div class="activity-heatmap__heading">
         <h2 class="activity-heatmap__title">{{ t('growth.heatmapTitle') }}</h2>
-        <p class="activity-heatmap__caption">{{ t('growth.heatmapCaption') }}</p>
       </div>
       <BSelect
         variant="compact"
@@ -60,7 +59,10 @@
                     { 'is-today': cell.isToday, 'is-selected': selectedCell?.key === cell.key },
                   ]"
                   role="button"
-                  tabindex="0"
+                  :tabindex="tabDay === cell.day ? 0 : -1"
+                  :data-day="cell.day"
+                  @focus="focusedDay = cell.day"
+                  @keydown="moveFocus($event, cell)"
                   :aria-label="cellDetailTip(cell)"
                   :data-current-day="cell.isToday || undefined"
                   @click="selectCell(cell)"
@@ -79,13 +81,15 @@
 
     <div v-if="data" class="activity-heatmap__foot">
       <div class="activity-heatmap__stats">
-        <span>{{ t('growth.heatmapActiveDays', { n: displaySummary.activeDays }) }}</span>
+        <span>{{ t(shownYear === currentYear && selectedType === 'all' ? 'growth.heatmapActiveDays' : 'growth.heatmapRecordedDays',
+          { year: shownYear, n: displaySummary.activeDays }) }}</span>
         <span>{{ t('growth.heatmapLongest', { n: displaySummary.longestStreak }) }}</span>
         <span v-if="shownYear === currentYear">{{ t('growth.heatmapWeek', { n: displaySummary.weekCount }) }}</span>
-        <span v-if="shownYear === currentYear && Number(summary.weeklyTarget || 0) > 0">
-          {{ t('growth.heatmapWeeklyGoal', { current: summary.weekActiveDays || 0, target: summary.weeklyTarget }) }}
-        </span>
       </div>
+      <span v-if="shownYear === currentYear && summary.weekActiveDays != null" class="activity-heatmap__goal">
+        {{ t(hasGoal ? 'growth.heatmapWeeklyGoal' : 'growth.heatmapWeeklyDays',
+          { current: summary.weekActiveDays, target: summary.weeklyTarget }) }}
+      </span>
 
       <div class="activity-heatmap__legend">
         <span>{{ t('growth.heatmapLess') }}</span>
@@ -98,29 +102,34 @@
         />
         <span>{{ t('growth.heatmapMore') }}</span>
       </div>
+      <div class="activity-heatmap__rules">
+        <span v-if="data.timezone">{{ t('growth.heatmapZone', { timezone: data.timezone }) }}</span>
+        <BButton size="small" type="text" @click="showRules = true">{{ t('growth.heatmapInfo') }}</BButton>
+      </div>
     </div>
 
     <div v-if="loadError && data" class="activity-heatmap__error">
       <span>{{ t('growth.heatmapLoadFailed') }}</span><BButton size="small" @click="load(selectedYear)">{{ t('common.retry') }}</BButton>
     </div>
     <p v-else-if="data && !loading && displaySummary.activeDays === 0" class="activity-heatmap__empty">{{
-      t('growth.heatmapEmpty')
+      t(selectedType === 'all' && shownYear === currentYear ? 'growth.heatmapEmpty' : 'growth.heatmapNoMatch')
     }}</p>
-    <p v-if="data?.timezone" class="activity-heatmap__rules">
-      {{ t('growth.heatmapRules', { timezone: data.timezone }) }}
-    </p>
+    <BModal v-model:visible="showRules" :title="t('growth.heatmapInfo')" width="var(--ui-layout-460, 460px)" :show-footer="false">
+      <div v-if="data" class="heatmap-info">
+        <h3>{{ t('growth.heatmapTitle') }}</h3>
+        <p>{{ t('growth.heatmapRules', { timezone: data.timezone }) }}</p>
+        <h3>{{ t('growth.weeklyTargetTitle') }}</h3>
+        <p>{{ t('growth.heatmapWeekRule') }}</p>
+        <p>{{ t('growth.heatmapYearExample') }}</p>
+        <h3>{{ t('growth.weeklyReportEntry') }}</h3>
+        <p>{{ t('growth.heatmapReportRule') }}</p>
+      </div>
+    </BModal>
   </div>
 </template>
 
-<script setup lang="ts">
-  import { useLoadingHint } from '@/composables/useLoadingHint';
-  import icon from '@/config/icon';
-  import { computed, nextTick, onMounted, ref } from 'vue';
-  import { useI18n } from 'vue-i18n';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import growthApi from '@/api/growthApi.ts';
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
 
   const activityTypes = ['bookmark', 'note', 'file', 'todo', 'organize', 'checkin'] as const;
   type ActivityType = (typeof activityTypes)[number];
@@ -134,6 +143,8 @@
 
   interface HeatmapData {
     year: number;
+    today?: string;
+    weekBreakdown?: ActivityBreakdown;
     availableYears: number[];
     days: HeatmapDay[];
     summary: {
@@ -145,6 +156,21 @@
     };
     timezone?: string;
   }
+
+  const currentHeatmap = createRecentPageRead<HeatmapData>(15_000);
+</script>
+
+<script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import icon from '@/config/icon';
+  import { computed, nextTick, ref, watch } from 'vue';
+  import { useUserStore } from '@/store';
+  import { useI18n } from 'vue-i18n';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import growthApi from '@/api/growthApi.ts';
 
   interface HeatmapCell {
     key: string;
@@ -158,9 +184,12 @@
   }
 
   const { t, locale } = useI18n();
-  const currentYear = new Date().getFullYear();
-  const selectedYear = ref(currentYear);
+  const user = useUserStore();
+  const owner = computed(() => JSON.stringify([user.id, user.role, user.adminContext?.id, user.visitorWorkspace]));
   const data = ref<HeatmapData | null>(null);
+  const showRules = ref(false);
+  const currentYear = computed(() => Number(data.value?.today?.slice(0, 4)) || new Date().getFullYear());
+  const selectedYear = ref(currentYear.value);
   const selectedType = ref<'all' | ActivityType>('all');
   const loading = ref(true);
   const loadingHint = useLoadingHint(() => loading.value);
@@ -182,6 +211,7 @@
 
   const shownYear = computed(() => data.value?.year || selectedYear.value);
   const summary = computed(() => data.value?.summary || { activeDays: 0, longestStreak: 0, weekCount: 0 });
+  const hasGoal = computed(() => shownYear.value === currentYear.value && Number(summary.value.weeklyTarget) > 0);
   const typeOptions = computed(() => [
     { value: 'all', label: t('growth.heatmapTypeAll') },
     ...activityTypes.map((type) => ({
@@ -190,7 +220,7 @@
     })),
   ]);
   const yearOptions = computed(() => {
-    const years = data.value?.availableYears?.length ? data.value.availableYears : [currentYear];
+    const years = data.value?.availableYears?.length ? data.value.availableYears : [currentYear.value];
     return years.map((year) => ({ value: year, label: t('growth.heatmapYear', { year }) }));
   });
   const activityByDay = computed(() => {
@@ -237,7 +267,7 @@
     const januaryFirst = new Date(year, 0, 1);
     const firstWeekday = januaryFirst.getDay();
     const gridStart = addDays(januaryFirst, -firstWeekday);
-    const today = formatDay(new Date());
+    const today = data.value?.today || formatDay(new Date()).replaceAll('-', '');
     const list: HeatmapCell[] = [];
 
     for (let week = 0; week < weekCount.value; week += 1) {
@@ -254,13 +284,26 @@
           count,
           breakdown: activity?.breakdown || normalizeBreakdown(),
           level: inYear ? levelOf(count) : 0,
-          isToday: inYear && day === today,
+          isToday: inYear && day.replaceAll('-', '') === today,
           month: date.getMonth(),
         });
       }
     }
     return list;
   });
+
+  // 整年只占一个 Tab 停靠点，左右切换周，上下切换日期。
+  const focusedDay = ref('');
+  const tabDay = computed(() => focusedDay.value || cells.value.find(cell => cell.isToday)?.day
+    || cells.value.find(cell => cell.inYear)?.day);
+  const offsets: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+  function moveFocus(event: KeyboardEvent, cell: HeatmapCell) {
+    const delta = offsets[event.key];
+    if (!delta || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    const day = formatDay(addDays(dateFromKey(cell.day), delta));
+    scrollRef.value?.querySelector<HTMLElement>('[data-day="' + day + '"]')?.focus();
+  }
 
   const monthLabels = computed(() => {
     const labels = new Array(weekCount.value).fill('');
@@ -292,7 +335,8 @@
       previous = day;
     }
     const recent = new Set(Array.from({ length: 7 }, (_, index) => formatDay(addDays(new Date(), -index))));
-    const weekCount = (data.value?.days || []).reduce(
+    // 账号最近七天可跨年，年度格子仅作为兼容旧接口的回退。
+    const weekCount = data.value?.weekBreakdown?.[selectedType.value] ?? (data.value?.days || []).reduce(
       (sum, item) => sum + (recent.has(item.day) ? normalizeBreakdown(item.breakdown)[selectedType.value] : 0),
       0,
     );
@@ -328,7 +372,7 @@
     const container = scrollRef.value;
     const todayCell = container?.querySelector<HTMLElement>('[data-current-day="true"]');
     if (!container) return;
-    if (!todayCell || shownYear.value !== currentYear) {
+    if (!todayCell || shownYear.value !== currentYear.value) {
       container.scrollLeft = 0;
       return;
     }
@@ -338,22 +382,29 @@
     container.scrollLeft = Math.max(0, left - container.clientWidth / 2 + todayCell.offsetWidth / 2);
   }
 
-  async function load(year = selectedYear.value) {
-    const targetYear = Number(year);
-    if (!Number.isInteger(targetYear)) return;
+  async function fetchHeatmap(year?: number) {
+    const response = await growthApi.getHeatmap(year);
+    if (response?.status !== 200 || !response.data) throw new Error('heatmap_unavailable');
+    return response.data as HeatmapData;
+  }
+
+  async function load(year?: number, force = false) {
     const requestId = ++latestRequest;
     const previousYear = shownYear.value;
-    loading.value = true;
+    // 回访时已有当年数据，后台更新不触发格子闪动，也不重置用户刚拖动的滚动位置。
+    const background = year == null && !!data.value;
+    loading.value = !background;
     loadError.value = false;
     selectedCell.value = null;
     try {
-      const response = await growthApi.getHeatmap(targetYear);
+      const result = year == null || (force && year === currentYear.value)
+        ? await currentHeatmap.read(owner.value, () => fetchHeatmap(year), force)
+        : await fetchHeatmap(year);
       if (requestId !== latestRequest) return;
-      if (response?.status !== 200 || !response.data) throw new Error('heatmap_unavailable');
-      data.value = response.data as HeatmapData;
+      focusedDay.value = '';
+      data.value = result;
       selectedYear.value = data.value.year;
-      await nextTick();
-      scrollToRelevantWeek();
+      if (!background) await nextTick(scrollToRelevantWeek);
     } catch (error) {
       if (requestId === latestRequest) {
         console.error('获取知识足迹失败:', error);
@@ -370,10 +421,18 @@
     if (Number.isInteger(year) && year !== shownYear.value) void load(year);
   }
 
-  onMounted(() => void load(currentYear));
+  watch(owner, (key) => {
+    showRules.value = false;
+    focusedDay.value = '';
+    selectedType.value = 'all';
+    data.value = currentHeatmap.peek(key) ?? null;
+    selectedYear.value = data.value?.year ?? currentYear.value;
+    if (data.value) void nextTick(scrollToRelevantWeek);
+    void load();
+  }, { immediate: true });
 
   defineExpose({
-    reload: () => load(shownYear.value),
+    reload: () => load(shownYear.value, true),
   });
 </script>
 
@@ -389,16 +448,15 @@
   .activity-heatmap__head,
   .activity-heatmap__foot {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
+    align-items: center;
     flex-wrap: wrap;
   }
   .activity-heatmap__heading {
     min-width: 0;
+    margin-right: auto;
   }
+  .activity-heatmap__head { gap: var(--ui-space-8, 8px); }
   .activity-heatmap__title,
-  .activity-heatmap__caption,
   .activity-heatmap__empty,
   .activity-heatmap__error,
   .activity-heatmap__selected {
@@ -409,11 +467,6 @@
     line-height: 1.35;
     font-weight: 700;
     color: var(--text-color);
-  }
-  .activity-heatmap__caption {
-    margin-top: var(--ui-space-3, 3px);
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
   }
   .activity-heatmap__year {
     min-width: var(--ui-layout-120, 120px);
@@ -431,6 +484,8 @@
   .activity-heatmap__grid-wrap {
     width: max-content;
     min-width: 100%;
+    box-sizing: border-box;
+    padding-inline: var(--ui-space-3, 3px);
   }
   .activity-heatmap__months {
     display: grid;
@@ -504,7 +559,7 @@
   }
   .activity-heatmap__cell.is-selected,
   .activity-heatmap__cell:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--primary-color) 65%, transparent);
+    outline: 2px solid var(--primary-color);
     outline-offset: 2px;
   }
   .activity-heatmap.is-loading .activity-heatmap__cell:not(.is-blank) {
@@ -532,6 +587,7 @@
     gap: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
   }
   .activity-heatmap__legend {
+    margin-left: auto;
     gap: var(--ui-space-3, 3px);
     font-size: var(--ui-font-11, 11px);
   }
@@ -556,7 +612,24 @@
     gap: var(--ui-space-8, 8px);
     color: var(--danger-color, var(--text-color));
   }
-  .activity-heatmap__rules { margin: 0; color: var(--desc-color); font-size: var(--ui-font-10_5, 10.5px); line-height: 1.5; }
+  .activity-heatmap__foot {
+    gap: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
+  }
+  .activity-heatmap__goal { color: var(--text-color); font-size: var(--ui-font-12, 12px); }
+  .activity-heatmap__rules {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+  }
+  .heatmap-info {
+    h3 { margin: 0; font-size: var(--ui-font-14, 14px); }
+    p { margin: var(--ui-space-5, 5px) 0 0; color: var(--desc-color); line-height: 1.65; font-size: var(--ui-font-13, 13px); }
+    p + h3 { margin-top: var(--ui-space-16, 16px); }
+  }
   @keyframes heatmap-pulse {
     from {
       opacity: 0.5;
@@ -572,9 +645,18 @@
     .activity-heatmap__head {
       align-items: center;
     }
-    .activity-heatmap__foot {
-      align-items: flex-start;
+    .activity-heatmap__foot { gap: var(--ui-space-8, 8px); }
+    .activity-heatmap__stats {
+      flex-basis: 100%;
+      gap: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
     }
+    .activity-heatmap__legend, .activity-heatmap__rules > span { display: none; }
+    .activity-heatmap__rules { flex-basis: auto; margin-left: auto; }
+    .activity-heatmap__year { min-width: 0; width: var(--ui-layout-112, 112px); }
+  }
+  @media (max-width: 389px) {
+    .has-years .activity-heatmap__heading { flex-basis: 100%; }
+    .has-years .activity-heatmap__year, .has-years .activity-heatmap__type { flex: 1 1 0; }
   }
   @media (prefers-reduced-motion: reduce) {
     .activity-heatmap.is-loading .activity-heatmap__cell:not(.is-blank),

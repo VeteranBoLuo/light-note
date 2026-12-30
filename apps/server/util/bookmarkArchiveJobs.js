@@ -1,5 +1,7 @@
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
 import { validatePublicWebUrl } from './webUrlSafety.js';
+import { effect } from './memberEvents.js';
+import { movedSiteUrl } from './movedSite.js';
 import { createHash, randomUUID } from 'node:crypto';
 import pool from '../db/index.js';
 import { archiveBookmark, ensureBookmarkSnapshotTable, saveBookmarkSnapshotInTransaction } from './snapshot.js';
@@ -32,7 +34,7 @@ export async function ensureBookmarkArchiveSchema() {
 
 const activeStatuses = ['pending', 'running', 'retry_wait', 'batch_wait'];
 const MAX_ACTIVE = 100;
-// 自动检测排的存档用 source='auto' 标记，每个账号同时最多几条，让用户自己点的先处理。
+// 会员自动存档用 source='auto' 标记，每个账号同时最多几条，让用户自己点的先处理。
 // 没存成时记为 auto_failed：不再自动重试，对外等同于没存过，不给用户看没有要求过的失败提示。
 const AUTO_ACTIVE = 5;
 const publicStatus = (status) => status === 'batch_wait' ? 'pending' : status;
@@ -102,7 +104,7 @@ export async function enqueueBookmarkArchiveInTransaction(
 // 存档表的排序规则因建表时间而异（线上是 general_ci，新库是 unicode_ci）。书签编号是 utf8，直接相等时
 // MySQL 会按存档表的规则转换它并走主键；写死其中一种，另一种库上就会逐行扫描全站存档。
 const snapshotJoin = 's.bookmark_id = b.id AND s.user_id = b.user_id AND BINARY s.url = BINARY b.url';
-const anyTaskJoin = `j.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+export const anyTaskJoin = `j.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
         AND j.user_id = CONVERT(b.user_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND BINARY j.url = BINARY b.url`;
 const taskJoin = `${anyTaskJoin} AND j.status <> 'auto_failed'`;
 const hasContent = "s.content IS NOT NULL AND s.content <> ''";
@@ -219,8 +221,13 @@ export async function enqueueArchiveBatch(userId, ids, { fingerprint, retryFaile
 /** 给能打开、还没有存档也没试过的书签补排存档，返回正在处理的数量。跳到别处的等用户决定换不换网址后再存。 */
 export async function enqueueAutoArchives(userId, db = pool) {
   return withArchiveOwner(db, userId, async (connection) => {
+    const [[member]] = await connection.query(
+      'SELECT auto_check_enabled AS health, auto_archive_since AS since FROM lifetime_memberships WHERE user_id=? AND COALESCE(auto_archive_enabled,auto_check_enabled)=1 FOR UPDATE',
+      [userId],
+    );
+    if (!member) return 0;
     const [[load]] = await connection.query(
-      "SELECT COUNT(*) AS active FROM bookmark_archive_jobs WHERE user_id = ? AND source = 'auto' AND status IN ('pending','running')",
+      "SELECT COUNT(*) AS active FROM bookmark_archive_jobs WHERE user_id = ? AND source = 'auto' AND status IN ('pending','running','retry_wait')",
       [userId],
     );
     const free = AUTO_ACTIVE - Number(load.active);
@@ -228,13 +235,15 @@ export async function enqueueAutoArchives(userId, db = pool) {
     const [rows] = await connection.query(
       `SELECT b.id, b.url
          FROM bookmark b
-         INNER JOIN bookmark_health h
+         LEFT JOIN bookmark_health h
            ON h.bookmark_id = b.id AND h.user_id = b.user_id AND h.checked_url_hash = b.url_exact_hash
-        WHERE b.user_id = ? AND b.del_flag = 0 AND h.observed_status = 'alive'
+        WHERE b.user_id = ? AND b.del_flag = 0 AND b.url IS NOT NULL AND b.url <> ''
+          ${member.health?"AND h.observed_status = 'alive'":''}
+          ${member.since?"AND b.create_time >= ?":''}
           AND (h.redirect_url IS NULL OR h.redirect_kept = 1) AND NOT ${archiveSavedCondition}
           AND NOT EXISTS (SELECT 1 FROM bookmark_archive_jobs j WHERE ${anyTaskJoin})
         LIMIT ?`,
-      [userId, free],
+      [userId,...(member.since?[member.since]:[]), free],
     );
     if (!rows.length) return Number(load.active);
     // 只有换过网址的书签会命中旧任务，按新网址重新开始。
@@ -346,13 +355,36 @@ export async function finishBookmarkArchive(job, result) {
     if (!users.length || bookmarks[0]?.url !== job.url || (result.ok && result.url !== job.url)) {
       result = archiveFailure('RESOURCE_CHANGED');
     }
+    const auto = jobs[0].source === 'auto';
+    if (auto) {
+      const [[member]] = await connection.query(
+        'SELECT user_id FROM lifetime_memberships WHERE user_id=? AND COALESCE(auto_archive_enabled,auto_check_enabled)=1 FOR UPDATE',
+        [job.user_id],
+      );
+      const [[target]] = await connection.query(
+        `SELECT ${archiveSavedCondition} AS saved,h.redirect_kept AS kept,h.redirect_url AS moved FROM bookmark b LEFT JOIN bookmark_health h ON h.bookmark_id=b.id AND h.user_id=b.user_id AND h.checked_url_hash=b.url_exact_hash WHERE b.id=? AND b.user_id=? AND b.del_flag=0`,
+        [job.bookmark_id, job.user_id],
+      );
+      if (!member || !target || target.saved || bookmarks[0]?.url !== job.url || !users.length) {
+        await connection.query('DELETE FROM bookmark_archive_jobs WHERE lease_token=?', [job.lease_token]);
+        await connection.commit();
+        return false;
+      }
+      const moved = result.ok && movedSiteUrl(job.url, result.finalUrl);
+      if ((target.moved && !target.kept) || (moved && (!target.kept || target.moved !== moved)))
+        result = archiveFailure('RESOURCE_CHANGED');
+    }
     if (result.ok) {
       await saveBookmarkSnapshotInTransaction(connection, job.user_id, job.bookmark_id, result);
       saved = true;
     }
     const delay = result.ok ? null : archiveRetryDelay(result.reason, job.attempts);
     // 处理期间用户可能自己点了存档，来源以锁内的当前任务为准。
-    const auto = jobs[0].source === 'auto';
+    if (auto && (saved || delay === null)) {
+      // 失败回执不占用该网址版本成功后的去重键。
+      const batch = saved ? createHash('sha256').update(job.bookmark_id).update(':').update(job.url).digest('hex').slice(0, 32) : randomUUID();
+      await effect(connection, job.user_id, 'archive', batch, job.bookmark_id, saved ? 'saved' : archiveFailure(result.reason).reason);
+    }
     await connection.query(
       `UPDATE bookmark_archive_jobs SET status = ?, reason_code = ?, source = ?, char_count = ?,
       next_attempt_at = DATE_ADD(NOW(), INTERVAL ? SECOND), lease_token = NULL, lease_expires_at = NULL

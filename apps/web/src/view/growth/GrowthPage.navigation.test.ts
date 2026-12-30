@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import Alert from '@/components/base/BasicComponents/BModal/Alert';
+import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import * as growthApi from '@/api/growthApi';
 import { getPointsLeaderboard, getWeeklyLeaderboardRank, type LeaderboardData } from '@/api/pointsLeaderboardApi';
 import zh from '@/i18n/locales/zh-CN';
@@ -63,15 +65,17 @@ vi.mock('@/composables/useForegroundRefresh', () => ({ useForegroundRefresh: vi.
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/growth/overview/GrowthTodayPanel.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/overview/GrowthRankPanel.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/growth/overview/GrowthAchievementPanel.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/growth/overview/GrowthFootprintPanel.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/api/communityChatApi.ts', () => ({
+  getCommunityChatOwnProfile: async () => ({ status: 200, data: { featuredAchievementKeys: [] } }),
+}));
+vi.mock('@/components/growth/overview/GrowthFootprintPanel.vue', () => ({
+  default: { render: () => null, methods: { reload: vi.fn() } },
+}));
 vi.mock('@/components/growth/RankLadder.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/LevelUpOverlay.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/store/inbox', () => ({ default: () => ({ quickCaptureVisible: false, openQuickCapture: vi.fn() }) }));
 vi.mock('@/components/growth/SigninCalendar.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/growth/DailyQuests.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/AchievementWall.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/GrowthTimeline.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/MilestoneLadder.vue', () => ({ default: { render: () => null } }));
@@ -162,6 +166,145 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
+it.each([false, true])('概览点选勋章原地查看和领奖，只有全部进入成就中心，移动端 %s', async (mobile) => {
+  Object.assign(mocks.bookmark, { isDesktop: !mobile, isMobile: mobile, isCompactLayout: mobile });
+  const recent = {
+    key: 'streak_7', group: 'checkin', unlocked: true, claimed: true,
+    cur: 7, target: 7, reward: 10, unlockedAt: '2026-12-27',
+  };
+  const ready = { ...recent, key: 'file_10', group: 'create', claimed: false, claimable: true, unlockedAt: '2026-12-26' };
+  mocks.state.dashboard.value = { achievements: [recent, ready], unlockedCount: 2, totalAchievements: 2 };
+  const claim = mocks.state.claimAchievement.mockClear().mockImplementationOnce(async () => {
+    mocks.state.dashboard.value.achievements = [recent, { ...ready, claimed: true, claimable: false }];
+    return { status: 200, data: { ok: true, reward: 10 } };
+  });
+  const { host, router } = await mount('/growth?section=overview');
+  const badge = host.querySelectorAll<HTMLButtonElement>('.ach-panel__badge')[0];
+  expect(badge.textContent).toContain(zh.growth.achName.file_10);
+  badge.click();
+  await settle();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain(zh.growth.achName.file_10);
+  expect(router.currentRoute.value.query.section).toBe('overview');
+  expect(claim).not.toHaveBeenCalled();
+
+  dialog.querySelector<HTMLButtonElement>('.awd-claim')!.click();
+  await settle();
+  expect(claim).toHaveBeenCalledExactlyOnceWith(ready.key);
+  expect(dialog.textContent).toContain('积分 +10');
+  expect(dialog.querySelector('.awd-claim')).toBeNull();
+  expect(host.querySelector('.ach-panel__tag')).toBeNull();
+
+  dialog.querySelector<HTMLButtonElement>(mobile ? '.b-drawer-close' : '.modal-close')!.click();
+  await vi.waitFor(() => expect(document.querySelector('.awd')).toBeNull());
+  expect(document.activeElement).toBe(badge);
+  expect(host.querySelector('.ach-panel')?.textContent).not.toContain('积分 +10');
+  expect(router.currentRoute.value.query.section).toBe('overview');
+  host.querySelector<HTMLButtonElement>('.ach-panel__all')!.click();
+  await settle();
+  expect(router.currentRoute.value.query.section).toBe('achievements');
+});
+
+it.each([0, 3])('补签回执按当前连签 %i 天反馈，不误用历史连签', async (streak) => {
+  mocks.state.dashboard.value = { quests: [{ key: 'checkin', done: false }] };
+  Object.assign(mocks.state.growth.value, {
+    level: 1, exp: 100, levelStartExp: 0, nextLevelExp: 500, expToNext: 400,
+    today: '20261229', makeupDays: [streak ? '20261228' : '20261227'], protectCards: 1,
+  });
+  mocks.state.useProtectCard.mockResolvedValueOnce({ status: 200, data: { ok: true, streak: 3, growth: { streak } } });
+  const confirm = vi.spyOn(Alert, 'alert').mockImplementationOnce(() => {});
+  const success = vi.spyOn(message, 'success').mockReturnValueOnce(vi.fn());
+  const info = vi.spyOn(message, 'info').mockReturnValue(vi.fn());
+  try {
+    const { host } = await mount('/growth?section=overview');
+    host.querySelector<HTMLButtonElement>('.today-week .makeup-able')!.click();
+    confirm.mock.calls[0][0].onOk?.();
+    await settle();
+    expect(success).toHaveBeenCalledWith(streak ? '补签成功，当前连签 3 天' : zh.growth.protectCardRecorded);
+    expect(info).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+    success.mockRestore();
+    info.mockRestore();
+  }
+});
+
+it('移动端最接近达成的成就可原地查看，关闭后焦点回到该行', async () => {
+  Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+  mocks.state.dashboard.value = {
+    achievements: [{ key: 'streak_7', group: 'checkin', unlocked: false, cur: 6, target: 7, reward: 50 }],
+    unlockedCount: 0, totalAchievements: 1,
+  };
+  const { host, router } = await mount('/growth?section=overview');
+  const row = host.querySelector<HTMLButtonElement>('.ach-panel__near-item')!;
+  row.click();
+  await settle();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain(zh.growth.achName.streak_7);
+  expect(dialog.querySelector('.awd-claim')).toBeNull();
+  dialog.querySelector<HTMLButtonElement>('.b-drawer-close')!.click();
+  await vi.waitFor(() => expect(document.activeElement).toBe(row));
+  expect(router.currentRoute.value.query.section).toBe('overview');
+});
+
+it('手机排行加载时只占位，不能切换，未开放时收回占位', async () => {
+  Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+  mocks.state.growth.value = null;
+  const { host, router } = await mount('/growth?section=overview');
+  const tabs = () => host.querySelectorAll<HTMLElement>('.growth-section-tabs [role="tab"]');
+  expect(tabs()).toHaveLength(5);
+  expect(tabs()[3].getAttribute('aria-disabled')).toBe('true');
+  tabs()[3].click();
+  await settle();
+  expect(router.currentRoute.value.query.section).toBe('overview');
+  mocks.state.growth.value = { features: { leaderboard: false } };
+  await nextTick();
+  expect(tabs()).toHaveLength(4);
+  expect(tabs()[3].textContent).toContain(zh.growth.mobileGrowth.assets);
+});
+
+it.each([false, true])('手机接下来直达新手路线，当日任务已完成 %s', async done => {
+  Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+  mocks.state.growth.value.checkedInToday = done;
+  mocks.state.dashboard.value = { quests: [{ key: 'checkin', done }] };
+  mocks.state.claimable.value = { count: 0, nextActions: [{ type: 'growth_task', key: 'profile_avatar' }] };
+  const { host } = await mount('/growth?section=overview');
+  const link = host.querySelector<HTMLButtonElement>('.today-next header button')!;
+  expect(link.textContent).toContain(zh.growth.overview.starterTag);
+  link.click();
+  await settle();
+  expect(host.querySelector('#growth-tasks')).toBeTruthy();
+  expect(host.querySelector('.task-daily')).toBeNull();
+});
+
+it('手机每日任务原位签到，失败可重试，成功按实际到账反馈且不跳走', async () => {
+  Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+  mocks.state.dashboard.value = {
+    quests: [{ key: 'checkin', done: false }, { key: 'daily_note', done: false }],
+    stats: { totalCheckins: 5 },
+  };
+  mocks.state.doCheckin.mockResolvedValueOnce({ status: 503 }).mockImplementationOnce(async () => {
+    Object.assign(mocks.state.growth.value, { checkedInToday: true, streak: 1 });
+    return { status: 200, data: { ok: true, expGained: 0, pointsEarned: 7 } };
+  });
+  const { host, router } = await mount('/growth?section=tasks');
+  const first = () => host.querySelector<HTMLElement>('.dq-item')!;
+  expect(first().textContent).toContain(zh.growth.overview.checkinRestart);
+  const button = first().querySelector('button')!;
+  button.click();
+  button.click();
+  await settle();
+  expect(first().textContent).toContain(zh.growth.checkinRetryHint);
+  expect(button.textContent).toContain(zh.growth.checkinRetry);
+  button.click();
+  await settle();
+  expect(first().textContent).toContain('连续签到 1 天');
+  expect(first().textContent).toContain('+7 积分');
+  expect(first().textContent).not.toContain('经验');
+  expect(first().querySelector('button')).toBeNull();
+  expect(router.currentRoute.value.query.section).toBe('tasks');
+});
+
 it('移动端直达概览时等庄园开放后再读取水滴，不依赖顶栏', async () => {
   Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
   vi.stubGlobal('CSS', { supports: () => true });
@@ -188,18 +331,23 @@ it('任务路线按真实进度更新下一步，周挑战预览可直接打开�
     quests: [{ key: 'checkin', done: false }, { key: 'daily_note', done: false }],
     questBonus: { stages: [{ key: 'two', required: 2, points: 5, exp: 5 }] },
   };
-  mocks.state.weekly.value = {
-    challenges: [
-      { key: 'wk_note', metric: 'note', done: true, cur: 3, target: 3, reward: 25 },
-      { key: 'wk_bookmark', metric: 'bookmark', done: false, cur: 1, target: 5, reward: 20 },
-    ],
-  };
   await nextTick();
   const goal = () => host.querySelector('.goal-preview')?.textContent;
   expect(goal()).toContain(zh.growth.quest_checkin);
   mocks.state.growth.value.checkedInToday = true;
   await nextTick();
   expect(goal()).toContain(zh.growth.quest_daily_note);
+  mocks.state.weekly.value = {
+    earnedPoints: 25, totalPoints: 45,
+    challenges: [
+      { key: 'wk_note', metric: 'note', done: true, cur: 3, target: 3, reward: 25 },
+      { key: 'wk_bookmark', metric: 'bookmark', done: false, cur: 1, target: 5, reward: 20 },
+    ],
+  };
+  await nextTick();
+  expect(goal()).toBeUndefined();
+  expect(host.querySelector('.task-aside .task-week-preview')?.textContent).toContain('已领取 25 / 本周共 45 积分');
+  expect(host.querySelector('.task-daily .dq-item:not(.done)')?.textContent).toContain(zh.growth.quest_daily_note);
   expect(host.querySelector('.week-item')?.textContent).toContain(zh.growth.weeklyName.wk_bookmark);
   host.querySelector<HTMLButtonElement>('.task-week-preview button')!.click();
   await settle();
@@ -298,7 +446,7 @@ describe('成长中心周榜名次', () => {
       expect(side()).toContain('3');
     }
     await show();
-    expect(host.querySelector('.is-active .growth-side-nav-meta')?.textContent).toBe(zh.growth.leaderboard.unranked);
+    expect(host.querySelector('.is-active .growth-side-nav-meta')?.textContent).toBe(zh.growth.leaderboard.weeklyUnranked);
     await show('month');
     await show();
     expect(host.querySelector('.is-active .growth-side-nav-meta')).toBeNull();
@@ -410,13 +558,20 @@ describe('成长中心路由导航', () => {
       }
     },
   );
-  it('紧凑桌面显示资产与奖励和完整的三个入口', async () => {
+  it('紧凑桌面可从任意分区直接进入各资产页，选中项随路由更新', async () => {
     mocks.bookmark.isCompactLayout = true;
-    const { host } = await mount('/growth?section=rewards');
-    expect(host.querySelector('.growth-section-tabs .is-active')?.textContent).toBe(zh.growth.assetsRewardsTitle);
-    expect([...host.querySelectorAll('.growth-reward-tabs .tab')].map(t => t.textContent)).toEqual([
-      zh.growth.rewardTabInventory, zh.growth.rewardTabShop, zh.growth.rewardTabLottery,
-    ]);
+    const { host, router, click } = await mount('/growth?section=tasks');
+    expect(host.querySelector('.growth-reward-tabs')).toBeNull();
+    for (const [label, reward] of [
+      [zh.growth.rewardTabShop, 'shop'],
+      [zh.growth.rewardTabInventory, 'inventory'],
+      [zh.growth.rewardTabLottery, 'lottery'],
+    ]) {
+      click(label, 'tab');
+      await settle();
+      expect(router.currentRoute.value.query).toMatchObject({ section: 'rewards', reward });
+      expect(host.querySelector('.growth-compact-tabs [aria-selected="true"]')?.textContent).toContain(label);
+    }
   });
   it('移动端资产保留一级页签，默认展示背包，切换子页不会累积历史记录', async () => {
     Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });

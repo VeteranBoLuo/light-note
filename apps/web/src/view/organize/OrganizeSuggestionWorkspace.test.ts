@@ -174,14 +174,15 @@ it('总览向导取消后不发起任务，重新打开须经预检确认才进�
   const onWizardClose = vi.fn();
   const onWizardStarted = vi.fn();
   await mount(undefined, { fromOverview: true, onWizardClose, onWizardStarted });
-  button('重新整理').click();
+  expect(button('重新整理')).toBeUndefined();
+  button('开始 AI 整理').click();
   await settle();
   expect(document.querySelector('[role="dialog"] .resource-option')).not.toBeNull();
   button('取消').click();
   await settle();
   expect(onWizardClose).toHaveBeenCalledOnce();
   expect(api.previewRun).not.toHaveBeenCalled();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -196,7 +197,7 @@ it('总览向导取消后不发起任务，重新打开须经预检确认才进�
 });
 it('对象和项目默认不勾选，手动选择后返回保留选择', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   expect(document.body.textContent).toContain('想整理哪些对象？');
   expect(button('确认整理范围')).toBeUndefined();
@@ -234,7 +235,7 @@ it('对象和项目默认不勾选，手动选择后返回保留选择', async (
 });
 it('预检确认后开始，整次范围包含笔记并可切换', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -277,7 +278,7 @@ it('无 AI 建议也支持手动编辑标题和新增标签', async () => {
 });
 it('描述补全可独立选择，混合类型只预检书签', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toChecks();
   await selectOptions(['书签描述']);
@@ -354,7 +355,7 @@ it('只展示最新任务，读取失败可以重试且不再显示旧历史入�
 
 it('名称单项支持三种资料，手动选择器保持所选类型', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toChecks();
   await selectOptions(['名称／标题']);
@@ -376,7 +377,7 @@ it('名称单项支持三种资料，手动选择器保持所选类型', async (
 });
 it('书签展示名称与描述、不展示空内容，空选择禁止继续且不发起预检', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await selectOptions(['书签']);
   button('下一步：选项目').click();
@@ -402,7 +403,7 @@ it('预检期间锁定步骤，失败显示真实原因并可在原范围重试'
       }),
   );
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -419,7 +420,7 @@ it('预检期间锁定步骤，失败显示真实原因并可在原范围重试'
 });
 it('重新打开从资源开始；手动范围未选资料不能预检', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('手动选择').click();
@@ -427,7 +428,7 @@ it('重新打开从资源开始；手动范围未选资料不能预检', async (
   expect(button('确认整理范围').disabled).toBe(true);
   button('关闭').click();
   await settle();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   expect(document.body.textContent).toContain('想整理哪些对象？');
   expect(button('下一步：选项目').disabled).toBe(true);
@@ -438,7 +439,7 @@ it('零资源确认不能开始，返回后必须重新预检', async () => {
   empty.summary.total = 0;
   api.previewRun.mockResolvedValue(ok(empty));
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -670,7 +671,7 @@ it('所有待处理及手动补充资源默认展开，返回页面同步后保�
 
 it('手动浏览按类型完整分页，跨类型保留选择并可从已选清单移除', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('手动选择').click();
@@ -752,10 +753,10 @@ it('暂停动作按服务端能力显示，重复点击不会重复请求；恢�
   resolvePause(ok(paused));
   await settle();
   expect(host.textContent).toContain('额度不足');
-  expect(button('继续整理')).toBeTruthy();
+  expect(button('重新检查并继续')).toBeTruthy();
   api.resumeRun.mockResolvedValue(ok(row));
   api.getRun.mockResolvedValue(ok(row));
-  button('继续整理').click();
+  button('重新检查并继续').click();
   await settle();
   expect(api.resumeRun).toHaveBeenCalledWith('r');
 });
@@ -911,7 +912,7 @@ it('快捷预检关闭后丢弃迟到结果，再次打开从正常第一步开�
   resolve(ok({ ...result(), status: 'preview' }));
   await settle();
   expect(document.querySelector('.run-wizard')).toBeNull();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('选对象');
   expect(api.startRun).not.toHaveBeenCalled();
@@ -1049,7 +1050,7 @@ it('消费交接后替换当前历史地址，移除一次性参数', async () =
 
 it('网页正文存档单项限定书签，移除重复适用说明，预检不调用保存接口', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toChecks();
   expect(button('网页正文存档')).toBeDefined();
@@ -1065,7 +1066,7 @@ it('网页正文存档单项限定书签，移除重复适用说明，预检不�
 
 it('标签可独立整理，图标检查需手动勾选', async () => {
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   button('标签').click();
   await settle();
@@ -1099,7 +1100,7 @@ it('确认页不会把已有图标的 34 个标签误报为不存在', async () 
     }),
   );
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -1433,7 +1434,7 @@ it('后台轮询期间按钮保持可用，仍可暂停，旧响应不能覆盖�
     await settle();
     resolvePoll(ok(row));
     await settle();
-    expect(button('继续整理').disabled).toBe(false);
+    expect(button('重新检查并继续').disabled).toBe(false);
     expect(host.querySelector('.status-spinning')).toBeNull();
     expect(host.textContent).toContain('已暂停');
   } finally {
@@ -2131,7 +2132,7 @@ function pendingDescriptionRun(count = 1) {
 it('开始后等待完整详情才关闭确认面板，不先展示只有转圈的简略任务', async () => {
   api.listRuns.mockResolvedValue(ok([]));
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();
@@ -2156,7 +2157,7 @@ it('开始后等待完整详情才关闭确认面板，不先展示只有转圈�
 it('启动成功但读取失败时保留确认与重试，重试只读详情不重复启动', async () => {
   api.listRuns.mockResolvedValue(ok([]));
   await mount();
-  button('重新整理').click();
+  button('开始 AI 整理').click();
   await settle();
   await toScope();
   button('确认整理范围').click();

@@ -101,14 +101,22 @@ export function rememberSearchReturn(
   input: Pick<SearchReturnSnapshot, 'scope' | 'path' | 'view' | 'loadedCount' | 'inspectedKey'>,
   container: HTMLElement | null,
 ) {
-  if (!resolveSearchReturnPath(input.path)) return;
+  const snapshot = captureSearchPosition(input, container);
+  if (snapshot) write(snapshot);
+}
+
+export function captureSearchPosition(
+  input: Pick<SearchReturnSnapshot, 'scope' | 'path' | 'view' | 'loadedCount' | 'inspectedKey'>,
+  container: HTMLElement | null,
+): SearchReturnSnapshot | null {
+  if (!resolveSearchReturnPath(input.path)) return null;
   const top = container?.getBoundingClientRect().top || 0;
   const anchor =
     container &&
     [...container.querySelectorAll<HTMLElement>('[data-search-resource-key]')].find(
       (element) => element.getBoundingClientRect().bottom > top,
     );
-  write({
+  return {
     ...input,
     id: `${Date.now()}-${++sequence}`,
     top: Math.max(0, container?.scrollTop || 0),
@@ -116,7 +124,7 @@ export function rememberSearchReturn(
     anchorOffset: anchor ? anchor.getBoundingClientRect().top - top : 0,
     createdAt: Date.now(),
     returning: false,
-  });
+  };
 }
 
 export function readSearchReturn(scope: string, path: string, view: string): SearchReturnSnapshot | null {

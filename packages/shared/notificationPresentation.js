@@ -45,6 +45,11 @@ export const notificationMessages = {
     collectionSubmissionTitle: "「{title}」收到新提交",
     collectionSubmissionContent: "你的表单收到一份新回答，点击查看提交记录。",
     publicResourceReviewTitle: "有公开资源待审核",
+    publicBookmarkSaved: ["有人收藏了你的书签", "{count} 人收藏了你的书签"],
+    publicNoteSaved: ["有人保存了你的笔记", "{count} 人保存了你的笔记"],
+    moreBookmarkSaves: "又有 {count} 人收藏了你的书签",
+    moreNoteSaves: "又有 {count} 人保存了你的笔记",
+    publicSavedTitle: "《{title}》",
     publicResourceResultTitle: "公开资源审核结果",
     publicResourceBatchTitle: "公开资源批量审核结果",
     publicResourceActions: {
@@ -118,6 +123,17 @@ export const notificationMessages = {
     collectionSubmissionContent:
       "Your form received a new response. Open it to view submissions.",
     publicResourceReviewTitle: "Public resource awaiting review",
+    publicBookmarkSaved: [
+      "Someone saved your bookmark",
+      "{count} people saved your bookmark",
+    ],
+    publicNoteSaved: [
+      "Someone saved your note",
+      "{count} people saved your note",
+    ],
+    moreBookmarkSaves: "{count} more {people} saved your bookmark",
+    moreNoteSaves: "{count} more {people} saved your note",
+    publicSavedTitle: "“{title}”",
     publicResourceResultTitle: "Public resource review result",
     publicResourceBatchTitle: "Public resource batch review result",
     publicResourceActions: {
@@ -243,6 +259,26 @@ export function notificationPresentation(item, locale = "zh-CN") {
     );
   }
   if (item.type === "public_resource") {
+    if (meta.kind === "save") {
+      const note = meta.resourceKind === "note";
+      const [single, multiple] = note
+        ? messages.publicNoteSaved
+        : messages.publicBookmarkSaved;
+      const count = Number.isSafeInteger(meta.count) && meta.count > 0 ? meta.count : 1;
+      const more = note ? messages.moreNoteSaves : messages.moreBookmarkSaves;
+      const template = Number.isSafeInteger(meta.total) && meta.total > count
+        ? more
+        : count > 1 ? multiple : single;
+      return {
+        title: template.replace("{count}", String(count)).replace("{people}", count === 1 ? "person" : "people"),
+        content: meta.resourceTitle
+          ? messages.publicSavedTitle.replace(
+              "{title}",
+              () => meta.resourceTitle,
+            )
+          : "",
+      };
+    }
     title =
       meta.kind === "review"
         ? messages.publicResourceReviewTitle

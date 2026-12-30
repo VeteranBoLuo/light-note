@@ -28,7 +28,8 @@
             </template>
           </i18n-t>
           <strong v-else>{{ t(honor.board === 'week' ? 'communityChat.profile.lastWeekRank' : 'communityChat.profile.lastMonthRank') }}</strong>
-          <span>{{ formatLeaderboardRange(honor.board, honor.range, locale, compact || honors.length > 1) }}</span>
+          <StreakChip v-if="honor.streak" :count="honor.streak" :monthly="honor.board === 'month'" />
+          <span class="honor-period">{{ formatLeaderboardRange(honor.board, honor.range, locale, compact || honors.length > 1) }}</span>
         </div>
         <BChip v-if="!compact" tone="pin" class="honor-rank">
           {{ t('growth.leaderboard.placeValue', { n: n(honor.rank) }) }}
@@ -63,6 +64,7 @@
   import type { LeaderboardHonor } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import StreakChip from './StreakChip.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
@@ -186,7 +188,7 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
 
-    > span { color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
+    .honor-period { color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
   }
 
   .honor-row .honor-rank {

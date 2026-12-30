@@ -1,7 +1,16 @@
 <template>
   <div class="agent-stack agent-tool-catalog">
     <div ref="categoryBar" class="agent-catalog-category-bar">
+      <BSelect
+        v-if="bookmark.isMobile"
+        v-model:value="group"
+        variant="row"
+        :row-label="t('agentIntegration.toolCategories')"
+        :options="categoryTabs.map(({ key, label }) => ({ value: key, label }))"
+        @change="returnToResults"
+      />
       <BTabs
+        v-else
         v-model:active-tab="group"
         class="agent-category-tabs"
         variant="line"
@@ -59,6 +68,8 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import { bookmarkStore } from '@/store';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import { copyTextToClipboard } from '@/utils/clipboard';
@@ -66,6 +77,7 @@
   import { agentActionTones, agentResourceGroups } from './agentSettings';
 
   const props = defineProps<{ tools: AgentTool[] }>();
+  const bookmark = bookmarkStore();
   const { t, locale } = useI18n();
   const catalogGroups = computed(() =>
     ([...agentResourceGroups, 'connection'] as const).filter((key) => props.tools.some((tool) => tool.group === key)),

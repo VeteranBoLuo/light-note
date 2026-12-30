@@ -1,6 +1,7 @@
 <template>
   <template v-if="bookmark.isMobile">
     <BButton
+      type="ghost"
       class="noteType-select"
       :class="{
         active: filterVisible || tag !== undefined || pendingOnly,
@@ -13,17 +14,10 @@
       @click="filterVisible = true"
       v-click-log="OPERATION_LOG_MAP.noteLibrary.filterNote"
     >
-      <SvgIcon :src="icon.resource.tag" :size="compact ? 18 : 16" aria-hidden="true" />
+      <SvgIcon :src="icon.cloudSpace.filter" :size="compact ? 18 : 16" aria-hidden="true" />
       <span v-if="!compact || pendingOnly" class="filter-label text-hidden">{{
         pendingOnly ? t('inbox.pendingBadge') : viewNoteFilter
       }}</span>
-      <SvgIcon
-        class="filter-chevron"
-        :class="{ 'is-open': filterVisible }"
-        :src="icon.noteTree.chevron"
-        :size="compact ? 10 : 14"
-        aria-hidden="true"
-      />
     </BButton>
     <BDrawer
       :open="filterVisible"
@@ -111,14 +105,20 @@
     </BDrawer>
   </template>
 
-  <BPopover v-else v-model:open="filterVisible" trigger="click" placement="bottom-left">
+  <BPopover
+    v-else
+    v-model:open="filterVisible"
+    trigger="click"
+    placement="bottom-left"
+    overlay-class-name="b-popover-panel--dropdown"
+  >
     <BButton
       ref="desktopTrigger"
-      class="noteType-select note-filter-trigger"
+      class="note-filter-trigger"
       @keydown.down.prevent="openOptions"
       @keydown.up.prevent="openOptions"
       :class="{
-        active: filterVisible || tag !== undefined || pendingOnly,
+        'is-active': filterVisible || tag !== undefined || pendingOnly,
         'is-compact': compact,
         'has-pending': pendingOnly,
       }"
@@ -129,6 +129,7 @@
     >
       <SvgIcon :src="icon.cloudSpace.filter" :size="compact ? 18 : 16" aria-hidden="true" />
       <span class="filter-label text-hidden">{{ desktopFilterLabel }}</span>
+      <SvgIcon class="filter-chevron" :src="icon.pagination.chevron" size="10" aria-hidden="true" />
     </BButton>
     <template #content>
       <div
@@ -354,20 +355,22 @@
 </script>
 
 <style lang="less" scoped>
+  @import (reference) '@/assets/css/workspace-surfaces.less';
   .noteType-select.b_btn {
     height: var(--ui-control-36, 36px);
     padding: 0 var(--ui-space-11, 11px);
     border-radius: 10px;
     border: 1px solid transparent;
     color: var(--text-color);
-    background: var(--primary-btn-bg-color);
     display: flex;
     gap: var(--ui-space-6, 6px);
 
-    &:hover {
-      border-color: var(--workspace-note-text);
-      color: var(--workspace-note-text);
-      background: var(--workspace-note-selected);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-color: var(--workspace-note-text);
+        color: var(--workspace-note-text);
+        background: var(--workspace-note-selected);
+      }
     }
 
     &.active {
@@ -378,14 +381,16 @@
   }
 
   .note-filter-trigger.b_btn {
-    &:not(:hover, .active) { background: transparent; }
-    &[aria-expanded='false'] { border-color: transparent; }
+    .workspace-filter-trigger();
+    height: var(--ui-control-36, 36px);
+    padding: 0 var(--ui-space-11, 11px);
+    gap: var(--ui-space-6, 6px);
   }
   @media (max-width: 1080px) {
     .note-filter-trigger.b_btn {
       width: var(--ui-control-36, 36px);
       padding: 0;
-      .filter-label { display: none; }
+      .filter-label, .filter-chevron { display: none; }
     }
   }
 
@@ -398,32 +403,10 @@
     max-width: var(--ui-layout-112, 112px);
   }
   .noteType-select.is-compact {
-    height: var(--ui-control-36, 36px);
-    min-height: var(--ui-control-36, 36px);
+    height: var(--ui-control-44, 44px);
+    min-height: var(--ui-control-44, 44px);
     gap: var(--ui-space-3, 3px);
     padding-inline: 0;
-  }
-  .filter-chevron {
-    flex: 0 0 auto;
-    opacity: 0.68;
-    transform: rotate(0deg);
-    transition:
-      transform 160ms ease,
-      opacity 160ms ease;
-
-    &.is-open {
-      transform: rotate(180deg);
-    }
-  }
-  .noteType-select:hover .filter-chevron,
-  .noteType-select.active .filter-chevron {
-    opacity: 0.88;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .filter-chevron {
-      transition: none;
-    }
   }
   .filter-container {
     /* 背景/圆角/阴影由 BPopover 面板统一提供,这里只管尺寸与布局,避免双重卡片 */

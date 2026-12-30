@@ -104,7 +104,8 @@
   }
   const keyword = computed(() => normalize(query.value));
   const list = ref<HTMLElement>();
-  const results = computed(() =>
+  type SearchResult = SettingsEntry & { label: string; category: string; alias: string };
+  const results = computed<SearchResult[]>(() =>
     props.sections.flatMap((row) => {
       const fields = props.entries
         .filter((e) => e.section === row.id)
@@ -113,13 +114,14 @@
           const label = [group, t(e.key)].filter(Boolean).join(' · ');
           return { ...e, label, category: row.title, alias: e.alias ? group + t(e.alias) : '' };
         });
-      return [
-        { section: row.id, key: row.id, label: row.title, category: '', alias: '' },
-        ...fields.filter((e) => e.label !== row.title),
-      ].filter((e) => {
-        const label = normalize(e.label);
-        return label.includes(keyword.value) || normalize(e.alias).includes(keyword.value);
-      });
+      // 手机目录可能直接使用字段名，合并同名项时保留它的搜索别名。
+      const alias = fields.find((entry) => entry.label === row.title)?.alias ?? '';
+      const section = { section: row.id, key: row.id, label: row.title, category: '', alias };
+      const matches = (entry: { label: string; alias: string }) =>
+        normalize(entry.label).includes(keyword.value) || normalize(entry.alias).includes(keyword.value);
+      const hits = fields.filter((entry) => entry.label !== row.title && matches(entry));
+      if (!matches(section)) return hits;
+      return normalize(row.title) === keyword.value ? [section, ...hits] : [...hits, section];
     }),
   );
   function select({ section, panel, focus }: SettingsTarget) {

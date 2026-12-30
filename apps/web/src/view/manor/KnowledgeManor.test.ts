@@ -651,6 +651,10 @@ describe('庄园加载与主站导航', () => {
     await flush();
     expect(document.body.textContent).toContain('bookmarks-ready');
     expect(signal.aborted).toBe(true);
+    expect(mocks.growth).not.toHaveBeenCalled();
+    expect(mocks.inventory).not.toHaveBeenCalled();
+    expect(mocks.claimable).not.toHaveBeenCalled();
+    expect(mocks.attention).not.toHaveBeenCalled();
     expect(requestActivitySnapshot().foreground).toBe(0);
     expect(document.querySelector('iframe')).toBeNull();
   });

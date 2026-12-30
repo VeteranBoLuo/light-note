@@ -60,7 +60,8 @@
               <AvatarFramePreview
                 :src="item.avatar || icon.communityChat.defaultAvatar"
                 :frame-id="item.frameId"
-                :size="dimension(28, 'icon')"
+                :size="dimension(mobile ? 28 : 32, 'icon')"
+                :max-outer-size="dimension(44, mobile ? 'control' : 'layout')"
                 layout-mode="slot"
                 motion-profile="chat"
                 pause-when-offscreen
@@ -437,6 +438,37 @@
     background: var(--primary-color);
     color: var(--white-color, #fff);
     padding: 0 var(--ui-space-5, 5px);
+  }
+
+  .community-conversation-list:not(.is-mobile) {
+    .recent-chat {
+      --conversation-avatar-slot: var(--ui-layout-44, 44px);
+      gap: var(--ui-space-7, 7px);
+      padding-inline: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      min-height: var(--ui-layout-56, 56px);
+    }
+
+    .recent-chat__open.b_btn {
+      min-height: inherit;
+      gap: var(--ui-space-4, 4px);
+    }
+
+    .recent-chat__preview,
+    .recent-chat small {
+      font-weight: 400;
+    }
+
+    .recent-chat__preview {
+      font-size: var(--ui-font-12, 12px);
+    }
+
+    .recent-chat__unread {
+      min-width: var(--ui-layout-18, 18px);
+      line-height: var(--ui-layout-18, 18px);
+      box-sizing: border-box;
+      text-align: center;
+      font-weight: 600;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) {

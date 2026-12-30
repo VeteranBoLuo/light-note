@@ -200,13 +200,21 @@ export async function listPublicFeatureRequests({ viewerUserId = '', filters = {
   };
 }
 
-/** 看板一次读出全部公开建议：未完成的带正文摘录，已上线和暂不考虑的只带标题行要用的字段。 */
+// 搜索只多返回命中处的短摘录，不把整篇正文和答复带回看板。
 export async function listFeatureRequestBoard({ viewerUserId = '', keyword = '', db = pool }) {
-  const term = `%${cleanText(keyword, 100)}%`;
+  const term = cleanText(keyword, 100);
+  const match = term ? `CASE
+    WHEN LOCATE(?, fr.title) THEN NULL
+    WHEN LOCATE(?, fr.content) THEN SUBSTRING(fr.content, GREATEST(1, LOCATE(?, fr.content) - 10), 160)
+    ELSE SUBSTRING(fr.developer_reply, GREATEST(1, LOCATE(?, fr.developer_reply) - 10), 160)
+    END AS match_text,
+    (LOCATE(?, fr.content) = 0 AND LOCATE(?, fr.developer_reply) > 0) AS match_reply,` : '';
   const [items] = await db.query(
     `SELECT fr.id,fr.title,fr.category,fr.source_type,fr.progress_status,fr.vote_count,
             CASE WHEN fr.progress_status IN (?) THEN LEFT(fr.content, 400) END AS content,
             CASE WHEN fr.progress_status = 'released' THEN COALESCE(fr.released_at, fr.update_time) END AS released_at,
+            CASE WHEN fr.progress_status = 'released' THEN fr.release_url END AS release_url,
+            ${match}
             (fr.submitter_user_id = ?) AS viewer_is_owner,
             EXISTS(
               SELECT 1 FROM feature_request_votes fv
@@ -214,30 +222,40 @@ export async function listFeatureRequestBoard({ viewerUserId = '', keyword = '',
             ) AS viewer_voted
        FROM feature_requests fr
       WHERE fr.del_flag = 0 AND fr.moderation_status = 'published'
-        AND (fr.title LIKE ? OR fr.content LIKE ? OR fr.developer_reply LIKE ?)
+        ${term ? 'AND (LOCATE(?, fr.title) OR LOCATE(?, fr.content) OR LOCATE(?, fr.developer_reply))' : ''}
       ORDER BY FIELD(fr.progress_status, ?, 'released', 'declined'),
                CASE WHEN fr.progress_status = 'released' THEN COALESCE(fr.released_at, fr.update_time) END DESC,
-               fr.vote_count DESC, fr.update_time DESC
+               fr.vote_count DESC, fr.update_time DESC, fr.id
       LIMIT 500`,
-    [openProgress, viewerUserId, viewerUserId, term, term, term, openProgress],
+    [openProgress, ...(term ? Array(6).fill(term) : []), viewerUserId, viewerUserId, ...(term ? [term, term, term] : []), openProgress],
   );
   return { items };
 }
 
 export async function listMyFeatureRequests({ userId, pagination = {}, db = pool }) {
   const { currentPage, pageSize, offset } = pageParams(pagination);
+  const supported = pagination.scope === 'supported';
+  // 投票不授予额外权限，隐藏、合并和删除后也不应通过计数暴露。
+  const votedRows = `FROM feature_request_votes fv JOIN feature_requests fr ON fr.id = fv.request_id
+    WHERE fv.user_id = ? AND fr.del_flag = 0 AND fr.moderation_status = 'published'`;
+  const ownFilter = 'WHERE fr.del_flag = 0 AND fr.submitter_user_id = ?';
   const selected = requestSelect(userId);
-  const [rows] = await db.query(
-    `${selected.sql}
-      WHERE fr.del_flag = 0 AND fr.submitter_user_id = ?
-      ORDER BY fr.create_time DESC LIMIT ? OFFSET ?`,
-    [...selected.params, userId, pageSize, offset],
+  const [rows] = supported
+    ? await db.query(
+        `SELECT fr.id,fr.title,fr.moderation_status,fr.progress_status,fr.update_time,fr.released_at
+         ${votedRows} ORDER BY fr.update_time DESC, fr.id LIMIT ? OFFSET ?`,
+        [userId, pageSize, offset],
+      )
+    : await db.query(
+        `${selected.sql} ${ownFilter} ORDER BY fr.create_time DESC, fr.id LIMIT ? OFFSET ?`,
+        [...selected.params, userId, pageSize, offset],
+      );
+  const [[counts]] = await db.query(
+    `SELECT (SELECT COUNT(*) FROM feature_requests fr ${ownFilter}) AS mine,
+            (SELECT COUNT(*) ${votedRows}) AS supported`,
+    [userId, userId],
   );
-  const [[countRow]] = await db.query(
-    'SELECT COUNT(*) AS total FROM feature_requests WHERE del_flag = 0 AND submitter_user_id = ?',
-    [userId],
-  );
-  return { items: rows, total: Number(countRow?.total || 0), currentPage, pageSize };
+  return { items: rows, counts, total: Number(supported ? counts.supported : counts.mine), currentPage, pageSize };
 }
 
 export async function listAdminFeatureRequests({ filters = {}, pagination = {}, db = pool }) {

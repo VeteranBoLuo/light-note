@@ -91,41 +91,43 @@
         </div>
       </header>
       <div v-if="loading" v-show="chartHint" class="chart-skeleton"></div>
-      <div v-else-if="fileTypeData.length" ref="typeRef" class="chart-body type-plot">
-        <canvas ref="typeCanvasRef" class="type-canvas"></canvas>
-        <div class="type-center">
-          <div class="type-center-value">{{ fileTypeTotal }}</div>
-          <div class="type-center-label">{{ t('workbench.chart.fileTotal', '文件总数') }}</div>
+      <template v-else-if="fileTypeData.length">
+        <div ref="typeRef" class="chart-body type-plot">
+          <canvas ref="typeCanvasRef" class="type-canvas"></canvas>
+          <div class="type-center">
+            <div class="type-center-value">{{ fileTypeTotal }}</div>
+            <div class="type-center-label">{{ t('workbench.chart.fileTotal', '文件总数') }}</div>
+          </div>
+          <Transition name="chart-tooltip-fade">
+            <div
+              v-if="typeTooltip.visible"
+              ref="typeTooltipRef"
+              class="trend-tooltip chart-tooltip--tracking type-tooltip"
+              :style="{ transform: `translate3d(${typeTooltip.x}px, ${typeTooltip.y}px, 0)` }"
+            >
+              <div class="trend-tooltip-date">{{ typeTooltip.type }}</div>
+              <div class="trend-tooltip-row">
+                <span class="trend-tooltip-dot" :style="{ backgroundColor: typeTooltip.color }"></span>
+                <span>{{ t('workbench.chart.count', '数量') }}</span>
+                <strong>{{ typeTooltip.value }}</strong>
+              </div>
+              <div class="trend-tooltip-row">
+                <span class="trend-tooltip-dot" :style="{ backgroundColor: typeTooltip.color }"></span>
+                <span>{{ t('workbench.chart.percent', '占比') }}</span>
+                <strong>{{ typeTooltip.percent }}%</strong>
+              </div>
+            </div>
+          </Transition>
         </div>
         <div class="type-legend">
-          <div v-for="item in displayedFileTypeLegendItems" :key="item.type" class="type-legend-item">
+          <div v-for="item in fileTypeLegendItems" :key="item.type" class="type-legend-item">
             <span class="type-legend-dot" :style="{ backgroundColor: item.color }"></span>
             <span class="type-legend-label">{{ item.type }}</span>
             <strong>{{ item.value }}</strong>
             <span>{{ item.percent }}%</span>
           </div>
         </div>
-        <Transition name="chart-tooltip-fade">
-          <div
-            v-if="typeTooltip.visible"
-            ref="typeTooltipRef"
-            class="trend-tooltip chart-tooltip--tracking type-tooltip"
-            :style="{ transform: `translate3d(${typeTooltip.x}px, ${typeTooltip.y}px, 0)` }"
-          >
-            <div class="trend-tooltip-date">{{ typeTooltip.type }}</div>
-            <div class="trend-tooltip-row">
-              <span class="trend-tooltip-dot" :style="{ backgroundColor: typeTooltip.color }"></span>
-              <span>{{ t('workbench.chart.count', '数量') }}</span>
-              <strong>{{ typeTooltip.value }}</strong>
-            </div>
-            <div class="trend-tooltip-row">
-              <span class="trend-tooltip-dot" :style="{ backgroundColor: typeTooltip.color }"></span>
-              <span>{{ t('workbench.chart.percent', '占比') }}</span>
-              <strong>{{ typeTooltip.percent }}%</strong>
-            </div>
-          </div>
-        </Transition>
-      </div>
+      </template>
       <div v-else class="chart-empty chart-empty--file">
         <span class="chart-empty__icon" aria-hidden="true">
           <SvgIcon :src="icon.resource.file" size="24" />
@@ -164,7 +166,7 @@
     TREND_MOTION_START_DELAY,
     TREND_SUMMARY_KEYFRAMES,
   } from './workbenchTrendAnimation';
-  import { filterTrendDataByRange, type TrendRange } from './workbenchTrendRange';
+  import { filterTrendDataByRange, trendTickIndices, type TrendRange } from './workbenchTrendRange';
 
   interface TrendItem {
     date: string;
@@ -233,7 +235,6 @@
   const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   const TYPE_CHART_FRAME_INTERVAL = 48;
-  const TYPE_LEGEND_WIDTH = 136;
   const TREND_PLOT_TOP = 30;
   const TREND_PLOT_RIGHT = 16;
   const TREND_PLOT_BOTTOM = 48;
@@ -354,7 +355,6 @@
       }))
       .sort((a, b) => b.value - a.value);
   });
-  const displayedFileTypeLegendItems = computed(() => fileTypeLegendItems.value.slice(0, 6));
 
   function destroyAll() {
     stopTrendAnimation();
@@ -402,8 +402,9 @@
     drawType(performance.now());
   }
 
-  function getTypeCenterX(width: number) {
-    return Math.max(72, (width - TYPE_LEGEND_WIDTH) / 2);
+  function typeGeometry(width: number, height: number) {
+    const radius = Math.min(width, height) * 0.37;
+    return { cx: width / 2, cy: height / 2, radius, lineWidth: radius * 0.24 };
   }
 
   function buildTrendSeries() {
@@ -489,9 +490,11 @@
     const axisTextColor = getThemeVar('--workbench-chart-axis-text', '#626a7a');
     const gridColor = getThemeVar('--workbench-chart-grid-line', '#e2e6f0');
     const axisLineColor = getThemeVar('--workbench-chart-axis-line', '#aeb7ca');
-    const primaryColor = getThemeVar('--primary-color', '#615ced');
+    const primaryColor = getThemeVar('--workspace-purple-text', '#5146d9');
     const pointBackground = getThemeVar('--menu-body-bg-color', '#fff');
-    const labelStep = dates.length > 20 ? 5 : dates.length > 10 ? 3 : dates.length > 7 ? 2 : 1;
+    ctx.font = '700 11px sans-serif';
+    const labelWidth = Math.max(0, ...dates.map((date) => ctx.measureText(date).width));
+    const ticks = trendTickIndices(dates.length, plotWidth, labelWidth + 10, activeIndex);
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = gridColor;
@@ -512,9 +515,7 @@
     ctx.lineTo(left + plotWidth, top + plotHeight);
     ctx.stroke();
 
-    dates.forEach((_date, index) => {
-      const isRegularTick = index === dates.length - 1 || index % labelStep === 0;
-      if (!isRegularTick) return;
+    ticks.forEach((index) => {
       const x = left + (dates.length === 1 ? plotWidth / 2 : (plotWidth / (dates.length - 1)) * index);
       ctx.beginPath();
       ctx.lineWidth = 1.5;
@@ -535,15 +536,13 @@
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    dates.forEach((date, index) => {
+    ticks.forEach((index) => {
+      const date = dates[index];
       const isActive = index === activeIndex;
-      const isRegularLabel = index === dates.length - 1 || index % labelStep === 0;
-      const isTooCloseToActive = activeIndex >= 0 && Math.abs(index - activeIndex) <= 1;
-      if (!isActive && (!isRegularLabel || isTooCloseToActive)) return;
       const x = left + (dates.length === 1 ? plotWidth / 2 : (plotWidth / (dates.length - 1)) * index);
       ctx.fillStyle = isActive ? primaryColor : axisTextColor;
       ctx.font = isActive ? '700 11px sans-serif' : '500 11px sans-serif';
-      ctx.fillText(date, x, top + plotHeight + 11);
+      ctx.fillText(date, Math.min(x, width - labelWidth / 2), top + plotHeight + 11);
     });
 
     const activePoints: Array<{ x: number; y: number; color: string }> = [];
@@ -838,10 +837,7 @@
     const { ctx, width, height } = metrics;
     ctx.clearRect(0, 0, width, height);
 
-    const cx = getTypeCenterX(width);
-    const cy = height / 2 + 8;
-    const radius = Math.min(height * 0.34, Math.max(54, (width - TYPE_LEGEND_WIDTH) * 0.3));
-    const lineWidth = Math.max(14, Math.min(20, radius * 0.22));
+    const { cx, cy, radius, lineWidth } = typeGeometry(width, height);
     const pulse = 0.5 + 0.5 * Math.sin(time / 520);
 
     ctx.beginPath();
@@ -870,7 +866,7 @@
       ctx.strokeStyle = hexToRgba(segment.color, 0.18);
       ctx.lineWidth = lineWidth + 12;
       ctx.lineCap = 'round';
-      ctx.shadowBlur = 24;
+      ctx.shadowBlur = 6;
       ctx.shadowColor = segment.color;
       ctx.stroke();
 
@@ -879,7 +875,7 @@
       ctx.strokeStyle = gradient;
       ctx.lineWidth = lineWidth;
       ctx.lineCap = 'round';
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 4;
       ctx.shadowColor = segment.color;
       ctx.stroke();
 
@@ -1005,10 +1001,7 @@
     const y = (event.clientY - rect.top);
     const width = container.clientWidth;
     const height = container.clientHeight;
-    const cx = getTypeCenterX(width);
-    const cy = height / 2 + 8;
-    const radius = Math.min(height * 0.34, Math.max(54, (width - TYPE_LEGEND_WIDTH) * 0.3));
-    const lineWidth = Math.max(14, Math.min(20, radius * 0.22));
+    const { cx, cy, radius, lineWidth } = typeGeometry(width, height);
     const distance = Math.hypot(x - cx, y - cy);
     const angle = normalizeAngle(Math.atan2(y - cy, x - cx));
     const segment = getTypeSegments(prefersReducedMotion ? 0 : performance.now()).find((item) => {
@@ -1140,22 +1133,14 @@
 <style scoped lang="less">
   .chart-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .chart-card--trend {
-    grid-column: span 2;
-  }
-
-  .chart-card--type {
-    grid-column: span 1;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: var(--ui-space-16, 16px);
   }
 
   .chart-card {
     position: relative;
     min-width: 0;
-    height: var(--ui-layout-420, 420px);
+    min-height: var(--ui-layout-420, 420px);
     padding: var(--ui-space-20, 20px);
     box-sizing: border-box;
     display: flex;
@@ -1241,14 +1226,13 @@
   }
 
   .trend-range-tabs :deep(.tab.is-active) {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-weight: 700;
     background: var(--menu-body-bg-color);
-    box-shadow: inset 0 -2px 0 var(--primary-color);
+    box-shadow: inset 0 0 0 1px var(--workspace-border);
   }
 
   .trend-content {
-    min-height: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -1296,30 +1280,18 @@
     border-radius: 11px;
   }
 
-  .trend-summary-card--bookmark .trend-summary-icon,
-  .trend-summary-card--bookmark strong {
-    color: var(--resource-bookmark-color, #635bff);
-  }
-
   .trend-summary-card--bookmark .trend-summary-icon {
+    color: var(--resource-bookmark-color, #635bff);
     background: color-mix(in srgb, var(--resource-bookmark-color, #635bff) 10%, transparent);
   }
 
-  .trend-summary-card--note .trend-summary-icon,
-  .trend-summary-card--note strong {
-    color: var(--resource-note-color, #00a67e);
-  }
-
   .trend-summary-card--note .trend-summary-icon {
+    color: var(--resource-note-color, #00a67e);
     background: color-mix(in srgb, var(--resource-note-color, #00a67e) 10%, transparent);
   }
 
-  .trend-summary-card--file .trend-summary-icon,
-  .trend-summary-card--file strong {
-    color: var(--resource-file-color, #ff8a00);
-  }
-
   .trend-summary-card--file .trend-summary-icon {
+    color: var(--resource-file-color, #ff8a00);
     background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 10%, transparent);
   }
 
@@ -1336,6 +1308,7 @@
   }
 
   .trend-summary-copy strong {
+    color: var(--text-color);
     font-size: var(--ui-font-20, 20px);
     line-height: 1.15;
     font-weight: 760;
@@ -1485,6 +1458,7 @@
   }
 
   .trend-insight {
+    margin-top: var(--ui-space-10, 10px);
     min-height: var(--ui-layout-38, 38px);
     padding: var(--ui-space-8, 8px) var(--ui-space-11, 11px);
     box-sizing: border-box;
@@ -1517,11 +1491,10 @@
   }
 
   .type-plot {
-    margin-top: var(--ui-space-12, 12px);
+    flex: 1 0 var(--ui-layout-180, 180px);
+    max-height: var(--ui-layout-200, 200px);
     overflow: hidden;
-    border: 1px solid var(--card-border-color);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--menu-body-bg-color) 92%, var(--bl-input-noBorder-bg-color));
+    margin-block: auto;
   }
 
   .type-canvas {
@@ -1533,8 +1506,8 @@
 
   .type-center {
     position: absolute;
-    left: calc((100% - 136px) / 2);
-    top: calc(50% + 8px);
+    left: 50%;
+    top: 50%;
     transform: translate(-50%, -50%);
     text-align: center;
     pointer-events: none;
@@ -1556,34 +1529,29 @@
   }
 
   .type-legend {
-    position: absolute;
-    top: 28px;
-    right: 10px;
-    bottom: 12px;
-    width: var(--ui-layout-136, 136px);
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-7, 7px);
-    overflow: hidden;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-136, 136px)), 1fr));
+    column-gap: var(--ui-space-16, 16px);
   }
 
   .type-legend-item {
     display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: var(--ui-space-5, 5px);
-    min-height: var(--ui-layout-22, 22px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-6, 6px);
-    border-radius: 7px;
-    background: var(--menu-body-bg-color);
-    border: 1px solid var(--card-border-color);
+    gap: var(--ui-space-6, 6px);
+    min-height: var(--ui-layout-34, 34px);
+    border-bottom: 1px solid var(--workspace-divider);
     color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
+    font-size: var(--ui-font-12, 12px);
+    font-variant-numeric: tabular-nums;
 
     strong {
       color: var(--text-color);
-      font-size: var(--ui-font-11, 11px);
-      font-variant-numeric: tabular-nums;
+    }
+
+    span:last-child {
+      min-width: var(--ui-layout-30, 30px);
+      text-align: right;
     }
   }
 
@@ -1687,38 +1655,65 @@
     }
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 959px) {
     .chart-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-12, 12px);
     }
-
-    .chart-card--trend,
     .chart-card--type {
-      grid-column: auto;
-    }
-
-    .chart-card--type {
-      height: var(--ui-layout-340, 340px);
+      min-height: var(--ui-layout-340, 340px);
     }
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 767px) {
     .chart-card {
-      height: auto;
+      padding: var(--ui-space-14, 14px);
+    }
+    .chart-card--trend {
       min-height: var(--ui-layout-380, 380px);
-      padding: var(--ui-space-16, 16px);
     }
-
     .chart-header {
-      flex-direction: column;
+      flex-wrap: wrap;
+      gap: var(--ui-space-8, 8px);
     }
-
+    .chart-heading-copy {
+      padding: 0;
+      &::before {
+        display: none;
+      }
+    }
+    .chart-heading-copy h2 {
+      font-size: var(--ui-font-16, 16px);
+    }
+    .trend-range-tabs :deep(.tab) {
+      min-width: 0;
+      padding-inline: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-12, 12px);
+    }
     .trend-summary-grid {
-      grid-template-columns: 1fr;
+      gap: var(--ui-space-6, 6px);
+      margin-top: var(--ui-space-12, 12px);
     }
-
-    .trend-content {
-      min-height: var(--ui-layout-520, 520px);
+    .trend-summary-card {
+      min-height: var(--ui-layout-56, 56px);
+      padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
+    }
+    .trend-summary-icon {
+      display: none;
+    }
+    .trend-summary-copy strong {
+      font-size: var(--ui-font-18, 18px);
+      overflow-wrap: anywhere;
+    }
+    .trend-legend {
+      inset-inline: 0;
+      gap: var(--ui-space-8, 8px);
+    }
+    .trend-legend-line {
+      width: var(--ui-layout-12, 12px);
+    }
+    .type-plot {
+      flex: 0 0 var(--ui-layout-154, 154px);
     }
   }
 

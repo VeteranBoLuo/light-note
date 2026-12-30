@@ -3,18 +3,20 @@
     <div v-for="item in resources" :key="item.publicId" class="resource-row" :class="{ 'is-line': line }">
       <BButton
         class="resource-card"
-        :disabled="forComment && disabled"
+        :disabled="item.unavailable || (forComment && disabled)"
         @click="externalPreview ? $emit('preview', item) : open(item)"
       >
         <span class="resource-glyph" :class="item.kind"><SvgIcon :src="icon.resource[item.kind]" /></span>
-        <span class="resource-copy"
-          ><strong>{{ item.title }}</strong
-          ><span
-            >{{ t('community.feed.resource' + (item.kind === 'note' ? 'Note' : 'Bookmark'))
-            }}<template v-if="!line"> · {{ t('community.feed.fixedVersion') }}</template></span
-          ></span
-        >
-        <span v-if="!line" class="resource-read">{{ t('community.feed.preview') }}</span>
+        <span class="resource-copy">
+          <strong>{{ item.unavailable ? t('community.feed.referenceGone') : item.title }}</strong>
+          <span v-if="!item.unavailable">
+            <template v-if="!line"
+              >{{ t(item.kind === 'note' ? 'community.feed.resourceNote' : 'community.feed.resourceBookmark') }} ·
+            </template>
+            {{ t(item.mode === 'public' ? 'community.feed.publicVersion' : 'community.feed.fixedVersion') }}
+          </span>
+        </span>
+        <span v-if="!line && !item.unavailable" class="resource-read">{{ t('community.feed.preview') }}</span>
       </BButton>
       <BButton
         class="resource-remove"
@@ -32,7 +34,11 @@
       :key="selected.publicId"
       :visible="true"
       :title="selected.title"
-      width="min(var(--ui-layout-800, 800px), 94vw)"
+      :width="
+        selected.kind === 'bookmark'
+          ? 'min(var(--ui-layout-520, 520px), 94vw)'
+          : 'min(var(--ui-layout-720, 720px), 94vw)'
+      "
       :show-footer="false"
       @close="closePreview"
     >
@@ -54,7 +60,7 @@
         <template v-else-if="content">
           <article v-if="content.kind === 'note'" class="reader-paper">
             <span class="paper-marker" aria-hidden="true"></span>
-            <h2>{{ selected.title }}</h2>
+            <h2>{{ content.title }}</h2>
             <div class="resource-text">{{ content.body }}</div>
           </article>
           <article v-else class="reader-browser">
@@ -64,7 +70,8 @@
             >
             <div class="browser-page">
               <span class="bookmark-emblem"><SvgIcon :src="icon.resource.bookmark" /></span>
-              <h2>{{ selected.title }}</h2>
+              <h2>{{ content.title }}</h2>
+              <p v-if="content.description">{{ content.description }}</p>
               <p class="resource-url">{{ safeUrl || t('community.feed.resourceLinkUnavailable') }}</p>
               <a v-if="safeUrl" class="resource-visit" :href="safeUrl" target="_blank" rel="noopener noreferrer"
                 >{{ t('community.feed.visitWebsite') }}<SvgIcon :src="icon.noteTree.openPage"
@@ -75,13 +82,17 @@
         <div class="reader-meta">
           <BTooltip
             :title="
-              t('community.feed.snapshotHint') +
-              (selected.kind === 'bookmark' ? ' ' + t('community.feed.bookmarkSnapshotHint') : '')
+              selected.mode === 'public'
+                ? t('community.feed.referenceHint')
+                : t('community.feed.snapshotHint') +
+                  (selected.kind === 'bookmark' ? ' ' + t('community.feed.bookmarkSnapshotHint') : '')
             "
             always
             :z-index="12000"
           >
-            <BButton class="version-toggle">{{ t('community.feed.sharedVersion') }}</BButton>
+            <BButton class="version-toggle">{{
+              t(selected.mode === 'public' ? 'community.feed.publicVersion' : 'community.feed.sharedVersion')
+            }}</BButton>
           </BTooltip>
         </div>
       </div>

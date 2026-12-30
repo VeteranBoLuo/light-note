@@ -35,6 +35,9 @@ describe('fixed resource snapshots', () => {
       'https://example.com/#token=secret',
       'https://example.com/?%74oken=secret',
       'https://example.com/?access_token=secret',
+      'https://example.com/#/view?shareKey=secret',
+      'https://example.com/share/doc/' + 'a'.repeat(32),
+      'https://example.com/?x-amz-credential=secret',
     ])
       expect(() => bookmarkSnapshot(url)).toThrow('COMMUNITY_RESOURCE_INVALID_URL');
   });
@@ -54,6 +57,7 @@ describe('fixed resource snapshots', () => {
     const db = {
       query: async (sql, args) => {
         calls.push([sql, args]);
+        if (sql.includes('information_schema.')) return [[]];
         if (sql.includes('FROM user')) return [[{ id: 'owner', role: 'root', del_flag: 0 }]];
         expect(args[0]).toBe('owner');
         if (sql.includes('FROM note'))

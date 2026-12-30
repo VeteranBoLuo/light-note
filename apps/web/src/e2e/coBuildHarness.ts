@@ -269,13 +269,24 @@ function handle(action: string, body: Record<string, any>) {
           String(b.releasedAt || '').localeCompare(String(a.releasedAt || '')) ||
           b.voteCount - a.voteCount,
       );
-    return { items };
+    const term = body.keyword?.toLowerCase();
+    return {
+      items: items.map((item) => {
+        if (!term || item.title.toLowerCase().includes(term)) return item;
+        const matchReply = !item.content.toLowerCase().includes(term);
+        const text = (matchReply ? item.developerReply : item.content) || '';
+        return { ...item, matchReply, matchText: text.slice(Math.max(0, text.toLowerCase().indexOf(term) - 10)) };
+      }),
+    };
   }
-  if (action === 'listMine')
-    return page(
-      [...privateEntries, ...entries].filter((entry) => entry.viewerIsOwner),
-      body,
-    );
+  if (action === 'listMine') {
+    const mine = [...privateEntries, ...entries].filter((entry) => entry.viewerIsOwner);
+    const supported = entries.filter((entry) => entry.viewerVoted && entry.moderationStatus === 'published');
+    return {
+      ...page(body.scope === 'supported' ? supported : mine, body),
+      counts: { mine: mine.length, supported: supported.length },
+    };
+  }
   if (action === 'admin/list') {
     const rows = everything.filter((entry) => matches(entry, body.filters?.keyword));
     const inGroup = (group: string) => rows.filter((entry) => GROUPS[group].includes(entry.moderationStatus));
@@ -395,7 +406,7 @@ const router = createRouter({
   routes: [
     { path: '/co-build', name: 'coBuild', component: () => import('@/view/coBuild/CoBuildPage.vue') },
     { path: '/co-build/:id', name: 'coBuildDetail', component: () => import('@/view/coBuild/CoBuildDetail.vue') },
-    ...['/', '/home', '/personCenter', '/updateLogs', '/opinions', '/community/chat'].map((path) => ({
+    ...['/', '/home', '/personCenter', '/updateLogs', '/opinions', '/settings', '/community/chat'].map((path) => ({
       path,
       component: placeholder(path),
     })),

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import enUS from '@/i18n/locales/en-US';
 import zhCN from '@/i18n/locales/zh-CN';
+import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
 import GrowthTodayPanel from './GrowthTodayPanel.vue';
 import type { Growth, Quest, QuestBonus, StreakMilestone } from '@/composables/useGrowth';
 import type { OverviewNextStep } from '@/utils/growthOverview';
@@ -11,10 +12,13 @@ import type { CheckinReceipt } from '@/utils/actionReceipts';
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
 
+vi.mock('@/components/base/BasicComponents/BModal/Alert.ts', () => ({ default: { alert: vi.fn() } }));
+
 let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.clearAllMocks();
 });
 
 const baseGrowth = (patch: Partial<Growth> = {}): Growth =>
@@ -58,9 +62,11 @@ function mount(
     bonus?: QuestBonus;
     milestones?: StreakMilestone[];
     claimableCount?: number;
+    claimSources?: string;
     nextStep?: OverviewNextStep | null;
     manor?: ManorAttention;
     readOnly?: boolean;
+    usingProtectCard?: boolean;
     stacked?: boolean;
     totalCheckins?: number;
     receipt?: Record<string, unknown> | null;
@@ -88,10 +94,13 @@ function mount(
         maxStreak: 12,
         milestones: props.milestones ?? [],
         claimableCount: props.claimableCount ?? 1,
+        claimSources: props.claimSources,
         nextStep: props.nextStep ?? null,
         manor: props.manor,
         onManor: () => events.push(['manor']),
         readOnly: props.readOnly ?? false,
+        usingProtectCard: props.usingProtectCard,
+        onMakeup: (date) => events.push(['makeup', date]),
         stacked: props.stacked ?? false,
         receipt: props.receipt ?? null,
         checkinResult: props.checkinResult ?? null,
@@ -165,6 +174,67 @@ describe('成长概览「今天」', () => {
     expect(button(zhCN.common.retry)).toBeTruthy();
   });
 
+  describe('周历补签', () => {
+    const growth = baseGrowth({ makeupDays: ['20261031', '20261101', '20261102', '20261106', '20261107'] });
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 10, 6, 12));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([false, true])('只允许可补的漏签日触发确认，确认后传递完整日期（移动端 %s）', (stacked) => {
+      const { host, events } = mount({ growth, stacked });
+      const actions = host.querySelectorAll<HTMLButtonElement>('.today-week button');
+      expect(actions).toHaveLength(1);
+      const action = actions[0];
+      expect(action.getAttribute('aria-label')).toContain('2026年11月1日');
+      action.click();
+      const confirm = vi.mocked(Alert.alert).mock.calls[0][0];
+      expect(confirm.content).toContain('2026年11月1日');
+      expect(events).toHaveLength(0);
+      confirm.onOk();
+      expect(events).toEqual([['makeup', '20261101']]);
+    });
+
+    it('浏览器仍是 6 日时，账号已进入 7 日，6 日可补签', () => {
+      const { host, events } = mount({ growth: baseGrowth({ today: '20261107', streak: 0, makeupDays: ['20261106'] }) });
+      expect(host.querySelector('.today-week .is-today')?.textContent).toContain('7');
+      host.querySelector<HTMLButtonElement>('.today-week button')!.click();
+      vi.mocked(Alert.alert).mock.calls[0][0].onOk();
+      expect(events).toEqual([['makeup', '20261106']]);
+    });
+
+    it('只读视图不显示可补签入口', () => {
+      const { host } = mount({ growth, readOnly: true });
+      expect(host.querySelector('.today-week button')).toBeNull();
+      expect(host.querySelector('.today-calendar')?.textContent).not.toContain('可补签');
+    });
+
+    it('请求未结束时不允许重复补签', () => {
+      const { host } = mount({ growth, usingProtectCard: true });
+      const action = host.querySelector<HTMLButtonElement>('.today-week button')!;
+      expect(action.disabled).toBe(true);
+      action.click();
+      expect(Alert.alert).not.toHaveBeenCalled();
+    });
+  });
+
+  it('桌面概览在领取前说明来源，领取后由原位回执接替', () => {
+    const claimSources = '成就 ×1、周挑战 ×1';
+    const ready = mount({ claimableCount: 2, claimSources });
+    expect(ready.host.querySelector('.today-panel__head')?.textContent).toContain(claimSources);
+    ready.button('一键领取 2 项')!.click();
+    expect(ready.events).toEqual([['claim-all']]);
+    const partial = mount({
+      claimableCount: 1,
+      claimSources: '成就 ×1',
+      receipt: { id: 1, single: false, summary: '已领取 1 项', sources: '周挑战 ×1', rewards: [] },
+    });
+    expect(partial.host.querySelector('.claim-receipt')?.textContent).toContain('周挑战 ×1');
+    expect(partial.host.querySelector('.today-panel__head')?.textContent).not.toContain('成就 ×1');
+    expect(partial.button('一键领取 1 项')).toBeTruthy();
+  });
+
   it('未签到时只有签到是实心主按钮，一键领取退为次要操作', () => {
     const { host, button, events } = mount();
     const primaries = [...host.querySelectorAll('.b_btn.primary_btn')];
@@ -216,6 +286,23 @@ describe('成长概览「今天」', () => {
     expect(readOnly.host.querySelector('.today-track__node.is-ready')?.textContent).toContain('可领取');
   });
 
+  it('两档同时可领时只提供一个领取两档的操作', () => {
+    const { host, events } = mount({
+      bonus: bonus({
+        claimable: true,
+        stages: [
+          { key: 'basic', required: 2, exp: 5, points: 5, claimed: false, claimable: true },
+          { key: 'complete', required: 3, exp: 10, points: 10, claimed: false, claimable: true },
+        ],
+      }),
+    });
+    const actions = host.querySelectorAll<HTMLButtonElement>('.today-track button');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].textContent).toContain('一起领取 2 档');
+    actions[0].click();
+    expect(events).toEqual([['claim-stage']]);
+  });
+
   it('只展示下一个未发放的连签里程碑及其真实奖励', () => {
     const { host } = mount({
       growth: baseGrowth({ streak: 18, checkedInToday: true }),
@@ -264,11 +351,12 @@ describe('成长概览「今天」', () => {
     expect(host.textContent).toContain('2/3');
     const toggle = buttons().find((button) => button.textContent?.includes('已完成 2 项'))!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(host.textContent).not.toContain('已签到');
+    const tasks = host.querySelector('.today-content')!;
+    expect(tasks.textContent).not.toContain('已签到');
     toggle.click();
     await nextTick();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(host.textContent).toContain('已签到');
+    expect(tasks.textContent).toContain('已签到');
     expect(events).toHaveLength(0);
   });
   it('签到成功与到账奖励一起播报，奖励不提供领取来源入口', () => {

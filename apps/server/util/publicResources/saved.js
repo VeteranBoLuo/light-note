@@ -2,7 +2,19 @@ import pool from '../../db/index.js';
 import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
 import { createNote } from '../services/noteService.js';
 import { createBookmark } from '../services/bookmarkService.js';
-import { access, fail, fields, first, ready, uuid, version, write } from './core.js';
+import {
+  access,
+  event,
+  fail,
+  fields,
+  first,
+  publicCopyKey,
+  publicSaveEventKey,
+  ready,
+  uuid,
+  version,
+  write,
+} from './core.js';
 import { lockLiveSource } from './material.js';
 import { loadVisible } from './read.js';
 
@@ -79,7 +91,7 @@ export async function save({
     await lockLiveSource(c, current);
     const p = await loadVisible(c, id, user, { lock: true });
     version(input.expectedVersion, p.version);
-    const key = `public-resource-save:${user.id}:${id}:${p.revision}`,
+    const key = publicCopyKey(user.id, id, p.revision),
       resourceId = actionIdempotencyUuid(key, p.kind);
     const note = p.kind === 'note',
       table = note ? 'note' : 'bookmark',
@@ -140,11 +152,20 @@ export async function save({
         });
     // Only a newly created copy can acquire attribution. Recreating a permanently deleted
     // deterministic ID replaces its orphan source record; live/trash copies returned above stay untouched.
-    if (!created.duplicate && !created.idempotentReplay)
+    if (!created.duplicate && !created.idempotentReplay) {
       await c.query(
         'INSERT INTO public_resource_saved_sources(recipient_id,kind,resource_id,author_public_id,author_name,source_url,revision) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE author_public_id=VALUES(author_public_id),author_name=VALUES(author_name),source_url=VALUES(source_url),revision=VALUES(revision)',
         [user.id, p.kind, String(created.id), p.author_public_id, p.author_name, origin, Number(p.revision)],
       );
+      // One anonymous signal per collector and publication, independent of revisions or copy deletion.
+      if (p.owner_id !== user.id)
+        await event(c, {
+          key: publicSaveEventKey(user.id, p.public_id),
+          publication: p.id,
+          revision: p.published_revision_id,
+          kind: 'save',
+        });
+    }
     return { kind: p.kind, id: String(created.id), existing: false, inTrash: false };
   });
   // Domain side effects run only after the copy and operation receipt have committed together.

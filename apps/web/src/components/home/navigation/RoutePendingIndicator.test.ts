@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import type { RouteLocationNormalized } from 'vue-router';
-import icon from '@/config/icon';
 import RoutePendingIndicator from './RoutePendingIndicator.vue';
 
 let cleanup: (() => void) | undefined;
@@ -16,10 +15,6 @@ const messages = {
   navigation: { todo: '待办', note: '笔记', tag: '标签' },
   mobileNavigation: { community: '社区' },
 };
-
-const moduleIcon = (root: HTMLElement) => root.querySelector<HTMLElement>('.route-pending__module > div')!;
-const iconSource = (element: HTMLElement) =>
-  atob(element.style.getPropertyValue('--src').match(/base64,([^)"']+)/)![1]);
 
 function mount(name: string, slow = false) {
   const host = document.createElement('div');
@@ -43,25 +38,11 @@ describe('RoutePendingIndicator', () => {
     expect(root.querySelectorAll('.route-pending__petal')).toHaveLength(4);
   });
 
-  it.each([
-    ['workbenches', icon.resource.workbenchEmblem],
-    ['home', icon.resource.bookmarkEmblem],
-    ['noteLibrary', icon.noteTree.libraryEmblem],
-    ['cloudSpace', icon.resource.cloudEmblem],
-    ['tagMg', icon.resource.tagEmblem],
-    ['inbox', icon.todoWorkspace.emblem],
-    ['searchCenter', icon.resource.centerEmblem],
-  ])('%s 使用与页面标题相同的彩色标识', (name, emblem) => {
-    const element = moduleIcon(mount(name));
-    expect(iconSource(element)).toBe(emblem);
-    expect(element.className).toBe('icon-fixed-base64');
-    expect(element.style.width).toBe('24px');
-  });
-
-  it.each(['growth', 'communityChat'])('标题没有彩色标识的模块沿用线性图标（%s）', (name) => {
-    const element = moduleIcon(mount(name));
-    expect(element.className).toBe('icon-base64');
-    expect(element.style.width).toBe('20px');
+  it('等待期间只有一个品牌标识，说明文字不再携带模块图标', () => {
+    const root = mount('tagDetail', true);
+    expect(root.querySelectorAll('svg')).toHaveLength(1);
+    expect(root.querySelector('.route-pending__label')?.textContent?.trim()).toBe('正在打开标签');
+    expect(root.querySelector('.route-pending__module')).toBeNull();
   });
 
   it('笔记详情归入笔记，社区各页归入社区，社区后台不冒充社区入口', () => {

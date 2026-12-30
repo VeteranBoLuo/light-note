@@ -2,34 +2,36 @@
   <div v-if="!ready && !failure" class="co-build-loading"><BLoading delayed :loading="true" /></div>
   <CoBuildEmpty v-else-if="isEmpty" />
   <div v-else class="co-build-board" :class="{ 'is-mobile': bookmark.isMobile }">
+    <div v-if="bookmark.isMobile && browsing.finding" class="co-build-search-wide">
+      <CoBuildSearch v-model="browsing.keyword" height="40px" focus-on-mount :label="t('coBuild.searchPlaceholder')" />
+      <BButton type="text" @click="toggleSearch">{{ t('common.cancel') }}</BButton>
+    </div>
     <div class="co-build-heading">
-      <h2>{{ t(searching ? 'coBuild.searchTitle' : 'coBuild.openTitle') }}</h2>
+      <h2
+        >{{ t(searching ? 'coBuild.searchTitle' : 'coBuild.openTitle')
+        }}<span v-if="ready">{{ searching ? shown.length : openItems.length }}</span></h2
+      >
       <BButton
-        v-if="bookmark.isMobile"
+        v-if="bookmark.isMobile && !browsing.finding"
         type="ghost"
         icon-only
         class="co-build-find"
         :aria-label="t('coBuild.searchPlaceholder')"
-        :aria-expanded="browsing.finding"
         @click="toggleSearch"
       >
-        <SvgIcon :src="browsing.finding ? icon.common.close : icon.navigation.search" size="20" />
+        <SvgIcon :src="icon.navigation.search" size="20" />
       </BButton>
       <CoBuildSearch
-        v-else
+        v-else-if="!bookmark.isMobile"
         v-model="browsing.keyword"
         class="co-build-search-field"
+        height="36px"
         :label="t('coBuild.searchPlaceholder')"
       />
     </div>
-    <CoBuildSearch
-      v-if="bookmark.isMobile && browsing.finding"
-      v-model="browsing.keyword"
-      class="co-build-search-wide"
-      height="42px"
-      focus-on-mount
-      :label="t('coBuild.searchPlaceholder')"
-    />
+    <p v-if="results.state.failed && ready" class="co-build-hint" role="status">
+      {{ browsing.applied ? t('coBuild.previousSearch', { keyword: browsing.applied }) : t('coBuild.previousBoard') }}
+    </p>
     <CoBuildListTail v-if="failure" :list="failure.list" @retry="failure.retry" />
 
     <template v-if="ready">
@@ -39,16 +41,21 @@
         </span>
         <div class="co-build-row__body">
           <h3>
-            <RouterLink :to="`/co-build/${item.id}`">{{ item.title }}</RouterLink>
+            <RouterLink :to="`/co-build/${item.id}`"><CoBuildText :text="item.title" /></RouterLink>
           </h3>
-          <p>{{ plainText(item.content) }}</p>
+          <p :class="{ 'co-build-match': item.matchText && item.matchReply }">
+            <strong v-if="item.matchText && item.matchReply">{{ t('coBuild.replyMatch') }}</strong>
+            <CoBuildText :text="plainText(item.matchText || item.content)" />
+          </p>
           <div class="co-build-row__meta">
             <span class="co-build-stage">
               <i v-for="step in PROGRESS_STEPS.length" :key="step" :class="{ 'is-on': step <= stageOf(item) }" />
               {{ t(`coBuild.status.${item.progressStatus}`) }}
             </span>
             <span>{{ t(`coBuild.category.${item.category}`) }}</span>
-            <span v-if="item.sourceType === 'user'" class="co-build-chip">{{ authorLabel(item) }}</span>
+            <span v-if="item.sourceType === 'user'" class="co-build-chip" :class="{ 'is-mine': item.viewerIsOwner }">{{
+              authorLabel(item)
+            }}</span>
           </div>
         </div>
         <BButton
@@ -70,9 +77,18 @@
           <span>{{ t(item.viewerVoted ? 'coBuild.supported' : 'coBuild.support') }}</span>
         </BButton>
       </article>
-      <p v-if="!openItems.length && (!searching || !shown.length)" class="co-build-hint">
-        {{ t(searching ? 'coBuild.searchEmpty' : 'coBuild.openEmpty') }}
-      </p>
+      <div
+        v-if="searching && !shown.length && !failure && browsing.applied === browsing.keyword.trim()"
+        class="co-build-no-match"
+      >
+        <span><SvgIcon :src="icon.navigation.search" size="26" /></span>
+        <h3>{{ t('coBuild.searchNoMatch') }}</h3>
+        <p>{{ t('coBuild.searchEmpty', { keyword: browsing.applied }) }}</p>
+        <BButton type="soft" :leading-icon="icon.common.plus" @click="emit('suggest', browsing.applied)">{{
+          t(isRoot ? 'coBuild.planFromSearch' : 'coBuild.suggestFromSearch')
+        }}</BButton>
+      </div>
+      <p v-else-if="!openItems.length && !searching" class="co-build-hint">{{ t('coBuild.openEmpty') }}</p>
 
       <section v-if="releasedItems.length" class="co-build-released">
         <div class="co-build-heading">
@@ -144,11 +160,12 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { bookmarkStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import { parseServerTime } from '@/utils/publicResourceTime';
   import CoBuildDoneRow from './CoBuildDoneRow.vue';
   import CoBuildEmpty from './CoBuildEmpty.vue';
   import CoBuildListTail from './CoBuildListTail.vue';
+  import CoBuildText from './CoBuildText.vue';
   import CoBuildSearch from './CoBuildSearch.vue';
   import { useFeatureVote } from './coBuildActions';
   import { groupByMonth, isOpenProgress, plainText, PROGRESS_STEPS, splitMonths, type MonthGroup } from './coBuildData';
@@ -164,6 +181,9 @@
     other: icon.growth.organize,
   };
 
+  const emit = defineEmits<{ suggest: [title: string] }>();
+  const user = useUserStore();
+  const isRoot = computed(() => user.role === 'root');
   const { t, locale } = useI18n();
   const router = useRouter();
   const bookmark = bookmarkStore();
@@ -215,7 +235,9 @@
   watch(
     () => browsing.keyword,
     (keyword, _previous, onCleanup) => {
-      const timer = window.setTimeout(() => void lists.search(), keyword.trim() ? 300 : 0);
+      results.invalidate();
+      if (!keyword.trim()) return void lists.search();
+      const timer = window.setTimeout(() => void lists.search(), 300);
       onCleanup(() => window.clearTimeout(timer));
     },
   );
@@ -224,6 +246,29 @@
 <style scoped lang="less">
   @import (reference) './coBuildShared.less';
 
+  .co-build-no-match {
+    text-align: center;
+    padding: var(--ui-space-56, 56px) 0;
+    overflow-wrap: anywhere;
+    > span {
+      .co-build-tint(17px);
+      width: var(--ui-layout-54, 54px);
+      height: var(--ui-layout-54, 54px);
+      color: var(--workspace-purple-text);
+      margin: 0 auto var(--ui-space-16, 16px);
+    }
+    h3 {
+      margin: 0;
+      font-size: var(--ui-font-16, 16px);
+    }
+    p {
+      margin: var(--ui-space-8, 8px) 0 var(--ui-space-20, 20px);
+      color: var(--workspace-muted);
+    }
+    .b_btn {
+      height: var(--ui-control-38, 38px);
+    }
+  }
   .co-build-loading {
     position: relative;
     min-height: var(--ui-layout-250, 250px);
@@ -233,11 +278,11 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-14, 14px);
-    min-height: var(--ui-layout-34, 34px);
+    min-height: var(--ui-layout-36, 36px);
 
     h2 {
       margin: 0;
-      font-size: var(--ui-font-17, 17px);
+      font-size: var(--ui-font-18, 18px);
       font-weight: var(--scene-strong);
       line-height: 1.5;
     }
@@ -253,7 +298,7 @@
     }
   }
   .co-build-search-field {
-    width: var(--ui-layout-196, 196px);
+    width: var(--ui-layout-216, 216px);
   }
 
   .co-build-row {
@@ -261,11 +306,14 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0 var(--ui-space-16, 16px);
-    padding: var(--ui-space-18, 18px) 0;
+    gap: 0 var(--ui-space-15, 15px);
+    padding: var(--ui-space-19, 19px) 0;
+    @media (max-height: 800px) {
+      padding-block: var(--ui-space-15, 15px);
+    }
   }
   .co-build-heading + .co-build-row {
-    margin-top: var(--ui-space-6, 6px);
+    margin-top: var(--ui-space-5, 5px);
   }
   .co-build-row + .co-build-row {
     border-top: 1px solid var(--workspace-divider);
@@ -273,8 +321,8 @@
   .co-build-row__icon {
     .co-build-tint(13px);
     align-self: start;
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
+    width: var(--ui-layout-42, 42px);
+    height: var(--ui-layout-42, 42px);
     color: var(--workspace-purple-text);
 
     &.is-note {
@@ -326,22 +374,32 @@
     }
     p {
       display: -webkit-box;
-      margin: var(--ui-space-3, 3px) 0 0;
+      margin: var(--ui-space-4, 4px) 0 0;
       overflow: hidden;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
-      color: var(--workspace-muted);
-      font-size: var(--ui-font-13, 13px);
-      line-height: 1.65;
+      color: var(--scene-muted);
+      font-size: var(--ui-font-14, 14px);
+      line-height: var(--ui-layout-22, 22px);
       overflow-wrap: anywhere;
+    }
+  }
+  .co-build-row__body p.co-build-match {
+    padding-left: var(--ui-space-9, 9px);
+    border-left: 2px solid var(--co-build-done);
+    -webkit-line-clamp: 4;
+    strong {
+      display: block;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--workspace-muted);
     }
   }
   .co-build-row__meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--ui-space-4, 4px) var(--ui-space-14, 14px);
-    margin-top: var(--ui-space-9, 9px);
+    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    margin-top: var(--ui-space-8, 8px);
     color: var(--workspace-muted);
     font-size: var(--ui-font-12, 12px);
     line-height: var(--ui-layout-20, 20px);
@@ -354,7 +412,7 @@
     font-weight: var(--scene-strong);
 
     i {
-      width: var(--ui-space-17, 17px);
+      width: var(--ui-space-12, 12px);
       height: var(--ui-space-4, 4px);
       border-radius: 2px;
       background: var(--co-build-track);
@@ -373,13 +431,13 @@
     position: relative;
     flex-direction: column;
     gap: var(--ui-space-1, 1px);
-    width: var(--ui-control-76, 76px);
-    height: var(--ui-control-68, 68px);
+    width: var(--ui-control-66, 66px);
+    height: var(--ui-control-58, 58px);
     padding: 0;
-    border-radius: 16px;
+    border-radius: 13px;
     color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-    box-shadow: inset 0 0 0 1px transparent;
+    background: var(--co-build-hover);
+    box-shadow: inset 0 0 0 1px var(--workspace-purple-selected);
     font-size: var(--ui-font-12, 12px);
     font-weight: 500;
     line-height: 1.4;
@@ -388,7 +446,7 @@
       box-shadow 0.15s ease;
   }
   .co-build-vote.b_btn[aria-pressed='true'] {
-    background: var(--workspace-content);
+    background: var(--workspace-purple-selected);
     box-shadow: inset 0 0 0 1.5px var(--workspace-purple-text);
   }
   @media (hover: hover) and (pointer: fine) {
@@ -400,7 +458,7 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-19, 19px);
+    font-size: var(--ui-font-17, 17px);
     font-weight: 700;
     line-height: 1.35;
     font-variant-numeric: tabular-nums;
@@ -413,8 +471,8 @@
   }
 
   .co-build-released {
-    margin-top: var(--ui-space-26, 26px);
-    padding-top: var(--ui-space-24, 24px);
+    margin-top: var(--ui-space-9, 9px);
+    padding-top: var(--ui-space-16, 16px);
     border-top: 1px solid var(--workspace-divider);
   }
   .co-build-heading .text_btn.has-decoration {
@@ -475,30 +533,56 @@
       color: var(--workspace-muted);
     }
     .co-build-search-wide {
-      margin: var(--ui-space-8, 8px) 0 var(--ui-space-4, 4px);
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-12, 12px);
+      margin: var(--ui-space-5, 5px) 0 var(--ui-space-14, 14px);
+      .co-build-search {
+        flex: 1;
+        min-width: 0;
+      }
+      .b_btn {
+        min-height: var(--ui-control-40, 40px);
+      }
+    }
+    .co-build-heading h2 {
+      font-size: var(--ui-font-17, 17px);
+    }
+    .co-build-row__body p {
+      font-size: var(--ui-font-13, 13px);
+      line-height: var(--ui-layout-21, 21px);
+    }
+    .co-build-stage i {
+      width: var(--ui-space-10, 10px);
+    }
+    .co-build-row__meta {
+      column-gap: var(--ui-space-10, 10px);
+    }
+    .co-build-heading + .co-build-row {
+      margin-top: var(--ui-space-2, 2px);
     }
     .co-build-row {
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: start;
-      gap: 0 var(--ui-space-14, 14px);
+      gap: 0 var(--ui-space-12, 12px);
       padding: var(--ui-space-15, 15px) 0;
     }
     .co-build-row__body h3 {
       font-size: var(--ui-font-15, 15px);
     }
     .co-build-vote.b_btn {
-      width: var(--ui-control-64, 64px);
-      height: var(--ui-control-60, 60px);
+      width: var(--ui-control-60, 60px);
+      height: var(--ui-control-56, 56px);
       margin-top: var(--ui-space-2, 2px);
       border-radius: 15px;
     }
     .co-build-vote__count {
       gap: var(--ui-space-5, 5px);
-      font-size: var(--ui-font-17, 17px);
+      font-size: var(--ui-font-18, 18px);
     }
     .co-build-released {
       margin-top: var(--ui-space-8, 8px);
-      padding-top: var(--ui-space-20, 20px);
+      padding-top: var(--ui-space-13, 13px);
     }
     .co-build-month {
       grid-template-columns: minmax(0, 1fr);

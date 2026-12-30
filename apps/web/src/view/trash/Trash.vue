@@ -41,7 +41,7 @@
           <BButton type="text" @click="retry">{{ t('common.retry') }}</BButton>
         </div>
         <BLoading
-          v-if="!items.length && !failed && (loading || scopePending)"
+          v-if="!items.length && !failed && ((!initialized && loading) || scopePending)"
           delayed
           inline
           loading

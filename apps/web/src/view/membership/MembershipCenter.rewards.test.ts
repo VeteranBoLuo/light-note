@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/components/personCenter/help/guideArticles', () => ({
   useGuideArticles: () => ({ guides: { value: [{ id: 'ai-guide-tag' }] } }),
 }));
+vi.mock('@/api/memberServices',()=>({membershipService:vi.fn().mockResolvedValue({counts:null})}));
 vi.mock('@/api/membershipApi', () => api);
 vi.mock('@/api/manorApi', () => api);
 const user = reactive({ id: 'owner', role: 'user', adminContext: false });
@@ -37,7 +38,8 @@ vi.mock('@/components/support/EntitlementPurchaseProgress.vue', () => ({ default
 vi.mock('@/view/entitlementStore/EntitlementCheckoutModal.vue', () => ({
   default: { props: ['visible', 'providers', 'canConfirm'], template: '<output v-if="visible && canConfirm">{{ providers.join() }}</output>' },
 }));
-vi.mock('./MembershipAutoCheck.vue', () => ({ default: { template: '<i class="auto-check" />' } }));
+vi.mock('@/api/entitlementEvents',()=>({recordEntitlementEvent:vi.fn()}));
+vi.mock('./MemberServices.vue', () => ({ default: { template: '<i class="auto-check" />' } }));
 vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/ProfileBackgroundArt.vue', () => ({ default: { render: () => null } }));
 
@@ -139,6 +141,23 @@ it('庄园读不到时照样能领 AI 额度，重试成功后补给也能领', 
 
 const offer = { active: false, amount: 49.9, providers: ['alipay'] };
 
+it('查看全部权益把焦点交给对比表，减少动态效果时直接定位，访客无需登录', async () => {
+  user.role = 'visitor';
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const host = renderPage();
+  document.body.append(host);
+  try {
+    const table = host.querySelector('table')!;
+    table.scrollIntoView = vi.fn();
+    host.querySelector<HTMLButtonElement>('.jump')!.click();
+    expect(document.activeElement).toBe(table);
+    expect(table.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    expect(device.openAuthModal).not.toHaveBeenCalled();
+  } finally {
+    host.remove();
+  }
+});
+
 it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', async () => {
   user.role = 'visitor';
   let resolve!: (data: typeof offer) => void;
@@ -149,7 +168,9 @@ it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', asyn
   expect(host.querySelector('.member-error, .offer-price strong, .auto-check')).toBeNull();
   expect(host.textContent).not.toContain(zh.aiGuide.heading);
   expect(host.textContent).toContain(zh.membership.resourceRule);
-  expect(host.textContent).toContain(zh.membership.autoCheckIntro);
+  expect(host.textContent).toContain(zh.autoServices.historyOffer);
+  expect(host.textContent).toContain(zh.autoServices.historyTagOffer);
+  expect(host.querySelector('.demos .sample')).toBeNull();
   expect(api.getMembershipCenter).not.toHaveBeenCalled();
   host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
   expect(device.openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', '/membership?from=store');
@@ -214,15 +235,16 @@ it('手机首屏的开通按钮滚出视野后，底部购买条接上，点了�
 });
 
 it.each([
-  { mobile: true, expected: 'afdian' },
-  { mobile: false, expected: 'alipay,afdian' },
-])('会员读取失败可重试，结算只传可用渠道 $expected', async ({ mobile, expected }) => {
+  { mobile: true, expected: 'afdian', wap: false },
+  { mobile: true, expected: 'alipay,afdian', wap: true },
+  { mobile: false, expected: 'alipay,afdian', wap: false },
+])('会员读取失败可重试，结算只传可用渠道 $expected', async ({ mobile, expected, wap }) => {
   device.isMobile = mobile;
-  api.getMembershipCenter.mockRejectedValueOnce(new Error()).mockResolvedValue({ ...offer, providers: ['alipay', 'afdian'] });
+  api.getMembershipCenter.mockRejectedValueOnce(new Error()).mockResolvedValue({ ...offer, alipayWapAvailable: wap, providers: ['alipay', 'afdian'] });
   const host = renderPage();
   await vi.waitFor(() => expect(host.textContent).toContain(zh.membership.loadFailed));
   host.querySelector<HTMLButtonElement>('.member-error button')!.click();
-  await vi.waitFor(() => expect(host.querySelector('.hero-buy')).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelector('.hero-buy:not(:disabled)')).not.toBeNull());
   host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
   await nextTick();
   expect(host.querySelector('output')?.textContent).toBe(expected);
@@ -231,20 +253,41 @@ it.each([
   expect(host.querySelector('output, .offer-price strong')).toBeNull();
 });
 
+it('回访可先看旧报价，校验最新渠道前不能打开结算', async () => {
+  device.isMobile = false;
+  api.getMembershipCenter.mockResolvedValueOnce(offer);
+  const first = renderPage();
+  await vi.waitFor(() => expect(first.querySelector('.hero-buy:not(:disabled)')).not.toBeNull());
+  app.unmount();
+  let finish!: (data: typeof offer) => void;
+  api.getMembershipCenter.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const host = renderPage();
+  expect(host.querySelector('.offer-price strong')).not.toBeNull();
+  const button = host.querySelector<HTMLButtonElement>('.hero-buy')!;
+  expect(button.disabled).toBe(true);
+  button.click();
+  await nextTick();
+  expect(host.querySelector('output')).toBeNull();
+  finish({ ...offer, providers: [] });
+  await vi.waitFor(() => expect(host.textContent).toContain(zh.entitlementStore.layout.noPayment));
+  expect(host.querySelector('.hero-buy, output')).toBeNull();
+});
+
 it('对比表说明自动检测和每项数量，电脑上末尾也能开通', async () => {
   device.isMobile = false;
   api.getMembershipCenter.mockResolvedValue(offer);
   const host = renderPage();
-  await vi.waitFor(() => expect(host.querySelectorAll('.hero-buy')).toHaveLength(2));
+  await vi.waitFor(() => expect(host.querySelectorAll('.hero-buy:not(:disabled)')).toHaveLength(2));
   const rows = Object.fromEntries(
     [...host.querySelectorAll('tbody tr:not(.group)')].map((row) => [
       row.querySelector('th span')!.textContent!.trim(),
       [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim()),
     ]),
   );
-  expect(Object.keys(rows)).toHaveLength(15);
+  expect(Object.keys(rows)).toHaveLength(16);
+  expect(rows[zh.membership.tagBenefit]).toEqual(['手动添加','智能识别或按规则添加']);
   expect(rows[zh.membership.autoCheck]).toEqual(['手动检查', '每周自动查']);
-  expect(rows[zh.bookmarkMg.snapshot]).toEqual(['新增时存', '漏存的自动补']);
+  expect(rows[zh.bookmarkMg.snapshot]).toEqual(['新增时保存', '漏存的自动补']);
   expect(rows[zh.membership.dailyAi]).toEqual(['—', '每天 5,000']);
   expect(rows[zh.membership.bookmark]).toEqual(['扣 AI 额度', '每天免费 20 次']);
   expect(rows[zh.membership.freeFishing]).toEqual(['每天 3 次', '每天 5 次']);
@@ -264,7 +307,7 @@ it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫�
   device.isMobile = false;
   api.getMembershipCenter.mockResolvedValue(offer);
   const host = renderPage();
-  await vi.waitFor(() => expect(host.querySelector('.hero-buy')).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelector('.hero-buy:not(:disabled)')).not.toBeNull());
   host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
   await nextTick();
   expect(host.querySelector('output')?.textContent).toBe('alipay');
@@ -293,6 +336,9 @@ it('已开通页展示开通日期、没用上的装扮、剩余次数和权益�
     '512 MB', '100 个版本', '180 天', '+2 次', '+1 次', '1 张',
   ]);
   expect(host.querySelector('.auto-check')).not.toBeNull();
+  const uses = host.querySelector('.uses')!;
+  expect(uses.compareDocumentPosition(host.querySelector('.auto-check')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(uses.textContent).toContain(zh.membership.bookmarkShared);
   expect(host.querySelectorAll('.uses .exhausted')).toHaveLength(1);
   expect(host.textContent).toContain(zh.aiGuide.heading);
   expect(host.textContent).toContain(zh.membership.morePerksComing);

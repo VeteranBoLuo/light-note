@@ -24,6 +24,8 @@ export function useNotificationRealtime(onChange: () => void) {
         owner = nextOwner;
         stop = owner
           ? createNotificationRealtime({
+              // 通知入口已主动读首屏。流就绪、真实变化及恢复前台仍会触发校准。
+              initialSnapshot: false,
               onChange: () => {
                 void refreshUnread({ afterCurrent: true });
                 for (const listener of listeners) listener();

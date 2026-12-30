@@ -86,7 +86,7 @@ function mountBonus(
     experienceCap: host.querySelector('.dq-exp-cap')?.textContent?.replace(/\s+/g, ' ').trim(),
     experienceCapPercent: host.querySelector('.dq-exp-cap [role="progressbar"]')?.getAttribute('aria-valuenow'),
     checkin: [...host.querySelectorAll<HTMLButtonElement>('.dq-item .dq-go')].find((button) => button.textContent?.trim() === zhCN.growth.checkin),
-    claimAction: host.querySelector('.dq-bonus, .dq-stage button'),
+    claimAction: host.querySelector('.dq-claim'),
     inlineClaims: host.querySelectorAll('.dq-stage button').length,
     completedMessage: host.querySelector('.dq-completed')?.textContent,
     completedRows: host.querySelectorAll('.dq-item.done').length,
@@ -131,7 +131,7 @@ describe('每日任务阶梯奖励', () => {
       ],
     });
     expect(result.labels).toEqual(['创建一个待办', '完成每日签到', '收藏一条书签']);
-    expect(result.stages).toEqual(['完成 2/3+5 经验 · +10 积分领取', '完成 3/3+10 经验 · +20 积分2/3']);
+    expect(result.stages).toEqual(['完成 2 项+5 经验 · +10 积分领取', '完成 3 项+10 经验 · +20 积分还差 1 项']);
     expect(result.randomCount).toBe(0);
     expect(result.experienceGuide).toContain('经验获取来源');
     expect(result.experienceGuide).toContain('每日签到+5~10 经验 / 天');
@@ -185,7 +185,7 @@ describe('每日任务阶梯奖励', () => {
       claimable: true,
       stages: [{ key: 'basic', required: 2, exp: 0, points: 10, claimed: false, claimable: true }],
     });
-    expect(result.stages).toEqual(['完成 2/3+10 积分领取']);
+    expect(result.stages).toEqual(['完成 2 项+10 积分领取']);
     expect(result.experienceGuide).toContain('当前账号按满级管理权益计算，不累计经验');
   });
 
@@ -198,7 +198,7 @@ describe('每日任务阶梯奖励', () => {
       ],
     }, { allDone: true });
     expect(result.inlineClaims).toBe(0);
-    expect(result.claimAction?.textContent).toContain(zhCN.growth.questClaim);
+    expect(result.claimAction?.textContent).toContain('一起领取 2 档');
   });
 
   it('已领取阶段保持明确状态', () => {
@@ -209,7 +209,7 @@ describe('每日任务阶梯奖励', () => {
       claimable: false,
       stages: [{ key: 'basic', required: 2, exp: 5, points: 10, claimed: true, claimable: false }],
     });
-    expect(result.stages).toEqual(['完成 2/3+5 经验 · +10 积分已领取']);
+    expect(result.stages).toEqual(['完成 2 项+5 经验 · +10 积分已领取']);
   });
 
   it('工作台可以隐藏经验来源说明，保持紧凑卡片布局', () => {

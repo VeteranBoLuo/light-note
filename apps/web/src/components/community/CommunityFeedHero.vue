@@ -1,7 +1,7 @@
 <template>
   <section class="feed-hero" :class="{ 'has-cover': cover }" :style="cover ? { '--hero-cover': `url('${cover}')` } : undefined">
     <i class="feed-hero-art" aria-hidden="true"></i>
-    <h1 class="community-page-title">
+    <h1 :class="{ 'community-page-title': !topic }">
       <template v-if="topic"
         ><BButton type="text" class="feed-hero-back" :aria-label="t('community.feed.back')" @click="emit('back')"
           >{{ t('community.feed.title') }} /</BButton
@@ -24,7 +24,7 @@
         <img v-if="avatar" class="feed-say-avatar" :src="avatar" alt="" />
         <span v-else class="feed-say-avatar" aria-hidden="true">{{ Array.from(name || '?')[0] }}</span>
         <span class="feed-say-hint">{{
-          topic ? t('community.feed.topicWriteHint', { topic: topicName }) : t('community.feed.writeHint')
+          topic && !isMobile ? t('community.feed.topicWriteHint', { topic: topicName }) : t('community.feed.writeHint')
         }}</span>
       </template>
       <span class="feed-say-action">{{ t(access === 'guest' ? 'community.feed.login' : 'community.feed.newPost') }}</span>
@@ -32,6 +32,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { FeedTopic } from '@/api/communityFeedApi';
@@ -50,6 +51,7 @@
   }>();
   const emit = defineEmits<{ write: []; login: []; back: [] }>();
   const { t } = useI18n();
+  const isMobile = useMobileLayout();
   const cover = computed(() => (props.topic ? communityTopicCover(props.topic.slug) : ''));
 </script>
 <style scoped lang="less">
@@ -127,7 +129,7 @@
     align-items: center;
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
-    width: min(var(--ui-layout-440, 440px), calc(100% - var(--hero-art-space)));
+    width: min(var(--ui-layout-520, 520px), calc(100% - var(--hero-art-space)));
     height: var(--ui-control-46, 46px);
     margin: var(--ui-space-12, 12px) 0 0;
     padding: 0 var(--ui-space-6, 6px) 0 var(--ui-space-10, 10px);
@@ -188,13 +190,13 @@
     }
     .feed-say,
     .feed-say.b_btn {
-      width: min(var(--ui-layout-440, 440px), 100%);
+      width: min(var(--ui-layout-520, 520px), 100%);
     }
     .feed-hero h1 {
       max-width: none;
     }
   }
-  // 手机上页名在顶栏，这里只留下发布入口。
+  // 顶栏已有广场页名，话题页保留具体名称和返回入口。
   @media (max-width: 767px) {
     .feed-hero {
       height: auto;
@@ -203,8 +205,17 @@
       border-radius: 0;
       background: none;
     }
-    .feed-hero-art {
-      display: none;
+    .feed-hero h1 {
+      margin-bottom: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-18, 18px);
+      line-height: 1.5;
+    }
+    .feed-hero h1 small {
+      display: block;
+      margin-inline-start: 0;
+      color: var(--desc-color);
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .feed-say,
     .feed-say.b_btn {

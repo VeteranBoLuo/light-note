@@ -40,7 +40,7 @@ const todo: TodoItem = {
   ],
 };
 
-function mountPreview(focusRef = '', item: TodoItem = todo) {
+function mountPreview(focusRef = '', item: TodoItem = todo, inline = false) {
   const visible = ref(true);
   const deleting = ref(false);
   const reopening = ref(false);
@@ -57,6 +57,7 @@ function mountPreview(focusRef = '', item: TodoItem = todo) {
       return () =>
         h(TodoPreviewDrawer, {
           item,
+          inline,
           visible: visible.value,
           deleting: deleting.value,
           reopening: reopening.value,
@@ -92,6 +93,27 @@ afterEach(() => {
 });
 
 describe('TodoPreviewDrawer', () => {
+  it('议程侧栏标明逾期、所属清单与标签，完整详情入口仍可用', () => {
+    mountPreview('', {
+      ...todo,
+      dueAt: '2020-01-01 18:00:00',
+      startAt: null,
+      tags: [{ id: 'tag-1', name: '交付' }],
+    }, true);
+    const panel = document.querySelector('.todo-preview-inline')!;
+    expect(panel.querySelector('.todo-preview__status')?.textContent?.trim()).toBe('已逾期');
+    expect(panel.querySelector('.todo-preview__schedule')?.textContent).toContain('所属清单');
+    expect(panel.querySelector('.todo-preview__tag')?.textContent).toBe('交付');
+    expect(panel.querySelector('.todo-preview__expand')?.textContent).toContain('待办详情');
+  });
+
+  it('完整详情也标明逾期并强调截止时间', async () => {
+    mountPreview('', { ...todo, dueAt: '2020-01-01 18:00:00' });
+    await nextTick();
+    expect(document.querySelector('.todo-preview__status')?.textContent?.trim()).toBe('已逾期');
+    expect(document.querySelector('.todo-preview__schedule dd.is-overdue')?.textContent).toContain('18:00');
+  });
+
   it('用独立详情布局展示说明、清单、时间提醒和关联资料', async () => {
     mountPreview();
     await nextTick();
@@ -154,7 +176,7 @@ describe('TodoPreviewDrawer', () => {
     const title = document.getElementById(dialog.getAttribute('aria-labelledby')!)!;
     expect(title.textContent).toBe(zhCN.inbox.todoPreviewTitle);
     const header = title.closest('header')!;
-    expect(header.querySelector('[aria-label="删除待办"]')).not.toBeNull();
+    expect(header.querySelector('[aria-label="更多操作"]')).not.toBeNull();
     expect(header.querySelector('[aria-label="编辑待办"]')).not.toBeNull();
     header.querySelector<HTMLButtonElement>('[aria-label="返回"]')!.click();
     await vi.waitFor(() => expect(visible.value).toBe(false));
@@ -162,21 +184,26 @@ describe('TodoPreviewDrawer', () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 
-  it('预览内清单可快速勾选，删除与编辑使用带无障碍名称的纯图标按钮', async () => {
+  it('预览内清单可快速勾选，删除收进更多菜单，进入编辑保留待办快照', async () => {
     const { visible, onEdit, onDelete, onUpdateChecklist } = mountPreview();
     await nextTick();
 
     document.querySelector<HTMLElement>('.todo-subitems__panel .b-checkbox')!.click();
     expect(onUpdateChecklist).toHaveBeenCalledWith(todo, [{ ...todo.checklist[0], done: true }]);
 
-    const deleteButton = document.querySelector<HTMLButtonElement>('.todo-preview__delete')!;
+    const deleteButton = document.querySelector<HTMLButtonElement>('.todo-preview__more')!;
     const editButton = document.querySelector<HTMLButtonElement>('.todo-preview__edit')!;
-    expect(deleteButton.getAttribute('aria-label')).toBe('删除待办');
+    expect(deleteButton.getAttribute('aria-label')).toBe('更多操作');
     expect(editButton.getAttribute('aria-label')).toBe('编辑待办');
     expect(deleteButton.textContent?.trim()).toBe('');
     expect(editButton.textContent?.trim()).toBe('');
 
     deleteButton.click();
+    await nextTick();
+    expect(onDelete).not.toHaveBeenCalled();
+    const action = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(action.textContent?.trim()).toBe('删除待办');
+    action.click();
     expect(onDelete).toHaveBeenCalledWith(todo);
     expect(visible.value).toBe(true);
 
@@ -188,14 +215,14 @@ describe('TodoPreviewDrawer', () => {
     expect(visible.value).toBe(false);
   });
 
-  it('删除进行中只在删除按钮显示 loading，并禁用两个写操作', async () => {
+  it('删除进行中只在更多按钮显示 loading，并禁用两个写操作', async () => {
     const { deleting } = mountPreview();
     await nextTick();
 
     deleting.value = true;
     await nextTick();
 
-    const deleteButton = document.querySelector<HTMLButtonElement>('.todo-preview__delete')!;
+    const deleteButton = document.querySelector<HTMLButtonElement>('.todo-preview__more')!;
     const editButton = document.querySelector<HTMLButtonElement>('.todo-preview__edit')!;
     expect(deleteButton.disabled).toBe(true);
     expect(deleteButton.querySelector('.btn-spinner')).not.toBeNull();
@@ -245,13 +272,15 @@ it.each(['once', 'once_per_instance', 'repeat', 'nudge'] as const)('详情按提
   expect(labels).not.toContain(single ? '下一次提醒' : '提醒时间');
 });
 
-it('已完成详情显示撤回图标，点击不关闭抽屉，处理中不能重复提交', async () => {
-  const item = { ...todo, status: 'completed' as const };
+it('已完成详情显示撤回完成按钮，点击不关闭抽屉，处理中不能重复提交', async () => {
+  const item = { ...todo, status: 'completed' as const, completedAt: '2026-01-02 15:15:00' };
   const { visible, reopening, onReopen } = mountPreview('', item);
   await nextTick();
   const button = document.querySelector<HTMLButtonElement>('.todo-preview__reopen')!;
+  expect(document.querySelector('.todo-preview__schedule')?.textContent).toContain('完成时间');
+  expect(document.querySelector('.todo-preview__status')?.textContent).not.toContain('已逾期');
   expect(button.getAttribute('aria-label')).toBe('撤回完成');
-  expect(button.textContent?.trim()).toBe('');
+  expect(button.textContent?.trim()).toBe('撤回完成');
   expect(document.querySelector('.todo-preview__edit')).toBeNull();
   button.click(); expect(onReopen).toHaveBeenCalledWith(item); expect(visible.value).toBe(true);
   reopening.value = true; await nextTick();

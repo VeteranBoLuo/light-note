@@ -22,7 +22,7 @@
         </BButton>
         <template #content>
           <div class="relation-picker" @keydown.esc="more = false">
-            <BInput ref="search" v-model:value="keyword" clearable :placeholder="t('tagSpace.searchRelated')" />
+            <BInput variant="search" ref="search" v-model:value="keyword" clearable :placeholder="t('tagSpace.searchRelated')" />
             <div ref="options" v-auto-scrollbar class="relation-options" :aria-busy="searching" @scroll="moreChoices">
               <BButton
                 v-for="item in matches"
@@ -46,9 +46,8 @@
       </BPopover>
     </div>
     <div class="relation-summary" :inert="replacing || undefined" :class="{ single: total === 1 }">
-      <div class="pair">
+      <div v-if="total === 1" class="pair">
         <span class="pair-icon"><SvgIcon :src="tag.iconUrl || icon.resource.tag" size="19" aria-hidden="true" /></span>
-        <strong v-if="total > 1" class="name" :title="tag.name">{{ tag.shortName || tag.name }}</strong>
         <SvgIcon class="link" :src="icon.noteDetail.toolbar.link" size="19" aria-hidden="true" />
         <span class="pair-icon target"
           ><SvgIcon :src="displayed.iconUrl || icon.resource.tag" size="19" aria-hidden="true"
@@ -58,7 +57,9 @@
       <span v-if="total === 1" class="summary-count">{{
         t('tagSpace.sharedWith', { name: tag.name, count }, count)
       }}</span>
-      <span v-else class="summary-count">{{ t('tagSpace.sharedTitle') }} {{ count }}</span>
+      <strong v-else class="shared-caption" :title="tagPath(displayed)">
+        {{ t('tagSpace.sharedTitle') }} <small>{{ count }}</small>
+      </strong>
       <BButton type="text" size="small" class="visit" trailing-chevron @click="emit('openTag', displayed.id)">
         {{ t('tagSpace.visitTag') }}
       </BButton>
@@ -79,6 +80,7 @@
         :item="item"
         :current-tag-id="tag.id"
         :shared-tag-id="displayed.id"
+        stream
         sort="updated"
         @open="emit('openResource', $event)"
       />
@@ -404,7 +406,8 @@
       margin-left: auto;
     }
   }
-  .relation-summary {
+  .shared-caption small { color: var(--workspace-muted); font-weight: 400; }
+  .relation-summary.single {
     padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
     border-radius: 12px;
     background: linear-gradient(
@@ -505,7 +508,6 @@
       // 单独合成可滚动面板，避免移动 WebView 在深色模式下把两侧绘成白块。
       transform: translateZ(0);
     }
-    .relation-summary,
     .relation-summary.single {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -513,14 +515,6 @@
       gap: var(--ui-space-4, 4px);
       .pair {
         gap: var(--ui-space-4, 4px);
-      }
-      .pair .name:first-of-type {
-        flex-shrink: 0;
-        max-width: 32%;
-      }
-      .pair .name:only-of-type {
-        max-width: 100%;
-        flex-shrink: 1;
       }
       .visit {
         grid-area: 1 / 2 / 3 / 3;
@@ -531,6 +525,9 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
+    }
+    .relation-choice.b_btn, .relation-more.b_btn, .visit.b_btn {
+      min-height: var(--ui-control-44, 44px);
     }
     .relation-choice.b_btn {
       flex: 1 1 0;

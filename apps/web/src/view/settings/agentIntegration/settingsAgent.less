@@ -227,7 +227,7 @@
   .agent-record {
     display: grid;
     // Reserve the same status and action tracks even when a row has no action.
-    grid-template-columns: minmax(0, 1fr) max-content minmax(0, 0.9fr) minmax(var(--ui-layout-240, 240px), 1.55fr);
+    grid-template-columns: minmax(0, 0.8fr) max-content minmax(0, 1.2fr) minmax(var(--ui-layout-240, 240px), 1.45fr);
     align-items: center;
     gap: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     min-width: 0;
@@ -314,7 +314,7 @@
   }
 
   .agent-method-manual .agent-method {
-    height: var(--ui-control-32, 32px);
+    height: auto;
     min-height: var(--ui-control-32, 32px);
     max-width: 100%;
     padding-inline: var(--ui-space-10, 10px);
@@ -356,8 +356,8 @@
     position: sticky;
     top: calc(var(--settings-connection-sticky-offset, 0px) + var(--agent-catalog-sticky-gap, 0px));
     z-index: 9;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-140, 140px), var(--ui-layout-224, 224px));
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--ui-space-8, 8px) var(--ui-space-16, 16px);
     min-width: 0;
@@ -367,15 +367,18 @@
     border-radius: var(--ui-space-10, 10px);
   }
 
+  .agent-catalog-category-bar > .agent-search {
+    flex: 1 1 var(--ui-layout-140, 140px);
+  }
+
+  // 先让搜索框独占下一行，再按完整分类名换行。
   .agent-category-tabs.tab-container {
+    flex: 1 1 max-content;
     min-width: 0;
-    flex-wrap: nowrap;
-    gap: var(--ui-space-18, 18px);
+    flex-wrap: wrap;
+    gap: 0 var(--ui-space-12, 12px);
     margin: 0;
     padding: 0;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
     border-bottom-color: transparent;
 
     > .tab {
@@ -395,12 +398,14 @@
       }
 
       &.is-active {
-        color: var(--workspace-purple-stat);
+        color: var(--workspace-purple-text);
+        box-shadow: inset 0 -2px currentColor;
       }
     }
 
+    // 多行时，选中标记跟随当前项，不能固定在整组底部。
     > .underline {
-      background-color: var(--workspace-purple-stat);
+      display: none;
     }
   }
 
@@ -646,7 +651,7 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
   }
 
   .agent-category-tabs.tab-container {
-    gap: var(--ui-space-16, 16px);
+    column-gap: var(--ui-space-16, 16px);
 
     > .tab {
       min-height: var(--ui-control-44, 44px);
@@ -654,8 +659,17 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
   }
 
   .agent-catalog-category-bar {
-    grid-template-columns: minmax(0, 1fr);
     padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+
+    > .b-select {
+      flex: 1 1 100%;
+      min-width: 0;
+
+      .select-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+    }
   }
 
   .agent-contract-nav {

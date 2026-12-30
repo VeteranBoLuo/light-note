@@ -1,6 +1,14 @@
 import { ref, unref, type MaybeRef } from 'vue';
 import notificationApi from '@/api/notificationApi.ts';
 import { useUserStore } from '@/store';
+import { createRecentPageRead, RESOURCE_ENTRY_MAX_AGE_MS } from '@/utils/recentPageRead';
+import { resourceEntryKey } from '@/utils/resourceReadScope';
+
+// 各分类和仅未读分别保留首屏，不跨账号、权限范围或数据版本复用。
+function createFirstPage() {
+  return createRecentPageRead<{ page: NotificationPage; preloadedUntil: number }>(RESOURCE_ENTRY_MAX_AGE_MS);
+}
+const firstPages = new Map<string, ReturnType<typeof createFirstPage>>();
 
 export interface NotificationItem {
   id: string;
@@ -38,6 +46,7 @@ const unreadRequests = new Map<string, UnreadRequest>();
 export function resetNotification() {
   generation++;
   unreadRequests.clear();
+  firstPages.clear();
   unreadTotal.value = 0;
   unreadByType.value = {};
   ownerId = null;
@@ -55,6 +64,7 @@ export function useNotification(options: { excludeCommunityChat?: MaybeRef<boole
 
   // 轻量:刷新未读总数 + 分类型未读数(铃铛角标 + 各 tab 角标)。切号即清零。
   async function refreshUnread(options: { afterCurrent?: boolean } = {}) {
+    if (options.afterCurrent) firstPages.clear();
     if (isGuest()) {
       unreadTotal.value = 0;
       unreadByType.value = {};
@@ -108,7 +118,13 @@ export function useNotification(options: { excludeCommunityChat?: MaybeRef<boole
       notificationId?: string;
       unreadOnly?: boolean;
     } = {},
-    options: { throwOnError?: boolean; syncUnread?: boolean; activity?: import('@/http/requestActivity').ActivityKind } = {},
+    options: {
+      throwOnError?: boolean;
+      syncUnread?: boolean;
+      activity?: import('@/http/requestActivity').ActivityKind;
+      preload?: boolean;
+      onRecent?: (page: NotificationPage) => void;
+    } = {},
   ): Promise<NotificationPage> {
     const empty: NotificationPage = {
       items: [],
@@ -118,6 +134,31 @@ export function useNotification(options: { excludeCommunityChat?: MaybeRef<boole
       pageSize: 20,
     };
     if (isGuest()) return empty;
+    if ((options.preload || options.onRecent) && !params.notificationId && (params.currentPage ?? 1) === 1) {
+      const key = resourceEntryKey(useUserStore(), generation, params, notificationScope());
+      const filter = JSON.stringify([params.type, !!params.unreadOnly]);
+      let firstPage = firstPages.get(filter);
+      if (!firstPage) {
+        firstPage = createFirstPage();
+        firstPages.set(filter, firstPage);
+      }
+      const recent = firstPage.peek(key);
+      if (recent) {
+        if (options.preload) return recent.page;
+        options.onRecent?.(recent.page);
+        // 刚完成的预加载可直接交给点击事件，普通回访仍在后台校验。
+        if (recent.preloadedUntil > Date.now()) return recent.page;
+      }
+      const result = await firstPage.read(key, async () => {
+        const page = await fetchList(params, {
+          throwOnError: true,
+          syncUnread: options.syncUnread,
+          activity: recent || options.preload ? 'background' : options.activity,
+        });
+        return { page, preloadedUntil: options.preload ? Date.now() + 3000 : 0 };
+      });
+      return result.page;
+    }
     const uid = useUserStore().id;
     try {
       const res = await notificationApi.getNotificationList({ ...params, ...notificationScope() }, { activity: options.activity });

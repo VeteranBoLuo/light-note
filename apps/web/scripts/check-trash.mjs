@@ -469,6 +469,8 @@ for (const width of [1440, 390]) {
     await shot(other, name + '-清空确认');
     await confirm(other);
     await other.locator('.trash-empty').waitFor();
+    assert.equal(await other.locator('.trash-receipt__card').count(), 0, '清空后只显示空状态');
+    await shot(other, name + '-清空后');
     page.problems.push(...other.problems);
     await other.close();
     return page;

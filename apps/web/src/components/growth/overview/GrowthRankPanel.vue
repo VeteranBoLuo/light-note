@@ -21,7 +21,7 @@
     </div>
     <header v-else class="benefit-title">
       <h3>{{ t('growth.guide.benefits') }}</h3>
-      <BButton type="text" size="small" trailing-chevron @click="$emit('open-ranks')">{{ t('growth.viewAllRanks') }}</BButton>
+      <BButton type="text" tone="muted" size="small" trailing-chevron @click="$emit('open-ranks')">{{ t('growth.viewAllRanks') }}</BButton>
     </header>
     <template v-if="!stacked || expanded">
     <div class="rank-benefits">
@@ -216,7 +216,6 @@
     gap: .ui-space(2px) [];
     height: auto;
     padding: 0;
-    color: var(--primary-color);
     font-weight: 600;
   }
 
@@ -253,7 +252,7 @@
     place-items: center;
     border-radius: 7px;
     background: color-mix(in srgb, var(--primary-color) 10%, transparent);
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
   }
   .rank-benefit b {
     color: var(--text-color);
@@ -262,7 +261,7 @@
     white-space: nowrap;
   }
   .rank-benefit em {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-size: .ui-font(12px) [];
     font-style: normal;
     font-weight: 600;
@@ -285,7 +284,7 @@
     font-weight: 600;
   }
   .rank-panel__companion b {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-size: .ui-font(15px) [];
   }
   .rank-panel__all.b_btn {
@@ -356,7 +355,10 @@
     .rank-benefits {grid-template-columns:repeat(2,minmax(0,1fr));border:0;gap:var(--ui-space-16, 16px);margin-top:var(--ui-space-14, 14px);background:none;}
     .rank-benefit {border:none;padding:0}
     .rank-benefit__label {gap:var(--ui-space-6, 6px)}
-    .rank-benefit em {white-space:normal;line-height:1.5}
+    .rank-benefit__icon { width: auto; height: auto; color: inherit; background: none; }
+    .rank-benefit b { font-size: .ui-font(20px)[]; }
+    .rank-benefit em { white-space: normal; line-height: 1.5; font-weight: 400; color: var(--desc-color); }
+    .rank-panel__accum { font-size: .ui-font(12px)[]; }
     .rank-benefit .b_btn {align-self:start;padding:0;}
   }
 

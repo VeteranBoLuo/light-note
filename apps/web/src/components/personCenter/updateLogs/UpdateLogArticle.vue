@@ -19,11 +19,33 @@
       <UpdateLogHitText :text="tidyPunctuation(log.item.summary)" :keyword="log.keyword" />
     </p>
 
-    <nav v-if="log.sections.length > 2" class="update-article__sections" :aria-label="t('changelog.sections')">
-      <span>{{ t('changelog.sections') }}</span>
-      <BButton v-for="(section, index) in log.sections" :key="index" type="text" @click="scrollToSection(index)">
-        {{ section }}
+    <nav
+      v-if="log.sections.length > 2"
+      class="update-article__sections"
+      :class="{ 'is-foldable': foldable }"
+      :aria-label="t('changelog.sections')"
+    >
+      <BButton
+        v-if="foldable"
+        class="update-article__toggle"
+        type="text"
+        block
+        :aria-expanded="expanded"
+        :aria-controls="sectionsId"
+        @click="expanded = !expanded"
+      >
+        {{ t('changelog.sections') }}
+        <span class="update-article__count">{{ t('changelog.sectionCount', { count: log.sections.length }) }}</span>
+        <SvgIcon :src="icon.arrow_right" class="update-article__arrow" size="16" aria-hidden="true" />
       </BButton>
+      <span v-else>{{ t('changelog.sections') }}</span>
+      <BCollapse :id="sectionsId" :open="!foldable || expanded">
+        <div class="update-article__links">
+          <BButton v-for="(section, index) in log.sections" :key="index" type="text" @click="scrollToSection(index)">
+            {{ section }}
+          </BButton>
+        </div>
+      </BCollapse>
     </nav>
 
     <div v-if="log.html" ref="bodyRef" v-mermaid class="update-article__body" v-html="log.html"></div>
@@ -37,16 +59,22 @@
 </template>
 
 <script setup lang="ts">
-  import { ref } from 'vue';
+  import { computed, ref, useId } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import { findScrollContainer } from '@/utils/scrollContainer';
   import { scrollIntoContainer } from '@/utils/scrolling';
   import { formatUpdateLogDate, keepMixedWords, tidyPunctuation, updateLogTitle } from '@/utils/updateLogReading';
   import UpdateLogHitText from './UpdateLogHitText.vue';
   import type { RenderedUpdateLog } from './useUpdateLogs';
 
-  defineProps<{ log: RenderedUpdateLog; latest?: boolean }>();
+  const props = defineProps<{ log: RenderedUpdateLog; latest?: boolean; mobile?: boolean }>();
+  const sectionsId = useId();
+  const foldable = computed(() => props.mobile && props.log.sections.length >= 5);
+  const expanded = ref(false);
   const { t, locale } = useI18n();
   const bodyRef = ref<HTMLElement | null>(null);
   const SECTION_OFFSET = 16;
@@ -120,15 +148,17 @@
     overflow-wrap: anywhere;
   }
   .update-article__sections {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 .ui-space(22px)[];
     margin-top: .ui-space(18px)[];
     padding-top: .ui-space(14px)[];
     border-top: 1px solid var(--workspace-divider);
   }
+  .update-article__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 .ui-space(22px)[];
+  }
   .update-article__sections > span {
-    width: 100%;
+    display: block;
     margin-bottom: .ui-space(4px)[];
     color: var(--workspace-muted);
     font-size: .ui-font(12px)[];
@@ -144,6 +174,35 @@
     line-height: 1.5;
     text-align: left;
     white-space: normal;
+  }
+  .update-article__sections.is-foldable {
+    padding-top: .ui-space(4px)[];
+  }
+  .update-article__sections.is-foldable + .update-article__body {
+    margin-top: .ui-space(4px)[];
+  }
+  .update-article__toggle.b_btn {
+    justify-content: flex-start;
+    gap: .ui-space(8px)[];
+    font-weight: 600;
+  }
+  .update-article__count {
+    color: var(--workspace-muted);
+    font-size: .ui-font(13px)[];
+    font-weight: 400;
+  }
+  .update-article__arrow {
+    margin-left: auto;
+    transform: rotate(90deg);
+    transition: transform 210ms ease-out;
+  }
+  [aria-expanded='true'] .update-article__arrow {
+    transform: rotate(270deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update-article__arrow {
+      transition: none;
+    }
   }
   .update-article__body {
     margin: .ui-space(18px)[] 0 0;

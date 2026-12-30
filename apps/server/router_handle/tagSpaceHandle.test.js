@@ -66,6 +66,11 @@ describe('tagSpaceHandle', () => {
     );
   });
 
+  it.each([[true, true], [false, false], ['true', false], [undefined, false]])('分组分页仅接受显式布尔开关 %s', async (value, enabled) => {
+    await queryTagSpaceResourceList({ user: { id: 'user-1' }, body: { id: 'a', groupByType: value } }, createResponse());
+    expect(mocks.queryTagSpaceResources).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ groupByType: enabled }));
+  });
+
   it('管理员代看时统一读取 subject，而不是管理员自己的资源', async () => {
     const request = {
       user: { id: 'root-1' },

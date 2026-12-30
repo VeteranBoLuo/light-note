@@ -1,3 +1,4 @@
+import { discoveryEnabled, discoveryCursor, discoveryPage, discoveryRows, discoveryTime, postBoundary } from './discovery.js';
 import { insertHtmlPost, prepareHtmlPost } from './htmlPosts.js';
 import { enqueuePostReview, reviewSchemaReady } from './reviewQueue.js';
 import { recordTaskAwards } from './taskRewards.js';
@@ -41,7 +42,7 @@ async function validateTopics(db, slugs) {
   if (rows.length !== slugs.length) fail('COMMUNITY_TOPIC_UNAVAILABLE', 409);
   return rows;
 }
-async function insertRevision(c, post, content) {
+async function insertRevision(c, post, content, user, env) {
   const topicRows = await validateTopics(c, content.topics);
   await mentions(c, content.mentions, post.author_id);
   const [insert] = await c.query(
@@ -53,9 +54,9 @@ async function insertRevision(c, post, content) {
       insert.insertId,
       topic.id,
     ]);
-  await bindResources(c, post, insert.insertId, content.resources || []);
+  const hasCopy = await bindResources(c, post, insert.insertId, content.resources || [], user, env);
   await bindImages(c, post, insert.insertId, content.images || []);
-  return insert.insertId;
+  return { revisionId: insert.insertId, hasCopy };
 }
 export async function audit(
   c,
@@ -184,7 +185,8 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
       const [insert] = await c.query('INSERT INTO community_posts (public_id,author_id) VALUES (?,?)', [id, user.id]);
       post = { id: insert.insertId, public_id: id, author_id: user.id, row_revision: 1, status: 'pending_review' };
     }
-    const revisionId = await insertRevision(c, post, content);
+    const { revisionId, hasCopy } = await insertRevision(c, post, content, user, env);
+    const publishNow = account.role === 'root' && !hasCopy;
     if (html) {
       await insertHtmlPost(c, revisionId, input.fileName, html.bytes);
       await updatePin(c, account, post, input.pinned);
@@ -195,7 +197,7 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
     );
     post.pending_revision_id = revisionId;
     queueNotificationSourceChange(c, { kind: 'feed_post', ids: [post.public_id] });
-    if (account.role === 'root') {
+    if (publishNow) {
       await publishRevision(c, post, revisionId, user.id);
       await audit(c, {
         actor: user.id,
@@ -206,7 +208,7 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
         revision: post.row_revision,
       });
     }
-    if (account.role !== 'root' && !(await enqueuePostReview(c, post, revisionId, content, env)))
+    if (!publishNow && !(await enqueuePostReview(c, post, revisionId, content, env)))
       await outbox(c, {
         key: `review:${post.id}:${revisionId}`,
         kind: 'review',
@@ -216,8 +218,8 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
       });
     return {
       publicId: post.public_id,
-      status: account.role === 'root' ? 'published' : 'pending_review',
-      revision: Number(post.row_revision) + (account.role === 'root' ? 1 : 0),
+      status: publishNow ? 'published' : 'pending_review',
+      revision: Number(post.row_revision) + (publishNow ? 1 : 0),
     };
   });
 }
@@ -348,7 +350,7 @@ async function interactionCounts(db, ids, viewer) {
   const count = (rows, id) => Number(rows.find((row) => Number(row.post_id) === Number(id))?.count || 0);
   return (id) => ({ likeCount: count(likes, id), commentCount: count(comments, id) });
 }
-export async function postDtos(db, rows, user) {
+export async function postDtos(db, rows, user, env) {
   if (!rows.length) return [];
   const ids = rows.map((p) => p.id),
     marks = ids.map(() => '?').join(',');
@@ -364,6 +366,8 @@ export async function postDtos(db, rows, user) {
   const resourceRows = await revisionResources(
     db,
     rows.map((p) => p.published_revision_id),
+    user,
+    env,
   );
   return rows.map((p) => ({
     resources: resourceRows
@@ -404,23 +408,32 @@ export async function postDtos(db, rows, user) {
 }
 const POST_SOURCE =
   'FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?';
-const POST_PROJECTION = `SELECT p.*,EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS has_html,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY u.id) AS author_member,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
+const postProjection = (mixed = false) => `SELECT p.*${mixed ? ', ' + discoveryTime : ''},EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS has_html,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY u.id) AS author_member,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
 const PUBLISHED_POST_VISIBLE = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`;
 const PUBLISHED_POST_ORDER = 'p.published_at DESC,p.id DESC';
-export async function listPosts({ user, input = {}, env = process.env, db = pool }) {
-  await access(db, user, { env });
+export async function listPosts({ user, input = {}, env = process.env, db = pool, previewReadOnly = false }) {
+  const account = await access(db, user, { env });
+  const onlyResources = input.stream === 'resources';
+  if (input.discovery === '1' && input.stream && !['latest', 'following', 'posts', 'resources'].includes(input.stream))
+    fail('COMMUNITY_INVALID_INPUT');
+  // Legacy clients, profiles and topic pages always receive ordinary posts.
+  const mixed = input.discovery === '1' && input.stream !== 'posts' && !input.topic && !input.author && !input.kind && !input.anchor &&
+    !input.unanswered && Boolean(account) && await discoveryEnabled(db, user, previewReadOnly, env);
+  if (onlyResources && !mixed) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
   if (input.order !== undefined && input.order !== 'recent') fail('COMMUNITY_INVALID_INPUT');
   const unanswered = input.unanswered === 'true' || input.unanswered === true;
   const pinFirst =
-    input.order !== 'recent' && input.stream !== 'following' &&
+    !onlyResources && input.order !== 'recent' && input.stream !== 'following' &&
     !input.author && !input.topic && !input.q && !input.kind && !unanswered;
   // Keep the page boundary's original rank even if a Root changes the post before the next request.
-  const pinnedCursor = pinFirst && typeof input.before === 'string' && input.before.startsWith('p:');
-  const { limit, before } = pageOptions(pinnedCursor ? { ...input, before: input.before.slice(2) } : input),
+  const boundary = mixed ? discoveryCursor(input.before, pinFirst) : null;
+  const pinnedCursor = !mixed && pinFirst && typeof input.before === 'string' && input.before.startsWith('p:');
+  const { limit, before } = pageOptions(mixed ? { limit: input.limit } : pinnedCursor ? { ...input, before: input.before.slice(2) } : input),
     viewer = user?.id || '';
   if (pinnedCursor && !before) fail('COMMUNITY_INVALID_INPUT');
   const params = [viewer, viewer, viewer];
   let where = `${PUBLISHED_POST_VISIBLE} AND COALESCE(s.hidden,0)=0`;
+  if (boundary) where += postBoundary(boundary, pinFirst, params);
   if (before || input.anchor) {
     const column = before ? 'id' : 'public_id';
     const cursor = await first(
@@ -472,22 +485,26 @@ export async function listPosts({ user, input = {}, env = process.env, db = pool
     params.push(pattern, pattern);
   }
   const order = pinFirst ? `p.pinned DESC,${PUBLISHED_POST_ORDER}` : PUBLISHED_POST_ORDER;
-  const [rows] = await db.query(`${POST_PROJECTION} WHERE ${where} ORDER BY ${order} LIMIT ?`, [
-    ...params,
-    limit + 1,
+  const [[rows], resources] = await Promise.all([
+    onlyResources ? [[]] : db.query(`${postProjection(mixed)} WHERE ${where} ORDER BY ${order} LIMIT ?`, [...params, limit + 1]),
+    mixed ? discoveryRows(db, viewer, input, limit, boundary) : [],
   ]);
   const items = rows.slice(0, limit);
   const last = items.at(-1);
   const latest =
-    pinFirst && !before && !input.anchor && items[0]?.pinned
+    pinFirst && !before && !boundary && !input.anchor && items[0]?.pinned
       ? await first(
           db,
-          `SELECT p.public_id AS publicId,p.published_at AS publishedAt ${POST_SOURCE} WHERE ${where} ORDER BY ${PUBLISHED_POST_ORDER} LIMIT 1`,
+          `SELECT p.public_id AS publicId,p.published_at AS publishedAt${mixed ? ', ' + discoveryTime : ''} ${POST_SOURCE} WHERE ${where} ORDER BY ${PUBLISHED_POST_ORDER} LIMIT 1`,
           params,
         )
       : null;
+  if (mixed) return discoveryPage({
+    db, viewer, posts: rows, resources, limit, pinFirst, latest,
+    hydrate: (selected) => postDtos(db, selected, user, env),
+  });
   return {
-    items: await postDtos(db, items, user),
+    items: await postDtos(db, items, user, env),
     nextCursor: rows.length > limit ? `${pinFirst && last.pinned ? 'p:' : ''}${last.id}` : null,
     ...(latest ? { latest } : {}),
   };
@@ -497,11 +514,11 @@ export async function postDetail({ user, id, env = process.env, db = pool }) {
   const post = await loadPost(db, id, user);
   const viewer = user?.id || '';
   const [rows] = await db.query(
-    `${POST_PROJECTION} WHERE p.id=? AND ${PUBLISHED_POST_VISIBLE}`,
+    `${postProjection()} WHERE p.id=? AND ${PUBLISHED_POST_VISIBLE}`,
     [viewer, post.id, viewer, viewer],
   );
   if (!rows.length) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
-  return (await postDtos(db, rows, user))[0];
+  return (await postDtos(db, rows, user, env))[0];
 }
 export async function postLinkTitles({ user, input, env = process.env, db = pool }) {
   strictFields(input, ['ids']);
@@ -585,7 +602,7 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
         )[0]
       : [];
   const reviews = new Map(reviewRows.map((review) => [String(review.revision_id), review]));
-  const resourceRows = await revisionResources(db, revisionIds);
+  const resourceRows = await revisionResources(db, revisionIds, user, env);
   const imageRows = await revisionImages(db, revisionIds);
   const detailsOf = moderation ? () => ({}) : await ownerDetails(db, selected, user.id);
   for (const {

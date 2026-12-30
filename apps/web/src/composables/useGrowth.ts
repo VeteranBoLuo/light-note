@@ -1,3 +1,4 @@
+import { createRecentPageRead } from '@/utils/recentPageRead';
 import { ref } from 'vue';
 import { refreshManorAttention } from './useManorAttention';
 import growthApi from '@/api/growthApi.ts';
@@ -33,6 +34,8 @@ export interface Growth {
   equippedFrame?: string | null; // 已佩戴头像框装扮 id
   equippedBackground?: string | null; // 名片和公开主页共用背景
   equippedChatBubble?: import('@lightnote/shared').ChatBubbleId;
+  /** 服务端按账号时区确定的当前奖励日 YYYYMMDD。 */
+  today?: string;
   checkedInToday: boolean;
   levelStartExp: number;
   nextLevelExp: number | null;
@@ -70,6 +73,8 @@ export interface Achievement {
   currentActiveDays?: number;
   unlocked: boolean;
   reward?: number; // 解锁后可领的积分
+  bubbleId?: import('@lightnote/shared').ChatBubbleId;
+  bestStreaks?: { week: number; month: number };
   frameId?: string | null; // 可选头像框奖励
   claimed?: boolean; // 是否已领取
   claimable?: boolean; // 已解锁且未领
@@ -162,7 +167,7 @@ export interface ShopItem {
   cost: number | null;
   minLevel: number;
   bonusTokens: number;
-  acquisition?: 'shop' | 'achievement';
+  acquisition?: 'shop' | 'achievement' | 'membership';
   achievementKey?: string | null;
   owned: boolean;
   canEquip?: boolean;
@@ -555,6 +560,24 @@ function ensureGrowthOwner(uid: string) {
   claimingRewards.value = false;
 }
 
+// 只合并同一账号下尚未完成的入页读取。重试、回到前台以及写后刷新仍可发起更新的请求。
+function createGrowthRead<T>() {
+  const request = createRecentPageRead<T>();
+  return (read: () => Promise<T>) => (reason?: 'entry') => {
+    ensureGrowthOwner(useUserStore().id || 'visitor');
+    return request.read(String(ownerGeneration), read, reason !== 'entry');
+  };
+}
+
+const shareDashboardRead = createGrowthRead<GrowthDashboard | null>();
+const shareInventoryRead = createGrowthRead<Inventory | null>();
+const shareLotteryRead = createGrowthRead<LotteryStatus | null>();
+const shareShopRead = createGrowthRead<Shop | null>();
+const shareClaimableRead = createGrowthRead<GrowthClaimable | null>();
+const sharePreferencesRead = createGrowthRead<GrowthPreferences | null>();
+const shareRanksRead = createGrowthRead<Rank[]>();
+let preferencesRequestVersion = 0;
+
 export function useGrowth() {
   async function load(force = false) {
     const uid = useUserStore().id || 'visitor';
@@ -602,8 +625,7 @@ export function useGrowth() {
   }
 
   // 成长看板(成就墙/统计/今日任务/时间线):每次进成长页强制刷新(数据随操作实时变化)
-  async function loadDashboard() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadDashboard = shareDashboardRead(async () => {
     const generation = ownerGeneration;
     const requestVersion = ++dashboardRequestVersion;
     dashboardLoading.value = true;
@@ -621,7 +643,7 @@ export function useGrowth() {
       if (generation === ownerGeneration && requestVersion === dashboardRequestVersion) dashboardLoading.value = false;
     }
     return generation === ownerGeneration && requestVersion === dashboardRequestVersion ? dashboard.value : null;
-  }
+  });
 
   // 成长任务定义与完成状态:成长页和“今日”摘要共享同一份短缓存/在途请求。
   async function loadGrowthTasks(force = false) {
@@ -691,9 +713,8 @@ export function useGrowth() {
   }
 
   // 段位表:15 级只在首次拉取一次(内容基本不变)
-  async function loadRanks() {
+  const loadRanks = shareRanksRead(async () => {
     const uid = useUserStore().id || 'visitor';
-    ensureGrowthOwner(uid);
     if (ranksLoaded) return ranks.value;
     const requestVersion = ++ranksRequestVersion;
     try {
@@ -706,7 +727,7 @@ export function useGrowth() {
       console.warn('加载段位表失败:', err);
     }
     return ranks.value;
-  }
+  });
 
   // 返回签到结果(含 already / expGained / leveledUp);成功则就地刷新共享 growth
   async function doCheckin() {
@@ -769,8 +790,7 @@ export function useGrowth() {
   }
 
   // 积分商店:每次打开强制刷新(余额/已拥有随购买实时变化)
-  async function loadShop() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadShop = shareShopRead(async () => {
     const generation = ownerGeneration;
     const version = ++shopRequestVersion;
     const balanceAtStart = balanceRevision;
@@ -797,11 +817,10 @@ export function useGrowth() {
       if (current()) shopLoading.value = false;
     }
     return current() ? shop.value : null;
-  }
+  });
 
   // 背包 + 资产:每次进成长页刷新(使用/购买/抽奖/签到后数量随之变化)
-  async function loadInventory() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadInventory = shareInventoryRead(async () => {
     const generation = ownerGeneration;
     const version = ++inventoryRequestVersion;
     const balanceAtStart = balanceRevision;
@@ -823,7 +842,7 @@ export function useGrowth() {
       if (current()) inventoryLoading.value = false;
     }
     return current() ? inventory.value : null;
-  }
+  });
 
   // 使用一件历史背包消耗品(旧 AI 加油包 → 永久余额);成功则刷新背包与资产
   async function useItem(itemId: string) {
@@ -952,8 +971,7 @@ export function useGrowth() {
   }
 
   // 抽奖状态:余额/成本/保底/奖池概率
-  async function loadLottery() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadLottery = shareLotteryRead(async () => {
     const generation = ownerGeneration;
     const version = ++lotteryRequestVersion;
     const balanceAtStart = balanceRevision;
@@ -977,7 +995,7 @@ export function useGrowth() {
       if (current()) lotteryLoading.value = false;
     }
     return current() ? lottery.value : null;
-  }
+  });
 
   // 抽奖:times=1 单抽 / 10 十连;free=true 用每日免费次数(单抽)。成功则刷新抽奖状态 + 成长快照
   async function draw(times: number, free = false) {
@@ -1037,7 +1055,7 @@ export function useGrowth() {
       const res = await growthApi.claimAchievement(key);
       if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok) {
         const refreshes: Array<Promise<unknown>> = [loadDashboard(), refreshClaimGrowth(res.data.growth), loadClaimable()];
-        if (res.data.frameId) refreshes.push(loadShop());
+        if (res.data.frameId || res.data.bubbleId) refreshes.push(loadShop());
         await Promise.all(refreshes);
       }
       return res;
@@ -1090,8 +1108,7 @@ export function useGrowth() {
     }
   }
 
-  async function loadClaimable() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadClaimable = shareClaimableRead(async () => {
     const generation = ownerGeneration;
     const requestVersion = ++claimableRequestVersion;
     claimableLoading.value = true;
@@ -1108,7 +1125,7 @@ export function useGrowth() {
       if (generation === ownerGeneration && requestVersion === claimableRequestVersion) claimableLoading.value = false;
     }
     return generation === ownerGeneration && requestVersion === claimableRequestVersion ? claimable.value : null;
-  }
+  });
 
   /**
    * 资料或待办有变化后，重取经验、可领取奖励、今日任务和成长任务。
@@ -1138,7 +1155,7 @@ export function useGrowth() {
           reloadWeeklyAfterWrite(), loadClaimable(), loadInventory(),
           ...(growth.value?.features?.manor ? [refreshManorAttention(true)] : []),
         ]);
-        if (Array.isArray(res.data.frames) && res.data.frames.length) await loadShop();
+        if (res.data.bubbleId || (Array.isArray(res.data.frames) && res.data.frames.length)) await loadShop();
       }
       return res;
     } finally {
@@ -1146,24 +1163,25 @@ export function useGrowth() {
     }
   }
 
-  async function loadPreferences() {
-    ensureGrowthOwner(useUserStore().id || 'visitor');
+  const loadPreferences = sharePreferencesRead(async () => {
     const generation = ownerGeneration;
+    const version = ++preferencesRequestVersion;
+    const current = () => generation === ownerGeneration && version === preferencesRequestVersion;
     preferencesLoading.value = true;
     preferencesError.value = false;
     try {
       const res = await growthApi.getGrowthPreferences();
-      if (generation !== ownerGeneration) return null;
+      if (!current()) return null;
       if (res?.status === 200 && res.data) preferences.value = res.data as GrowthPreferences;
       else preferencesError.value = true;
     } catch (err) {
       console.warn('加载成长偏好失败:', err);
-      if (generation === ownerGeneration) preferencesError.value = true;
+      if (current()) preferencesError.value = true;
     } finally {
-      if (generation === ownerGeneration) preferencesLoading.value = false;
+      if (current()) preferencesLoading.value = false;
     }
-    return generation === ownerGeneration ? preferences.value : null;
-  }
+    return current() ? preferences.value : null;
+  });
 
   async function savePreferences(patch: Partial<GrowthPreferences>) {
     const uid = useUserStore().id || 'visitor';
@@ -1175,6 +1193,9 @@ export function useGrowth() {
       utcOffsetMinutes: -new Date().getTimezoneOffset(),
     });
     if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok) {
+      preferencesRequestVersion++;
+      preferencesLoading.value = false;
+      preferencesError.value = false;
       preferences.value = res.data as GrowthPreferences;
     }
     return res;

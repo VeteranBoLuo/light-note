@@ -1,5 +1,5 @@
 <template>
-  <section class="comment-composer" @keydown.esc.stop="emojiOpen = false">
+  <section class="comment-composer" :class="{ 'is-inline': inline }" @keydown.esc.stop="emojiOpen = false">
     <div v-if="replying" class="comment-reply-quote">
       <div
         ><strong>{{ t('community.feed.reply') }} {{ replying }}</strong
@@ -21,12 +21,14 @@
     <CommunityPostResources
       :resources="resources"
       for-comment
+      line
       editable
       external-preview
       :disabled="busy"
       @preview="$emit('preview-resource', $event)"
       @remove="$emit('remove-resource', $event)"
     />
+    <p class="copy-review" v-if="hasCopy" role="status">{{ t('community.feed.copyReview') }}</p>
     <div class="comment-composer-tools">
       <BPopover
         v-model:open="emojiOpen"
@@ -51,6 +53,7 @@
       <BButton
         v-if="resourcesEnabled"
         type="text"
+        :leading-icon="icon.noteDetail.toolbar.link"
         size="small"
         :disabled="busy || resourceCount >= maxResources"
         :title="t('community.feed.commentResourceLimit', { count: resourceCount, max: maxResources })"
@@ -60,13 +63,15 @@
         "
         >{{ t('community.feed.addCommentResource') }}</BButton
       >
-      <small>{{ Array.from(modelValue).length }} / 1200</small>
+      <small v-if="modelValue">{{ Array.from(modelValue).length }} / 1200</small>
       <BButton
         type="primary"
         :loading="busy"
         :disabled="(!modelValue.trim() && !resourceCount) || Array.from(modelValue.trim()).length > 1200"
         @click="$emit('submit')"
-        >{{ t(replying ? 'community.feed.reply' : 'community.feed.comment') }}</BButton
+        >{{
+          t(hasCopy ? 'community.feed.submit' : replying ? 'community.feed.reply' : 'community.feed.comment')
+        }}</BButton
       >
     </div>
   </section>
@@ -89,6 +94,7 @@
   const props = defineProps<{
     modelValue: string;
     busy: boolean;
+    inline?: boolean;
     replying?: string;
     quote?: string;
     resources?: FeedResource[];
@@ -103,6 +109,7 @@
     'preview-resource': [resource: FeedResource];
   }>();
   const maxResources = COMMUNITY_FEED_LIMITS.resources;
+  const hasCopy = computed(() => props.resources?.some((item) => item.mode !== 'public'));
   const resourceCount = computed(() => props.resources?.length || 0);
   const { t } = useI18n();
   const user = useUserStore();
@@ -110,7 +117,9 @@
   const input = ref<InstanceType<typeof ChatComposerInput>>();
   const emojiOpen = ref(false);
   const placeholder = computed(() =>
-    props.replying ? `${t('community.feed.reply')} ${props.replying}…` : t('community.feed.replyPlaceholder'),
+    props.replying
+      ? `${t('community.feed.reply')} ${props.replying}…`
+      : t(props.inline ? 'community.feed.writeComment' : 'community.feed.replyPlaceholder'),
   );
   function updateBody(value: string) {
     emit('update:modelValue', value);
@@ -146,6 +155,35 @@
     border-radius: 10px;
     background: var(--card-background);
   }
+  .comment-composer.is-inline {
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+    border-radius: var(--ui-space-12, 12px);
+    border-color: var(--workspace-border);
+  }
+  .comment-composer.is-inline :deep(.chat-composer-input__plain .b-textarea),
+  .comment-composer.is-inline :deep(.chat-composer-input__rich) {
+    height: var(--ui-layout-60, 60px);
+    min-height: var(--ui-layout-60, 60px);
+    overflow-y: auto;
+    line-height: 1.6;
+    outline: none;
+    padding: 0 !important;
+    font-size: var(--ui-font-15, 15px);
+  }
+  .is-inline .comment-composer-tools {
+    margin-inline-start: calc(-1 * var(--ui-space-6, 6px));
+  }
+  .copy-review {
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    margin: var(--ui-space-6, 6px) 0 0;
+  }
+  .comment-composer-tools .primary_btn {
+    margin-inline-start: auto;
+  }
+  .comment-composer-tools small + .primary_btn {
+    margin-inline-start: var(--ui-space-4, 4px);
+  }
   .comment-composer:focus-within {
     border-color: var(--primary-color);
   }
@@ -156,9 +194,9 @@
     min-height: var(--ui-layout-84, 84px);
     max-height: var(--ui-layout-84, 84px);
     overflow-y: auto;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     padding: var(--ui-space-4, 4px) var(--ui-space-11, 11px) !important;
-    font-size: 14px;
+    font-size: var(--ui-font-14, 14px);
     line-height: 1.6;
   }
   .comment-composer-tools {
@@ -183,6 +221,24 @@
     height: min(var(--ui-layout-320, 320px), calc(100vh - var(--ui-layout-32, 32px)));
     overflow: hidden;
     border-radius: 12px;
+  }
+  @media (max-width: 767px) {
+    .comment-composer:not(.is-inline) {
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+    }
+    .comment-composer:not(.is-inline) :deep(.chat-composer-input__plain .b-textarea),
+    .comment-composer:not(.is-inline) :deep(.chat-composer-input__rich) {
+      height: var(--ui-layout-48, 48px);
+      min-height: var(--ui-layout-48, 48px);
+      padding: 0 !important;
+      font-size: var(--ui-font-16, 16px);
+      line-height: 1.5;
+      overflow-y: auto;
+    }
+    .comment-composer-tools {
+      gap: var(--ui-space-4, 4px);
+      margin-top: var(--ui-space-4, 4px);
+    }
   }
 </style>
 

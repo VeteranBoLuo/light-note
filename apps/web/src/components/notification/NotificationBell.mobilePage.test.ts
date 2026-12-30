@@ -105,6 +105,45 @@ beforeEach(() => {
 afterEach(() => cleanup?.());
 
 describe('通知中心入口与筛选', () => {
+  it('首次切换只看未读时，列表等待响应不改变批量已读按钮状态', async () => {
+    mobile.value = false;
+    const host = await mount();
+    const mark = host.querySelector<HTMLButtonElement>('.nt-page__markall')!;
+    const label = mark.textContent;
+    let finish!: (page: NotificationPage) => void;
+    mock.fetchList.mockImplementationOnce(() => new Promise<NotificationPage>((resolve) => (finish = resolve)));
+    host.querySelector<HTMLElement>('[role=switch]')!.click();
+    await flush();
+    expect(host.querySelector('.nt-list')?.getAttribute('aria-busy')).toBe('true');
+    expect(mark.disabled).toBe(false);
+    expect(mark.textContent).toBe(label);
+    finish(response([{ ...reminder }]));
+    await flush();
+    expect(mark.disabled).toBe(false);
+  });
+
+  it('分页期间仍能全部标为已读，返回的旧分页不会恢复未读状态', async () => {
+    mobile.value = false;
+    const rows = Array.from({ length: 20 }, (_, i) => ({ ...reminder, id: String(i) }));
+    let finishPage!: (page: NotificationPage) => void;
+    mock.fetchList
+      .mockResolvedValueOnce({ ...response(rows), total: 21 })
+      .mockImplementationOnce(() => new Promise<NotificationPage>((resolve) => (finishPage = resolve)))
+      .mockResolvedValue(response(rows.map((row) => ({ ...row, isRead: 1 }))));
+    const host = await mount();
+    host.querySelector<HTMLButtonElement>('.nt-more')!.click();
+    await flush();
+    const mark = host.querySelector<HTMLButtonElement>('.nt-page__markall')!;
+    expect(mark.disabled).toBe(false);
+    mark.click();
+    await flush();
+    expect(mock.markAllRead).toHaveBeenCalledWith('all');
+    finishPage({ ...response([reminder]), currentPage: 2, total: 21 });
+    await flush();
+    expect(host.querySelectorAll('.nt-item')).toHaveLength(20);
+    expect(host.querySelector('.nt-item.unread')).toBeNull();
+  });
+
   it.each([true, false])('返回当前历史条目时恢复筛选和位置，手机 %s', async (isMobile) => {
     mobile.value = isMobile;
     const host = await mount();
@@ -192,6 +231,23 @@ describe('通知中心入口与筛选', () => {
     expect(host.querySelector('[role=dialog]')).not.toBeNull();
   });
 
+  it('审核结论在标题，长资源名、原因、批量结果和历史周报内容保留', async () => {
+    const resourceTitle = '城市漫步：从故宫到景山的建筑与历史笔记';
+    const result = { ...reminder, type: 'public_resource', content: null };
+    mock.fetchList.mockResolvedValue(response([
+      { ...result, meta: JSON.stringify({ kind: 'result', action: 'reject', resourceTitle, reason: '请补充来源' }) },
+      { ...result, id: 'batch', meta: { kind: 'result', action: 'approve', counts: { approve: 2, reject: 1 } } },
+      { ...reminder, id: 'week', type: 'system', title: '📊 你的成长周报', content: '上周 +69 经验', meta: { weeklyReport: {} } },
+    ]));
+    const host = await mount();
+    const rows = host.querySelectorAll('.nt-item');
+    expect(rows[0].querySelector('.nt-item-title')?.textContent).toBe('公开资源审核未通过');
+    expect(rows[0].querySelector('.nt-item-content')?.textContent).toBe('《' + resourceTitle + '》 · 请补充来源');
+    expect(rows[1].textContent).toContain('审核通过 2 项 · 审核未通过 1 项');
+    expect(rows[2].querySelector('.nt-item-title')?.textContent).toBe('你的成长周报');
+    expect(rows[2].textContent).toContain('上周 +69 经验');
+  });
+
   it('从手机铃铛进入通知页，独立页可返回', async () => {
     const bell = await mount(false);
     bell.querySelector<HTMLButtonElement>('.nt-bell')!.click();
@@ -250,7 +306,27 @@ describe('通知中心入口与筛选', () => {
     );
     expect(host.querySelector('.nt-item')?.getAttribute('data-notification-id')).toBe('notice');
   });
+  it('完成待办失败后保留未读，重试成功后同步同一待办的提醒状态', async () => {
+    mobile.value = false;
+    mock.fetchList.mockResolvedValue(response([{ ...reminder }, { ...reminder, id: 'older', isRead: 1 }]));
+    mock.completeTodo.mockResolvedValueOnce({ status: 500 });
+    const host = await mount();
+    const action = host.querySelector<HTMLButtonElement>('.nt-todo-action')!;
+    action.click();
+    await flush();
+    expect(mock.markRead).not.toHaveBeenCalled();
+    expect(mock.refreshCount).not.toHaveBeenCalled();
+    expect(host.querySelector('.nt-item.unread')).not.toBeNull();
+    expect(action.disabled).toBe(false);
+    action.click();
+    await flush();
+    expect(mock.markRead).toHaveBeenCalledExactlyOnceWith(['notice']);
+    expect(host.querySelectorAll('.nt-todo-state.is-done')).toHaveLength(2);
+    expect(host.querySelector('.nt-todo-action')).toBeNull();
+  });
+
   it('未读模式完成待办后同步待办角标，留在未读空态', async () => {
+    mobile.value = false;
     const host = await mount();
     host.querySelector<HTMLElement>('[role=switch]')!.click();
     await flush();

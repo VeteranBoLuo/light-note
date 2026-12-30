@@ -1,0 +1,55 @@
+// 背包、兑换和移动资产摘要共用积分画面与桌面页头。
+@import (reference) '@/assets/css/ui-density.less';
+
+.growth-asset-card() {
+  border: 1px solid var(--surface-divider-color);
+  border-radius: 18px;
+  background: var(--surface-card-bg);
+  box-shadow: var(--surface-card-shadow);
+}
+
+.growth-balance-art() {
+  background: var(--workspace-purple-selected) url('@/assets/profile-backgrounds/default-day.webp') no-repeat 68% 40% / cover;
+  html[data-theme='night'] & {
+    background-image: url('@/assets/profile-backgrounds/default-night.webp');
+  }
+}
+
+.growth-asset-heading() {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .ui-space(10px)[] .ui-space(22px)[];
+  min-height: .ui-control(40px)[];
+  h2 { margin: 0; font-size: .ui-font(23px)[]; line-height: 1.5; }
+  .tab-container.is-pill {
+    box-sizing: border-box;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: .ui-space(2px)[];
+    padding: .ui-space(3px)[];
+    border-radius: 10px;
+    background: var(--surface-panel-bg);
+    :deep(.tab) {
+      justify-content: center;
+      min-height: .ui-control(32px)[];
+      padding: .ui-space(4px)[] .ui-space(16px)[];
+      border: 0;
+      border-radius: 8px;
+      white-space: normal;
+      line-height: 1.4;
+      &:hover { color: var(--workspace-purple-text); }
+      &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+      &.is-active {
+        color: var(--text-color);
+        font-weight: 600;
+        background: var(--surface-card-bg);
+        box-shadow: 0 1px 4px rgba(40, 44, 90, .12);
+      }
+    }
+  }
+  > a {
+    margin-inline-start: auto;
+    &:not(:hover) { color: var(--desc-color); }
+  }
+}

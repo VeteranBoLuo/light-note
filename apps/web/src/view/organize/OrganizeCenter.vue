@@ -16,7 +16,10 @@
       </template>
       <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #meta>
-        <ResourceCenterSectionNav v-if="!bookmark.isMobile" />
+        <ResourceCenterSectionNav v-if="!bookmark.isMobile" @switching="saveOrganizePosition" />
+      </template>
+      <template #actions>
+        <PublicationsEntry v-if="showPublicScope" @click="openPublications" />
       </template>
 
       <div class="organize-page">
@@ -46,29 +49,41 @@
           </aside>
 
           <component :is="bookmark.isMobile ? 'div' : 'main'" ref="organizeMainRef" class="organize-main" tabindex="-1">
-            <nav
-              v-if="bookmark.isMobile"
-              ref="mobileNavRef"
-              class="organize-mobile-nav"
-              role="tablist"
-              :aria-label="t('organize.navigationLabel')"
-            >
-              <BButton
-                v-for="item in issueOptions"
-                :key="item.key"
-                :data-organize-view="item.key"
-                class="organize-mobile-nav__item"
-                :class="{ active: activeView === item.key }"
-                role="tab"
-                :aria-selected="activeView === item.key"
-                @click="selectView(item.key)"
+            <div v-if="bookmark.isMobile" class="mobile-categories">
+              <nav
+                ref="mobileNavRef"
+                @scroll.passive="updateMobileNavEnd"
+                class="organize-mobile-nav"
+                role="tablist"
+                :aria-label="t('organize.navigationLabel')"
               >
-                <span>{{ item.label }}</span>
-                <span v-if="showMobileNavigationCount(item.count)" class="organize-mobile-nav__count">
-                  {{ item.count }}
-                </span>
+                <BButton
+                  v-for="item in issueOptions"
+                  :key="item.key"
+                  :data-organize-view="item.key"
+                  class="organize-mobile-nav__item"
+                  :class="{ active: activeView === item.key }"
+                  role="tab"
+                  :aria-selected="activeView === item.key"
+                  @click="selectView(item.key)"
+                >
+                  <span>{{ item.label }}</span>
+                  <span v-if="showMobileNavigationCount(item.count)" class="organize-mobile-nav__count">
+                    {{ item.count }}
+                  </span>
+                </BButton>
+              </nav>
+              <BButton
+                v-if="mobileNavOverflow"
+                type="ghost"
+                class="more-categories"
+                :class="{ backwards: mobileNavEnd }"
+                :aria-label="t(mobileNavEnd ? 'organize.summaryView.first' : 'organize.summaryView.more')"
+                @click="scrollCategories"
+              >
+                <SvgIcon :src="icon.noteTree.chevron" size="16" aria-hidden="true" />
               </BButton>
-            </nav>
+            </div>
 
             <KeepAlive>
               <OrganizeAiSuggestions
@@ -99,7 +114,8 @@
                 <OrganizeOverviewDashboard
                   :summary="summary"
                   :error="organize.summaryError"
-                  :active-run="Boolean(aiNavLabel)"
+                  :run-status="aiNavStatus"
+                  :pending-review="pendingReview"
                   :auto-check="user.adminContext ? null : summary?.bookmarkAutoCheck"
                   @select="selectOverviewTask"
                   @refresh="refreshSummary"
@@ -143,9 +159,11 @@
                 />
                 <BInput
                   v-model:value="untaggedKeyword"
+                  variant="search"
                   class="organize-filter-bar__search"
                   :placeholder="t('organize.untagged.searchPlaceholder')"
                   clearable
+                  @input="onUntaggedInput"
                   @enter="applyUntaggedFilters"
                 />
                 <BSelect
@@ -225,7 +243,11 @@
                       </span>
                       <div class="organize-resource-row__body">
                         <div class="organize-resource-row__title-line">
-                          <strong>{{ item.title || t('inbox.untitled') }}</strong>
+                          <strong v-if="untaggedBatchMode">{{ item.title || t('inbox.untitled') }}</strong>
+                          <BButton v-else class="resource-link" type="text" @click="openResource(item)"
+                            :aria-label="t('organize.open') + ' ' + (item.title || t('inbox.untitled'))">
+                            <strong>{{ item.title || t('inbox.untitled') }}</strong>
+                          </BButton>
                           <span class="organize-type-chip" :class="`is-${item.resourceType}`">
                             {{ resourceTypeLabel(item.resourceType) }}
                           </span>
@@ -234,7 +256,6 @@
                         <small>{{ formatDate(item.updatedAt || item.createdAt) }}</small>
                       </div>
                       <div v-if="!untaggedBatchMode" class="organize-resource-row__actions">
-                        <BButton size="small" @click="openResource(item)">{{ t('organize.open') }}</BButton>
                         <BButton size="small" type="primary" @click="openBatchTags([item])">
                           {{ t('organize.untagged.addTag') }}
                         </BButton>
@@ -294,7 +315,8 @@
                       </span>
                       <div class="organize-duplicate-card__body">
                         <div class="organize-duplicate-card__heading">
-                          <strong>{{ t('organize.duplicate.groupTitle', { count: group.memberCount }) }}</strong>
+                          <strong>{{ getBookmarkDisplayDomain(group.url) || group.members[0]?.name || group.url }}</strong>
+                          <small>{{ t('organize.duplicate.groupTitle', { count: group.memberCount }) }}</small>
                           <span v-if="!group.canResolve" class="organize-status-chip is-blocked">
                             {{ t('organize.duplicate.blocked') }}
                           </span>
@@ -545,10 +567,10 @@
                           </BButton>
                         </template>
                         <template v-else-if="item.effectiveStatus !== 'local'">
-                          <BButton size="small" :loading="checkingHealthIds.has(item.id)" @click="recheckHealth(item)">
+                          <BButton size="small" type="primary" :loading="checkingHealthIds.has(item.id)" @click="recheckHealth(item)">
                             {{ t('organize.health.recheck') }}
                           </BButton>
-                          <BButton size="small" type="primary" @click="markHealthNormal(item)">
+                          <BButton size="small" :disabled="checkingHealthIds.has(item.id)" @click="markHealthNormal(item)">
                             {{ t('organize.health.markNormal') }}
                           </BButton>
                         </template>
@@ -731,6 +753,12 @@
   </div>
 </template>
 
+<script lang="ts">
+  import { createRecentPageRead } from '@/utils/recentPageRead';
+  import { resourceEntryKey } from '@/utils/resourceReadScope';
+  const runList = createRecentPageRead<Awaited<ReturnType<typeof listRuns>>>();
+</script>
+
 <script setup lang="ts">
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useResourceSelectionStore } from '@/store/resourceSelection';
@@ -758,13 +786,16 @@
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
+  import PublicationsEntry from '@/components/searchCenter/PublicationsEntry.vue';
+  import { usePublicResourceScope } from '@/store/publicResourceScope';
   import ResourceCenterSectionNav from '@/components/searchCenter/ResourceCenterSectionNav.vue';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { useOrganizeTasks } from './useOrganizeTasks';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import OrganizeOverviewDashboard from '@/view/organize/OrganizeOverviewDashboard.vue';
-  import { listRuns } from '@/api/organizeSuggestionApi';
+  import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay';
+  import { listRuns, type SuggestionRun } from '@/api/organizeSuggestionApi';
   import OrganizeAiSuggestions from '@/view/organize/OrganizeSuggestionWorkspace.vue';
   import OrganizeIssueListState from '@/view/organize/OrganizeIssueListState.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -819,6 +850,12 @@
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const organize = organizeStore();
+  const publicScope = usePublicResourceScope();
+  const showPublicScope = computed(() => publicScope.eligible && publicScope.caps.enabled);
+  watch(() => publicScope.identity, () => void publicScope.ensure(), { immediate: true });
+  function openPublications() {
+    void router.push('/search/publications');
+  }
   const untaggedKeyword = ref('');
   const untaggedType = ref<'all' | OrganizeResourceType>('all');
   const appliedUntaggedFilters = ref<{ keyword: string; resourceType: 'all' | OrganizeResourceType }>({
@@ -847,6 +884,35 @@
   const pendingDuplicateResolveRequest = ref<{ payloadKey: string; requestId: string } | null>(null);
   const organizeMainRef = ref<HTMLElement | null>(null);
   const mobileNavRef = ref<HTMLElement | null>(null);
+  const mobileNavEnd = ref(false);
+  const mobileNavOverflow = ref(false);
+  function updateMobileNavEnd() {
+    const nav = mobileNavRef.value;
+    if (!nav) return;
+    mobileNavOverflow.value = nav.scrollWidth > (nav.parentElement?.clientWidth || nav.clientWidth);
+    mobileNavEnd.value = nav.scrollLeft >= nav.scrollWidth - nav.clientWidth - 1;
+  }
+  watch(mobileNavRef, (nav, _, cleanup) => {
+    if (!nav) return;
+    updateMobileNavEnd();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateMobileNavEnd);
+    observer.observe(nav);
+    for (const item of nav.children) observer.observe(item);
+    cleanup(() => observer.disconnect());
+  }, { flush: 'post' });
+  function mobileNavScrollBehavior(): ScrollBehavior {
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === false ? 'smooth' : 'auto';
+  }
+  function scrollCategories() {
+    const nav = mobileNavRef.value;
+    if (!nav) return;
+    const end = nav.scrollWidth - nav.clientWidth;
+    nav.scrollTo({
+      left: nav.scrollLeft >= end - 1 ? 0 : Math.min(end, nav.scrollLeft + nav.clientWidth * 0.8),
+      behavior: mobileNavScrollBehavior(),
+    });
+  }
   let duplicateReturnFocus: HTMLElement | null = null;
   let healthPoller: ReturnType<typeof setTimeout> | null = null;
   let healthRequestGeneration = 0;
@@ -990,6 +1056,7 @@
   }
 
   const aiNavStatus = ref('');
+  const pendingReview = ref(false);
   const aiNavLabel = computed(() => {
     if (aiNavStatus.value === 'paused') return t('organizeLifecycle.states.paused');
     if (aiNavStatus.value === 'preparing') return t('organizeLifecycle.states.preparing');
@@ -1004,7 +1071,8 @@
     aiNavGeneration++;
     clearTimeout(aiNavTimer);
   }
-  function updateAiNavStatus(status: string) {
+  function updateAiNavStatus(status: string, pending = false) {
+    pendingReview.value = pending;
     aiNavStatus.value = status;
     aiNavGeneration++;
     clearTimeout(aiNavTimer);
@@ -1017,9 +1085,13 @@
     try {
       // 仅轮询轻量任务列表；暂停时也能感知其他标签页的继续操作。
       {
-        const response = await listRuns();
+        const response = await runList.read(resourceEntryKey(user), listRuns);
         if (generation !== aiNavGeneration || !aiNavActive) return;
-        if (response.status === 200 && Array.isArray(response.data)) aiNavStatus.value = response.data[0]?.status || '';
+        if (response.status === 200 && Array.isArray(response.data)) {
+          const latest: SuggestionRun | undefined = response.data[0];
+          aiNavStatus.value = latest?.status || '';
+          pendingReview.value = Boolean(latest?.hasPendingReview);
+        }
       }
     } catch {
       /* 暂时断网保留最近确认状态，下一轮重新检查。 */
@@ -1028,6 +1100,7 @@
     }
   }
   function resumeAiNavPolling() {
+    if (aiNavActive) return;
     aiNavActive = true;
     void pollAiNav();
   }
@@ -1046,10 +1119,7 @@
   }
   watch(organizeOwnerKey, () => {
     aiNavStatus.value = '';
-    aiNavGeneration++;
-    if (aiNavActive) void pollAiNav();
-  });
-  watch(activeView, () => {
+    pendingReview.value = false;
     aiNavGeneration++;
     if (aiNavActive) void pollAiNav();
   });
@@ -1089,7 +1159,7 @@
     overviewWizard.value = false;
   });
   async function selectOverviewTask(view: OrganizeView) {
-    if (view !== 'ai_suggestions' || aiNavLabel.value) return selectView(view);
+    if (view !== 'ai_suggestions' || aiNavLabel.value || pendingReview.value) return selectView(view);
     overviewWizard.value = true;
     await nextTick();
     if (overviewWizard.value) aiWorkspace.value?.openWizard();
@@ -1173,14 +1243,14 @@
     void router.replace({ path: '/organize', query });
   }
 
-  async function scrollMobileNavigationToActive() {
+  async function scrollMobileNavigationToActive(behavior: ScrollBehavior = 'auto') {
     if (!bookmark.isMobile) return;
     await nextTick();
     const navigation = mobileNavRef.value;
     const selected = navigation?.querySelector<HTMLElement>(`[data-organize-view="${activeView.value}"]`);
     if (!navigation || !selected) return;
     const left = selected.offsetLeft - (navigation.clientWidth - selected.offsetWidth) / 2;
-    navigation.scrollTo({ left: Math.max(0, left), behavior: 'auto' });
+    navigation.scrollTo({ left: Math.max(0, left), behavior });
   }
 
   async function refreshSummary() {
@@ -1200,7 +1270,9 @@
     const generation = ++untaggedLoadGeneration;
     const scope = buildNoteDetailRequestScope(user);
     const path = route.fullPath;
-    const snapshot = reset ? readUntaggedNoteReturn(scope, path) : null;
+    const saved = organize.untaggedPosition;
+    const sectionReturn = saved?.scope === scope && saved.path === path ? saved : null;
+    const snapshot = reset ? readUntaggedNoteReturn(scope, path) ?? sectionReturn : null;
     restoringUntagged.value = Boolean(snapshot);
     if (snapshot) {
       untaggedKeyword.value = snapshot.keyword;
@@ -1210,18 +1282,23 @@
         resourceType: snapshot.appliedResourceType,
       };
     } else if (reset) {
+      if (appliedUntaggedFilters.value.keyword !== untaggedKeyword.value.trim() ||
+          appliedUntaggedFilters.value.resourceType !== untaggedType.value) selectedUntaggedKeys.value = [];
       appliedUntaggedFilters.value = {
         keyword: untaggedKeyword.value.trim(),
         resourceType: untaggedType.value,
       };
     }
-    if (reset) selectedUntaggedKeys.value = [];
     const loaded = await organize.loadIssue('untagged', {
       reset,
       ...appliedUntaggedFilters.value,
       ...(snapshot ? { restoreCount: snapshot.loadedCount } : {}),
     });
     if (generation !== untaggedLoadGeneration) return;
+    if (loaded && reset && selectedUntaggedKeys.value.length) {
+      const available = new Set(untaggedItems.value.map(untaggedKey));
+      selectedUntaggedKeys.value = selectedUntaggedKeys.value.filter((key) => available.has(key));
+    }
     if (loaded && snapshot) {
       await nextTick();
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -1252,7 +1329,8 @@
       } else {
         untaggedScrollContainer()?.scrollTo({ top: snapshot.top, behavior: 'auto' });
       }
-      clearUntaggedNoteReturn(snapshot);
+      if (snapshot === organize.untaggedPosition) organize.untaggedPosition = null;
+      else clearUntaggedNoteReturn(snapshot);
     }
     restoringUntagged.value = false;
   }
@@ -1280,7 +1358,18 @@
     };
   }
 
+  function onUntaggedInput(value: string) {
+    if (!value && appliedUntaggedFilters.value.keyword) {
+      untaggedKeyword.value = '';
+      applyUntaggedFilters();
+    }
+  }
+
   function applyUntaggedFilters() {
+    const applied = appliedUntaggedFilters.value;
+    if (untaggedItems.value.length && !untaggedList.value.error && applied.keyword === untaggedKeyword.value.trim() &&
+        applied.resourceType === untaggedType.value) return;
+    organize.untaggedPosition = null;
     clearUntaggedNoteReturn();
     organizeMainRef.value?.querySelector<HTMLElement>('.organize-issue-view')?.scrollTo({ top: 0 });
     void loadUntagged(true);
@@ -1310,7 +1399,7 @@
 
   function scheduleHealthPolling() {
     stopHealthPolling();
-    if (!healthScanRunning.value || activeView.value !== 'bookmark_health' || document.hidden) return;
+    if (!aiNavActive || !healthScanRunning.value || activeView.value !== 'bookmark_health' || document.hidden) return;
     const delay = Math.min(10_000, Math.max(1500, Number(healthSummary.value?.pollAfterMs || 2500)));
     healthPoller = setTimeout(() => {
       healthPoller = null;
@@ -1506,21 +1595,30 @@
     }
   }
 
+  function untaggedPosition(path: string) {
+    return {
+      scope: buildNoteDetailRequestScope(user),
+      path,
+      keyword: untaggedKeyword.value,
+      resourceType: untaggedType.value,
+      appliedKeyword: appliedUntaggedFilters.value.keyword,
+      appliedResourceType: appliedUntaggedFilters.value.resourceType,
+      loadedCount: untaggedItems.value.length,
+      anchor: captureUntaggedAnchor(),
+      top: untaggedScrollContainer()?.scrollTop || 0,
+    };
+  }
+
+  function saveOrganizePosition(path: string) {
+    organize.untaggedPosition = activeView.value === 'untagged'
+      ? { ...untaggedPosition(path), id: 'section', returning: true, createdAt: Date.now() } : null;
+  }
+
   function openResource(item: UntaggedResourceItem) {
     if (item.resourceType === 'bookmark') {
       void router.push({ path: `/manage/editBookmark/${item.resourceId}`, query: { organize: 'untagged' } });
     } else if (item.resourceType === 'note') {
-      rememberUntaggedNoteReturn({
-        scope: buildNoteDetailRequestScope(user),
-        path: route.fullPath,
-        keyword: untaggedKeyword.value,
-        resourceType: untaggedType.value,
-        appliedKeyword: appliedUntaggedFilters.value.keyword,
-        appliedResourceType: appliedUntaggedFilters.value.resourceType,
-        loadedCount: untaggedItems.value.length,
-        anchor: captureUntaggedAnchor(),
-        top: untaggedScrollContainer()?.scrollTop || 0,
-      });
+      rememberUntaggedNoteReturn(untaggedPosition(route.fullPath));
       void router.push({
         path: `/noteLibrary/${item.resourceId}`,
         query: { organize: 'untagged', from: route.fullPath },
@@ -1777,6 +1875,7 @@
   }
 
   function resetOrganizer() {
+    organize.untaggedPosition = null;
     clearUntaggedNoteReturn();
     untaggedKeyword.value = '';
     untaggedType.value = 'all';
@@ -1793,6 +1892,9 @@
     title: () => t('organize.title'),
     onBack: leaveOrganizer,
     onTitleClick: resetOrganizer,
+    onAuxiliaryAction: openPublications,
+    auxiliaryActionLabel: () => showPublicScope.value ? t('publicResources.title') : '',
+    auxiliaryActionIcon: () => icon.cloudSpace.preview.globe,
     showNotification: false,
   });
 
@@ -1802,9 +1904,11 @@
     healthSummary.value = null;
     healthSummaryError.value = false;
     organize.resetForOwner(ownerKey);
+    untaggedKeyword.value = '';
+    untaggedType.value = 'all';
     untaggedBatchMode.value = false;
     selectedUntaggedKeys.value = [];
-    await Promise.all([refreshSummary(), loadActiveView(true)]);
+    await Promise.all([organize.loadSummary({ silent: true, entry: true }), loadActiveView(true)]);
   });
 
   watch(duplicateModalVisible, async (visible) => {
@@ -1819,7 +1923,7 @@
     () => [route.query.issue, route.query.health, route.query._rt, bookmark.isDesktop],
     async () => {
       if (!mounted) return;
-      void scrollMobileNavigationToActive();
+      if (bookmark.isMobile) void scrollMobileNavigationToActive(mobileNavScrollBehavior());
       if (activeView.value !== 'bookmark_health') stopHealthPolling();
       if (activeView.value !== 'untagged') {
         untaggedBatchMode.value = false;
@@ -1835,7 +1939,7 @@
     document.addEventListener('visibilitychange', handleHealthVisibilityChange);
     organize.resetForOwner(organizeOwnerKey.value);
     mounted = true;
-    await Promise.all([refreshSummary(), loadActiveView(true)]);
+    await Promise.all([organize.loadSummary({ silent: true, entry: true }), loadActiveView(true)]);
     await scrollMobileNavigationToActive();
   });
 
@@ -1845,7 +1949,7 @@
       activatedOnce = true;
       return;
     }
-    void Promise.all([organize.loadSummary({ silent: true }), loadActiveView(true)]);
+    void Promise.all([organize.loadSummary({ silent: true, entry: true }), loadActiveView(true)]);
   });
 
   onDeactivated(stopHealthPolling);
@@ -2157,6 +2261,15 @@
     gap: var(--ui-space-8, 8px);
   }
 
+  .resource-link.b_btn {
+    min-width: 0;
+    padding: 0;
+    height: auto;
+    color: var(--workspace-text);
+    font-size: inherit;
+    &:hover, &:focus-visible { color: var(--workspace-purple-text); }
+  }
+  .organize-duplicate-card__heading small { flex: none; color: var(--workspace-muted); }
   .organize-resource-row__title-line strong,
   .organize-duplicate-card__heading strong,
   .organize-health-row__heading strong {
@@ -2739,15 +2852,31 @@
       background: var(--workspace-canvas);
     }
 
-    .organize-mobile-nav {
+    .mobile-categories {
       display: flex;
       flex: none;
-      gap: var(--ui-space-4, 4px);
-      margin: 0 calc(-1 * var(--ui-space-13, 13px)) var(--ui-space-12, 12px);
-      padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
-      overflow-x: auto;
+      align-items: center;
+      margin: 0 calc(-1 * var(--ui-space-13, 13px)) var(--ui-space-8, 8px);
       border-bottom: 1px solid var(--workspace-border);
       background: var(--workspace-content);
+    }
+    .more-categories.b_btn {
+      flex: none;
+      width: var(--mobile-touch-size, var(--ui-control-44, 44px));
+      height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+      padding: 0;
+      border-left: 1px solid var(--workspace-border);
+      border-radius: 0;
+      > :first-child { transform: rotate(-90deg); }
+      &.backwards > :first-child { transform: rotate(90deg); }
+    }
+    .organize-mobile-nav {
+      display: flex;
+      flex: 1;
+      position: relative;
+      gap: var(--ui-space-4, 4px);
+      padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+      overflow-x: auto;
       scrollbar-width: none;
       scroll-snap-type: x proximity;
       scroll-padding-inline: var(--ui-space-12, 12px);
@@ -2758,7 +2887,7 @@
     }
 
     .organize-mobile-nav__item.b_btn {
-      height: var(--ui-control-42, 42px);
+      height: var(--mobile-touch-size, var(--ui-control-44, 44px));
       display: flex;
       flex: 0 0 auto;
       gap: var(--ui-space-6, 6px);
@@ -2893,10 +3022,13 @@
     }
 
 
+    .organize-duplicate-card__heading { flex-wrap: wrap; }
+    .organize-duplicate-card__heading small { flex: 0 1 auto; }
+    .resource-link.b_btn { min-height: var(--mobile-touch-size, var(--ui-control-44, 44px)); }
     .organize-resource-row__actions :deep(.b_btn),
     .organize-duplicate-card__actions :deep(.b_btn),
     .organize-health-row__actions :deep(.b_btn) {
-      min-height: 38px;
+      min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
     }
 
     .organize-health-row.is-handled {

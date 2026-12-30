@@ -7,7 +7,7 @@
   >
     <aside v-show="!disabled" class="community-layout-nav"><slot name="navigation" /></aside>
     <div class="community-layout-main">
-      <div ref="content" class="community-layout-content"><slot /></div>
+      <div class="community-layout-content"><slot /></div>
       <aside v-if="!disabled && $slots.aside" class="community-layout-context"><slot name="aside" /></aside>
     </div>
   </div>
@@ -15,8 +15,6 @@
 <script setup lang="ts">
   import { onMounted, onBeforeUnmount, ref } from 'vue';
   defineProps<{ disabled?: boolean; chat?: boolean; splitFeed?: boolean }>();
-  const content = ref<HTMLElement>();
-  defineExpose({ content });
   const layout = ref<HTMLElement>();
   const availableHeight = ref(0);
   let observer: ResizeObserver | undefined;
@@ -113,7 +111,7 @@
     display: flex;
     flex-direction: column;
   }
-  /* 广场和我的发布：内容居中，两侧留白随窗口变宽，滚动条仍在最右边。 */
+  /* 广场和我的发布：内容居中，两侧留白随窗口变宽。 */
   .is-community-page .community-layout-main {
     max-width: none;
   }
@@ -131,16 +129,13 @@
   .split-feed .community-layout-main {
     grid-template-rows: minmax(0, 1fr);
   }
-  .split-feed .community-layout-content.community-layout-content {
-    padding-top: 0;
-  }
-  .split-feed .community-layout-content::before {
-    content: '';
-    display: block;
-    height: var(--community-content-top);
+  .split-feed .community-layout-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0;
   }
   .split-feed .community-layout-nav,
-  .split-feed .community-layout-content,
   .split-feed .community-layout-context {
     min-height: 0;
     overflow-y: auto;
