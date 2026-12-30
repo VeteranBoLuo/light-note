@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ARCHIVE_JOB_SCHEMA, getBookmarkArchiveStatus } from './bookmarkArchiveJobs.js';
+import {
+  ARCHIVE_JOB_SCHEMA,
+  archiveFilterCondition,
+  getBookmarkArchiveStatus,
+  listBookmarkArchiveStates,
+  previewArchiveBatch,
+} from './bookmarkArchiveJobs.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 describe.skipIf(!socketPath)('书签正文恢复入口真实 MySQL', () => {
@@ -63,5 +69,57 @@ describe.skipIf(!socketPath)('书签正文恢复入口真实 MySQL', () => {
     for (const id of ['missing', 'foreign', 'deleted'])
       expect(await read(id)).toEqual({ bookmarkUrl: null, archiveTask: null, failedCount: 0 });
     expect(await read('b', 'other')).toMatchObject({ bookmarkUrl: null, archiveTask: null });
+  });
+
+  // 线上的存档表早于新库建成，排序规则不同。两种库都要按主键取存档，读取行数不能随全站存档增长。
+  describe.each(['utf8mb4_general_ci', 'utf8mb4_unicode_ci'])('存档表排序规则为 %s', (collation) => {
+    const othersArchives = 500;
+    const ids = ['b', 'plain', 'moved', 'blank'];
+    const countReads = async (run) => {
+      await db.query('FLUSH STATUS');
+      const result = await run();
+      const [status] = await db.query("SHOW SESSION STATUS LIKE 'Handler_read%'");
+      return [result, status.reduce((total, row) => total + Number(row.Value), 0)];
+    };
+    beforeAll(async () => {
+      await db.query(`CREATE TABLE bookmark_snapshot (
+        bookmark_id VARCHAR(64) NOT NULL PRIMARY KEY, user_id VARCHAR(64) NOT NULL, url VARCHAR(2048), content LONGTEXT,
+        summary TEXT, KEY idx_user (user_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=${collation}`);
+      await db.query('INSERT INTO bookmark_snapshot VALUES ?', [
+        [
+          ['b', 'owner', 'https://example.com/article', '正文', '摘要'],
+          ['moved', 'owner', 'https://example.com/old', '旧网址的正文', null],
+          ['blank', 'owner', 'https://example.com/blank', '', null],
+          ...Array.from({ length: othersArchives }, (_, i) => [`other-${i}`, 'other', 'https://example.com/x', '正文', null]),
+        ],
+      ]);
+      await db.query('ANALYZE TABLE bookmark_snapshot');
+    });
+    afterAll(() => db.query('DROP TABLE bookmark_snapshot'));
+    beforeEach(() =>
+      db.query(`INSERT INTO bookmark VALUES
+        ('plain','owner','https://example.com/plain',0),
+        ('moved','owner','https://example.com/new',0),
+        ('blank','owner','https://example.com/blank',0)`),
+    );
+    it('角标只认当前网址的正文', async () => {
+      const [states, reads] = await countReads(() => listBookmarkArchiveStates('owner', ids, db));
+      expect(states.filter((item) => item.hasSnapshot).map((item) => item.id)).toEqual(['b']);
+      expect(states.filter((item) => item.hasSummary).map((item) => item.id)).toEqual(['b']);
+      expect(reads).toBeLessThan(othersArchives / 5);
+    });
+    it('「已存档」筛选与角标一致', async () => {
+      const [[rows], reads] = await countReads(() =>
+        db.query(`SELECT b.id FROM bookmark b WHERE b.user_id = 'owner' AND b.del_flag = 0 AND ${archiveFilterCondition('saved')}`),
+      );
+      expect(rows.map((row) => row.id)).toEqual(['b']);
+      expect(reads).toBeLessThan(othersArchives / 5);
+    });
+    it('批量存档预览与角标一致', async () => {
+      const [counts, reads] = await countReads(() => previewArchiveBatch('owner', ids, db));
+      expect(counts).toMatchObject({ total: 4, saved: 1, missing: 3, unavailable: 0 });
+      expect(reads).toBeLessThan(othersArchives / 5);
+    });
   });
 });

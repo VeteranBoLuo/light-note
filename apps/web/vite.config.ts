@@ -14,6 +14,7 @@ import seoPreviewRoutes from './src/vite/seoPreviewRoutes';
 import manorRuntime from './src/vite/manorRuntime';
 import pdfJsCmaps from './src/vite/pdfJsCmaps';
 import imageRepairModel from './src/vite/imageRepairModel';
+import splitEnglishLocale from './src/vite/splitEnglishLocale';
 import staticPrewarmManifestPlugin, { publicArtworkPlugin } from './src/vite/staticPrewarm';
 
 import path from 'path';
@@ -51,6 +52,7 @@ export default defineConfig(({ command, mode }) => {
       pdfJsCmaps(),
       imageRepairModel(),
       publicArtworkPlugin(),
+      splitEnglishLocale(),
       staticPrewarmManifestPlugin(),
       earlyAppEntryBootstrap(),
       macosPwaManifest(),

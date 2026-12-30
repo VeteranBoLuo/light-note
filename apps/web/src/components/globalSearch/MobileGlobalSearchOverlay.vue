@@ -156,6 +156,7 @@
   import { isGuestUser } from '@/utils/savePreference';
   import type { FeatureShortcutDefinition } from '@/config/featureShortcuts';
   import { matchFeatureShortcuts, resolveFeaturedFeatures, type FeatureShortcutContext } from '@/utils/featureShortcuts';
+  import { loadSearchPinyin } from '@/utils/searchPinyin';
   import { runFeatureShortcut, useFeaturedFeatures } from '@/composables/useFeatureShortcuts';
 
   const { t } = useI18n();
@@ -324,6 +325,7 @@
       clearGlobalSearchCache();
       void publicScope.ensure(true);
       void featured.ensure();
+      void loadSearchPinyin();
       syncViewport();
       window.visualViewport?.addEventListener('resize', syncViewport);
       window.visualViewport?.addEventListener('scroll', syncViewport);

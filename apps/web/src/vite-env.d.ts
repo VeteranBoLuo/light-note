@@ -23,6 +23,11 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
+interface IntersectionObserverInit {
+  /** 浏览器已支持（Chrome 120 起），TypeScript 自带类型尚未收录。 */
+  scrollMargin?: string;
+}
+
 declare module '*.vue' {
   import { DefineComponent } from 'vue';
   const Component: DefineComponent<{}, {}, any>;

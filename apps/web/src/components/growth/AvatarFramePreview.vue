@@ -562,10 +562,11 @@
 
   onMounted(() => {
     if (!props.pauseWhenOffscreen || typeof IntersectionObserver === 'undefined' || !frameElement.value) return;
-    const scrollContainer = frameElement.value.closest('.community-message-list');
+    const scrollContainer = frameElement.value.closest('.community-message-list, .direct-timeline');
+    // rootMargin 只放宽最外层；scrollMargin 让会话列表、弹窗里的内层滚动区也提前准备，不支持时等露出后再加载。
     assetObserver = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) { assetsRequested.value = true; assetObserver?.disconnect(); }
-    }, { root: scrollContainer, rootMargin: '200px 0px' });
+    }, { root: scrollContainer, rootMargin: '200px 0px', scrollMargin: '200px 0px' });
     assetObserver.observe(frameElement.value);
     visibilityObserver = new IntersectionObserver(
       ([entry]) => {
@@ -574,6 +575,7 @@
       {
         root: scrollContainer,
         rootMargin: '24px 0px',
+        scrollMargin: '24px 0px',
         threshold: 0.01,
       },
     );

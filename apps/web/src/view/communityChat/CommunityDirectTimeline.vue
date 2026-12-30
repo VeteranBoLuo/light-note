@@ -70,6 +70,8 @@
               :frame-id="item.isOwn ? ownFrame : peer?.frameId"
               :size="dimension(34, 'icon')"
               layout-mode="slot"
+              motion-profile="chat"
+              pause-when-offscreen
             />
           </BButton>
           <div

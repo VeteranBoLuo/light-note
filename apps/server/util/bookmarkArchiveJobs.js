@@ -99,8 +99,9 @@ export async function enqueueBookmarkArchiveInTransaction(
 }
 
 // 列表筛选须先于分页，且与角标共用相同的归属、网址和正文判断。
-const snapshotJoin = `s.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
-        AND s.user_id = CONVERT(b.user_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND BINARY s.url = BINARY b.url`;
+// 存档表的排序规则因建表时间而异（线上是 general_ci，新库是 unicode_ci）。书签编号是 utf8，直接相等时
+// MySQL 会按存档表的规则转换它并走主键；写死其中一种，另一种库上就会逐行扫描全站存档。
+const snapshotJoin = 's.bookmark_id = b.id AND s.user_id = b.user_id AND BINARY s.url = BINARY b.url';
 const anyTaskJoin = `j.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
         AND j.user_id = CONVERT(b.user_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND BINARY j.url = BINARY b.url`;
 const taskJoin = `${anyTaskJoin} AND j.status <> 'auto_failed'`;

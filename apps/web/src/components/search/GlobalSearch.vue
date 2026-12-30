@@ -230,6 +230,7 @@
   import GlobalSearchFeatureRow from '@/components/search/GlobalSearchFeatureRow.vue';
   import FeaturedFeaturesManager from '@/components/search/FeaturedFeaturesManager.vue';
   import { highlightKeyword } from '@/utils/globalSearchHighlight';
+  import { loadSearchPinyin } from '@/utils/searchPinyin';
   import { bookmarkStore, useUserStore } from '@/store';
   import { isGuestUser } from '@/utils/savePreference';
   import { scrollNearestIntoContainer } from '@/utils/scrolling';
@@ -370,6 +371,7 @@
     visible.value = true;
     void publicScope.ensure(true);
     void featured.ensure();
+    void loadSearchPinyin();
     activeIndex.value = -1;
     previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';

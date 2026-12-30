@@ -1,4 +1,4 @@
-import { pinyinQuery, searchNameFields } from '@lightnote/shared/search-pinyin';
+import { searchPinyin } from '@/utils/searchPinyin';
 import {
   FEATURE_SHORTCUTS,
   getFeatureShortcut,
@@ -47,12 +47,14 @@ export function isFeatureShortcutAvailable(feature: FeatureShortcutDefinition, c
 }
 
 // Names and aliases are a finite static catalogue; transliterate each localized label once.
-const featurePinyin = new Map<string, ReturnType<typeof searchNameFields>>();
-function featurePinyinScore(label: string, query: string) {
-  if (!query) return 0;
+const featurePinyin = new Map<string, { search_pinyin: string; search_initials: string }>();
+function featurePinyinScore(label: string, keyword: string) {
+  const phonetics = searchPinyin(keyword);
+  const query = phonetics?.pinyinQuery(keyword);
+  if (!phonetics || !query) return 0;
   let keys = featurePinyin.get(label);
   if (!keys) {
-    keys = searchNameFields(label);
+    keys = phonetics.searchNameFields(label);
     featurePinyin.set(label, keys);
   }
   if (keys.search_pinyin.startsWith(query)) return 1.8;
@@ -72,7 +74,6 @@ export function matchFeatureShortcuts(
 ): FeatureShortcutMatch[] {
   const query = normalizeText(keyword);
   if (Array.from(query).length < FEATURE_SHORTCUT_MIN_QUERY_LENGTH) return [];
-  const phoneticQuery = pinyinQuery(query);
   const scored: Array<FeatureShortcutMatch & { score: number; order: number }> = [];
   FEATURE_SHORTCUTS.forEach((feature, order) => {
     if (!isFeatureShortcutAvailable(feature, context)) return;
@@ -85,7 +86,7 @@ export function matchFeatureShortcuts(
       scored.push({ feature, alias: null, score: 2, order });
       return;
     }
-    const phonetic = featurePinyinScore(title, phoneticQuery);
+    const phonetic = featurePinyinScore(title, query);
     if (phonetic) {
       scored.push({ feature, alias: null, score: phonetic, order });
       return;
@@ -94,7 +95,7 @@ export function matchFeatureShortcuts(
       feature.aliases.find((item) => normalizeText(item).includes(query)) ||
       feature.aliases.find((item) => {
         const normalized = normalizeText(item);
-        if (featurePinyinScore(item, phoneticQuery)) return true;
+        if (featurePinyinScore(item, query)) return true;
         return Array.from(normalized).length >= FEATURE_SHORTCUT_MIN_QUERY_LENGTH && query.includes(normalized);
       });
     if (alias) scored.push({ feature, alias: feature.hideAliasHint ? null : alias, score: 1, order });

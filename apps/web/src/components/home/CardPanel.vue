@@ -172,7 +172,7 @@
       :title="activeItem?.name"
       @action="activeItem && rightMenuClick($event.key, activeItem)"
     />
-    <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapId" />
+    <BookmarkSnapshotModal v-if="snapId" v-model:visible="snapVisible" :bookmark-id="snapId" />
     <BLoading v-if="hint && !(skeleton && showGrid)" class="both-center is-refreshing" loading :title="hint" />
     <div
       v-show="bookmark.bookmarkHasMore || bookmark.bookmarkLoadingMore"
@@ -185,7 +185,11 @@
         {{ t(loadMoreError ? 'bookmarkMg.retryPage' : 'common.loadMore') }}
       </BButton>
     </div>
-    <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
+    <BookmarkAiDialog
+      v-if="bookmarkAiItems.length"
+      v-model:visible="bookmarkAiVisible"
+      :bookmarks="bookmarkAiItems"
+    />
   </div>
 </template>
 
@@ -199,14 +203,13 @@
   import { archiveLabelKey, type ArchiveFilter } from '@/composables/useBookmarkArchives';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import MobilePageActionsDrawer from '@/components/mobile/MobilePageActionsDrawer.vue';
-  import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import BookmarkShelf from './BookmarkShelf.vue';
   import TagInfo from './TagInfo.vue';
   import TagCard from '@/components/home/TagCard.vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
   import { scrollCenterIntoContainer } from '@/utils/scrolling';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import RightMenu from '@/components/base/RightMenu.vue';
   import router from '@/router';
   import { useRoute } from 'vue-router';
@@ -233,7 +236,19 @@
     hasResourceOrderChanged,
     type BookmarkSortMove,
   } from '@/utils/resourcePagination';
-  import BookmarkAiDialog from '@/components/manage/bookmarkMg/BookmarkAiDialog.vue';
+  import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
+
+  // 两个弹窗首屏都用不到，第一次打开时再下载，之后保持挂载。
+  const BookmarkSnapshotModal = defineAsyncComponent({
+    loader: () => import('@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue'),
+    loadingComponent: AsyncFeatureLoadingOverlay,
+    delay: 120,
+  });
+  const BookmarkAiDialog = defineAsyncComponent({
+    loader: () => import('@/components/manage/bookmarkMg/BookmarkAiDialog.vue'),
+    loadingComponent: AsyncFeatureLoadingOverlay,
+    delay: 120,
+  });
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const isGuest = computed(() => !user.visitorWorkspace && (!user.id || user.role === 'visitor'));

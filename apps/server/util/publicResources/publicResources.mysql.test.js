@@ -161,6 +161,28 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     await migrateSearchPinyin(db);
     expect(await pendingPinyinTables(db)).toEqual([]);
   });
+  it('拼音按批提交：中途失败只退回当前批，重跑接着补齐', async () => {
+    const notes = Array.from({ length: 300 }, (_, i) => [`p${String(i).padStart(3, '0')}`, 'a', `资料${i}`, '', 'html']);
+    await db.query('INSERT INTO note(id,create_by,title,content,type) VALUES ?', [notes]);
+    const filled = async () => {
+      const [[row]] = await db.query('SELECT COUNT(*) AS total FROM note WHERE search_pinyin IS NOT NULL');
+      return Number(row.total);
+    };
+    // 连同示例笔记共 301 篇，每批 250 篇，写不进去的这一行落在第二批。
+    await db.query(
+      "CREATE TRIGGER pinyin_fail BEFORE UPDATE ON note FOR EACH ROW IF NEW.id='p290' THEN SIGNAL SQLSTATE '45000'; END IF",
+    );
+    try {
+      await expect(migrateSearchPinyin(db)).rejects.toThrow();
+    } finally {
+      await db.query('DROP TRIGGER pinyin_fail');
+    }
+    expect(await filled()).toBe(250);
+    await migrateSearchPinyin(db);
+    expect(await filled()).toBe(301);
+    const [[last]] = await db.query("SELECT search_pinyin,search_initials FROM note WHERE id='p299'");
+    expect(last).toEqual({ search_pinyin: 'ziliao299', search_initials: 'zl299' });
+  });
   it('matches the approved title by pinyin without exposing later private names', async () => {
     await db.query("UPDATE note SET title='《绝区零》' WHERE id='n'");
     const published = await publish();

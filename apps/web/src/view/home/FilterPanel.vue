@@ -193,7 +193,7 @@
 <script lang="ts" setup>
   import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
-  import { computed, inject, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, inject, ref, watch } from 'vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { apiBasePost } from '@/http/request.ts';
@@ -228,8 +228,14 @@
   import { resolveTreeRowDropPosition, type TreeRowDropPosition } from '@/utils/treeRowDrop';
   import BookmarkTagMoveModal from '@/components/home/BookmarkTagMoveModal.vue';
   import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
-  import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
+  import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
 
+  // 首屏用不到，第一次编辑标签时再下载。
+  const TagEditorDialog = defineAsyncComponent({
+    loader: () => import('@/components/manage/tagEditMg/TagEditorDialog.vue'),
+    loadingComponent: AsyncFeatureLoadingOverlay,
+    delay: 120,
+  });
   const tagName = ref('');
   const { t } = useI18n();
   const bookmark = bookmarkStore();

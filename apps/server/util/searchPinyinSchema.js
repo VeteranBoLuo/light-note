@@ -1,4 +1,5 @@
 import { searchNameFields } from '@lightnote/shared/search-pinyin';
+import { transaction } from './services/organizeSuggestionStorage.js';
 
 const sources = [
   ['bookmark', 'name'],
@@ -43,12 +44,15 @@ export async function migrateSearchPinyin(db, { rebuild = false } = {}) {
         cursor === undefined ? [] : [cursor],
       );
       if (!rows.length) break;
-      for (const row of rows) {
-        await db.query(
-          `UPDATE ${table} SET ?${preserveDates} WHERE id=? AND BINARY ${name} <=> BINARY ? AND ${pending}`,
-          [searchNameFields(row.name), row.id, row.name],
-        );
-      }
+      // 发版时要停写等它跑完。逐行提交每行都要刷盘，一批只提交一次；中途失败只退回当前批，重跑会接着补。
+      await transaction(db, async (connection) => {
+        for (const row of rows) {
+          await connection.query(
+            `UPDATE ${table} SET ?${preserveDates} WHERE id=? AND BINARY ${name} <=> BINARY ? AND ${pending}`,
+            [searchNameFields(row.name), row.id, row.name],
+          );
+        }
+      });
       cursor = rows.at(-1).id;
     }
   }

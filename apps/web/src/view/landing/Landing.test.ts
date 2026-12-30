@@ -195,6 +195,7 @@ async function mountLanding(
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   mocks.routerPush.mockClear();
   mocks.recordOperation.mockClear();
@@ -355,6 +356,23 @@ describe('Landing 产品画面', () => {
     load();
     await nextTick();
     expect(current()).toContain('-notes-');
+  });
+
+  it('延迟加载的图片在拿到地址前就已标记，看不见的不会先下载', async () => {
+    const early = new Set<Element>();
+    vi.spyOn(HTMLImageElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLImageElement, url) {
+      if (!this.hasAttribute('loading')) early.add(this);
+      this.setAttribute('src', url);
+    });
+    const host = await mountLanding('anonymous');
+    const lazy = new Set<Element>();
+    for (const tab of host.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+      tab.click();
+      await nextTick();
+      host.querySelectorAll('img[loading="lazy"]').forEach((image) => lazy.add(image));
+    }
+    expect(lazy.size).toBeGreaterThan(0);
+    expect([...lazy].filter((image) => early.has(image)).map((image) => image.getAttribute('src'))).toEqual([]);
   });
 });
 

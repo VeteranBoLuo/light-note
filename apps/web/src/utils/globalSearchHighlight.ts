@@ -1,5 +1,5 @@
 import type { SearchResultItem } from '@/api/search';
-import { matchPinyin } from '@lightnote/shared/search-pinyin';
+import { searchPinyin } from '@/utils/searchPinyin';
 const HTML_ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -30,7 +30,7 @@ export function searchSegments(
           phonetic.end <= source.length &&
           phonetic.end > phonetic.start &&
           phonetic
-        : phonetic && matchPinyin(source, query);
+        : phonetic && searchPinyin(query)?.matchPinyin(source, query);
     if (match)
       return [
         { text: source.slice(0, match.start), highlight: false },

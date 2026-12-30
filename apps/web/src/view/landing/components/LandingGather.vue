@@ -28,7 +28,7 @@
                 {{ t(`landing.gather.travel.pack.${key}`) }}
               </li>
             </ul>
-            <img v-else src="/brand-scenes/autumn-vista.webp" alt="" loading="lazy" draggable="false" />
+            <img v-else loading="lazy" src="/brand-scenes/autumn-vista.webp" alt="" draggable="false" />
           </figure>
           <b>{{ text('noteTitle') }}</b>
           <p>{{ text('noteText') }}</p>

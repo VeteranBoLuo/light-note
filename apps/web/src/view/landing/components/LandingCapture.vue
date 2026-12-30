@@ -53,7 +53,7 @@
         <div class="landing-capture__page">
           <div class="landing-capture__article">
             <h3>{{ t('landing.capture.articleTitle') }}</h3>
-            <img :src="lakeImage" alt="" loading="lazy" draggable="false" />
+            <img loading="lazy" :src="lakeImage" alt="" draggable="false" />
             <p>
               <mark>{{ t('landing.capture.articleMark') }}</mark
               >{{ t('landing.capture.articleText1') }}

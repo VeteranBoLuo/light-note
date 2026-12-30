@@ -5,13 +5,13 @@
         <img
           v-for="theme in THEMES"
           :key="theme"
+          loading="lazy"
           :class="['landing-shots__image', `landing-only-${theme}`, { 'is-shown': item.key === shown }]"
           v-bind="source(item.key, theme)"
           :width="width"
           :height="height"
           :alt="item.alt"
           :aria-hidden="item.key !== shown || undefined"
-          loading="lazy"
           draggable="false"
           @load="settle(item.key)"
           @error="settle(item.key)"
@@ -27,7 +27,8 @@
 
   /**
    * 深浅两张图同时在 DOM 里，由 CSS 按主题显示：预渲染 HTML 不知道访客的主题，改 src 会闪错图。
-   * 隐藏的图片配合 loading="lazy" 不会下载。未选中的画面等到第一次需要时才加载，加载完再换，切换不露白。
+   * 隐藏的图片配合 loading="lazy" 不会下载；它必须写在图片地址前面，浏览器一拿到地址就决定要不要下载。
+   * 未选中的画面等到第一次需要时才加载，加载完再换，切换不露白。
    */
   const props = defineProps<{
     items: { key: string; alt: string }[];

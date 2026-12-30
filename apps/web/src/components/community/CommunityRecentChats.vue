@@ -62,6 +62,8 @@
                 :frame-id="item.frameId"
                 :size="dimension(28, 'icon')"
                 layout-mode="slot"
+                motion-profile="chat"
+                pause-when-offscreen
               />
             </BButton>
             <BButton
