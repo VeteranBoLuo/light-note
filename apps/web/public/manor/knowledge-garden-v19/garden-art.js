@@ -17,6 +17,8 @@ function aquariumArt() {
   const { k, width } = tankShape(tankTier(largest));
   const extra = width - 1536,
     glassRight = 1390 + extra;
+  const count = fishes.filter(Boolean).length;
+  let index = 0;
   const residents = fishes
     .map((fish, i) => {
       if (!fish) return "";
@@ -26,23 +28,10 @@ function aquariumArt() {
       // 舱体放大 k 倍，舱内坐标里的鱼就缩小 k 倍，屏幕上同一种鱼始终一样大；很小的水族按 6 cm 展示，免得看不见
       // 灯塔水母的透明伞体只占贴图宽度三成，单独补偿留白，保留图鉴实际体长。
       const scale = fishDisplaySize(creature ? Math.max(cm, 6) : cm) * (fish.kind === "immortal" ? 2.7 : 1) / k;
-      // 鱼在中层错落分布；观赏位的水族按习性：趴底的在沙上，滑行的在中层，漂浮的在上层
-      const farmCount = state.fishSlots.length,
-        show = i - farmCount;
-      const FISH_SPOTS = [
-        [0.20, 0.23],
-        [0.75, 0.62],
-        [0.39, 0.74],
-        [0.22, 0.57],
-        [0.72, 0.14],
-        [0.52, 0.45],
-      ];
-      const SHOW_SPOTS = {
-        bottom: [[0.32, 1], [0.54, 1], [0.73, 1]],
-        glide: [[0.54, 0.34], [0.78, 0.4], [0.3, 0.48]],
-        drift: [[0.43, 0.12], [0.65, 0.22], [0.21, 0.19]],
-      };
-      const [fx, fy] = i < farmCount ? FISH_SPOTS[i % FISH_SPOTS.length] : SHOW_SPOTS[info.habitat || "drift"][show % 3];
+      // 静态备用图与新住客落点按实际入住数错开，空槽不占位置。首次巡游会按水域和鱼身另行避让。
+      const rank = index++;
+      const fx = (rank + 1) / (count + 1);
+      const fy = info.habitat === "bottom" ? 1 : info.habitat === "drift" ? .2 : .25 + ((rank + 1) * .618 % 1) * .5;
       // 完整轮廓和游动范围都留在玻璃内
       const cx = Math.max(90 + 60 * scale, Math.min(glassRight - 10 - 60 * scale, 80 + (glassRight - 80) * fx));
       const halfH = fishHalfHeight(fish.kind) * scale;

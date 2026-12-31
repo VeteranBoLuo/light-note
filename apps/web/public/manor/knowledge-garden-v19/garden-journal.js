@@ -249,7 +249,7 @@ const GardenJournal = (() => {
       expanded = billId(target);
     }
     const rows = state.ledger.slice().reverse();
-    const income = rows.reduce((n,row)=>n+Math.max(0,row.amount),0);
+    const income = state.lifetimeIncome;
     const filters = [["all","全部"],["income","收入"],["expense","支出"]];
     const canSell = M.quoteAllCropSales(state).sold > 0;
     const shown = rows.filter(row => filter === "all" || (filter === "income" ? row.amount>0 : row.amount<0));
@@ -276,7 +276,7 @@ const GardenJournal = (() => {
       ${rows.length ? `<div class="ledger-filters" role="group" aria-label="收支分类">${tabs}</div>` : ""}
       ${list ? `<div class="ledger-list manor-scrollbar" role="region" aria-label="庄园收支">${list}</div>` : blank}
       <footer><div><strong>${tests?"测试账本 · 不影响正式积分":"与轻笺共用积分"}</strong>
-      <small>${rows.length ? `近 ${rows.length} 笔收支` : "仅记录庄园收支"}${income ? ` · 收入 <b data-flow="income">+${income}</b>` : ""}</small></div>
+      <small>庄园累计收入 <b data-flow="income">${Number.isSafeInteger(income) ? (income > 0 ? "+" : "") + income : "—"}</b></small></div>
       <button class="button primary" data-action="shop-tab" data-tab="${canSell ? "sell-crops" : "seeds"}">${canSell ? FarmArt.ui("basket")+"出售收获" : dockArt("shop")+"去商店"}</button></footer></section>`;
     showDialog("积分账本","",head+body,"",false,"ledger-dialog");
     const panel = $(".ledger-dialog .journal-paper"), stream = panel.querySelector(".ledger-list");

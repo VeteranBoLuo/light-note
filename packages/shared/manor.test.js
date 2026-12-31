@@ -64,9 +64,21 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     const sale = command(s, 'sellAllCrops');
     expect(sale.result).toEqual({ sold: quote.sold, points: quote.points });
     expect(sale.pointsDelta).toBe(quote.points);
+    expect(sale.state.lifetimeIncome).toBe(quote.points);
     expect(sale.state.crops).toEqual({ strawberry: 0, lavender: 0, radish: 0, retiredCrop: 3 });
     expect(sale.state.seeds).toEqual(s.seeds);
     expect(M.quoteAllCropSales(sale.state)).toEqual({ items: [], sold: 0, points: 0 });
+  });
+  it('累计收入跨周保留，不受明细滚出、购买或站外余额变动影响', () => {
+    const s = adopted();
+    s.crops.radish = 61;
+    for (let i = 0; i < 61; i++) M.sellCrop(s, 'radish', 1);
+    expect(s.ledger).toHaveLength(60);
+    const next = command(s, 'buySeed', ['radish', 1], context({
+      points: 1000, now: new Date('2026-11-01T02:00:00Z'),
+      calendar: { dayKey: '20261101', weekKey: '202644', utcOffsetMinutes: 480 },
+    }));
+    expect(next.state).toMatchObject({ weekEarned: 0, lifetimeIncome: 183, wallet: 998 });
   });
   it('投影实时读取主站余额，并不依赖存档内的过时钱包数值', () => {
     const s = adopted(); s.wallet = 99999;
@@ -782,6 +794,7 @@ describe('水族赎回按出售时的明确报价结算', () => {
     const { state, result, pointsDelta } = command(s, 'sellAllWaitingFish');
     expect(result).toEqual({ sold: waiting.length, points });
     expect(pointsDelta).toBe(points);
+    expect(state.lifetimeIncome).toBe(M.sellPrice(old.kind, F) + points);
     expect(state.fish).toEqual([farm, show, first]);
     expect(state.fishSlots).toEqual(before.fishSlots);
     expect(state.showSlots).toEqual(before.showSlots);
@@ -793,7 +806,9 @@ describe('水族赎回按出售时的明确报价结算', () => {
       expect(entry.buybackPoints).toBe(M.buybackPrice(entry.points));
     }
     const latest = state.buybacks[0];
-    expect(command(state, 'buyback', [latest.id, latest.buybackPoints]).result).toEqual(latest.fish);
+    const boughtBack = command(state, 'buyback', [latest.id, latest.buybackPoints]);
+    expect(boughtBack.result).toEqual(latest.fish);
+    expect(boughtBack.state.lifetimeIncome).toBe(state.lifetimeIncome);
     expect(command(state, 'sellAllWaitingFish')).toMatchObject({ result: null, pointsDelta: 0 });
   });
 });

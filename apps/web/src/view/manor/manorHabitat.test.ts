@@ -13,7 +13,57 @@ const load = (name: string) => {
 const habitat = load('garden-habitat.js'), life = load('garden-life.js');
 
 describe('养鱼舱展示', () => {
-  const { tankDisplayScale } = load('fish-motion.js');
+  const { tankDisplayScale, startingPositions } = load('fish-motion.js');
+
+  it.each(['desktop', 'mobileBay'])('%s 首次入舱随数量分散，保留水层和槽位顺序', key => {
+    const { swimPolygon, glassPolygon, waterSurface } = cal[key].aquarium;
+    const outline = [...glassPolygon, ...waterSurface];
+    const axis = (i: number) => {
+      const values = outline.map(p => p[i]);
+      const min = Math.min(...values), span = Math.max(...values) - min;
+      return (v: number) => (v - min) / span;
+    };
+    const x = axis(0), y = axis(1);
+    const poly = swimPolygon.map(([a, b]: number[]) => [x(a), y(b)]);
+    const resident = (rx: number, ry: number, layer = '', lane = '') => ({
+      waterField: habitat.swimField(poly, rx, ry), swim: { habitat: layer }, gait: { lane },
+    });
+    const group = [
+      resident(.034, .035), resident(.103, .08), resident(.062, .05),
+      resident(.05, .06, '', 'upper'), resident(.08, .07), resident(.075, .064, 'glide'),
+      resident(.045, .042, 'drift'), resident(.035, .03, 'bottom'), resident(.043, .058),
+    ];
+    const original = group.slice();
+    let seed = 321;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    const start = (n: number) => startingPositions(n === group.length ? group : group.slice(0, n), habitat.fieldPoint, random);
+    for (let i = 0; i < 12; i++) {
+      expect(Math.abs(start(1).get(group[0]).x - .5)).toBeLessThan(.16);
+      const pair = start(2);
+      expect((pair.get(group[0]).x - .5) * (pair.get(group[1]).x - .5)).toBeLessThan(0);
+      for (const n of [4, 9]) {
+        const positions = start(n);
+        const xs = group.slice(0, n).map(f => positions.get(f).x);
+        expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(n === 4 ? .28 : .45);
+        expect(positions.get(group[3]).depth).toBeLessThanOrEqual(.45);
+        if (n === 9) {
+          expect(positions.get(group[6]).depth).toBeLessThan(.5);
+          expect(positions.get(group[7]).depth).toBe(1);
+        }
+        for (const [f, p] of positions) {
+          const field = f.waterField;
+          expect(p.x).toBeGreaterThanOrEqual(field.minX);
+          expect(p.x).toBeLessThanOrEqual(field.maxX);
+          // 即使弧形水柱高度不同，也不能把小鱼的中心放到另一条鱼的轮廓内。
+          for (const [other, q] of positions) {
+            if (other === f) continue;
+            expect(Math.hypot((p.x - q.x) / field.rx, (p.point.y - q.point.y) / field.ry)).toBeGreaterThan(1);
+          }
+        }
+      }
+    }
+    group.forEach((f, i) => expect(f).toBe(original[i]));
+  });
 
   it('小鱼在手机上获得更多补偿，保留体型顺序和大型鱼原有尺寸', () => {
     expect(tankDisplayScale(1, true, 'clown')).toBeGreaterThan(tankDisplayScale(1, false, 'clown'));

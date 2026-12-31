@@ -56,7 +56,7 @@ try {
     await el('button[data-flow=expense][aria-pressed=true]').waitFor();
     assert.doesNotMatch(await el('.ledger-filters').innerText(), /[0-9]/);
     const summary = () => el('.ledger-dialog footer small').innerText();
-    assert.equal(await summary(), '近 9 笔收支 · 收入 +88');
+    assert.equal(await summary(), '庄园累计收入 +88');
     const active = 'button[data-bill][aria-expanded=true]';
     assert.match(await el(active).innerText(), /建造海水过滤器\s*−240/);
     assert.deepEqual(await size(), initial);
@@ -64,7 +64,7 @@ try {
     assert.match(await el('#diaryEntryTitle').innerText(), /海水过滤器/);
     await click('.journal-switch');
     await click('button[data-flow=income]');
-    assert.equal(await summary(), '近 9 笔收支 · 收入 +88');
+    assert.equal(await summary(), '庄园累计收入 +88');
     await click('button[data-bill="0"]');
     assert.match(await el('.ledger-equation:visible').innerText(), /5 积分 × 8 份/);
     await click('.journal-paper [data-tab=sell-crops]');
@@ -76,7 +76,7 @@ try {
     await page.waitForFunction((k) => JSON.parse(sessionStorage.getItem(k)).state.crops.pea === 2, key);
     await click('.farm-shop-dialog .dialog-close[aria-label=返回账本]');
     await el('button[data-flow=income][aria-pressed=true]').waitFor();
-    assert.equal(await summary(), '近 10 笔收支 · 收入 +94');
+    assert.equal(await summary(), '庄园累计收入 +94');
     assert.match(await el(active).innerText(), /胡萝卜/);
     assert.deepEqual(await size(), initial);
 
@@ -93,7 +93,7 @@ try {
     assert.equal(await el('.diary-cost').count(), 0);
     await click('.journal-switch');
     assert.match(await el('.journal-empty').innerText(), /还没有庄园收支/);
-    assert.equal(await summary(), '仅记录庄园收支');
+    assert.equal(await summary(), '庄园累计收入 +94');
     await el('.journal-paper [data-tab=seeds]').waitFor();
     assert.deepEqual(await size(), initial);
     assert.deepEqual(errors, []);

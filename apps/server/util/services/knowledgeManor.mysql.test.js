@@ -71,7 +71,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     expect(await knowledgeManorSchemaReady(db)).toBe(true);
     const before = await rows('user_growth');
     const s = await service.get('owner');
-    expect(s).toMatchObject({ revision: 0, state: { wallet: 60, adopted: false, seeds: {} } });
+    expect(s).toMatchObject({ revision: 0, state: { wallet: 60, lifetimeIncome: 0, adopted: false, seeds: {} } });
     expect(await rows('knowledge_manors')).toEqual([]);
     expect(await rows('points_log')).toEqual([]);
     expect(await rows('user_growth')).toEqual(before);
@@ -150,6 +150,22 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     failReceipt = false;
     expect((await service.execute('owner', request)).state.wallet).toBe(58);
   });
+  it('旧存档从本人全部庄园出售流水恢复累计收入，过滤其他来源和支出，读取不写存档', async () => {
+    await adopt();
+    await db.query("UPDATE knowledge_manors SET state_json=JSON_REMOVE(state_json,'$.lifetimeIncome') WHERE user_id='owner'");
+    const before = await rows('knowledge_manors');
+    const sales = Array.from({ length: 65 }, (_, i) => ['owner', 3, 'manor_sale', String(i)]);
+    await db.query('INSERT INTO points_log (user_id,delta,reason,ref) VALUES ?', [[
+      ...sales, ['owner', -20, 'manor_cost', 'cost'], ['owner', 4, 'checkin', 'day'],
+      ['other', 99, 'manor_sale', 'other'],
+    ]]);
+    expect((await service.get('owner')).state.lifetimeIncome).toBe(195);
+    expect(await rows('knowledge_manors')).toEqual(before);
+    const purchase = await service.execute('owner', input(1, 'buySeed', ['radish', 1]));
+    expect(purchase.state.lifetimeIncome).toBe(195);
+    const stored = (await rows('knowledge_manors'))[0].state_json;
+    expect((typeof stored === 'string' ? JSON.parse(stored) : stored).lifetimeIncome).toBe(195);
+  });
   it('收获与出售沿用真实周期，重复出售不再次发放积分', async () => {
     await adopt();
     await service.execute('owner', input(1, 'plant', [0, 'radish']));
@@ -158,8 +174,8 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     await service.execute('owner', input(3, 'harvest', [[0]]));
     const sale = input(4, 'sellAllCrops');
     const sold = await service.execute('owner', sale);
-    expect(sold.state.wallet).toBe(63);
-    expect((await service.execute('owner', sale)).state.wallet).toBe(63);
+    expect(sold.state).toMatchObject({ wallet: 63, lifetimeIncome: 3 });
+    expect((await service.execute('owner', sale)).state).toMatchObject({ wallet: 63, lifetimeIncome: 3 });
     expect((await rows('points_log')).filter(r => r.reason === 'manor_sale')).toHaveLength(1);
     expect((await service.execute('owner', input(5, 'sellAllCrops'))).state.wallet).toBe(63);
   });

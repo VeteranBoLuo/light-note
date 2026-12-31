@@ -85,6 +85,14 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
   async function readState(connection, userId, ctx) {
     const [[row]] = await connection.query('SELECT revision,state_json FROM knowledge_manors WHERE user_id=?', [userId]);
     const state = row ? parsed(row.state_json) : createManor(ctx);
+    // 旧存档只保留 60 条明细。首次从真实出售流水恢复累计值，随下一次成功操作一并保存。
+    if (!Number.isSafeInteger(state.lifetimeIncome) || state.lifetimeIncome < 0) {
+      const [[sale]] = await connection.query(
+        "SELECT COALESCE(SUM(delta), 0) AS income FROM points_log WHERE user_id=? AND reason='manor_sale' AND delta>0",
+        [userId],
+      );
+      state.lifetimeIncome = Number(sale.income);
+    }
     return { revision: Number(row?.revision || 0), state: projectManor(state, ctx) };
   }
   async function get(userId) {

@@ -531,6 +531,52 @@ const FishMotion = (() => {
     return s;
   }
 
+  // 仅首次入场分配起点。先放轮廓大的住客，再在弧形水域中挑选有余量的位置。
+  // x 是舱宽比例，depth 是当前水柱的相对深度。避让用投影后的坐标，不能直接比较深度。
+  function startingPositions(residents, fieldPoint, rng = Math.random) {
+    const placed = new Map();
+    const area = f => f.waterField.rx * f.waterField.ry;
+    const count = residents.length;
+    const side = rng() < .5 ? .26 : .74;
+    for (const f of [...residents].sort((a, b) => area(b) - area(a))) {
+      const field = f.waterField;
+      const layer = f.swim.habitat;
+      const bottom = layer === "bottom" || f.gait.lane === "bottom";
+      const upper = f.gait.lane === "upper" || layer === "drift";
+      const [lo, hi] = bottom ? [1, 1] : upper ? [.06, .4] : layer === "glide" ? [.24, .72] : [.08, .87];
+      const target = count === 2 ? (placed.size ? 1 - side : side) : .5;
+      // 前三条优先错开到中间和两侧，空间紧张时先避让鱼身。
+      const preferred = count < 3 || !placed.size ? target : placed.size === 1 ? side : 1 - side;
+      const reach = count === 1 ? .13 : count === 2 ? .11 : count <= 5 ? .41 : .47;
+      let best, bestScore = -Infinity;
+      // 每段横向空间都试一次，避免连续随机到同一侧。贴底生物只需试一个深度。
+      const columns = 16, rows = bottom ? 1 : 4;
+      for (let col = 0; col < columns; col++) {
+        const u = target + (2 * (col + rng()) / columns - 1) * reach;
+        const x = field.minX + u * (field.maxX - field.minX);
+        const preference = placed.size < 3 ? 1 - Math.abs(u - preferred) : 0;
+        for (let row = 0; row < rows; row++) {
+          const depth = lo + (hi - lo) * (row + rng()) / rows;
+          const point = fieldPoint(field, x, depth);
+          let space = 2;
+          for (const [other, prior] of placed) {
+            const dx = (point.x - prior.point.x) / (field.rx + other.waterField.rx);
+            const dy = (point.y - prior.point.y) / (field.ry + other.waterField.ry);
+            space = Math.min(space, Math.hypot(dx, dy));
+          }
+          // 空间充裕时保留随机性，避免所有鱼都沿边排列。满舱放不下时选最宽松处。
+          const score = space < 1 ? space : space + preference + rng() * .25;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { x, depth, point };
+          }
+        }
+      }
+      placed.set(f, best);
+    }
+    return placed;
+  }
+
   // 相交路线只轻推游动深度，避免小鱼长时间贴在大鱼身上；贴底生物不抬离底面。
   function separateSwimmers(residents,dt) {
     for(const a of residents) {
@@ -868,6 +914,21 @@ const FishMotion = (() => {
           scale *= .96;
         }
         if (!box) continue;
+        // 按放大后的轮廓避障，巡游和转向仍使用原速度单位。
+        f.displayScale = scale;
+        f.waterPolygon = poly;
+        f.waterField = box;
+        f.bounds = {minX:box.minX*VW,maxX:box.maxX*VW,minY:100+box.minY*850,maxY:100+box.maxY*850};
+        if (f.creature && CreatureMotion.PROFILES[f.kind].habitat === "bottom" || f.gait.lane === "bottom") f.bounds.minY = f.bounds.maxY;
+        else if (f.gait.lane === "upper") f.bounds.maxY = f.bounds.minY+(f.bounds.maxY-f.bounds.minY)*.45;
+      }
+      const fresh = fish.filter(f => f.waterField && !f.layoutBounds && !f.transfer);
+      const starts = fresh.length ? startingPositions(fresh, habitat.fieldPoint) : null;
+      for (const f of fish) {
+        const { waterField: box, displayScale: scale } = f;
+        if (!box) continue;
+        const paceScale = Math.min(f.scale * camera, scale);
+        const start = starts?.get(f);
         const previous = f.layoutBounds;
         const ratio = (axis, min, max, initial) => previous
           ? previous[max] > previous[min] ? clamp((f.swim[axis]-previous[min])/(previous[max]-previous[min])) : 1
@@ -875,15 +936,8 @@ const FishMotion = (() => {
         const rx = ratio("x","minX","maxX","homeX");
         // 入舱的终点取槽位深度。途中重排时，当前位置还在下落，不能拿来当新终点。
         const ry = f.transfer?.direction === "in" ? Number(f.element.dataset.homeY ?? .5) : ratio("y","minY","maxY","homeY");
-        // 按放大后的轮廓避障，巡游和转向仍使用原速度单位。
-        const paceScale = Math.min(f.scale * camera, scale);
-        f.displayScale = scale;
-        f.waterPolygon = poly;
-        f.waterField = box;
-        f.bounds = {minX:box.minX*VW,maxX:box.maxX*VW,minY:100+box.minY*850,maxY:100+box.maxY*850};
-        if (f.creature && CreatureMotion.PROFILES[f.kind].habitat === "bottom" || f.gait.lane === "bottom") f.bounds.minY = f.bounds.maxY;
-        else if (f.gait.lane === "upper") f.bounds.maxY = f.bounds.minY+(f.bounds.maxY-f.bounds.minY)*.45;
-        const x = f.bounds.minX + rx * (f.bounds.maxX-f.bounds.minX), y = f.bounds.minY + ry * (f.bounds.maxY-f.bounds.minY);
+        const x = start ? start.x * VW : f.bounds.minX + rx * (f.bounds.maxX-f.bounds.minX);
+        const y = start ? 100 + start.depth * 850 : f.bounds.minY + ry * (f.bounds.maxY-f.bounds.minY);
         f.layoutBounds = {...f.bounds};
         if(previous) {
           const depth = f.swim.y;
@@ -891,10 +945,18 @@ const FishMotion = (() => {
           if (f.transfer) f.swim.y = depth;
         }
         else {
-          const seededX=clamp(rx+(Math.random()-.5)*.08,.04,.96);
-          const seededY=clamp(ry+(Math.random()-.5)*.08,.04,.96);
-          Object.assign(f.swim,{x:f.bounds.minX+seededX*(f.bounds.maxX-f.bounds.minX),y:f.bounds.minY+seededY*(f.bounds.maxY-f.bounds.minY),BL:86*paceScale,bounds:f.bounds});
-          f.swim.homeY=f.swim.y;f.swim.goal=f.swim.x;
+          const s = f.swim;
+          Object.assign(s, { x, y, BL: 86 * paceScale, bounds: f.bounds, homeY: y, goal: x });
+          if (start && !f.creature && !reduced.matches) {
+            nextLeg(s, f.bounds, f.gait, Math.random);
+            s.speed = s.legSpeed;
+            if (s.mode === "turn") s.turnT = Math.random() * .25;
+            else if (Math.random() < f.gait.hover) {
+              s.mode = "hover";
+              s.hoverLeft = .5 + Math.random() * 1.5;
+              s.speed = .018 * s.BL;
+            }
+          }
         }
         if(f.creature) f.swim.scale=paceScale;
         f.cx=x; f.cy=y;
@@ -949,6 +1011,7 @@ const FishMotion = (() => {
         f.swim.y = clamp(f.swim.y, f.bounds.minY, f.bounds.maxY);
       }
       if (f.creature && !saved) { f.swim.homeY = f.cy; f.swim.goal = f.swim.x; }
+      layoutKey = "";
       fish.push(f);
       return f;
     }
@@ -1412,6 +1475,6 @@ const FishMotion = (() => {
       },
     };
   }
-  return { mount, forget, react, respond: (...args) => current?.respond(...args) || 0, portrait, splash, tankDisplayScale, remapSwimmer, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
+  return { mount, forget, react, respond: (...args) => current?.respond(...args) || 0, portrait, splash, tankDisplayScale, remapSwimmer, startingPositions, separateSwimmers, gait, step, pose, makeSwimmer, inflate, sealMesh, contentBounds, bodyShape, finWeight, tailAngle, place, cameraPoint, special, serpentineFrames, SPECIES, FLIP_SECONDS, NX, NY };
 })();
 if (typeof module !== "undefined") module.exports = FishMotion;

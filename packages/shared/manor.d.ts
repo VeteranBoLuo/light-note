@@ -4,6 +4,7 @@ export interface ManorState {
   version: string;
   now: number;
   wallet: number;
+  lifetimeIncome?: number;
   adopted: boolean;
   memberActive?: boolean;
   memberSupply?: { water: number; seed: number; fertilizer: number };

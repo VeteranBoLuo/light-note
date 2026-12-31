@@ -405,6 +405,8 @@ function createGardenModel(catalog) {
   }
   function earn(s, amount, text) {
     s.wallet += amount;
+    // 旧的离线测试存档可能缺少历史总额，不能将本次收入当成全部收入。
+    if (Number.isSafeInteger(s.lifetimeIncome)) s.lifetimeIncome += amount;
     s.weekEarned += amount;
     record(s, text, amount);
   }
@@ -1071,7 +1073,7 @@ function createGardenModel(catalog) {
       plots: Array.from({ length: RULES.plotCount }, emptyPlot), seeds: {}, crops: {}, cropDex: {}, rewards: {},
       poopDay: null, birdSeedDay: null, birdSeedPickedDay: null, fryDay: null, fryUsed: 0,
       dailyDone: [false, false, false], dailyWaterClaims: [0, 0, 0], dailyWaterBonusClaimed: 0, purifier: null,
-      weekEarned: 0, weekSpent: 0, ledger: [], memories: [],
+      lifetimeIncome: 0, weekEarned: 0, weekSpent: 0, ledger: [], memories: [],
     };
   }
   // 首次进入：领取见面礼（30 滴水 + 3 颗小萝卜种子）
