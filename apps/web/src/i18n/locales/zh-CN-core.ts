@@ -9769,7 +9769,6 @@ export default {
     lotteryStarsCharging: '星光正在汇聚',
     lotteryOpening: '你的惊喜即将揭晓',
     lotteryOpeningTen: '十份惊喜，正在开启',
-    lotteryOpeningHint: '属于你的惊喜，即将到来',
     lotteryConfirming: '正在确认抽奖结果',
     lotteryConfirmingHint: '结果确认后会在这里揭晓',
     lotteryResultUncertain: '抽奖结果待确认',

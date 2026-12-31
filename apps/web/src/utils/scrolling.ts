@@ -59,6 +59,24 @@ export function scrollNearestIntoContainer(
 }
 
 /**
+ * 露出从 `start` 顶部到 `end` 底部的一整段内容，只移动刚好够的距离；已经看得见时不滚动。
+ * 整段放不下时优先保住 `end`。`insets` 是吸顶栏等在容器上下边缘占用的高度。
+ */
+export function scrollRangeIntoContainer(
+  container: HTMLElement,
+  start: HTMLElement,
+  end: HTMLElement,
+  insets: { top: number; bottom: number },
+  behavior: ScrollBehavior = 'auto',
+): void {
+  const viewport = container.getBoundingClientRect();
+  const above = start.getBoundingClientRect().top - (viewport.top + insets.top);
+  const below = end.getBoundingClientRect().bottom - (viewport.bottom - insets.bottom);
+  const delta = below > 0 ? below : above < 0 ? Math.max(above, below) : 0;
+  if (delta) container.scrollTo({ top: container.scrollTop + delta, behavior });
+}
+
+/**
  * 横向露出被裁切的目标，只滚动指定容器，并保留页面的纵向位置。
  */
 export function scrollNearestHorizontallyIntoContainer(

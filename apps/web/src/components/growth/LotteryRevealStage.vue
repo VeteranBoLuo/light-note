@@ -24,7 +24,7 @@
       <span class="lr-shockwave"></span>
     </div>
     <div v-if="showResults" class="lr-result" aria-live="polite" data-scene-clear>
-      <p class="lr-result-heading">{{
+      <p v-if="!narrow" class="lr-result-heading">{{
         t(phase === 'result' ? 'growth.lotteryResultsReceived' : 'growth.lotteryResultsRevealing', {
           n: results.length,
         })
@@ -51,6 +51,7 @@
         </div>
       </div>
       <BButton
+        v-if="!narrow"
         class="lr-followup"
         :class="{ 'is-concealed': phase !== 'result' }"
         type="text"
@@ -60,23 +61,25 @@
       >
     </div>
     <div v-else class="lr-idle">
-      <div v-if="!illustrated && phase !== 'uncertain'" class="lr-art" aria-hidden="true">
-        <template v-if="mode === 'free'">
-          <div class="lr-gift-halo"><span></span><span></span></div>
-          <div class="lr-gift">
-            <span class="lr-gift-light"></span>
-            <span class="lr-gift-body"></span>
-            <span class="lr-gift-lid"><b></b><b></b></span>
-          </div>
-        </template>
-        <template v-else>
-          <div class="lr-orbits"><span></span><span></span><span></span><span></span></div>
-          <div class="lr-crystal">
-            <div class="lr-cube"><b></b><b></b><b></b><b></b><b></b><b></b></div>
-            <SvgIcon class="lr-core-mark" :src="icon.organize.spark" :size="28" />
-          </div>
-        </template>
-        <span class="lr-ground"></span>
+      <div v-if="!illustrated && phase !== 'uncertain'" class="lr-art-frame" aria-hidden="true">
+        <div class="lr-art">
+          <template v-if="mode === 'free'">
+            <div class="lr-gift-halo"><span></span><span></span></div>
+            <div class="lr-gift">
+              <span class="lr-gift-light"></span>
+              <span class="lr-gift-body"></span>
+              <span class="lr-gift-lid"><b></b><b></b></span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="lr-orbits"><span></span><span></span><span></span><span></span></div>
+            <div class="lr-crystal">
+              <div class="lr-cube"><b></b><b></b><b></b><b></b><b></b><b></b></div>
+              <SvgIcon class="lr-core-mark" :src="icon.organize.spark" :size="28" />
+            </div>
+          </template>
+          <span class="lr-ground"></span>
+        </div>
       </div>
       <SvgIcon v-else-if="phase === 'uncertain'" class="lr-uncertain-icon" :src="icon.message.info" :size="40" aria-hidden="true" />
       <h3 v-if="title" data-scene-clear>{{ title }}</h3>
@@ -162,10 +165,8 @@
     return props.idleTitle;
   });
   const hint = computed(() => {
-    // 大舞台只留一行标题，抽取中不多出一行把它顶高。
-    if (props.phase === 'charging' || props.phase === 'opening')
-      return props.narrow ? t('growth.lotteryOpeningHint') : '';
-    if (props.phase === 'waiting') return t('growth.lotteryConfirmingHint');
+    // 手机舞台较矮，等待确认时只留标题。
+    if (props.phase === 'waiting') return props.narrow ? '' : t('growth.lotteryConfirmingHint');
     if (props.phase === 'uncertain')
       return t(props.retryAllowed ? 'growth.lotteryResultUncertainHint' : 'growth.lotteryResultMissingHint');
     return '';
@@ -830,6 +831,7 @@
     grid-template-columns: minmax(0, .ui-layout(220px) []);
     justify-content: center;
     .lr-prize {
+      box-sizing: border-box;
       min-height: .ui-layout(200px) [];
       padding: .ui-space(20px) [];
     }
@@ -845,8 +847,16 @@
       font-size: .ui-font(13px) [];
     }
   }
+  .lr-stage:not(.is-narrow) .is-ten .lr-prize {
+    padding: .ui-space(8px) [] .ui-space(6px) [] .ui-space(6px) [];
+    img {
+      width: .ui-layout(40px) [];
+      height: .ui-layout(40px) [];
+      margin-bottom: 0;
+    }
+  }
   .lr-result .lr-followup {
-    margin: .ui-space(10px) [] auto 0;
+    margin: .ui-space(6px) [] auto 0;
     font-size: .ui-font(13px) [];
     font-weight: 600;
   }
@@ -881,22 +891,121 @@
       100% no-repeat;
     animation: lr-sheen 0.42s ease-out calc(var(--lr-delay) + 0.18s) both;
   }
-  .is-narrow .lr-prizes {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: .ui-space(6px) [];
+
+  // 与 LotteryDraw 的矮窗口断点一致：舞台让出高度，奖品随之收紧，十连改为左图右字。
+  @media (max-width: 1399px) and (max-height: 890px) {
+    .lr-stage:not(.is-narrow) {
+      .lr-result-heading {
+        margin-bottom: .ui-space(10px) [];
+      }
+      .is-single {
+        .lr-prize {
+          min-height: 0;
+          padding: .ui-space(14px) [] .ui-space(12px) [] .ui-space(10px) [];
+        }
+        img {
+          width: .ui-layout(56px) [];
+          height: .ui-layout(56px) [];
+          margin-bottom: .ui-space(2px) [];
+        }
+        strong {
+          font-size: .ui-font(24px) [];
+        }
+      }
+      .is-ten .lr-prize {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0 .ui-space(6px) [];
+        align-content: center;
+        justify-items: start;
+        padding: .ui-space(10px) [] .ui-space(8px) [] .ui-space(8px) [];
+        text-align: left;
+        img {
+          grid-row: 1 / 3;
+          width: .ui-layout(34px) [];
+          height: .ui-layout(34px) [];
+        }
+        strong {
+          font-size: .ui-font(15px) [];
+        }
+        em {
+          left: 50%;
+          transform: translateX(-50%);
+        }
+      }
+    }
   }
-  .is-narrow .lr-prizes.is-single {
-    grid-template-columns: minmax(0, .ui-layout(220px) []);
-  }
-  .is-narrow .is-ten .lr-prize:last-child {
-    grid-column: 2;
-  }
-  .is-narrow .is-ten .lr-prize strong {
-    font-size: .ui-font(14px) [];
-  }
+
+  // 手机舞台高度固定，结果只放奖品；标题和背包入口由外层的顶栏与提示行承担。
   .is-narrow.lr-stage {
-    min-height: .ui-layout(320px) [];
-    padding: .ui-space(16px) [] .ui-space(12px) [];
+    min-height: 0;
+    padding: .ui-space(4px) [] .ui-space(10px) [] .ui-space(8px) [];
+  }
+  .is-narrow .lr-idle {
+    gap: .ui-space(4px) [];
+    h3 {
+      margin: 0;
+      font-size: .ui-font(16px) [];
+    }
+  }
+  // 插画按标准尺寸绘制后整体缩小，不影响自身的位移和旋转动画。
+  .is-narrow .lr-art-frame {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    width: 100%;
+    height: .ui-layout(116px) [];
+    transform: scale(0.56);
+  }
+  .is-narrow .lr-uncertain-icon {
+    margin-bottom: 0;
+  }
+  .is-narrow .lr-uncertain-actions {
+    margin-top: .ui-space(2px) [];
+  }
+  .is-narrow .lr-prizes {
+    gap: .ui-space(10px) [] .ui-space(6px) [];
+  }
+  .is-narrow .is-single {
+    .lr-prize {
+      min-height: 0;
+      padding: .ui-space(14px) [] .ui-space(12px) [] .ui-space(10px) [];
+    }
+    img {
+      width: .ui-layout(64px) [];
+      height: .ui-layout(64px) [];
+      margin-bottom: .ui-space(2px) [];
+    }
+    strong {
+      font-size: .ui-font(26px) [];
+    }
+  }
+  .is-narrow .is-ten .lr-prize {
+    justify-content: flex-start;
+    gap: 0;
+    padding: .ui-space(7px) [] .ui-space(2px) [] .ui-space(4px) [];
+    border-radius: 11px;
+    img {
+      width: .ui-layout(27px) [];
+      height: .ui-layout(27px) [];
+      margin-bottom: 0;
+    }
+    strong {
+      font-size: .ui-font(12px) [];
+    }
+    > span {
+      font-size: .ui-font(11px) [];
+      line-height: 1.2;
+    }
+    // 保底固定排在最后一列，徽标靠右对齐，长文案不会被舞台边缘裁掉。
+    em {
+      right: -1px;
+    }
+    @media (max-width: 360px) {
+      strong {
+        font-size: .ui-font(11px) [];
+      }
+    }
   }
 
   // Growth's shared mobile baseline forces panel borders to neutral. These solid/RGBA

@@ -592,7 +592,7 @@
                 :embedded="bookmark.isMobile"
                 @backpack="selectRewardSection('inventory')"
                 @tasks="activeSection = 'tasks'"
-                @focus-draw="scrollLotteryToPreferredPosition()"
+                @focus-draw="revealLotteryStage()"
               />
             </section>
           </template>
@@ -755,6 +755,7 @@
     findVerticalScrollContainer,
     scrollIntoContainer,
     scrollNearestHorizontallyIntoContainer,
+    scrollRangeIntoContainer,
   } from '@/utils/scrolling';
   import {
     inventoryRoute,
@@ -1233,41 +1234,21 @@
     }
   }
 
-  async function scrollLotteryToPreferredPosition() {
-    const desktopDraw = bookmark.isDesktop;
-    if (!bookmark.isMobile && !desktopDraw) return;
+  // 舞台高度在抽奖前后不变，点击时通常已经看得见；只有被遮住时才滚动，露出刚好够的一段。
+  async function revealLotteryStage() {
+    if (!bookmark.isMobile && !bookmark.isDesktop) return;
     await nextTick();
-    // 移动端等待面板布局稳定后再定位抽奖标题。
-    if (!desktopDraw) {
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      });
-    }
     if (activeSection.value !== 'rewards' || activeRewardSection.value !== 'lottery') return;
     const container = useWideDesktopLayout.value ? growthMainRef.value : growthPageRef.value;
-    if (!container) return;
+    const machine = container?.querySelector<HTMLElement>('.lt-machine');
+    const stage = machine?.querySelector<HTMLElement>('.lt-theater');
+    if (!container || !machine || !stage) return;
+    // 手机顶部有两排吸顶页签。
+    const insets = { top: bookmark.isMobile ? 112 : dimension(12), bottom: dimension(12) };
     const reduceMotion =
       window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
       document.documentElement.classList.contains('disable-animations');
-    // 连续抽取一次到位，避免按钮恢复可点击后仍有滚动动画。
-    const behavior = reduceMotion || desktopDraw ? 'auto' : 'smooth';
-    if (desktopDraw) {
-      const machine = container.querySelector<HTMLElement>('.lt-machine');
-      const actions = machine?.querySelector<HTMLElement>('.lt-draw-options');
-      if (!machine || !actions) return;
-      const viewport = container.getBoundingClientRect();
-      const scene = machine.getBoundingClientRect();
-      const gap = dimension(12);
-      // 矮窗口优先保住抽取操作，完整卡片放得下时也保留底部说明。
-      const bottom =
-        scene.height <= container.clientHeight - gap * 2 ? scene.bottom : actions.getBoundingClientRect().bottom;
-      if (scene.top >= viewport.top + gap && bottom <= viewport.bottom - gap) return;
-      const offset = Math.min(gap, container.clientHeight - gap - (bottom - scene.top));
-      scrollIntoContainer(container, machine, offset, behavior);
-      return;
-    }
-    const lotteryTitle = document.getElementById('lottery-title');
-    if (lotteryTitle) scrollIntoContainer(container, lotteryTitle, 112, behavior);
+    scrollRangeIntoContainer(container, machine, stage, insets, reduceMotion ? 'auto' : 'smooth');
   }
 
   function handleSectionTabSelect(section: string) {

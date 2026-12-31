@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/store', async () => {
   const { reactive } = await import('vue');
   mocks.user = reactive({ id: 'user-1', adminContext: null });
-  return { useUserStore: () => mocks.user, bookmarkStore: () => ({ isMobile: false, isMobileDevice: false }) };
+  return { useUserStore: () => mocks.user };
 });
 vi.mock('@/composables/useGrowth', async () => {
   const { ref } = await import('vue');
@@ -56,7 +56,8 @@ async function mount(readOnly = false, embedded = false) {
   await router.push('/growth');
   const onFocusDraw = vi.fn();
   const onTasks = vi.fn();
-  const app = createApp({ render: () => h(LotteryDraw, { readOnly, embedded, onFocusDraw, onTasks }) });
+  const onBackpack = vi.fn();
+  const app = createApp({ render: () => h(LotteryDraw, { readOnly, embedded, onFocusDraw, onTasks, onBackpack }) });
   app.use(router).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.mount(host);
   cleanup = () => {
@@ -64,7 +65,7 @@ async function mount(readOnly = false, embedded = false) {
     host.remove();
   };
   await nextTick();
-  return { host, onFocusDraw, onTasks };
+  return { host, onFocusDraw, onTasks, onBackpack };
 }
 const flush = async () => {
   await vi.advanceTimersByTimeAsync(0);
@@ -137,6 +138,37 @@ describe('移动资产页共用抽奖舞台', () => {
     host.querySelector<HTMLButtonElement>('.lt-draw-button--paid')!.click();
     await nextTick();
     expect(mocks.draw.mock.calls).toEqual([[1, false]]);
+  });
+});
+
+describe('抽奖过程不移动页面', () => {
+  const drawFree = async (embedded: boolean) => {
+    mocks.draw.mockResolvedValue({
+      status: 200,
+      data: { ok: true, cost: 0, results: [{ id: 'p3', kind: 'points', amount: 3 }] },
+    });
+    const mounted = await mount(false, embedded);
+    const { host } = mounted;
+    const idleHint = host.querySelector('.lt-foot')?.textContent?.trim();
+    host.querySelector<HTMLButtonElement>(embedded ? '.lt-daily-action' : '.lt-draw-button--free')!.click();
+    await flush();
+    return { ...mounted, idleHint };
+  };
+  it.each([false, true])('只在点击时请求露出舞台，结果出现后不再请求：手机=%s', async (embedded) => {
+    const { host, onFocusDraw } = await drawFree(embedded);
+    await vi.advanceTimersByTimeAsync(FREE_REVEAL_MS);
+    expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(1);
+    expect(onFocusDraw).toHaveBeenCalledOnce();
+  });
+  it('手机的结果标题放进顶栏，提示行始终占位，到账后换成背包入口', async () => {
+    const { host, idleHint, onBackpack } = await drawFree(true);
+    expect(idleHint).toBe('奖励自动到账');
+    expect(host.querySelector('.lt-foot')?.textContent?.trim()).toBe('');
+    await vi.advanceTimersByTimeAsync(FREE_REVEAL_MS);
+    expect(host.querySelector('.lt-machine-head')?.textContent).toContain('本次获得 1 份奖励');
+    expect(host.querySelector('.lt-stage')?.textContent).not.toContain('本次获得');
+    host.querySelector<HTMLButtonElement>('.lt-foot button')!.click();
+    expect(onBackpack).toHaveBeenCalledOnce();
   });
 });
 

@@ -5,6 +5,7 @@ import {
   scrollIntoContainer,
   scrollNearestHorizontallyIntoContainer,
   scrollNearestIntoContainer,
+  scrollRangeIntoContainer,
 } from './scrolling';
 
 describe('scrollIntoContainer', () => {
@@ -74,6 +75,32 @@ describe('scrollNearestIntoContainer', () => {
     targetRect.mockReturnValue({ top: 120, bottom: 180 } as DOMRect);
     scrollNearestIntoContainer(container, target);
     expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('scrollRangeIntoContainer', () => {
+  it.each([
+    ['整段可见时不动', 160, 380, null],
+    ['底部被遮住时只补足差额', 200, 420, 130],
+    ['顶部被吸顶栏盖住时向上露出', 110, 300, 70],
+    ['放不下时优先保住结尾', 120, 460, 170],
+    ['向上露出时不把结尾推出可视区', 60, 370, 80],
+  ])('%s', (_, start, end, top) => {
+    const container = document.createElement('div');
+    const [first, last] = [document.createElement('div'), document.createElement('div')];
+    const scrollTo = vi.fn();
+    Object.defineProperties(container, {
+      scrollTop: { configurable: true, writable: true, value: 100 },
+      scrollTo: { configurable: true, value: scrollTo },
+    });
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 400 } as DOMRect);
+    vi.spyOn(first, 'getBoundingClientRect').mockReturnValue({ top: start } as DOMRect);
+    vi.spyOn(last, 'getBoundingClientRect').mockReturnValue({ bottom: end } as DOMRect);
+
+    scrollRangeIntoContainer(container, first, last, { top: 40, bottom: 10 });
+
+    if (top === null) expect(scrollTo).not.toHaveBeenCalled();
+    else expect(scrollTo).toHaveBeenCalledWith({ top, behavior: 'auto' });
   });
 });
 

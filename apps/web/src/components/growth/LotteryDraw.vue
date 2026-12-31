@@ -52,9 +52,7 @@
         </div>
         <div v-else class="lt-theater" :class="{ 'is-paid': embedded && activePoolMode === 'paid' }">
           <div v-if="embedded" class="lt-machine-head">
-            <strong>{{
-              t(activePoolMode === 'free' ? 'growth.lotteryFreePoolTab' : 'growth.lotteryPaidPoolTab')
-            }}</strong>
+            <strong aria-live="polite">{{ stageTitle }}</strong>
             <BButton v-if="!canSkip" type="text" trailing-chevron @click="showOdds = true">{{
               t('growth.lotteryOdds')
             }}</BButton>
@@ -77,9 +75,6 @@
           />
         </div>
         <div class="lt-console">
-          <h3 v-if="embedded && activePoolMode === 'free' && visiblePhase !== 'idle'" class="lt-paid-heading">
-            {{ t('growth.lotteryPaidPoolTitle') }}
-          </h3>
           <div
             v-if="embedded || activePoolCountsPity"
             class="lt-pity-panel"
@@ -159,7 +154,6 @@
             </template>
           </div>
           <p
-            v-if="notice || !embedded"
             :key="notice?.error ? 'error' : 'hint'"
             class="lt-foot"
             :class="{ 'is-error': notice?.error }"
@@ -169,6 +163,9 @@
             {{ notice?.text }}
             <BButton v-if="notice?.tasks" type="text" trailing-chevron @click="emit('tasks')">{{
               t('growth.lotteryGoTasks')
+            }}</BButton>
+            <BButton v-if="notice?.backpack" type="text" trailing-chevron @click="goBackpack">{{
+              t('growth.lotteryViewBackpack')
             }}</BButton>
           </p>
         </div>
@@ -210,7 +207,7 @@
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { useGrowth } from '@/composables/useGrowth';
-  import { bookmarkStore, useUserStore } from '@/store';
+  import { useUserStore } from '@/store';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -230,7 +227,6 @@
   const emit = defineEmits<{ 'focus-draw': []; backpack: []; tasks: [] }>();
   const readOnly = computed(() => props.readOnly);
   const { lottery, lotteryError, loadLottery, draw, ranks, loadRanks } = useGrowth();
-  const bookmark = bookmarkStore();
   const user = useUserStore();
   const records = ref<InstanceType<typeof LotteryRecords> | null>(null);
   const historyRevision = ref(0);
@@ -318,6 +314,13 @@
     countsPity: mode === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
     pityEvery: pityEvery.value,
   });
+  // 手机舞台高度有限，结果标题放进顶栏，不在奖品上方另占一行。
+  const stageTitle = computed(() => {
+    const n = visibleResults.value.length;
+    if (n && visiblePhase.value === 'revealing') return t('growth.lotteryResultsRevealing', { n });
+    if (n && visiblePhase.value === 'result') return t('growth.lotteryResultsReceived', { n });
+    return t(activePoolMode.value === 'free' ? 'growth.lotteryFreePoolTab' : 'growth.lotteryPaidPoolTab');
+  });
   const idleTitle = computed(() => {
     if (activePoolMode.value === 'paid') return '';
     if (!freeDaily.value) return unlockHint.value;
@@ -354,7 +357,7 @@
     ];
   });
   // 按钮下方只说一件事：先是出错和不能抽的原因，其次是还差多少，都没有时说明奖励去向。
-  const notice = computed<{ text: string; error?: boolean; tasks?: boolean } | null>(() => {
+  const notice = computed<{ text: string; error?: boolean; tasks?: boolean; backpack?: boolean } | null>(() => {
     if (drawError.value) return { text: drawError.value, error: true };
     if (readOnly.value) return { text: t('growth.adminContextActionUnavailable') };
     if (isVisitor.value) return { text: t('growth.lotteryVisitorTip') };
@@ -371,15 +374,12 @@
         return { text: t(times === 1 ? 'growth.lotteryShortOne' : 'growth.lotteryShortTen', { n }), tasks: true };
       }
     }
-    return props.embedded || visiblePhase.value !== 'idle' ? null : { text: t('growth.lotteryAutoCreditHint') };
+    if (visiblePhase.value === 'idle') return { text: t('growth.lotteryAutoCreditHint') };
+    return props.embedded && visiblePhase.value === 'result' ? { text: '', backpack: true } : null;
   });
   let generation = 0;
   watch(revealPhase, (phase) => {
-    if (phase === 'result') {
-      historyRevision.value++;
-      // 十连结果可能把舞台撑高，电脑端重新对准抽取按钮。
-      if (!bookmark.isMobileDevice && !document.hidden) emit('focus-draw');
-    }
+    if (phase === 'result') historyRevision.value++;
   });
   watch(
     () => [user.id, user.adminContext?.id].join('|'),
@@ -556,9 +556,12 @@
     flex-direction: column;
     min-width: 0;
   }
+  // 舞台高度只由这一格决定：内容不参与撑高，抽取前后和揭晓时按钮都停在原处。
   .lt-show .lt-theater {
     position: static;
     grid-column: 1;
+    height: 0;
+    min-height: 100%;
   }
   .lt-skip.b_btn {
     position: absolute;
@@ -613,10 +616,12 @@
       font-variant-numeric: tabular-nums;
     }
   }
+  // 高度按「下一抽必得」的圆标预留，保底进度变化时不推动按钮。
   .lt-progress {
     display: flex;
     align-items: center;
     gap: .ui-space(6px) [];
+    min-height: .ui-layout(26px) [];
     > span {
       flex: 1;
       height: .ui-layout(8px) [];
@@ -788,7 +793,7 @@
   // 双层导航占用首屏时，让插画让出高度，奖池的内容高度不再向下挤压操作和提示。
   @media (max-width: 1399px) and (max-height: 890px) {
     .lt-show {
-      --stage-height: clamp(.ui-layout(168px) [], calc(100vh - .ui-layout(470px) []), .ui-layout(320px) []);
+      --stage-height: clamp(.ui-layout(224px) [], calc(100vh - .ui-layout(470px) []), .ui-layout(320px) []);
       min-height: 0;
       grid-template-rows: .ui-layout(64px) [] minmax(var(--stage-height), auto) 1fr;
       @media (max-width: 1199px) {
@@ -836,10 +841,10 @@
         overflow-wrap: anywhere;
       }
       .b_btn {
+        --btn-padding: .ui-space(10px) [];
         flex: none;
         min-height: .ui-control(36px) [];
         margin-inline-start: auto;
-        padding-inline: .ui-space(10px) [];
         border-radius: 10px;
       }
     }
@@ -860,10 +865,15 @@
         .mobile-link();
       }
     }
+    // 待抽、抽取中与结果共用同一高度，抽奖不推动下方按钮。
+    .lt-pool-art,
+    .lt-theater {
+      box-sizing: border-box;
+      height: .ui-layout(224px) [];
+      padding-top: .ui-space(8px) [];
+    }
     .lt-pool-art {
       .lottery-tone-paid();
-      min-height: .ui-layout(190px) [];
-      padding-block: .ui-space(8px) [];
       background: linear-gradient(0deg, var(--lt-console-bg), transparent 22%), url('@/assets/growth/pool.svg') center / auto 100% no-repeat, var(--lt-console-bg);
       color: #fff;
       .b_btn {
@@ -871,27 +881,24 @@
       }
     }
     .lt-theater {
-      padding-top: .ui-space(8px) [];
       background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--primary-color) 9%, transparent), transparent 72%);
       &.is-paid {
         .lottery-tone-paid();
         background: radial-gradient(ellipse at 50% 70%, #30204e, #100d23 65%);
       }
     }
-    .lt-paid-heading {
-      .mobile-heading();
-      color: inherit;
-      padding-top: .ui-space(4px) [];
-    }
     .lt-console {
       .lottery-tone-paid();
       background: var(--lt-console-bg);
       display: grid;
-      gap: .ui-space(16px) [];
-      padding: .ui-space(10px) [] .ui-space(16px) [] .ui-space(14px) [];
+      gap: .ui-space(8px) [];
+      padding: .ui-space(10px) [] .ui-space(16px) [] .ui-space(6px) [];
     }
     .lt-pity-panel {
       width: 100%;
+      p {
+        margin-bottom: 0;
+      }
     }
     .lt-draw-options {
       gap: .ui-space(10px) [];
@@ -908,8 +915,15 @@
     .lt-cost {
       font-size: .ui-font(13px) [];
     }
-    .lt-foot .b_btn {
-      min-height: .ui-control(32px) [];
+    // 提示行固定两行小字的高度，长提示和出错时也不推动页面。
+    .lt-foot {
+      flex-wrap: nowrap;
+      height: .ui-layout(34px) [];
+      line-height: 1.25;
+      .b_btn {
+        flex: none;
+        min-height: .ui-control(32px) [];
+      }
     }
   }
   .lt-odds {

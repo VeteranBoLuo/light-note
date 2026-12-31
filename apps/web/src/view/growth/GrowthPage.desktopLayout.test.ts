@@ -60,14 +60,6 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).toContain('v-model:active-tab="inventoryTab"');
   });
 
-  it('抽奖操作聚焦时等待面板布局稳定，在标题上方保留完整间距', () => {
-    expect(source).toContain('async function scrollLotteryToPreferredPosition(');
-    expect(source).toContain("document.getElementById('lottery-title')");
-    expect(source).toContain('requestAnimationFrame(() => requestAnimationFrame(() => resolve()))');
-    expect(source).toContain('scrollIntoContainer(container, lotteryTitle, 112');
-    expect(source).toContain('@focus-draw="scrollLotteryToPreferredPosition()"');
-  });
-
   it('扁平导航不再依赖折叠状态，奖励项直接切换对应页', () => {
     expect(source).not.toContain('rewardsExpanded');
     const sidebar = source.match(/<aside[^>]*class="growth-desktop-sidebar"[\s\S]*?<\/aside>/)?.[0];
