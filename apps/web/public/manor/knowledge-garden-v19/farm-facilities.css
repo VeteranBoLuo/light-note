@@ -17,6 +17,8 @@
 .facility-bees {position:absolute;inset:0;pointer-events:none;}
 .facility-bees .bee-art {position:absolute;left:27%;top:26%;width:calc(20px * var(--d));height:calc(16px * var(--d));object-fit:contain;animation:facility-bee-flight 7s ease-in-out infinite;}
 .facility-bees .bee-art:nth-child(2) {left:68%;top:50%;animation-delay:-3s;animation-duration:9s;}
+.machine .facility-bees .bee-art {left:5%;top:31%;width:clamp(1.7em,21%,2.75em);height:auto}
+.machine .facility-bees .bee-art:nth-child(2) {left:78%;top:60%;scale:-1 1}
 .is-sealed .facility-bees,.scene-facility[data-state="empty"] .facility-bees {display:none;}
 .scene-facility.just-built .fixture-art {animation:facility-reveal .75s ease-out;}
 @keyframes facility-bee-flight {0%,100%{transform:translate(0,0) rotate(-5deg);}30%{transform:translate(35%,-50%) rotate(9deg);}70%{transform:translate(-40%,15%) rotate(-12deg);}}
@@ -65,6 +67,32 @@
 
 /* The composter uses single-frame art; existing machines retain their native sprites. */
 .r18-sprite.composter-art > img {position:static;width:100%;height:100%;object-fit:contain;transform:none;}
+/* 气纹跟随箱盖缩放。库存可领和下一批发酵可同时存在。 */
+:where(.composter-fixture.composting .fixture-art,.machine.composting)::before,
+:where(.composter-fixture.composting .fixture-art,.machine.composting)::after {
+  content:"";position:absolute;z-index:1;pointer-events:none;bottom:84%;left:39%;width:12%;height:32%;
+  background:radial-gradient(ellipse 90% 88% at 0 50%,transparent 58%,var(--vapor,#fff5cd) 73%,var(--vapor,#fff7dc) 84%,transparent 100%) top / 100% 50% no-repeat,
+    radial-gradient(ellipse 90% 88% at 100% 50%,transparent 58%,var(--vapor,#fff1be) 73%,var(--vapor,#fff7dc) 84%,transparent 100%) bottom / 100% 50% no-repeat;
+  opacity:.62;filter:drop-shadow(0 1px 1px #69421c70);
+}
+.composter-fixture.composting .fixture-art::after {left:55%;height:26%;bottom:81%}
+.machine.composting::before,.machine.composting::after {
+  --vapor:#aa753f99;filter:none;bottom:79%;left:41%;width:5%;height:14%;
+}
+.machine.composting::after {left:54%;height:12%;bottom:78%}
+@media (prefers-reduced-motion:no-preference) {
+  :where(.composter-fixture.composting .fixture-art,.machine.composting)::before,
+  :where(.composter-fixture.composting .fixture-art,.machine.composting)::after {animation:compost-drift 3.4s ease-in-out infinite}
+  :where(.composter-fixture.composting .fixture-art,.machine.composting)::after {animation-delay:-1.7s}
+  body:has(#modal:not([hidden])) .composter-fixture .fixture-art::before,
+  body:has(#modal:not([hidden])) .composter-fixture .fixture-art::after {animation-play-state:paused}
+}
+@keyframes compost-drift {
+  0% {opacity:0;transform:translate(-10%,48%) scale(.74)}
+  28% {opacity:.65}
+  55% {opacity:.48;transform:translate(12%,-18%)}
+  90%,100% {opacity:0;transform:translate(48%,-86%) scale(1.15)}
+}
 .scene-facility .composter-art > img.compost-lid {position:absolute;inset:0;clip-path:inset(0 0 60%);}
 .purifier-splash {
   position:absolute;translate:-50% -50%;pointer-events:none;
@@ -86,23 +114,23 @@
 @media (prefers-reduced-motion:no-preference) {
   .workshop-fixture:where([data-state="crafting"]:not(.hide-caption)) .fixture-art::before,
   .workshop-fixture:where([data-state="crafting"]:not(.hide-caption)) .fixture-art::after {
-    content:"";position:absolute;z-index:1;left:60%;top:30%;width:12%;aspect-ratio:1;
+    content:"";position:absolute;z-index:1;left:62%;top:32%;width:12%;aspect-ratio:1;
     background:radial-gradient(ellipse,#fff 16%,#fff9eed9 40%,#9babb133 58%,transparent 71%);opacity:0;
-    animation:workshop-steam 8s ease-out infinite;
+    animation:workshop-scene-steam 3.8s ease-out infinite;
   }
   .workshop-fixture.native-click .fixture-art::before,
-  .workshop-fixture.native-click .fixture-art::after {left:68%;top:5%;width:15%;rotate:-36deg;}
-  .workshop-fixture .fixture-art::after {animation-delay:.42s;}
+  .workshop-fixture.native-click .fixture-art::after {left:70%;top:6%;width:15%;rotate:35deg;}
+  .workshop-fixture .fixture-art::after {animation-delay:-1.9s;}
   .ambient-layer.paused ~ .workshop-fixture .fixture-art::before,
   .ambient-layer.paused ~ .workshop-fixture .fixture-art::after {animation-play-state:paused;}
   body:has(#modal:not([hidden])) .workshop-fixture .fixture-art::before,
   body:has(#modal:not([hidden])) .workshop-fixture .fixture-art::after {animation-play-state:paused;}
 }
-@keyframes workshop-steam {
+@keyframes workshop-scene-steam {
   0% {transform:translate(0,0) scale(.4);opacity:0;}
-  5% {transform:translate(-34%,-53%) scale(.78);opacity:.9;}
-  12% {transform:translate(-65%,-126%) scale(1.05);opacity:.64;}
-  21%,100% {transform:translate(-138%,-214%) scale(1.52);opacity:0;}
+  20% {transform:translate(-18%,-38%) scale(.68);opacity:.72;}
+  48% {transform:translate(-52%,-108%) scale(1.02);opacity:.43;}
+  88%,100% {transform:translate(-122%,-214%) scale(1.45);opacity:0;}
 }
 
 /* Keep the bay visible behind facility panels. Older engines retain the manor backdrop. */

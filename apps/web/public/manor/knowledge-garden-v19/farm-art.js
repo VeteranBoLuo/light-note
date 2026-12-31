@@ -360,13 +360,24 @@ const FarmArt = (() => {
       }
       if (nearby.size && !frame) frame = requestAnimationFrame(flush);
     }, { root, rootMargin: margin + 'px' }) : null;
+    // Start visible cards before the next observer tick. Read geometry together before
+    // writing src/href so cached thumbnails can appear in the first painted frame.
+    const bounds = root.getBoundingClientRect();
+    const visible = new Set();
+    if (observer && bounds.height) {
+      for (const card of cards) {
+        const rect = card.getBoundingClientRect();
+        if (rect.top >= bounds.bottom) break;
+        if (rect.bottom > bounds.top && rect.width) visible.add(card);
+      }
+    }
     cards.forEach(card => {
       if (!card.querySelector('[data-catalog-src],[data-catalog-href]')) return;
       // Keep the original quiet card while the browser paints the image.
       // Rebuilding cached SVGs still fires load asynchronously; that is not a
       // new download and must not replay a visible loading overlay.
       card.setAttribute('aria-busy', 'true');
-      if (observer) observer.observe(card);else load(card);
+      if (observer && !visible.has(card)) observer.observe(card);else load(card);
     });
     return () => {
       disposed = true;

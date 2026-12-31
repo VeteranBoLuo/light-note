@@ -58,8 +58,10 @@ const harness = {
     stop?.();
     stop = scheduler.submit({ urls: ['/assets/prewarm-payload.js'], priority: 1 });
   },
-  warmManor() {
-    manorPrewarmSelections(false).forEach((selection) => scheduler.submit(selection));
+  warmManor(phase: 'entry' | 'scene' = 'entry') {
+    stop?.();
+    const release = manorPrewarmSelections(mobile, phase).map(selection => scheduler.submit(selection));
+    stop = () => release.forEach(cancel => cancel());
   },
   warmChatFirstScreen() {
     const selection = chatArtworkPrewarmSelections(false)[0];

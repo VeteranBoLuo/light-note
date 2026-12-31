@@ -114,6 +114,33 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(await readPodiums(db, 'podium')).toMatchObject({ weeklyPodiums: 5, bestWeeklyPodiumStreak: 4, victoryProgress: 1 });
   });
 
+  it('连续三周前三起返回连续前三，两连冠优先，掉出前三或未达标后消失', async () => {
+    const db = state.db;
+    const env = { POINTS_LEADERBOARD_OPEN_WEEK: config.openWeek };
+    const weeks = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04'];
+    await user('steady', 'steady', 'ln_7K2M8A');
+    // 名次 2、3、1、1、2、2（未达标）、3，依次覆盖起算、换名次、两连冠、连冠中断和重新计算。
+    const cases = [
+      [2, true, {}], [3, true, {}], [1, true, { podiumStreak: 3 }], [1, true, { streak: 2 }],
+      [2, true, { podiumStreak: 5 }], [2, false, {}], [3, true, {}],
+    ];
+    for (const [index, [position, qualified, expected]] of cases.entries()) {
+      await db.query("INSERT INTO leaderboard_periods (board,period_key,period_end,mode,state) VALUES ('week',?,?,'reward','complete')",
+        [weeks[index], weeks[index + 1]]);
+      await db.query("INSERT INTO leaderboard_results (board,period_key,user_id,position,score,active_days,reward_slot) VALUES ('week',?,'steady',?,150,?,?)",
+        [weeks[index], position, qualified ? 4 : 1, qualified ? position : null]);
+      await point('steady', 'checkin', 10, weeks[index + 1] + ' 11:00:00');
+      const now = new Date(weeks[index + 1] + 'T12:00:00+08:00');
+      const { mine } = await read('steady', 'week', false, now);
+      const [honor] = await readProfileLeaderboardHonors('steady', { db, env, now });
+      expect(mine.previousWeekRank).toBe(position);
+      for (const entry of [mine, honor]) {
+        expect({ streak: entry.streak, podiumStreak: entry.podiumStreak })
+          .toEqual({ streak: undefined, podiumStreak: undefined, ...expected });
+      }
+    }
+  });
+
   it('追溯跨年正式连冠，断档、未达标和月榜递补不延续，保留最高纪录', async () => {
     const db = state.db;
     await user('winner', 'winner');
@@ -199,6 +226,10 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(await honors('month-only')).toEqual([{ board: 'month', rank: 10, range: month }]);
     for (const id of ['outside', 'old', 'banned', 'missing']) expect(await honors(id)).toEqual([]);
     expect(await honors('both', { env: {} })).toEqual([]);
+    // 开榜周只限制周榜，月榜以已登记的月份为准，与月榜列表一致。
+    expect(await honors('both', { env: { POINTS_LEADERBOARD_OPEN_WEEK: week.end } })).toEqual([
+      { board: 'month', rank: 8, range: month },
+    ]);
     await db.query("UPDATE leaderboard_periods SET state = 'open' WHERE board = 'month'");
     expect(await honors('both')).toEqual([{ board: 'week', rank: 2, range: week }]);
   });

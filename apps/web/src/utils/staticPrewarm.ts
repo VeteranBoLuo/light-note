@@ -382,6 +382,21 @@ export function createStaticPrewarmScheduler(options: {
       queue();
     }
   }
+  // Use the native image cache after a verified HTTP/OBS cache fill. Keep decoding in
+  // the same bounded, cancelable slot and leave full-size illustrations encoded.
+  async function decodeThumbnail(url: string, signal: AbortSignal) {
+    const image = new Image();
+    if (!image.decode) return;
+    const cancel = () => image.removeAttribute('src');
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      image.fetchPriority = 'low';
+      image.decoding = 'async';
+      image.src = url;
+      await image.decode();
+    } catch { /* An interrupted decode does not invalidate the completed download. */ }
+    finally { signal.removeEventListener('abort', cancel); }
+  }
   async function download(item: { url: string; bytes: number }) {
     const request = new AbortController();
     const transfer: Transfer = { controller: request, received: 0, bytes: item.bytes };
@@ -458,7 +473,13 @@ export function createStaticPrewarmScheduler(options: {
       } else if (received !== item.bytes) {
         terminal = true;
         throw Error('prewarm incomplete');
-      } else markComplete(item.url);
+      } else {
+        markComplete(item.url);
+        if (manifest?.groups['manor.thumbnails']?.includes(item.url) && canStart() &&
+            !/no-store|no-cache/i.test(response.headers.get('cache-control') || '')) {
+          await decodeThumbnail(item.url, request.signal);
+        }
+      }
       transferTiming.completed++;
       retryAt.delete(item.url);
       interruptions.delete(item.url);

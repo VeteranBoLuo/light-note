@@ -216,7 +216,7 @@ try {
       page = await open({ width, theme, honors, state: 'framed', previewPosts: true });
       const section = page.getByRole('region', { name: '榜单荣誉', exact: true });
       assert.equal(await section.count(), ranks.length ? 1 : 0);
-      assert.deepEqual((await section.locator('.honor-rank').allTextContents()).map(text => text.trim()), ranks);
+      assert.deepEqual((await section.locator('.honor-place').allTextContents()).map(text => text.trim()), ranks);
       await page.getByRole('region', { name: '公开帖子', exact: true }).getByRole('button').scrollIntoViewIfNeeded();
       if (honors === 'both') {
         const top = await section.locator('li').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().top));

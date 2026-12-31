@@ -114,6 +114,18 @@ describe('统一静态预热', () => {
     await advance();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
+  it('同一张图鉴缩略图只预解码一次，原画只下载', async () => {
+    const decoded: string[] = [];
+    vi.stubGlobal('Image', class {
+      src = '';
+      async decode() { decoded.push(this.src); }
+    });
+    data.groups['manor.thumbnails'] = [asset];
+    scheduler.submit({ groups: ['manor.thumbnails', 'frames'], priority: 2, optional: true });
+    await advance();
+    expect(decoded).toEqual([asset]);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/static-prewarm.json', asset, second]);
+  });
   it('前台请求与未就绪图片让后台继续等待', async () => {
     ready = false;
     scheduler.submit({ groups: ['frames'], priority: 1 });

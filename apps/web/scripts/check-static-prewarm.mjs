@@ -305,6 +305,30 @@ try {
         'undefined',
         'prewarming must not execute the manor',
       );
+      const beforeScene = requests.length;
+      await page.evaluate(() => window.__staticPrewarmHarness.warmManor('scene'));
+      await page.waitForFunction(() => window.__staticPrewarmHarness.snapshot().reason === 'complete', null, {
+        timeout: 60000,
+      });
+      const warmed = requests.slice(beforeScene).map(item => item.path);
+      const thumbnails = manifest.groups['manor.thumbnails'];
+      assert(thumbnails.length > 0);
+      for (const url of thumbnails) assert.equal(warmed.filter(path => path === url).length, 1, url);
+      assert(!warmed.some(path => path.includes('mobile-machines')));
+      const examples = [...thumbnails.slice(0, 2), thumbnails.at(-1),
+        manifest.groups['manor.workshop'][0], manifest.groups['manor.growth'][0]];
+      const beforeDisplay = requests.length;
+      await page.evaluate(async urls => {
+        const frame = document.body.appendChild(document.createElement('iframe'));
+        await Promise.all(urls.map(url => {
+          const img = frame.contentDocument.createElement('img');
+          img.src = url;
+          frame.contentDocument.body.appendChild(img);
+          return img.decode();
+        }));
+        frame.remove();
+      }, examples);
+      assert(!requests.slice(beforeDisplay).some(item => examples.includes(item.path)), '重复打开面板应复用缓存');
       results.manorCache = true;
       await context.close();
     }

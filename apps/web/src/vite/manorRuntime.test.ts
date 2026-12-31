@@ -7,6 +7,7 @@ import { transformWithEsbuild } from 'vite';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { MANOR_VERSION } from '@lightnote/shared/manor';
 import manorRuntime from './manorRuntime';
+import { manorPrewarmSelections } from '../utils/manorPrewarm';
 
 describe('庄园生产入口与经典规则脚本', () => {
   it('Vue 启动前的首帧已有 0% 进度条，使用同一加载文案', () => {
@@ -82,6 +83,19 @@ describe('庄园生产入口与经典规则脚本', () => {
     const seedBag = sheetBytes(index.items['knowledge-garden-v19/farm/seed-basic-gift.webp']);
     expect(seedBag.length).toBeLessThan(8192);
     expect((await loadImage(seedBag)).width).toBeGreaterThanOrEqual(56);
+    const planned = (mobile: boolean) => manorPrewarmSelections(mobile, 'scene')
+      .flatMap(selection => selection.groups!).flatMap(key => preload.panels[key.slice('manor.'.length)]);
+    const scheduled = new Set([...planned(false), ...planned(true)]);
+    expect(scheduled).toEqual(new Set(preload.catalog));
+    expect(preload.panels.thumbnails).toEqual(expect.arrayContaining(
+      [...index.sheets, ...Object.values(index.items)].map(path => '/manor/' + path)));
+    expect(preload.panels.workshop).toEqual(expect.arrayContaining([
+      '/manor/knowledge-garden-v19/farm/workshop-bay-r1.webp',
+      '/manor/knowledge-garden-v19/farm/crafted-baits-r18.webp',
+      '/manor/knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait-rainbow.webp',
+    ]));
+    for (const stage of [1, 2, 3, 4, 5, 6])
+      expect(scheduled.has(`/manor/knowledge-garden-v19/farm/crop-radish-${stage}-r55.webp`)).toBe(true);
     expect(preload.panels.atlas.every((url: string) => url.includes('/thumbs/'))).toBe(true);
     expect(preload.panels.atlas.reduce((sum: number, url: string) =>
       sum + sheetBytes(url.slice('/manor/'.length)).length, 0)).toBeLessThan(500_000);

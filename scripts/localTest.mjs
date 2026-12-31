@@ -8,7 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { parseEnv } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startLocalMysql } from './localMysql.mjs';
+import { mysqlAnswers, startLocalMysql } from './localMysql.mjs';
 import { stopManagedChild } from './localProcessLifecycle.mjs';
 import { localTestPorts } from '../apps/server/util/localTestPorts.js';
 import { assertLocalTestEnvironment } from '../apps/server/util/localTestEnvironment.js';
@@ -71,11 +71,11 @@ function canConnect(port) {
     client.once('timeout', () => finish(false));
   });
 }
-async function waitPort(port, child, timeout = 60000) {
+async function waitPort(port, child, timeout = 60000, isReady = canConnect) {
   const until = Date.now() + timeout;
   while (Date.now() < until) {
     if (stopping || child?.exitCode != null || child?.signalCode) throw new Error(`服务未能启动，检查 .local-test/logs/ 下对应日志（端口 ${port}）。`);
-    if (await canConnect(port)) return;
+    if (await isReady(port)) return;
     await sleep(250);
   }
   throw new Error(`等待端口 ${port} 超时。`);
@@ -326,7 +326,7 @@ async function serve(migrateOnly = false) {
     await startLocalMysql({
       runtime,
       launch: () => run('mysql', executable('docker'), mysqlArgs, dockerEnv(), { persistent: false }),
-      waitReady: child => waitPort(ports.mysql, child, 120000),
+      waitReady: child => waitPort(ports.mysql, child, 120000, mysqlAnswers),
       readLog: () => readFileSync(path.join(stateDir, 'logs/mysql.log'), 'utf8'),
     });
     await initializeDatabase(config);

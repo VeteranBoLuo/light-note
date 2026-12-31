@@ -94,21 +94,23 @@ const FarmFacilities = (() => {
       const target = el.querySelector('.fixture-hit');
       for (const prop of ['left', 'top', 'width', 'height']) target.style[prop] = artwork.style[prop];
       const sprite = el.querySelector(".r18-sprite");sprite.dataset.frame = owned ? "0" : "1";
-      el.classList.toggle("is-sealed", !owned);el.classList.toggle("hide-caption", state.casting);
+      el.classList.toggle("is-sealed", !owned);el.classList.toggle("hide-caption", state.casting || (key==="composter" && owned && !compost.stock));
+      if (key==="composter") el.classList.toggle("composting", compost.phase==="working");
       let label;
       if (!owned) {el.dataset.state = "sealed";label = M.level(state) < def.gardenLevel ? `Lv.${def.gardenLevel} 解锁` : "待建造";} else
       if (workshop) {
         el.dataset.state = workshop.phase;
-        label = product ? `${product.count} 份待领` : workshop.phase === "crafting" ? craftClock(workshop.remaining) : def.name;
+        label = product ? `${product.count} 份待领` : workshop.phase === "crafting" ? "研制中" : def.name;
       } else if(key==="composter") {
         el.dataset.state=compost.stock?"ready":compost.phase;
-        label=compost.stock?`${compost.stock} 份肥料可领`:compost.remaining?craftClock(compost.remaining):`残枝 ${compost.residue}/3`;
+        label=compost.stock?`${compost.stock} 份肥料可领`:compost.phase==="working"?"堆肥中":`等待残枝，已有 ${compost.residue}/${M.COMPOST_RULES.residuePerBatch}`;
       } else {
         const status = M.beehiveStatus(state);el.dataset.state = !status.pollinationsRemaining ? "spent" : status.pollen ? "ready" : "empty";
         label = !status.pollinationsRemaining ? "今日授粉已用完" : status.pollen ? `花粉 ${status.pollen}/6` : "补充花粉";
       }
       el.querySelector(".fixture-state").textContent = !owned && native ? M.level(state) < def.gardenLevel ? `Lv.${def.gardenLevel}` : def.name : label;
-      const description = product ? `${baitName(product.recipe)} ${label}` : label;
+      const description = product ? `${baitName(product.recipe)} ${label}` :
+        compost?.stock && compost.phase==="working" ? label+"，堆肥中" : label;
       el.setAttribute("aria-label", `${owned ? "" : "封存的"}${def.name}，${description}，点击${owned ? "使用" : "查看建造条件"}`);
     }
     refreshClocks();
@@ -181,7 +183,10 @@ const FarmFacilities = (() => {
     const model = key === "purifier" ? purifierArt(level) : key === "composter" ? compostArt(sealed?"sealed":"idle",level)
       : sealed ? art("beehive",true,1,"hive-states-r53.webp") : hiveArt();
     const scrollTop = $("#dialog").dataset.family === family ? $("#dialog .machine-options")?.scrollTop : 0;
-    const picture = `<div class="vista" aria-hidden="true"><div class="machine">${model}</div></div>`;
+    const bees = key === "beehive" && !sealed
+      ? `<span class="facility-bees">${beeArt().repeat(M.beehiveStatus(state).pollen ? 2 : 1)}</span>` : "";
+    const working = key === "composter" && M.composterStatus(state).phase === "working";
+    const picture = `<div class="vista" aria-hidden="true"><div class="machine${working ? " composting" : ""}">${model}${bees}</div></div>`;
     showDialog(key==="purifier"?"海水过滤器":config(key).name,"",
       `<div class="inner"><section class="studio ${sealed?"sealed":""}">${picture}${rail}</section>
       <section class="paper"><div class="sheet">${sheet}</div></section></div>`,"",false,family);
@@ -593,7 +598,8 @@ const FarmFacilities = (() => {
       if (!p?.crop || (!p.pollinationPending && !targets.includes(i))) return "";
       const crop=state.plots[i].crop;
       return `<button type="button" class="choice pollination-target" data-action="hive-target" data-plot="${i}" aria-pressed="${i===target}" ${p.pollinationPending?"disabled":""}>
-        <span class="item">${FarmArt.cropPreview(crop,M.growthStage(state,i))}</span><strong>${M.CROPS[crop].name}</strong><small>第 ${i+1} 块地${p.pollinationPending?"<br>下轮 +1":""}</small></button>`;
+        <span class="item">${FarmArt.cropPreview(crop,M.growthStage(state,i))}</span><strong>${M.CROPS[crop].name}</strong><small>第 ${i+1} 块地</small>
+        ${p.pollinationPending?'<span class="pollen-bonus" aria-label="下轮收获加一">+1</span>':""}</button>`;
     }).join("");
     const left=b.pollinationsRemaining;
     const description=left?`今天还能授粉 ${left} 次 · 每株限一次`:"今日授粉次数已用完";
@@ -666,15 +672,9 @@ const FarmFacilities = (() => {
     if ($("#dialog").dataset.facility==="purifier") purifierDialog();else beehiveDialog();
   }
   function refreshClocks() {
-    const status = M.workshopStatus(state),site = document.getElementById("workshopSpot");
-    if (site && status.phase === "crafting") {
-      const label = craftClock(status.remaining);
-      const tag = site.querySelector(".fixture-state");
-      if (tag.textContent !== label) tag.textContent = label;
-      site.setAttribute("aria-label", `诱饵工坊，还需 ${label}，点击使用`);
-    }
     const dialog = document.getElementById("dialog");if (!dialog || document.getElementById("modal").hidden) return;
     if (dialog.dataset.family === "workshop-dialog") {
+      const status = M.workshopStatus(state);
       if (dialog.dataset.craftPhase !== status.phase) return workshopDialog();
       if (status.phase === "crafting") updateWorkshopClock(dialog,status);
     }

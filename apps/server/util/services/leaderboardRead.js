@@ -141,8 +141,8 @@ export async function readProfileLeaderboardHonors(userId, { db = pool, env = pr
       `SELECT r.board, r.position
          FROM leaderboard_results r
          JOIN leaderboard_periods p ON p.board = r.board AND p.period_key = r.period_key
-        WHERE r.user_id = ? AND p.period_key >= ? AND p.state IN ('frozen', 'complete')
-          AND ((r.board = 'week' AND r.period_key = ? AND r.position BETWEEN 1 AND ?)
+        WHERE r.user_id = ? AND p.state IN ('frozen', 'complete')
+          AND ((r.board = 'week' AND r.period_key >= ? AND r.period_key = ? AND r.position BETWEEN 1 AND ?)
             OR (r.board = 'month' AND r.period_key = ? AND r.position BETWEEN 1 AND ?))
           AND EXISTS (
             SELECT 1 FROM user u WHERE u.id = ? AND ${POINTS_ACCOUNT_ELIGIBLE} AND ${POINTS_ACCOUNT_NOT_BANNED}
@@ -151,10 +151,10 @@ export async function readProfileLeaderboardHonors(userId, { db = pool, env = pr
       [userId, config.openWeek, ranges.week.start, LEADERBOARD_HONOR_LIMITS.week,
         ranges.month.start, LEADERBOARD_HONOR_LIMITS.month, userId],
     );
-    const history = rows.some(row => Number(row.position) === 1) ? await (podiums ?? readPodiums(db, userId)) : null;
+    const history = rows.length ? await (podiums ?? readPodiums(db, userId)) : null;
     return rows.map(({ board, position }) => ({
       board, rank: Number(position), range: ranges[board],
-      ...(Number(position) === 1 && streakAt(history, board, ranges[board].start)),
+      ...streakAt(history, board, ranges[board].start),
     }));
   } catch (error) {
     // The community card also runs on installations without the optional leaderboard.
@@ -317,12 +317,10 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
     for (const { userId, position } of podium) {
       const rank = Number(position);
       if (board === 'week') previousWeekRanks.set(userId, rank);
-      if (rank === 1) {
-        honors.set(userId, {
-          ...(board === 'month' && { previousMonthChampion: true }),
-          ...streakAt(await readPodiums(db, userId), board, last.start),
-        });
-      }
+      honors.set(userId, {
+        ...(board === 'month' && { previousMonthChampion: true }),
+        ...streakAt(await readPodiums(db, userId), board, last.start),
+      });
     }
   }
   const liveRow = row => ({

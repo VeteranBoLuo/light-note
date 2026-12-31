@@ -27,7 +27,13 @@
             <strong :title="displayName">{{ displayName }}</strong>
             <BChip v-if="entry.isMe" tone="pin">{{ t('growth.leaderboard.you') }}</BChip>
           </span>
-          <StreakChip v-if="entry.streak && previousTitle" :id="streakId" :count="entry.streak" :monthly="entry.previousMonthChampion" />
+          <StreakChip
+            v-if="hasStreak"
+            :id="streakId"
+            :streak="entry.streak"
+            :podium-streak="entry.podiumStreak"
+            :monthly="entry.previousMonthChampion"
+          />
         </span>
         <span v-if="compact" class="identity-details"><slot name="days" /></span>
         <BChip
@@ -74,9 +80,10 @@
     return previousWeekRank.value ? t(previousTitles[previousWeekRank.value]) : '';
   });
   const streakId = useId();
+  const hasStreak = computed(() => Boolean(previousTitle.value && (props.entry.streak || props.entry.podiumStreak)));
   const honorDescription = computed(() => {
     if (!previousTitle.value) return undefined;
-    return (props.entry.streak ?? 0) >= 2 ? previousTitleId + ' ' + streakId : previousTitleId;
+    return hasStreak.value ? previousTitleId + ' ' + streakId : previousTitleId;
   });
 
   function openProfile(event: MouseEvent) {
@@ -115,6 +122,14 @@
         color: var(--primary-color);
       }
     }
+  }
+
+  // 单元格会裁掉外扩的焦点框，键盘焦点改由昵称提示。Esc 收起浮层后沿用全局约定，不显示焦点。
+  .identity-main.b_btn:focus-visible { outline: none; }
+  html:not(.light-note-hide-escape-focus-ring) .identity-main.b_btn:focus-visible:not(:active) strong {
+    color: var(--primary-color);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .identity-avatar {

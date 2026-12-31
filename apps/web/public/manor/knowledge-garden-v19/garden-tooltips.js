@@ -33,6 +33,7 @@ const GardenTooltips = (() => {
         const anchor=el.getBoundingClientRect();
         if(!anchor.width||!anchor.height)return hide();
         if(!tip){tip=doc.createElement('div');tip.id=ID;tip.className='game-tooltip';tip.setAttribute('role','tooltip');doc.body.append(tip);}
+        tip.classList.toggle('scene-gift-tip',el.classList.contains('scene-gift'));
         tip.textContent=el.dataset.gameTip;tip.hidden=false;
         const pos=placement(anchor,tip.getBoundingClientRect(),{width:win.innerWidth,height:win.innerHeight});
         tip.style.left=pos.left+'px';tip.style.top=pos.top+'px';tip.style.setProperty('--tip-arrow',pos.arrow+'px');tip.dataset.side=pos.above?'above':'below';

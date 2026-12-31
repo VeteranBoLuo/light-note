@@ -66,10 +66,22 @@ try {
     }), '未滚动时，数量和制作按钮应同时可见');
     await action('craft-start');
     await dialog.getByText('正在研制').waitFor();
+    assert.match(await dialog.locator('[data-craft-clock]').innerText(), /还需/);
+    const panelSteam = await dialog.locator('.mill i').first().evaluate(el => getComputedStyle(el).animationName);
     const { workshop: { job }, bait, crops } = await saved();
     assert.deepEqual([job.count, job.readyAt - job.started, bait, crops.tomato], [2, 2, 0, 1]);
     await dialog.getByRole('button', { name: '回到庄园' }).click();
-    assert.match(await site.getAttribute('aria-label'), /还需/);
+    assert.match(await site.getAttribute('aria-label'), /研制中/);
+    assert.equal(await site.locator('.fixture-state').textContent(), '研制中');
+    const sceneSteam = () => site.locator('.fixture-art').evaluate(el => getComputedStyle(el, '::before').animationName);
+    if (width === 320) {
+      assert.equal(panelSteam, 'none');
+      assert.equal(await sceneSteam(), 'none');
+    } else {
+      assert.notEqual(panelSteam, 'none');
+      assert.notEqual(await sceneSteam(), 'none');
+      assert.notEqual(await sceneSteam(), panelSteam, '场景与工坊近景的蒸汽轨迹应独立');
+    }
     await open();
     await dialog.getByText('正在研制').waitFor();
     assert.equal(closeups, 1, '同一次入场再次打开工坊应复用近景');
@@ -82,6 +94,7 @@ try {
     }, fixture);
     await enterBay();
     assert.match(await site.getAttribute('aria-label'), /果香引鱼饵\s*2 份待领/);
+    assert.equal(await sceneSteam(), 'none');
     await open();
     await action('craft-collect');
     await dialog.getByText('已收进鱼饵箱').waitFor();

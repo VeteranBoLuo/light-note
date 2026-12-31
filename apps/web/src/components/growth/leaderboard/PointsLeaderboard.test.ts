@@ -232,7 +232,7 @@ it('周榜显示上周前三称呼，自己的头衔和「你」同时展示', a
   const rows: LeaderboardEntry[] = [
     { ...entry, previousWeekRank: 2, isMe: true },
     { ...entry, rank: 2, nickname: '普通上榜者', communityId: null },
-    { ...entry, rank: 3, nickname: '上周第三名', communityId: null, previousWeekRank: 3 },
+    { ...entry, rank: 3, nickname: '上周第三名', communityId: null, previousWeekRank: 3, podiumStreak: 6 },
     { ...entry, rank: 4, nickname: '上周第一名', communityId: 'ln_7K2M8B', champion: true, streak: 5 },
   ];
   vi.mocked(getPointsLeaderboard).mockResolvedValue({
@@ -250,7 +250,7 @@ it('周榜显示上周前三称呼，自己的头衔和「你」同时展示', a
     await vi.waitFor(() => expect(host.querySelectorAll('.leaderboard-identity')).toHaveLength(4));
     const identities = Array.from(host.querySelectorAll('.leaderboard-identity'));
     expect(identities.map((identity) => Array.from(identity.querySelectorAll('.b-chip'), (chip) => chip.textContent?.trim()))).toEqual([
-      ['你', '上周亚军'], [], ['上周季军'], ['连续5周霸榜', '上周冠军'],
+      ['你', '上周亚军'], [], ['连续6周前三', '上周季军'], ['连续5周霸榜', '上周冠军'],
     ]);
   } finally {
     app.unmount();
@@ -455,6 +455,8 @@ it.each([
       expect(row.textContent?.includes('永久 +128 MB')).toBe(Boolean(storage));
       expect(host.querySelector('.previous-week-title')?.textContent).toContain('上月冠军');
       expect(host.querySelector('.streak-chip')?.textContent).toContain('连续2个月霸榜');
+      expect(host.querySelector('.streak-chip')?.classList).toContain('b-chip--danger');
+      expect(host.querySelector('.previous-week-title')?.classList).toContain('b-chip--pending');
     }
     const ownMetrics = Array.from(host.querySelectorAll('.my-metrics > div'), (metric) => [
       metric.querySelector('dt')?.textContent,

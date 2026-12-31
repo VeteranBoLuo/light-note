@@ -6,7 +6,7 @@
  color:var(--ink);text-align:center;user-select:none;
  height:auto;max-height:calc(var(--manor-viewport-height) - 4em);min-height:0;
 }
-#modal #dialog.workshop-dialog button{cursor:pointer;color:inherit;font:inherit;display:inline-flex;align-items:center;justify-content:center;appearance:none;margin:0;padding:0;border:0;text-decoration:none;touch-action:manipulation;white-space:nowrap;position:relative;transition:translate .12s,filter .12s}
+#modal #dialog.workshop-dialog button{color:inherit;font:inherit;display:inline-flex;align-items:center;justify-content:center;appearance:none;margin:0;padding:0;border:0;text-decoration:none;touch-action:manipulation;white-space:nowrap;position:relative;transition:translate .12s,filter .12s}
 #modal #dialog.workshop-dialog button:focus-visible{outline:.18em solid #2e91d3;outline-offset:.14em;z-index:3}
 #modal #dialog.workshop-dialog button:active:not(:disabled){translate:0 .14em}
 @media(hover:hover){#modal #dialog.workshop-dialog button:hover:not(:disabled){filter:brightness(1.06)}}
@@ -54,7 +54,7 @@
 #modal #dialog.workshop-dialog .workshop-tabs button[aria-pressed=true]{background:var(--wheat-button);color:#59360d;box-shadow:0 0 0 .09em #c48b34,0 .16em #bc8534,inset 0 .12em #fffcd3,inset 0 0 0 .12em #ffe69c;text-shadow:0 1px #ffec9d}
 #modal #dialog.workshop-dialog .workshop-tabs button.alert::after{content:"";position:absolute;right:.36em;top:.27em;width:.59em;height:.59em;border-radius:50%;background:#ee4923;box-shadow:0 0 0 .1em #fff5bb}
 #modal #dialog.workshop-dialog .rail{padding:.76em .66em .83em;gap:.68em}
-#modal #dialog.workshop-dialog .choice{border-radius:.86em;min-width:0;min-height:9em;flex-direction:column;gap:.14em;background:radial-gradient(ellipse at 50% 18%,#fffefd 4%,#fff7e4 84%,#ffe7bc);box-shadow:inset 0 .15em #fffdf5,inset 0 0 0 .12em var(--g-frame),0 .14em #c99656}
+#modal #dialog.workshop-dialog .choice{border-radius:.86em;min-width:0;min-height:9em;flex-direction:column;gap:.14em;background:radial-gradient(ellipse at 50% 18%,#fffefd 4%,#fff7e4 84%,#ffe7bc);box-shadow:inset 0 0 0 .12em var(--g-frame),inset 0 .26em #fffdf5,0 .14em #c99656}
 #modal #dialog.workshop-dialog .choice[aria-pressed=true]{background:radial-gradient(ellipse at 50% 20%,#ffffec,#e9f8b4 89%,#c2db7d);box-shadow:inset 0 0 0 .16em #70a52d,inset 0 0 0 .25em #fffeca,0 0 0 .09em #e3ff6c,0 .16em .09em #9465257a}
 #modal #dialog.workshop-dialog .choice[aria-pressed=true]::after{content:"";position:absolute;right:.3em;top:.3em;width:1.35em;height:1.35em;border-radius:50%;background:linear-gradient(#98d73e,#599419);box-shadow:0 0 0 .09em #fffed0,0 .09em .18em #476a1bba}
 #modal #dialog.workshop-dialog .choice[aria-pressed=true]::before{content:"";position:absolute;right:.58em;top:.66em;width:.76em;height:.43em;transform:rotate(-46deg);border:solid #fffef0;border-width:0 0 .18em .18em;z-index:1}
@@ -260,7 +260,7 @@ html.light-note-mobile-rendering .machine-dialog .nectar {padding:.65em;gap:.52e
 html.light-note-mobile-rendering .machine-dialog .water-prize {height:5.2em;width:6.4em}
 
 
-#modal #dialog.machine-dialog .pollination-target:disabled {background:#f1f5cf;opacity:1;filter:none}
+#modal #dialog.machine-dialog .pollination-target:disabled:not([aria-pressed=true]) {background:#f1f5cf;opacity:1;filter:none}
 #modal #dialog.machine-dialog .pollination-target:disabled small {color:#436021;font-weight:800}
 .machine-dialog .machine-flare {font-size:.93em}
 .machine-dialog .machine-options > .choice:only-child {grid-column:2}
@@ -321,13 +321,21 @@ html.light-note-mobile-rendering #modal #dialog.machine-dialog {
   height:44em;
 }
 html.light-note-mobile-rendering #modal #dialog.machine-dialog .paper {flex:1}
-/* 授粉页随作物列表撑开，矮屏沿用工坊的视口上限。 */
-html #modal #dialog.machine-dialog.beehive-dialog {
-  height:auto;min-height:min(32em,calc(var(--manor-viewport-height) - 4em));
+/* 蜂箱两页共用外框和左栏。缩小插画而不压缩文字，超过两排时仅滚动作物区。 */
+#modal #dialog.workshop-dialog[data-facility="beehive"] .vista {height:min(14em,34vh)}
+#modal #dialog.beehive-dialog .sheet {gap:.52em;padding-block:.88em}
+#modal #dialog.beehive-dialog .machine-options {max-height:14.5em}
+#modal #dialog.beehive-dialog .pollination-target {min-height:6.45em}
+#modal #dialog.beehive-dialog .pollination-target .item {width:3.25em;height:3.25em}
+#modal #dialog.beehive-dialog .pollen-bonus {
+  position:absolute;top:.32em;right:.32em;padding:.1em .34em;border-radius:.7em;
+  font-size:.79em;font-weight:850;background:var(--wheat-button);color:#73420d;
+  box-shadow:inset 0 0 0 .1em #c28a35,0 .1em #ac772f;
 }
-html.light-note-mobile-rendering #modal #dialog.machine-dialog.beehive-dialog {
-  min-height:min(44em,calc(var(--manor-viewport-height) - 4em));
-}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog[data-facility="beehive"] .vista {height:5.75em}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog[data-facility="beehive"] .nectar {padding-block:.5em;gap:.4em}
+html.light-note-mobile-rendering #modal #dialog.beehive-dialog .sheet {gap:.4em;padding-block:.66em}
+html.light-note-mobile-rendering #modal #dialog.beehive-dialog .pollination-target .item {width:3.25em;height:3.25em}
 @media(max-height:605px) {
   html.light-note-mobile-rendering #modal #dialog.machine-dialog .vista {display:grid;height:6em}
 }

@@ -80,6 +80,23 @@ try {
 
     const close = () => click('#dialog .dialog-close');
     await el('.farm-plot').waitFor();
+    const cursorOf = selector => el(selector).evaluate(node => getComputedStyle(node).cursor);
+    const defaultCursor = await cursorOf('body');
+    if (!mobile) {
+      assert.match(defaultCursor, /\/cursors\/hand-[^"]+\.svg"\) 15 3, pointer/, '庄园常态使用食指，热点在指尖');
+      assert.equal(await cursorOf('.garden-scene'), defaultCursor);
+      assert.equal(await cursorOf('#beehiveSpot'), defaultCursor);
+      assert.match(await cursorOf('.pond-hit'), /\/cursors\/fishing-rod-/);
+    }
+    const compostSpot = el('#composterSpot');
+    const steam = (target = el('#composterSpot .fixture-art')) => target.evaluate(art => {
+      return ['::before', '::after'].map(pseudo => {
+        const style = getComputedStyle(art, pseudo);
+        return style.content === 'none' ? 'absent' : style.animationName === 'none' ? 'still' : 'moving';
+      });
+    });
+    assert.match(await compostSpot.getAttribute('aria-label'), /1 份肥料可领，堆肥中/);
+    assert.deepEqual(await steam(), Array(2).fill(reduced ? 'still' : 'moving'));
     assert.equal(assets.length, 0, '不在首屏预取设施近景');
     // 首次拾取、收获等操作只更新前景。同一视口下底图即使命中缓存，重新加载也可能闪空。
     const backdrop = el('.garden-backdrop');
@@ -146,12 +163,27 @@ try {
       else for (const effect of expected) assert.ok(seen.includes(effect), effect + ' 未出现，实际 ' + seen);
     };
     await click('#beehiveSpot');
+    if (!mobile) assert.equal(await cursorOf('#dialog [data-action=hive-refill]'), defaultCursor);
+    const hiveBees = f.locator('#dialog .machine .facility-bees img');
+    assert.equal(await hiveBees.count(), 1);
+    assert.equal(await hiveBees.first().evaluate(bee => getComputedStyle(bee).animationName === 'none'), reduced);
+    const size = () => el('#dialog').evaluate((d) => [d.offsetWidth, d.offsetHeight]);
+    const hiveSize = await size();
     await a('hive-refill');
+    assert.deepEqual(await size(), hiveSize, '补充花粉和授粉使用相同外框');
     await a('hive-refill-confirm');
     await el('[data-action=hive-pollinate]:enabled').waitFor();
+    assert.equal(await hiveBees.count(), 2);
     await checkEffects('fly-item');
     await a('hive-pollinate');
     await el('.pollination-target:disabled').waitFor();
+    assert.ok(await el('.pollination-target:disabled').evaluate(card => {
+      const bounds = card.getBoundingClientRect();
+      return ['strong', 'small', '.pollen-bonus'].every(selector => {
+        const rect = card.querySelector(selector).getBoundingClientRect();
+        return rect.top > bounds.top && rect.bottom < bounds.bottom;
+      });
+    }), '已授粉卡片的名称、地块号和加成均在边框内');
     assert.equal((await read()).plots[1].pollinationPending, true);
     await checkEffects('fly-item');
     await close();
@@ -192,7 +224,8 @@ try {
     await a('shop-tab', '[data-tab=facilities]');
     await click('#dialog [data-market-key=composter]');
     await a('facility-open', '[data-facility=composter]');
-    const size = () => el('#dialog').evaluate((d) => [d.offsetWidth, d.offsetHeight]);
+    assert.ok(await el('[data-compost-clock]').isVisible(), '详情保留本批时间');
+    assert.deepEqual(await steam(el('#dialog .machine')), Array(2).fill(reduced ? 'still' : 'moving'));
     const originalSize = await size();
     const before = await read();
     await a('compost-upgrade');
@@ -210,6 +243,8 @@ try {
     assert.deepEqual(await size(), originalSize);
     await checkEffects('fly-item');
     await close();
+    assert.ok(await el('#composterSpot .fixture-state').isHidden(), '下一批堆肥期间不显示场景倒计时');
+    assert.deepEqual(await steam(), Array(2).fill(reduced ? 'still' : 'moving'));
     await click('[data-action=level]');
     const growthSize = await size();
     const growthTab = (tab) => a('growth-tab', '[data-tab="' + tab + '"]');
@@ -296,6 +331,7 @@ try {
       await el('.farm-plot[data-plot="0"]').hover();
       assert.equal(await empty.locator('.plot-badge.empty').evaluate(b => getComputedStyle(b).opacity), '0', '进入采摘地时播种提示应已退场');
       const growing = await plotCursor(1);
+      assert.equal(growing, defaultCursor, '普通地块和背景沿用同一食指');
       assert.equal(new Set([hand, seedCursor, growing]).size, 3, '收获、播种和生长中的光标应各自独立');
       assert.ok(await plotCursor(0) === hand && await plotCursor(2) === seedCursor, '跨地块移动后应恢复同一光标');
     }

@@ -10,6 +10,7 @@ export interface LeaderboardRange {
 
 export interface LeaderboardHonor {
   streak?: number;
+  podiumStreak?: number;
   board: 'week' | 'month';
   rank: number;
   range: LeaderboardRange;
@@ -27,6 +28,7 @@ export interface LeaderboardEntry {
   champion: boolean;
   previousMonthChampion?: boolean;
   streak?: number;
+  podiumStreak?: number;
   previousWeekRank?: 1 | 2 | 3 | null;
   rewardSlot: number | null;
   rewardPoints: number;

@@ -4,21 +4,20 @@ export function summarizePodiums(rows) {
   const best = { week: 0, month: 0 };
   const latest = {};
   let weeklyPodiums = 0;
-  let lastPodiumEnd;
-  let podiumRun = 0;
   let bestWeeklyPodiumStreak = 0;
+  const extendRun = (key, start, end) => {
+    const prior = latest[key];
+    const count = prior?.end === start ? prior.count + 1 : 1;
+    latest[key] = { start, end, count };
+    return count;
+  };
   for (const { board, start, end, position } of rows) {
     if (board === 'week') {
       weeklyPodiums++;
-      podiumRun = lastPodiumEnd === start ? podiumRun + 1 : 1;
-      lastPodiumEnd = end;
-      bestWeeklyPodiumStreak = Math.max(bestWeeklyPodiumStreak, podiumRun);
+      bestWeeklyPodiumStreak = Math.max(bestWeeklyPodiumStreak, extendRun('podium', start, end));
     }
     if (Number(position) !== 1) continue;
-    const prior = latest[board];
-    const count = prior?.end === start ? prior.count + 1 : 1;
-    latest[board] = { start, end, count };
-    best[board] = Math.max(best[board], count);
+    best[board] = Math.max(best[board], extendRun(board, start, end));
   }
   return {
     latest, best, weeklyPodiums, bestWeeklyPodiumStreak,
@@ -47,7 +46,11 @@ export async function readPodiums(db, userId) {
   }
 }
 
-export function streakAt(history, board, start) {
-  const run = history.latest[board];
-  return run?.start === start && run.count >= 2 ? { streak: run.count } : {};
+// One streak per player: consecutive wins outrank consecutive weekly top-three finishes.
+export function streakAt({ latest }, board, start) {
+  const runEndingAt = (run) => (run?.start === start ? run.count : 0);
+  const wins = runEndingAt(latest[board]);
+  if (wins >= 2) return { streak: wins };
+  const podiums = board === 'week' ? runEndingAt(latest.podium) : 0;
+  return podiums >= 3 ? { podiumStreak: podiums } : {};
 }

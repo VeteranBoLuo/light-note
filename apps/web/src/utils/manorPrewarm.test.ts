@@ -20,7 +20,7 @@ it('只为本机最近七天进入过庄园的当前账号预热', () => {
   localStorage.clear();
 });
 
-it.each([false, true])('入场前只准备首屏，就绪后只补常用缩略图与入门素材，mobile=%s', mobile => {
+it.each([false, true])('入场前只准备首屏，就绪后分批准备面板、图鉴和当前端动效，mobile=%s', mobile => {
   const stop = vi.fn();
   vi.mocked(scheduleStaticPrewarm).mockReturnValue(stop);
   const groups = () => vi.mocked(scheduleStaticPrewarm).mock.calls.flatMap(([s]) => s.groups);
@@ -29,16 +29,23 @@ it.each([false, true])('入场前只准备首屏，就绪后只补常用缩略�
   release();
   expect(stop).toHaveBeenCalledTimes(1);
   vi.mocked(scheduleStaticPrewarm).mockClear();
-  scheduleManorPrewarm(mobile, 'scene');
-  expect(groups()).toEqual(['manor.atlas', 'manor.starter']);
+  const leave = scheduleManorPrewarm(mobile, 'scene');
+  const planned = groups();
+  expect(planned).toEqual(expect.arrayContaining(['manor.atlas', 'manor.workshop', 'manor.thumbnails',
+    'manor.growth', 'manor.effects', mobile ? 'manor.mobileMachines' : 'manor.cursors']));
+  expect(planned).not.toContain(mobile ? 'manor.cursors' : 'manor.mobileMachines');
+  expect(planned.indexOf('manor.thumbnails')).toBeLessThan(planned.indexOf('manor.growth'));
+  expect(planned.indexOf('manor.effects')).toBeGreaterThan(planned.indexOf('manor.growth'));
+  leave();
+  expect(stop).toHaveBeenCalledTimes(1 + vi.mocked(scheduleStaticPrewarm).mock.calls.length);
   expect(vi.mocked(scheduleStaticPrewarm).mock.calls.every(([selection]) => selection.optional)).toBe(true);
 });
 
 it('仅提高已知面板的空闲优先级，不能指定下载地址或绕过网络限制', () => {
-  for (const input of [undefined, {}, '/manor/private', 'constructor', 'catalog', 'fish', 'creature', 'crops', 'wildlife']) expect(prioritizeManorPanel(input)).toBeUndefined();
+  for (const input of [undefined, {}, '/manor/private', 'constructor', 'catalog', 'originals', 'growth']) expect(prioritizeManorPanel(input)).toBeUndefined();
   expect(scheduleStaticPrewarm).not.toHaveBeenCalled();
-  prioritizeManorPanel('seeds');
-  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.seeds'], priority: -1, optional: true });
+  prioritizeManorPanel('crops');
+  expect(scheduleStaticPrewarm).toHaveBeenCalledWith({ groups: ['manor.produce', 'manor.seeds'], priority: -1, optional: true });
 });
 
 it('快速切换入口时旧下载完成不影响新交接，超时释放剩余下载', async () => {

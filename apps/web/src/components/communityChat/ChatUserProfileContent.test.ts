@@ -268,9 +268,9 @@ describe('ChatUserProfileContent', () => {
 
   it.each([
     { types: [], displayed: [] },
-    { types: ['week'], displayed: ['上周排名'] },
-    { types: ['month'], displayed: ['上月排名'] },
-    { types: ['week', 'month'], displayed: ['上周排名', '上月排名'] },
+    { types: ['week'], displayed: ['上周第 2 名'] },
+    { types: ['month'], displayed: ['上月第 8 名'] },
+    { types: ['week', 'month'], displayed: ['上周第 2 名', '上月第 8 名'] },
   ])('名片按已有周月结果展示榜单荣誉（$types）', ({ types, displayed }) => {
     const week = { board: 'week', rank: 2, range: { start: '2026-12-28', end: '2027-01-04' } } as const;
     const month = { board: 'month', rank: 8, range: { start: '2026-12-01', end: '2027-01-01' } } as const;
@@ -282,7 +282,6 @@ describe('ChatUserProfileContent', () => {
     if (section) {
       expect(host.textContent?.indexOf('喜欢整理知识')).toBeLessThan(host.textContent!.indexOf('榜单荣誉'));
       expect(host.textContent?.indexOf('榜单荣誉')).toBeLessThan(host.textContent!.indexOf('精选成就'));
-      for (const { rank } of leaderboardHonors) expect(section.textContent).toContain('第 ' + rank + ' 名');
     }
   });
 

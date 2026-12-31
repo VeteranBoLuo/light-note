@@ -17,23 +17,20 @@
           <SvgIcon :src="honor.board === 'week' ? icon.growth.medal : icon.common.calendar" :size="compact ? 24 : 16" />
         </span>
         <div class="honor-copy">
-          <i18n-t
-            v-if="compact"
-            :keypath="honor.board === 'week' ? 'communityChat.profile.lastWeekPlace' : 'communityChat.profile.lastMonthPlace'"
-            tag="strong"
-            scope="global"
-          >
-            <template #place>
-              <span class="honor-place">{{ t('growth.leaderboard.placeValue', { n: n(honor.rank) }) }}</span>
-            </template>
-          </i18n-t>
-          <strong v-else>{{ t(honor.board === 'week' ? 'communityChat.profile.lastWeekRank' : 'communityChat.profile.lastMonthRank') }}</strong>
-          <StreakChip v-if="honor.streak" :count="honor.streak" :monthly="honor.board === 'month'" />
+          <div class="honor-title">
+            <i18n-t
+              :keypath="honor.board === 'week' ? 'communityChat.profile.lastWeekPlace' : 'communityChat.profile.lastMonthPlace'"
+              tag="strong"
+              scope="global"
+            >
+              <template #place>
+                <span class="honor-place">{{ t('growth.leaderboard.placeValue', { n: n(honor.rank) }) }}</span>
+              </template>
+            </i18n-t>
+            <StreakChip :streak="honor.streak" :podium-streak="honor.podiumStreak" :monthly="honor.board === 'month'" />
+          </div>
           <span class="honor-period">{{ formatLeaderboardRange(honor.board, honor.range, locale, compact || honors.length > 1) }}</span>
         </div>
-        <BChip v-if="!compact" tone="pin" class="honor-rank">
-          {{ t('growth.leaderboard.placeValue', { n: n(honor.rank) }) }}
-        </BChip>
         <RouterLink
           v-if="linked && compact"
           class="honor-link"
@@ -65,7 +62,6 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import StreakChip from './StreakChip.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { formatLeaderboardRange } from '@/utils/leaderboardPeriod';
@@ -90,8 +86,8 @@
   }
 
   .honor-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-200, 200px)), 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--ui-space-8, 8px);
     margin: 0;
     padding: 0;
@@ -108,6 +104,12 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
+  }
+
+  /* 两条并排时各自保持一行，放不下就整条换行，避免只有标记被挤到第二行。 */
+  .leaderboard-honors:not(.is-compact) .honor-row {
+    flex: 1 1 0;
+    min-width: max-content;
   }
 
   .honor-row[data-podium='1'] {
@@ -188,13 +190,24 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
 
+    strong {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: var(--ui-space-4, 4px);
+    }
+
     .honor-period { color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
   }
 
-  .honor-row .honor-rank {
-    --b-chip-fg: var(--honor-fg);
-    --b-chip-bg: var(--honor-bg);
-    --b-chip-border: var(--honor-border);
+  .honor-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
+  }
+
+  .honor-place {
+    color: var(--honor-fg);
   }
 
   .leaderboard-honors.is-compact {
@@ -222,19 +235,16 @@
       background: var(--card-background);
     }
 
-    .honor-copy strong {
-      display: flex;
-      flex-wrap: wrap;
-      column-gap: var(--ui-space-4, 4px);
-      font-size: var(--ui-font-14, 14px);
-    }
-
-    .honor-place {
-      color: var(--honor-fg);
-    }
+    .honor-copy strong { font-size: var(--ui-font-14, 14px); }
+    .honor-title { display: contents; }
   }
 
   @media (max-width: 767px) {
+    .leaderboard-honors:not(.is-compact) .honor-row {
+      flex-basis: var(--ui-layout-280, 280px);
+      min-width: 0;
+    }
+
     .leaderboard-honors.is-compact {
       width: 100%;
 

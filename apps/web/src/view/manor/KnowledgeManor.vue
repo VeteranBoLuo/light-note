@@ -119,11 +119,10 @@
   };
   const current = (g: number) => !disposed && g === generation && owner === user.id && accountEligible();
   let stopPanel: (() => void) | undefined;
-  const panelOpen = computed(() => dialogOpen.value || !!menu.value);
-  watch(() => [interactive.value, failed.value, bookmark.isMobile, panelOpen.value, user.id, user.adminContext] as const,
-    ([ready, error, mobile, panel], _, cleanup) => {
+  watch(() => [interactive.value, failed.value, bookmark.isMobile, user.id, user.adminContext] as const,
+    ([ready, error, mobile], _, cleanup) => {
       if (ready || error) endManorEntrance();
-      if (!ready || error || panel || !current(generation)) return;
+      if (!ready || error || !current(generation)) return;
       const stop = scheduleManorPrewarm(mobile, 'scene');
       cleanup(() => { stopPanel?.(); stopPanel = undefined; stop(); });
     });
@@ -315,7 +314,7 @@
     try {
       let value: unknown = null;
       if (data.action === 'panel-intent') {
-        if (interactive.value && !panelOpen.value) {
+        if (interactive.value && !failed.value && current(generation)) {
           const next = prioritizeManorPanel(data.payload);
           if (next) { stopPanel?.(); stopPanel = next; }
         }

@@ -190,6 +190,9 @@ export default function manorRuntime(): Plugin {
       const fish = entries.filter(e => e.type === 'fish');
       const crops = Object.keys(GardenModel.CROPS);
       ({
+        workshop: ['corn', 'rainbowcorn', ...Object.values(GardenModel.BAIT_RECIPES).map(r => r.crop)].map(key => FarmArt.icon(key)),
+        facilities: Object.keys(GardenModel.FACILITY_RULES.flowerPollen).map(key => FarmArt.icon(key)),
+        growth: crops.flatMap(key => [0, 1, 2, 3].map(stage => FarmArt.cropCard(key, stage))),
         seeds: crops.map(key => FarmArt.packet(key)),
         fish: fish.filter(e => FISH[e.key].fertilizer).map(e => fishArt(e.key)),
         creature: fish.filter(e => !FISH[e.key].fertilizer).map(e => fishArt(e.key)),
@@ -203,29 +206,37 @@ export default function manorRuntime(): Plugin {
     const panels = Object.fromEntries(Object.entries(illustrations).map(([name, markup]) => [
       name, [...new Set([...markup.join('').matchAll(/\b(?:src|href)="(knowledge-garden-v19\/[^"]+)"/g)].map(([, file]) => `/manor/${file}`))],
     ]));
-    const originals = Object.values(panels).flat();
+    // Full-size art is still used by details and animations, even when a shelf uses thumbnails.
+    const originals = [...panels.seeds, ...panels.crops];
     const compact = (url: string) => {
       const item = index.items[url.slice('/manor/'.length)];
       return item ? '/manor/' + item : url;
     };
-    panels.atlas = index.sheets.slice(0, Math.ceil(24 / (index.cols * index.rows))).map(path => '/manor/' + path);
+    const artUrls = (...files: string[]) => files.map(file => '/manor/knowledge-garden-v19/' + file);
+    const sheets = index.sheets.map(path => '/manor/' + path);
+    panels.atlas = sheets.slice(0, Math.ceil(24 / (index.cols * index.rows)));
+    panels.thumbnails = [...sheets, ...Object.values(index.items).map(path => '/manor/' + path)];
     panels.seeds = panels.seeds.map(compact);
     panels.crops = panels.crops.map(compact);
-    // Warm the seed shelf and starter details before the larger fish sheets.
-    // These are only ordering hints for files already in the full catalog.
+    panels.produce = panels.crops.filter(path => panels.thumbnails.includes(path));
     panels.starter = [...panels.seeds.slice(0, 8), ...panels.starter];
     panels.firstFish = panels.fish.slice(0, 1);
-    const catalog = [...new Set([
-      ...index.sheets.map(path => '/manor/' + path),
-      ...Object.values(panels).flat(),
-      ...originals,
-      '/manor/knowledge-garden-v19/farm/hive-built-r33.webp',
-      '/manor/knowledge-garden-v19/farm/wildlife-rabbit-action-3-r14.webp',
-      '/manor/knowledge-garden-v19/farm/composter-residue-r64.webp',
-      '/manor/knowledge-garden-v19/farm/seed-ground-r72.webp',
-      '/manor/knowledge-garden-v19/farm/rabbit-ground-r72.webp',
-      ...['lv1','lv2','lv3','sealed'].map(frame=>`/manor/knowledge-garden-v19/farm/composter-${frame}-r68.webp`),
-    ])];
+    panels.workshop.unshift(...artUrls('farm/workshop-bay-r1.webp', 'farm/crafted-baits-r18.webp',
+      'incoming/farm-r2/sprites/icon-bait.webp', 'incoming/farm-r2/sprites/icon-bait-rainbow.webp',
+      'farm/bait-box-r57.webp', 'farm/workshop-states-r53.webp'));
+    panels.facilities.push(...artUrls('farm/hive-built-r33.webp', 'farm/hive-states-r53.webp',
+      'farm/purifier-states-r53.webp', 'farm/facility-garden-r1.webp', 'farm/composter-residue-r64.webp',
+      ...['lv1','lv2','lv3','sealed'].map(frame => `farm/composter-${frame}-r68.webp`)));
+    panels.tools = artUrls('farm/seed-basic-gift.webp', 'farm/fish-fry-bag.webp', 'farm/seed-ground-r72.webp',
+      ...['rod', 'trowel', 'can'].map(tool => `incoming/farm-r2/sprites/tool-${tool}.webp`));
+    panels.effects = artUrls('farm/crafted-baits-scene-r1.webp', 'farm/bee-r18.webp',
+      'farm/wildlife-rabbit-action-3-r14.webp', 'farm/rabbit-ground-r72.webp');
+    panels.mobileMachines = artUrls('farm/mobile-machines-built-r48.webp', 'farm/mobile-machines-sealed-r48.webp',
+      'farm/hive-states-r18.webp');
+    panels.cursors = artUrls('cursors/hand-r58.svg', 'cursors/fishing-rod-r3.svg');
+    // Register every group, but never schedule the whole catalog across device profiles.
+    panels.originals = [...new Set(originals)];
+    const catalog = [...new Set(Object.values(panels).flat())];
     return JSON.stringify({
       catalog, panels,
       // three.js serves only the idle 3D enhancement; it is prewarmed, never part of the first screen.

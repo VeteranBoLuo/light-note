@@ -10,7 +10,9 @@ const GardenStartup=(()=>{
   const embedded=Boolean(nonce&&parent!==window);
   const notify=(action,payload={})=>{if(embedded)parent.postMessage({type:'lightnote-manor',nonce,id:0,action,payload},location.origin);};
   if(embedded){
-    const targets=new Map([['bag','seeds'],['stall','seeds'],['atlas','atlas'],['tank-manage','fish'],['cast','fish'],['fishing','fish']]);
+    const targets=new Map([['bag','seeds'],['stall','seeds'],['atlas','atlas'],
+      ['bait','workshop'],['manual-open','workshop'],['workshop-pane','workshop'],['hive-refill','facilities'],
+      ['tank-manage','fish'],['cast','fish'],['fishing','fish']]);
     const tabs=new Map([['seeds','seeds'],['crops','crops'],['sell-crops','crops'],['fish','fish'],['sell-fish','fish'],['fert','fertilizer']]);
     let previous='';
     const hint=event=>{
@@ -19,6 +21,7 @@ const GardenStartup=(()=>{
       if(!el)return;
       const {action,kind,tab,state}=el.dataset;
       let panel=targets.get(action);
+      if(action==='facility-open'||action==='facility-detail')panel=el.dataset.facility==='workshop'?'workshop':'facilities';
       if(action==='atlas-filter')panel=kind==='all'||kind==='missing'?'atlas':kind;
       if(action==='plot'&&state==='empty')panel='seeds';
       if(action==='bag-tab'||action==='shop-tab'||(action==='bag'&&tab))panel=tabs.get(tab);

@@ -280,11 +280,16 @@ html:not(.light-note-mobile-rendering) #app .garden-play .seaside-courtyard.farm
 html:not(.light-note-mobile-rendering) .beehive-fixture .fixture-state {top:100%;bottom:auto;translate:-50% calc(5px * var(--d));}
 
 /* Running clocks sit on the object foot, using the same quiet treatment as crop clocks. */
-.scene-purifier[data-state="working"] .purifier-state,
-.scene-facility[data-state="crafting"] .fixture-state {
+.scene-purifier[data-state="working"] .purifier-state {
   border:0;border-radius:calc(3px * var(--d));padding:calc(2px * var(--d)) calc(4px * var(--d));
   background:#482d148c;color:#fff7df;box-shadow:none;font-size:calc(11px * var(--d));font-weight:600;line-height:1.2;
   font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #39240d;
+}
+/* Keep the mobile tap target and the reduced-motion status. */
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.light-note-mobile-rendering) .workshop-fixture[data-state="crafting"]:not(:hover,:focus-visible) .fixture-state {
+    visibility:hidden;pointer-events:none;
+  }
 }
 .scene-purifier[data-state="working"] .purifier-state {top:auto;bottom:4%;left:50%;translate:-50% 0;}
 .scene-purifier .purifier-plinth {position:absolute;left:var(--plinth-x);top:var(--plinth-y);width:var(--plinth-w);height:var(--plinth-h);max-width:none;object-fit:fill;pointer-events:none;}
@@ -374,6 +379,7 @@ html.light-note-mobile-rendering #modal .fish-detail-art {height:clamp(calc(120p
   padding:calc(4px * var(--d)) calc(8px * var(--d));border-radius:calc(7px * var(--d));text-shadow:none;
 }
 .light-note-mobile-rendering .workshop-fixture[data-state="idle"] .fixture-state {opacity:1;pointer-events:auto;}
+.light-note-mobile-rendering .workshop-fixture[data-state="crafting"] .fixture-state {left:21%}
 .light-note-mobile-rendering .workshop-fixture[data-state="ready"] .fixture-state {
   background:#fff1ae;color:#426117;border-color:#78923b;
 }
@@ -385,6 +391,13 @@ html.light-note-mobile-rendering #modal .fish-detail-art {height:clamp(calc(120p
 .garden-scene :is(.scene-facility,.scene-purifier):is(:hover,:active) {transform:none;filter:none;}
 
 .game-tooltip {--d:1;position:fixed;z-index:20000;max-width:min(calc(230px * var(--d)),calc(100vw - 16px * var(--d)));padding:calc(7px * var(--d)) calc(11px * var(--d));border:calc(1px * var(--d)) solid #b28b4f;border-radius:calc(9px * var(--d));background:linear-gradient(#fff9e7,#f5e7c4);box-shadow:0 calc(3px * var(--d)) calc(8px * var(--d)) #573d2533,inset 0 calc(1px * var(--d)) #fffdf3;color:#684b2a;font:600 calc(12px * var(--d))/1.5 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere;pointer-events:none;}
+/* 拾取提示与场景内的设施标签同尺寸，沿用场景密度和提示框尖角。 */
+.game-tooltip.scene-gift-tip {
+  --d:inherit;
+  padding:calc(3px * var(--d)) calc(7px * var(--d));
+  border-radius:calc(6px * var(--d));
+  font-family:inherit;font-size:calc(11px * var(--d));font-weight:700;
+}
 .game-tooltip[hidden] {display:none;}
 .game-tooltip::before {content:"";position:absolute;left:var(--tip-arrow);top:calc(-5px * var(--d));width:calc(8px * var(--d));height:calc(8px * var(--d));translate:-50% 0;rotate:45deg;border-top:calc(1px * var(--d)) solid #b28b4f;border-left:calc(1px * var(--d)) solid #b28b4f;background:#fff9e7;}
 .game-tooltip[data-side="above"]::before {top:auto;bottom:calc(-5px * var(--d));rotate:225deg;background:#f5e7c4;}

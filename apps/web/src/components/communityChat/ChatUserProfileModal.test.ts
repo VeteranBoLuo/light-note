@@ -96,7 +96,7 @@ it('内嵌帖子与名片一起展示，榜单荣誉按权限跳转到对应的�
     user.$patch({ id: 'visitor' });
     await nextTick();
     expect(links()).toHaveLength(0);
-    expect(document.body.textContent).toContain('上周排名');
+    expect(document.body.textContent).toContain('上周第 1 名');
   } finally {
     app.unmount();
     host.remove();

@@ -1,4 +1,21 @@
+import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+// 虚拟机的端口转发会在 mysqld 启动前就接受连接，只有收到 MySQL 的握手包（协议版本 10）才算就绪。
+export function mysqlAnswers(port, timeout = 2000) {
+  return new Promise(resolve => {
+    const client = net.createConnection({ host: '127.0.0.1', port });
+    let received = Buffer.alloc(0);
+    const finish = value => { client.destroy(); resolve(value); };
+    client.setTimeout(timeout, () => finish(false));
+    client.on('error', () => finish(false));
+    client.on('close', () => finish(false));
+    client.on('data', chunk => {
+      received = Buffer.concat([received, chunk]);
+      if (received.length > 4) finish(received[4] === 10); // 前 4 字节是包长和序号
+    });
+  });
+}
 
 // 仅识别 5.7.44 入口探测配置时的日志。初始化、恢复、服务运行或未知阶段均不能自动重试。
 function isConfigProbe(log) {
