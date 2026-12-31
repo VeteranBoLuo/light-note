@@ -257,7 +257,7 @@
       </div>
     </div>
     <ChatJumpButton
-      v-if="peer && (historical || (!atBottom && items.length))"
+      v-if="peer && (historical || (!atLatestEnd && items.length))"
       :latest="historical"
       :unread-count="unread.directUnreadCount(peerId)"
       @click="historical || selected ? load() : scrollEnd()"
@@ -349,7 +349,7 @@
   const isMobile = useMobileLayout();
   const unread = useCommunityChatUnread();
   const {
-    peer, items, busy, failed, hasOlder, historical, atBottom, followingLatest, selected, onScroll, onUserScrollIntent,
+    peer, items, busy, failed, hasOlder, historical, atLatestEnd, followingLatest, selected, onScroll, onUserScrollIntent,
     scrollEnd, load, locate, beginSend, sent, removeMessage, applyRecalls, serverTime,
   } = useDirectTimeline(`${user.id}:${user.role}`, props.peerId, viewport, lane, () => props.access.realtimeEnabled, (id, item, deleted) => {
     if (mobileActionMessage.value?.publicId === id) {

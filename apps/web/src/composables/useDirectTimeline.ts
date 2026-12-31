@@ -13,7 +13,12 @@ import {
   rememberDirectReadingAnchor,
   type CommunityChatReadingAnchor,
 } from './useCommunityChatDraftMemory';
-import { MESSAGE_PAGINATION_EDGE_PX, useCommunityChatViewportController } from './useCommunityChatViewportController';
+import {
+  MESSAGE_PAGINATION_EDGE_PX,
+  STRICT_BOTTOM_EPSILON_PX,
+  useCommunityChatViewportController,
+} from './useCommunityChatViewportController';
+import { useChatRestingRead } from './useChatRestingRead';
 
 type Range = { before?: string; after?: string; around?: string };
 export function useDirectTimeline(
@@ -32,7 +37,10 @@ export function useDirectTimeline(
   const busy = ref(false),
     failed = ref(false),
     selected = ref(''),
-    atBottom = ref(true);
+    atBottom = ref(true),
+    distanceFromBottom = ref(0);
+  // 只看最新消息是否已在眼前，不代表用户要跟随后续消息。
+  const atLatestEnd = computed(() => !historical.value && distanceFromBottom.value <= STRICT_BOTTOM_EPSILON_PX);
   let active = false,
     mounted = false,
     reading = false,
@@ -48,7 +56,8 @@ export function useDirectTimeline(
     contentElement: content,
     messageAttribute: 'data-message',
     isLatestWindow: () => !historical.value,
-    onMetrics() {
+    onMetrics(metrics) {
+      distanceFromBottom.value = metrics.distanceFromBottom;
       atBottom.value = messageViewport.isAtLatestBottom();
       if (atBottom.value) void acknowledge();
     },
@@ -66,8 +75,12 @@ export function useDirectTimeline(
       if (after) void load({ after });
     }
   }
-  async function acknowledge() {
-    if (!visible() || busy.value || reading || !messageViewport.isAtLatestBottom()) return;
+  useChatRestingRead(
+    () => !busy.value && atLatestEnd.value && !atBottom.value && items.value.length > 0,
+    () => void acknowledge(true),
+  );
+  async function acknowledge(rested = false) {
+    if (!visible() || busy.value || reading || !(rested || messageViewport.isAtLatestBottom())) return;
     const through = items.value[items.value.length - 1]?.publicId;
     if (!through || through === lastSeen) return;
     reading = true;
@@ -335,7 +348,7 @@ export function useDirectTimeline(
     document.removeEventListener('visibilitychange', schedule);
   });
   return {
-    peer, items, busy, failed, hasOlder, historical, atBottom, followingLatest, selected, onScroll, onUserScrollIntent,
+    peer, items, busy, failed, hasOlder, historical, atBottom, atLatestEnd, followingLatest, selected, onScroll, onUserScrollIntent,
     scrollEnd, load, locate, beginSend, sent, removeMessage, applyRecalls, serverTime,
   };
 }

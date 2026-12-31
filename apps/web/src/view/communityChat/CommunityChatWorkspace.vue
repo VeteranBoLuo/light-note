@@ -539,7 +539,7 @@
           </div>
         </div>
         <ChatJumpButton
-          v-if="!initialLoading && (hasNewerThanFocus || roomUnreadCount > 0 || showBackToBottom)"
+          v-if="!initialLoading && (hasNewerThanFocus || (!atLatestEnd && (roomUnreadCount > 0 || showBackToBottom)))"
           :latest="hasNewerThanFocus"
           :unread-count="roomUnreadCount"
           @click="jumpToLatest"
@@ -994,7 +994,12 @@
     type CommunityChatDraftMentionTarget,
   } from '@/composables/useCommunityChatDraftMemory';
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
-  import { MESSAGE_PAGINATION_EDGE_PX, useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
+  import {
+    MESSAGE_PAGINATION_EDGE_PX,
+    STRICT_BOTTOM_EPSILON_PX,
+    useCommunityChatViewportController,
+  } from '@/composables/useCommunityChatViewportController';
+  import { useChatRestingRead } from '@/composables/useChatRestingRead';
   import { mobileChatKeyboardSettlingKey } from '@/composables/mobileChatKeyboardMotion';
   import type { ChatKeyboardReading, ChatKeyboardTrial } from '@/composables/chatKeyboardTiming';
   import { attachChatKeyboardKey } from '@/composables/nativeChatKeyboard';
@@ -1386,6 +1391,10 @@
     return chatMessages.value.length > 0 && distanceFromBottom.value > threshold;
   });
   const isLatestMessageWindow = computed(() => !focusedMessagePublicId.value && !hasNewerThanFocus.value);
+  // 只看最新消息是否已在眼前，不代表用户要跟随后续消息。
+  const atLatestEnd = computed(
+    () => !hasNewerThanFocus.value && distanceFromBottom.value <= STRICT_BOTTOM_EPSILON_PX,
+  );
   const messageViewport = useCommunityChatViewportController({
     element: messageListEl,
     contentElement: messageContentEl,
@@ -1595,6 +1604,13 @@
       emit('roomRead', roomSlug);
     },
   });
+  useChatRestingRead(
+    () => workspaceActive.value && !initialLoading.value && atLatestEnd.value && roomUnreadCount.value > 0,
+    () => {
+      guestNewMessageCount.value = 0;
+      void roomReadSync.markRead(selectedRoomSlug.value, latestReadMarker.value);
+    },
+  );
   const emojiRecentOwnerId = computed(() => currentUser.id || 'visitor');
   const { recent: recentEmojis, remember: rememberEmoji } = useCommunityChatEmojiRecent(emojiRecentOwnerId);
   const {
@@ -3234,13 +3250,22 @@
       prewarmInitialViewportImages(page.items || [], page.focusPublicId || '');
       const latestItems = page.items || [];
       const newMessageCount = countNewMessagesFromLatestPage(latestItems, existingIds);
+      // 最新一页与定位窗口没有重叠时，中间还有未加载的消息；保留当前窗口，向下滚动时从断点续读。
+      if (
+        focusedMessagePublicId.value && newMessageCount > 0 && page.hasMore &&
+        !latestItems.some((item) => existingIds.has(item.publicId))
+      ) {
+        hasNewerThanFocus.value = true;
+        nextAfter.value =
+          [...chatMessages.value].reverse().find((item) => item.deliveryState !== 'sending')?.publicId || null;
+        lastAuthorityRefreshAt = Date.now();
+        if (!props.access.authenticated) guestNewMessageCount.value += newMessageCount;
+        return;
+      }
       const viewportAnchor = messageViewport.shouldFollowLatest() ? null : captureMessageViewportAnchor();
       replaceLatestWindow(page);
       lastAuthorityRefreshAt = Date.now();
       loadError.value = false;
-      if (focusedMessagePublicId.value && newMessageCount > 0) {
-        hasNewerThanFocus.value = true;
-      }
       // 请求发出后用户可能浏览历史，或点击置顶、引用、深链消息。提交时重新读取当前视口意图，
       // 禁止旧请求沿用发出时的几何快照把用户抢回最新消息。
       if (messageViewport.shouldFollowLatest() && messageNavigationGenerationAtStart === messageNavigationGeneration) {
@@ -3248,12 +3273,6 @@
         await scrollToBottom();
         if (generation !== loadGeneration || isUnmounted) return;
         void markLatestRead();
-        if (focusedMessagePublicId.value && newMessageCount > 0) {
-          focusedMessagePublicId.value = '';
-          hasNewerThanFocus.value = false;
-          nextAfter.value = null;
-          void clearFocusMessageRoute();
-        }
       } else {
         // 权威最新页可能补入当前定位窗口之前的旧消息。更新 DOM 后恢复可视锚点，不能只保留原始
         // scrollTop，否则新增内容会把已定位消息整体推到视口下方。
@@ -3296,12 +3315,6 @@
     if (!messagePublicId) return;
     if (event.type === 'message.created') {
       if (chatMessages.value.some((item) => item.publicId === messagePublicId)) return;
-      if (focusedMessagePublicId.value) {
-        hasNewerThanFocus.value = true;
-        nextAfter.value ||=
-          [...chatMessages.value].reverse().find((item) => item.deliveryState !== 'sending')?.publicId || null;
-        return;
-      }
       await refreshLatest({ force: true });
       return;
     }

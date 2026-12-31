@@ -108,6 +108,25 @@ it('私聊恢复后距离最新消息还有 5px 时保持未读，进入 4px 范
   expect(readDirectMessage).toHaveBeenCalledWith('peer', 'latest');
 });
 
+it('私聊定位到最后一条、已经停在底部时视为看到最新，稳定可见后确认已读但不改为跟随', async () => {
+  vi.useFakeTimers();
+  try {
+    rememberDirectReadingAnchor('owner:user', 'peer', { publicId: 'latest', offsetTop: -250, scrollTop: 600, scrollHeight: 1000 });
+    const { timeline } = await mountTimeline(600);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline.followingLatest.value).toBe(false);
+    expect(timeline.atLatestEnd.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(readDirectMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(readDirectMessage).toHaveBeenCalledTimes(1);
+    expect(readDirectMessage).toHaveBeenCalledWith('peer', 'latest');
+    expect(timeline.followingLatest.value).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('私聊原消息已删除时清除阅读位置并回到最新页', async () => {
   rememberDirectReadingAnchor('owner:user', 'peer', { publicId: 'gone', offsetTop: -15, scrollTop: 80, scrollHeight: 800 });
   vi.mocked(getDirectMessages).mockRejectedValueOnce({ response: { status: 400 } });

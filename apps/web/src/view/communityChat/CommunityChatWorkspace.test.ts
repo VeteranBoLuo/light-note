@@ -2237,6 +2237,114 @@ describe('CommunityChatWorkspace', () => {
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
 
+  it('从通知定位到最后一条、已经停在底部时不显示新消息提示，稳定可见 800ms 后确认已读', async () => {
+    vi.useFakeTimers();
+    let visibilityState: DocumentVisibilityState = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibilityState);
+    mocks.route.query = { message: 'message-2' };
+    useCommunityChatUnread().syncDirectory({ access, messagingEnabled: true, items: [{ ...rooms[0], unreadCount: 1 }] });
+    mocks.markRead.mockResolvedValue({ status: 200, data: { unreadCount: 0 } });
+    mocks.getMessages.mockResolvedValue({
+      data: { items: [chatMessage(), chatMessage({ publicId: 'message-2' })], focusPublicId: 'message-2', hasNewer: false },
+    });
+    const host = await mountWorkspace();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(host.querySelector('.community-message-list__new')).toBeNull();
+    expect(mocks.markRead).not.toHaveBeenCalled();
+
+    visibilityState = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+
+    visibilityState = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(799);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.markRead).toHaveBeenCalledTimes(1);
+    expect(mocks.markRead).toHaveBeenCalledWith('general', 'message-2', expect.anything());
+    expect(useCommunityChatUnread().totalUnread.value).toBe(0);
+  });
+
+  it.each(['重连补拉', '实时推送'])('定位窗口已接到最新时，%s的新消息接在末尾，滚到底即清除提示', async (source) => {
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    const directory = (unreadCount: number) => ({
+      access, messagingEnabled: true, items: [{ ...rooms[0], unreadCount }],
+    });
+    useCommunityChatUnread().syncDirectory(directory(0));
+    mocks.route.query = { message: 'message-1' };
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage()], focusPublicId: 'message-1', hasMore: true, hasNewer: false },
+    });
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    const list = host.querySelector<HTMLElement>('.community-message-list')!;
+    Object.defineProperties(list, {
+      scrollHeight: { configurable: true, get: () => host.querySelector('[data-message-public-id="message-2"]') ? 1200 : 1000 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, writable: true, value: 600 },
+    });
+    await vi.waitFor(() => expect(host.querySelector('.community-message-skeleton')).toBeNull());
+    await flushAnimationFrame();
+    await flushAnimationFrame();
+    await flushAnimationFrame();
+
+    mocks.getRooms.mockResolvedValue({ data: directory(1) });
+    mocks.getMessages.mockResolvedValue({
+      data: { items: [chatMessage(), chatMessage({ publicId: 'message-2' })], hasMore: true },
+    });
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    if (source === '实时推送') socket.message('message.created', { roomSlug: 'general', messagePublicId: 'message-2' });
+    await vi.waitFor(() => expect(host.querySelector('[data-message-public-id="message-2"]')).not.toBeNull());
+    await useCommunityChatUnread().refresh();
+    await flushAsync();
+    expect(list.scrollTop).toBe(600);
+    expect(host.querySelector('.community-message-list__new')?.textContent).toContain('1 条新消息');
+
+    const requests = mocks.getMessages.mock.calls.length;
+    list.scrollTop = 800;
+    list.dispatchEvent(new Event('scroll'));
+    await flushAnimationFrame();
+    expect(host.querySelector('.community-message-list__new')).toBeNull();
+    expect(mocks.routerReplace).toHaveBeenCalledWith({ query: {} });
+    expect(mocks.getMessages).toHaveBeenCalledTimes(requests);
+  });
+
+  it('定位窗口与最新页隔着未加载的消息时不拼接，向下滚动从断点继续加载', async () => {
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    mocks.route.query = { message: 'message-1' };
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage()], focusPublicId: 'message-1', hasMore: true, hasNewer: false },
+    });
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    await vi.waitFor(() => expect(host.querySelector('.community-message-skeleton')).toBeNull());
+    await flushAnimationFrame();
+    await flushAnimationFrame();
+    await flushAnimationFrame();
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage({ publicId: 'message-99', createdAt: '2026-08-09T12:00:00.000Z' })], hasMore: true },
+    });
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    await vi.waitFor(() => expect(host.querySelector('.community-message-list__new')?.textContent).toContain('回到最新消息'));
+    expect(host.querySelector('[data-message-public-id="message-99"]')).toBeNull();
+
+    const list = host.querySelector<HTMLElement>('.community-message-list')!;
+    Object.defineProperties(list, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, writable: true, value: 500 },
+    });
+    list.dispatchEvent(new Event('scroll'));
+    await flushAnimationFrame();
+    expect(mocks.getMessages).toHaveBeenLastCalledWith('general', { after: 'message-1', limit: 30 }, { activity: 'incremental' });
+  });
+
   it('浏览历史时新消息不抢滚动，点击提示后到底部并推进已读', async () => {
     vi.useFakeTimers();
     const host = await mountWorkspace();

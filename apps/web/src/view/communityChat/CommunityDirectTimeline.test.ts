@@ -19,7 +19,7 @@ vi.mock('@/store', () => ({
 vi.mock('@/composables/useDirectTimeline', () => ({
   useDirectTimeline: () => ({
     peer: ref(peer), items: ref(items), busy: ref(false), failed: ref(false), hasOlder: ref(false),
-    historical: ref(false), atBottom: ref(true), followingLatest: ref(true), selected: ref(''), serverTime: ref(0),
+    historical: ref(false), atLatestEnd: ref(true), followingLatest: ref(true), selected: ref(''), serverTime: ref(0),
     onScroll: vi.fn(), onUserScrollIntent: vi.fn(), load: vi.fn(),
   }),
 }));

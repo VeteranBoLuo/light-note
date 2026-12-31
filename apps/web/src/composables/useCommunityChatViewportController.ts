@@ -39,7 +39,7 @@ interface SetScrollTopOptions {
 }
 
 export const MESSAGE_PAGINATION_EDGE_PX = 180;
-const STRICT_BOTTOM_EPSILON_PX = 4;
+export const STRICT_BOTTOM_EPSILON_PX = 4;
 const GEOMETRY_EPSILON_PX = 0.5;
 
 /**
@@ -119,7 +119,7 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     return !!options.element.value && readMetrics().distanceFromBottom <= epsilon;
   }
 
-  // 历史页末尾、恢复位置或布局收缩造成的贴底，都不能推进会话已读位置。
+  // 历史页末尾、恢复位置或布局收缩造成的贴底，不能立即推进会话已读位置；稳定停留后由 useChatRestingRead 确认。
   function isAtLatestBottom() {
     return intent.value === 'follow-latest' && options.isLatestWindow() && isAtBottom();
   }
