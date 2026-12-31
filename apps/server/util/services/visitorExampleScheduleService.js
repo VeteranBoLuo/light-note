@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { searchNameFields } from '@lightnote/shared/search-pinyin';
 import { normalizeTodoDate } from './todoService.js';
 import { normalizeWorkspaceDate } from '../toolbox/workspace.js';
 import { applyBoardOperation } from '@lightnote/shared/workspace-board';
@@ -29,7 +30,7 @@ export const exampleHash = (value) =>
 /** 游客示例托管图片按账号与内容摘要命名；安装与换图共用，同名即同内容。 */
 export const visitorImageLocator = (owner, sha256, extension) =>
   `note-visitor-${exampleHash(owner).slice(0, 12)}-${sha256.slice(0, 24)}.${extension}`;
-export function matchesRollingObject(entry, row) {
+function matchesSnapshot(entry, row) {
   if (exampleHash(row) === entry.expected) return true;
   // 旧托管快照早于两列回收站标记。只允许移除两个空列再校验整行。
   if (entry.type === 'todo' && row?.mcp_trash_id === null && row.web_trash_id === null) {
@@ -41,6 +42,16 @@ export function matchesRollingObject(entry, row) {
   if (entry.type !== 'action' || !row || row.details_json != null || row.linked_todo_id != null) return false;
   const { details_json, linked_todo_id, ...legacy } = row;
   return exampleHash(legacy) === entry.expected;
+}
+export function matchesRollingObject(entry, row) {
+  if (matchesSnapshot(entry, row)) return true;
+  // 老待办的快照可能早于拼音回填，甚至早于回收站字段。只兼容按原标题精确派生的两列。
+  if (entry.type !== 'todo' || typeof row?.title !== 'string' ||
+      typeof row.search_pinyin !== 'string' || typeof row.search_initials !== 'string') return false;
+  const { search_pinyin, search_initials, ...beforePinyin } = row;
+  const derived = searchNameFields(row.title);
+  return search_pinyin === derived.search_pinyin && search_initials === derived.search_initials &&
+    matchesSnapshot(entry, beforePinyin);
 }
 export const parseExampleManifest = (value) => {
   const result = typeof value === 'string' ? JSON.parse(value) : value;

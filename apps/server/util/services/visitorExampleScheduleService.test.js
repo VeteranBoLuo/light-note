@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { searchNameFields } from '@lightnote/shared/search-pinyin';
 import {
   visitorDate,
   offsetDate,
@@ -12,6 +13,22 @@ import {
 } from './visitorExampleScheduleService.js';
 const manifest = () => ({ version: VISITOR_EXAMPLE_VERSION, rolling: [], notes: [], projects: [] });
 describe('visitor daily maintenance', () => {
+  it('accepts exact title-derived pinyin on older todos without accepting other edits', () => {
+    const old = { id: 't', title: '会议记录', del_flag: 0 };
+    const withTrash = { ...old, mcp_trash_id: null, web_trash_id: null };
+    const current = { ...withTrash, ...searchNameFields(old.title) };
+    for (const snapshot of [old, withTrash]) {
+      const entry = { type: 'todo', expected: exampleHash(snapshot) };
+      expect(matchesRollingObject(entry, current)).toBe(true);
+      for (const patch of [
+        { search_pinyin: 'wrong' }, { search_initials: null }, { mcp_trash_id: 'edited' },
+        { web_trash_id: 'edited' }, { del_flag: 1 }, { title: '周报', ...searchNameFields('周报') },
+      ]) expect(matchesRollingObject(entry, { ...current, ...patch })).toBe(false);
+    }
+    const snapshot = { type: 'todo', expected: exampleHash(current) };
+    expect(matchesRollingObject(snapshot, withTrash)).toBe(false);
+    expect(matchesRollingObject({ type: 'project', expected: exampleHash(withTrash) }, current)).toBe(false);
+  });
   it('uses Beijing midnight and crosses leap days, month and year boundaries', () => {
     expect(visitorDate(new Date('2026-12-31T16:00:00Z'))).toBe('2027-01-01');
     expect(visitorDate(new Date('2026-12-31T15:59:59Z'))).toBe('2026-12-31');
