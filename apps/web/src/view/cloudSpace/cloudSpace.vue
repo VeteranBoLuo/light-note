@@ -25,7 +25,7 @@
       </div>
     </template>
     <template #title-prefix>
-      <SvgIcon class="resource-page-emblem" :src="icon.resource.cloudEmblem" size="40" aria-hidden="true" />
+      <SvgIcon class="resource-page-emblem cloud-space-emblem" :src="icon.resource.cloudEmblem" size="36" aria-hidden="true" />
     </template>
     <template v-if="!bookmark.isMobile" #meta>
       <div class="cloud-header-line">
@@ -1345,6 +1345,11 @@
 
   .cloud-space-page--desktop.resource-page-shell--compact-header {
     padding: 0 var(--workspace-gutter) var(--ui-space-24, 24px);
+  }
+  // 文件夹图案横向铺满画布，居中留出与书签、标签相近的内侧空白。
+  .cloud-space-page--desktop .cloud-space-emblem {
+    background-size: 95%;
+    background-position: center;
   }
   .cloud-space-page--desktop :deep(.resource-page-header.is-compact) {
     padding-inline: 0;

@@ -11,7 +11,7 @@
   >
     <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
     <template #title-prefix>
-      <SvgIcon class="note-library-emblem" :src="icon.noteTree.libraryEmblem" size="40" aria-hidden="true" />
+      <SvgIcon class="resource-page-emblem" :src="icon.noteTree.libraryEmblem" size="36" aria-hidden="true" />
     </template>
     <template #meta>
       <span class="note-count-chip">{{ $t('note.visibleCount', { total: noteTotal }) }}</span>
@@ -3690,11 +3690,6 @@
       min-width: 0;
       max-width: 100%;
     }
-  }
-
-  .note-library-emblem {
-    flex: none;
-    margin-right: var(--ui-space-8, 8px);
   }
 
   .note-library-shell :deep(.resource-page-header.is-compact) {
