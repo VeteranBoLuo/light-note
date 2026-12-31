@@ -238,7 +238,7 @@
   }
 
   .community-composer__input :deep(.b-textarea) {
-    min-height: var(--ui-layout-42, 42px);
+    min-height: var(--chat-input-height, var(--ui-layout-42, 42px));
     max-height: var(--ui-layout-112, 112px);
     padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) var(--ui-space-2, 2px) !important;
     resize: none;
@@ -260,7 +260,8 @@
   }
 
   .community-composer__toolbar {
-    min-height: var(--ui-layout-38, 38px);
+    box-sizing: border-box;
+    min-height: var(--chat-toolbar-height, var(--ui-layout-50, 50px));
     padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px) var(--ui-space-5, 5px) var(--ui-space-7, 7px);
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);
@@ -425,13 +426,12 @@
     }
 
     .community-composer__input :deep(.b-textarea) {
-      min-height: var(--ui-layout-42, 42px);
       max-height: var(--ui-layout-96, 96px);
       padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px) var(--ui-space-1, 1px) !important;
     }
 
     .community-composer__toolbar {
-      min-height: var(--ui-layout-36, 36px);
+      min-height: var(--chat-toolbar-height, var(--ui-layout-49, 49px));
       padding: var(--ui-space-1, 1px) var(--ui-space-5, 5px) var(--ui-space-4, 4px) var(--ui-space-6, 6px);
       gap: var(--ui-space-7, 7px);
     }

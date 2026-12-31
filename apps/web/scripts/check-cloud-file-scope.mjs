@@ -28,14 +28,21 @@ const waitScope = (page, value, total) =>
     { value, total },
   );
 async function openScope(page, mobile) {
+  await page.locator('.cloud-scope-menu').waitFor({ state: 'detached' });
   if (mobile) await page.evaluate(() => window.__cloudBatchFixture.openMore());
-  else await page.locator('.cloud-scope-trigger').click();
+  else {
+    await page.evaluate(() => window.__cloudBatchFixture.showSettings(true));
+    await page.locator('#set-file-scope .cloud-scope-trigger').click();
+  }
   await page.locator(mobile ? '.mobile-cloud-scope' : '.cloud-scope-menu').waitFor();
   await page.waitForTimeout(250);
 }
 async function choose(page, mobile, value) {
   if (mobile) await page.locator('.mobile-cloud-scope .cloud-scope-trigger').click();
-  await page.locator('.cloud-scope-option').nth(value ? 1 : 0).click();
+  await page
+    .locator('.cloud-scope-option')
+    .nth(value ? 1 : 0)
+    .click();
 }
 try {
   for (const profile of profiles) {
@@ -64,7 +71,8 @@ try {
     await page.waitForFunction(() => window.__cloudBatchFixture.cloud.folder.id === '1');
     const top = await page.locator('.content-area').evaluate((el) => el.getBoundingClientRect().top);
     if (!mobile && profile.theme === 'day' && profile.density === 'medium') {
-      await page.locator('.cloud-scope-trigger').focus();
+      await page.evaluate(() => window.__cloudBatchFixture.showSettings(true));
+      await page.locator('#set-file-scope .cloud-scope-trigger').focus();
       await page.keyboard.press('ArrowDown');
       await page.waitForFunction(() => document.activeElement?.matches('.cloud-scope-option'));
       await page.keyboard.press('ArrowDown');
@@ -76,7 +84,7 @@ try {
         true,
       );
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement?.matches('.cloud-scope-trigger'));
+      await page.waitForFunction(() => document.activeElement?.matches('#set-file-scope .cloud-scope-trigger'));
     }
     await openScope(page, mobile);
     await page.screenshot({ path: `${output}/${profile.width}-${profile.theme}-${profile.density}-menu.png` });
@@ -97,6 +105,10 @@ try {
       await page.waitForTimeout(300);
       await page.screenshot({ path: `${output}/${profile.width}-${profile.theme}-${profile.density}-enabled.png` });
       await page.keyboard.press('Escape');
+    }
+    if (!mobile) {
+      await page.locator('.cloud-scope-menu').waitFor({ state: 'detached' });
+      await page.evaluate(() => window.__cloudBatchFixture.showSettings(false));
     }
     const after = await page.locator('.content-area').evaluate((el) => el.getBoundingClientRect().top);
     assert(Math.abs(top - after) < 2, 'changing scope must not add a content-area settings bar or header row');
@@ -147,9 +159,9 @@ try {
       window.__cloudBatchFixture.controls.failNextPreferenceWrite = true;
     });
     await choose(page, mobile, false);
-    await page.locator('.cloud-scope-error').waitFor();
+    await page.locator('.cloud-scope-menu .cloud-scope-error').waitFor();
     await waitScope(page, true, 100);
-    await page.locator('.cloud-scope-error button').click();
+    await page.locator('.cloud-scope-menu .cloud-scope-error button').click();
     await waitScope(page, false, 1);
     if (mobile) await page.keyboard.press('Escape');
     await page.reload();
@@ -195,6 +207,8 @@ try {
     window.__cloudBatchFixture.controls.failNextListRead = true;
   });
   await choose(page, false, false);
+  await page.waitForFunction(() => !window.__cloudBatchFixture.cloud.includeDescendants);
+  await page.evaluate(() => window.__cloudBatchFixture.showSettings(false));
   await page.getByText('文件加载失败，请重试', { exact: true }).waitFor();
   assert.equal(await page.getByText('文件都放在子文件夹里', { exact: true }).count(), 0);
   await page.locator('.file-empty-state').getByRole('button', { name: '重新加载', exact: true }).click();
@@ -238,7 +252,7 @@ try {
   });
   await waitScope(page, true, 60);
   assert.equal(await page.evaluate(() => window.__cloudBatchFixture.selection.count), 0);
-  // The all-files view explains that the preference applies to individual folders, without reflowing the table.
+  // The settings menu explains folder counts without reflowing the all-files table.
   for (const theme of ['day', 'night']) {
     const allPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await allPage.goto(`${origin}/e2e/cloud-scroll.html?scope&view=table&count=125&theme=${theme}`);
@@ -256,10 +270,12 @@ try {
     assert.equal(await menu.locator('.cloud-scope-footer').innerText(), '文件夹旁的数字按所选范围统计。');
     const selected = menu.getByRole('menuitemradio', { checked: true });
     assert.equal(await selected.locator('.cloud-scope-option-title').innerText(), '仅当前文件夹');
-    assert.equal(await allPage.locator('.cloud-scope-trigger-value').innerText(), '仅当前文件夹');
-    const trigger = await allPage.locator('.cloud-scope-trigger').boundingBox();
+    assert.equal(await allPage.locator('#set-file-scope .cloud-scope-trigger-value').innerText(), '仅当前文件夹');
+    const trigger = await allPage.locator('#set-file-scope .cloud-scope-trigger').boundingBox();
     const panel = await allPage.locator('.cloud-scope-popover').boundingBox();
-    assert(trigger && panel && Math.abs(trigger.x - panel.x) <= 1, 'menu follows the left edge of its trigger');
+    assert(trigger && panel);
+    const expectedLeft = Math.min(trigger.x, allPage.viewportSize().width - panel.width - 8);
+    assert(Math.abs(expectedLeft - panel.x) <= 1, 'settings menu follows the trigger up to the viewport inset');
     assert(panel.x >= 0 && panel.x + panel.width <= 1440, 'menu stays within the viewport');
     assert.equal(await allPage.locator('.content-area').evaluate((el) => el.getBoundingClientRect().top), contentTop);
     await allPage.screenshot({ path: `${output}/all-files-table-${theme}.png` });

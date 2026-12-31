@@ -51,6 +51,7 @@ interface UserInfo {
   preferences: {
     workshopIntroDismissed?: boolean;
     theme: 'day' | 'night' | 'system' | string; // 主题
+    mobileBookmarkView?: 'card' | 'list'; // 仅手机书签浏览使用
     noteViewMode: 'card' | 'list'; // 笔记展示模式：卡片/列表
     noteSidebarMode?: 'directory' | 'tags'; // 笔记库默认侧栏：目录/标签
     dailyReviewEnabled?: boolean; // 工作台每日回顾入口，默认开启

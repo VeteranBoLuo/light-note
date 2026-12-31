@@ -70,6 +70,7 @@
           <BButton v-if="archiveFilter !== 'all'" type="soft" class="bookmark-clear-archive" @click="archiveFilter = 'all'">
             {{ t('bookmarkMg.archiveFilter.' + archiveFilter) }} <SvgIcon :src="icon.common.close" size="12" />
           </BButton>
+          <ViewModeToggle :mode="mobileView" :label="t('bookmarkMg.viewMode')" @choose="chooseMobileView" />
         </template>
         <BButton v-if="bookmark.isTablet" class="bookmark-manage-action" @click="openBookmarkManagement">
           {{ t('bookmarkMg.manage') }}
@@ -252,6 +253,8 @@
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
+  import ViewModeToggle from '@/components/base/ViewModeToggle.vue';
+  import { PreferenceSaveCancelled, updatePreference } from '@/utils/savePreference';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { batchDeleteSearchResources, clearGlobalSearchCache } from '@/api/search.ts';
   import { recordOperation } from '@/api/commonApi.ts';
@@ -265,6 +268,15 @@
   const router = useRouter();
   const route = useRoute();
   const { t } = useI18n();
+  const mobileView = computed(() => user.preferences.mobileBookmarkView === 'list' ? 'list' : 'card');
+  async function chooseMobileView(mode: 'card' | 'list') {
+    if (mode === mobileView.value) return;
+    try {
+      await updatePreference({ mobileBookmarkView: mode });
+    } catch (error) {
+      if (!(error instanceof PreferenceSaveCancelled)) message.warning(t('settings.saveFailed'));
+    }
+  }
   const manager = ref<InstanceType<typeof BookmarkTable>>();
   const coverage = computed(() => summarizeBookmarkCoverage(bookmark.tagList, Math.max(user.bookmarkTotal || 0, bookmark.bookmarkList.length)));
   const tools = computed(() => [
@@ -1138,6 +1150,7 @@
     min-height: 0;
     overflow: hidden;
     position: relative;
+    background: var(--surface-page-bg);
   }
 
   .bookmark-load-error {
@@ -1146,10 +1159,6 @@
     align-content: center;
     height: 100%;
     gap: var(--ui-space-12, 12px);
-  }
-
-  .bookmark-main-panel {
-    position: relative;
   }
 
   .bookmark-mobile-filter {
@@ -1203,8 +1212,4 @@
     }
   }
 
-  .bookmark-main-panel {
-    .workspace-canvas-surface();
-    @media (max-width: 767px) { background: transparent; }
-  }
 </style>

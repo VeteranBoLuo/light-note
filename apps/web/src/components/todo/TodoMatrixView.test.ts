@@ -32,7 +32,7 @@ function todo(id: string, title: string, priority: TodoItem['priority'], dueAt: 
   };
 }
 
-function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: boolean } = {}) {
+function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: boolean; skeleton?: boolean } = {}) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 30);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12);
@@ -57,6 +57,7 @@ function mountMatrix(options: { mobile?: boolean; items?: TodoItem[]; loading?: 
           items,
           mobile: options.mobile,
           loading: options.loading,
+          skeleton: options.skeleton,
           onCreate,
           onPreview,
           onEdit,
@@ -305,7 +306,14 @@ describe('TodoMatrixView', () => {
 });
 
 describe('四象限首次加载反馈', () => {
-  it.each([false, true])('mobile=%s 由外层统一显示加载，隐藏空提示及未确认计数', (mobile) => {
+  it.each([false, true])('mobile=%s 延迟结束后只在可见象限的任务区展示骨架', (mobile) => {
+    const { host } = mountMatrix({ mobile, items: [], loading: true, skeleton: true });
+    expect(host.querySelectorAll('.todo-matrix__scroll .todo-skeleton[aria-hidden="true"]')).toHaveLength(mobile ? 1 : 4);
+    expect(host.querySelector('.todo-matrix__empty, .b-loading-overlay')).toBeNull();
+    expect(host.querySelectorAll('.todo-matrix__count')).toHaveLength(4);
+  });
+
+  it.each([false, true])('mobile=%s 延迟期间隐藏空提示及未确认计数', (mobile) => {
     const { host } = mountMatrix({ mobile, items: [], loading: true });
     expect(host.querySelector('[role="status"]')).toBeNull();
     expect(host.querySelectorAll('.todo-matrix__empty').length).toBeGreaterThan(0);

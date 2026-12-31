@@ -10904,6 +10904,7 @@ export default {
     discardAndLeave: '放弃并离开',
   },
   bookmarkMg: {
+    viewMode: '书签展示方式',
     broken: '打不开了',
     movedTo: '跳到 {domain}',
     reviewFields: "选择要应用的识别结果",
@@ -10916,8 +10917,6 @@ export default {
     manage: "管理",
     tools: "书签工具",
     pinned: "置顶书签",
-    pinHint: '将鼠标悬停在书签卡片上，点击右上角的「···」，选择「置顶」。',
-    pinHintTouch: '点按书签卡片右上角的「···」，选择「置顶」。',
     archiveFilterLabel: '存档状态',
     searchShort: '搜索书签',
     searchInTag: "在当前标签中搜索",

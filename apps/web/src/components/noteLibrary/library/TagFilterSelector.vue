@@ -403,6 +403,7 @@
     max-width: var(--ui-layout-112, 112px);
   }
   .noteType-select.is-compact {
+    color: var(--desc-color);
     height: var(--ui-control-44, 44px);
     min-height: var(--ui-control-44, 44px);
     gap: var(--ui-space-3, 3px);

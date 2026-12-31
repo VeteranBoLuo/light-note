@@ -31,12 +31,14 @@
         :placeholder="t('workbench.desk.todoPrompt')"
         @keydown="onKey"
       />
-      <BButton type="text" size="small" :loading="pending" @click="submit">{{ t('workbench.desk.add') }}</BButton>
+      <BButton type="text" size="small" :class="{ 'is-empty': !trimmedTitle }" :loading="pending" @click="submit">
+        {{ t('workbench.desk.add') }}
+      </BButton>
     </div>
   </section>
 </template>
 <script setup lang="ts">
-  import { onBeforeUnmount, ref } from 'vue';
+  import { computed, onBeforeUnmount, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import TodayActionSection from './TodayActionSection.vue';
@@ -63,6 +65,7 @@
   const router = useRouter();
   const field = ref<InstanceType<typeof BInput>>();
   const title = ref('');
+  const trimmedTitle = computed(() => title.value.trim());
   const pending = ref(false);
   const inbox = inboxStore();
   const user = useUserStore();
@@ -81,10 +84,10 @@
   }
   async function submit() {
     if (!current() || pending.value) return;
-    if (!title.value.trim()) return field.value?.focus();
+    if (!trimmedTitle.value) return field.value?.focus();
     if (blockGuestWrite('todo-create', t('inbox.guestPrompt'))) return;
     const draft = normalizeQuickTodoInitial({
-      title: title.value.trim(),
+      title: trimmedTitle.value,
       dueAt: dueForTodoDatePreset('today', { now: new Date() }),
     });
     const body = JSON.stringify(draft);
@@ -178,7 +181,9 @@
   }
   .entry :deep(button) {
     min-height: .ui-control(32px) [];
-    color: var(--workspace-purple-text);
+  }
+  .entry .b_btn.is-empty {
+    color: var(--desc-color);
   }
   .todos :deep(.today-actions) {
     min-height: 0;

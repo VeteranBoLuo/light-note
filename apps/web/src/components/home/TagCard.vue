@@ -26,12 +26,9 @@
     <div v-if="skeleton.tags.length || skeleton.archive || bookmark.isMobile" class="card-footer">
       <span v-if="bookmark.isMobile" class="mobile-domain"><i class="skeleton-bar"></i></span>
       <div v-if="skeleton.tags.length" class="footer-tag">
-        <i
-          v-for="(width, i) in skeleton.tags.slice(0, bookmark.isMobile ? 1 : undefined)"
-          :key="i"
-          class="skeleton-chip"
-          >{{ '\u3000'.repeat(width) }}</i
-        >
+        <i v-for="(width, i) in skeleton.tags.slice(0, inlineTagLimit)" :key="i" class="skeleton-chip">{{
+          '\u3000'.repeat(width)
+        }}</i>
       </div>
       <i v-if="skeleton.archive && !bookmark.isMobile" class="skeleton-archive card-archive"></i>
     </div>
@@ -107,11 +104,37 @@
           :interactive="!preview"
           max-width="var(--tag-limit, var(--ui-layout-120, 120px))"
           @click="handleToTagPage(tag)"
-          @detail="router.push('/tag/' + tag.id)"
+          @detail="openTagDetail(tag)"
         />
-        <span v-if="visibleTags.length < tags.length" class="tag-count" :title="tags.map((tag) => tag.name).join(' · ')"
-          >+{{ tags.length - visibleTags.length }}</span
+        <span
+          v-if="bookmark.isMobile && hiddenTags.length"
+          class="tag-count"
+          :title="tags.map((tag) => tag.name).join(' · ')"
+          >+{{ hiddenTags.length }}</span
         >
+        <BPopover v-else-if="hiddenTags.length" v-model:open="moreTagsOpen" class="tag-overflow">
+          <BChip
+            tone="neutral"
+            interactive
+            :aria-label="t('todoWorkspace.moreTags', { count: hiddenTags.length })"
+            :aria-expanded="moreTagsOpen"
+          >
+            +{{ hiddenTags.length }}
+          </BChip>
+          <template #content>
+            <div class="bookmark-extra-tags">
+              <ResourceTagChip
+                v-for="tag in hiddenTags"
+                :key="tag.id || tag.name"
+                :tag="bookmark.tagsById.get(String(tag.id)) || tag"
+                show-detail-corner
+                max-width="100%"
+                @click="handleToTagPage(tag)"
+                @detail="openTagDetail(tag)"
+              />
+            </div>
+          </template>
+        </BPopover>
       </div>
       <BookmarkCapabilityBadge
         v-if="!bookmark.isMobile && archive"
@@ -140,6 +163,8 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
@@ -173,7 +198,15 @@
     return item.hasSnapshot ? { ...item, archiveStatus: 'succeeded' } : null;
   });
   const tags = computed(() => props.cardInfo.tagList || []);
-  const visibleTags = computed(() => (bookmark.isMobile ? tags.value.slice(0, 1) : tags.value));
+  const inlineTagLimit = computed(() => (bookmark.isMobile ? 1 : props.preview ? undefined : 2));
+  const visibleTags = computed(() => tags.value.slice(0, inlineTagLimit.value));
+  const hiddenTags = computed(() => tags.value.slice(visibleTags.value.length));
+  const moreTagsOpen = ref(false);
+
+  function openTagDetail(tag: TagInterface) {
+    moreTagsOpen.value = false;
+    router.push('/tag/' + tag.id);
+  }
 
   function toNewPage() {
     if (props.selectionMode) return emit('select');
@@ -183,6 +216,7 @@
 
   function handleToTagPage(tag: TagInterface) {
     if (props.preview) return;
+    moreTagsOpen.value = false;
     bookmark.type = 'normal';
     bookmark.bookmarkSearch = '';
     router.push('/home/' + tag.id).then(() => bookmark.refreshData());
@@ -327,8 +361,8 @@
     flex: none;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: var(--bookmark-description-lines, 3);
-    line-clamp: var(--bookmark-description-lines, 3);
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow-wrap: anywhere;
     font-size: var(--ui-font-13, 13px);
     color: var(--workspace-muted);
@@ -357,6 +391,32 @@
   .footer-tag :deep(.resource-tag-chip:not(:only-child)) {
     --tag-limit: min(var(--ui-layout-120, 120px), calc((100% - var(--ui-space-4, 4px)) / 2));
   }
+  .bookmark-extra-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-12, 12px);
+    max-width: var(--ui-layout-260, 260px);
+  }
+  @media (min-width: 768px) {
+    .card-body:not(.preview) {
+      padding-block: var(--ui-space-10, 10px);
+      gap: var(--ui-space-6, 6px);
+      .card-footer {
+        flex: none;
+        min-height: var(--bookmark-footer-height, var(--ui-control-25, 25px));
+      }
+      .footer-tag {
+        flex-wrap: nowrap;
+        :deep(.resource-tag-chip) {
+          flex-shrink: 1;
+        }
+        .tag-overflow {
+          flex: none;
+        }
+      }
+    }
+  }
   .is-selection-mode .card-heading {
     padding-right: var(--ui-space-24, 24px);
   }
@@ -364,8 +424,8 @@
     pointer-events: none;
     .card-description {
       display: block;
-      /* ui-density-fixed: 由密度字号和密度行数换算，与真实描述的行数上限一致。 */
-      max-height: calc(1.5em * var(--bookmark-description-lines, 3));
+      /* ui-density-fixed: 由密度字号和两行行高换算，与真实描述的行数上限一致。 */
+      max-height: 3em;
     }
     .card-tools .skeleton-bar {
       width: var(--ui-layout-16, 16px);
@@ -448,18 +508,19 @@
   }
   @media (max-width: 767px) {
     .card-body:not(.preview) {
-      padding: var(--ui-space-10, 10px) var(--ui-space-4, 4px);
-      border-radius: 0;
-      border-color: transparent;
-      box-shadow: none;
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      gap: var(--ui-space-6, 6px);
       .card-description {
-        display: none;
+        grid-area: 3 / 1 / 4 / -1;
+        margin-top: var(--ui-space-4, 4px);
+        align-self: start;
+        min-width: 0;
       }
     }
     .card-body:not(.preview, .is-selection-mode) {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-rows: auto minmax(var(--ui-layout-22, 22px), auto);
+      grid-template-rows: auto minmax(var(--ui-layout-22, 22px), auto) minmax(0, 1fr);
       gap: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
       align-items: center;
       .card-heading {

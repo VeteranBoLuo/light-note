@@ -202,6 +202,7 @@
               </template>
             </MobileListRow>
           </MobileListSurface>
+          <TodoSkeletonRows v-else-if="skeleton" class="todo-matrix__items" view="matrix" :rows="mobile ? 3 : 2" />
           <p v-else class="todo-matrix__empty" :class="{ 'is-loading': loading }" :aria-hidden="loading || undefined">{{
             t('inbox.todoMatrixEmpty')
           }}</p>
@@ -274,6 +275,7 @@
   import MobileListRow from '@/components/mobile/MobileListRow.vue';
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import TodoSkeletonRows from './TodoSkeletonRows.vue';
   import TodoSeriesDrawer from '@/components/todo/TodoSeriesDrawer.vue';
   import TodoPriorityMenu from './TodoPriorityMenu.vue';
   import TodoReminderText from './TodoReminderText.vue';
@@ -299,6 +301,7 @@
       priority?: number | '';
       mobile?: boolean;
       loading?: boolean;
+      skeleton?: boolean;
       disabled?: boolean;
       deletingId?: string;
     }>(),

@@ -90,9 +90,11 @@ try {
         },
         { color: defaultColor },
       );
-      await page.locator('.cloud-scope-trigger').click();
+      await page.evaluate(() => window.__cloudBatchFixture.showSettings(true));
+      await page.locator('#set-file-scope .cloud-scope-trigger').click();
       await page.locator('.cloud-scope-option').nth(1).click();
       await page.waitForFunction(() => window.__cloudBatchFixture.cloud.includeDescendants);
+      await page.evaluate(() => window.__cloudBatchFixture.showSettings(false));
       await page.evaluate(() => {
         const cloud = window.__cloudBatchFixture.cloud;
         cloud.searchFileName = '滚动验收资料';

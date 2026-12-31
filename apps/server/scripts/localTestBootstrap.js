@@ -8,6 +8,25 @@ import { localSqlStatements } from '../util/localSqlStatements.js';
 
 assertLocalTestEnvironment(process.env);
 const stateDir = process.env.LIGHTNOTE_LOCAL_TEST_DIR;
+// 仅补齐仓库空库基线与本机结构快照之间的历史差异。快照和已有库不重放这些历史回填。
+const baselineMigrations = [
+  '20260715_todo_action_center.sql', '20260715_todo_reminder_schedule.sql',
+  '20260730_todo_productivity.sql', '20260731_todo_resource_refs.sql',
+  '20260806_todo_plan_v2.sql', '20260807_todo_single_task_schedule.sql',
+  '20260715_bookmark_icon_refresh.sql', '20260724_bookmark_icon_jobs.sql', '20260724_bookmark_icon_jobs_finished_at.sql',
+  '20260717_note_templates.sql', '20260717_note_template_title_and_image_refs.sql',
+  '20260722_note_resource_refs.sql', '20260808_note_template_management.sql',
+  '20260719_ai_assistant_workspace.sql', '20260719_ai_change_set_retry.sql',
+  '20260719_ai_content_generation_hardening.sql', '20260719_ai_document_coverage_metadata.sql',
+  '20260719_ai_owner_retention_lineage.sql', '20260719_ai_owner_retention_hardening.sql',
+  '20260719_ai_product_events.sql', '20260730_ai_conversation_sidebar.sql', '20260803_ai_evaluation_runs.sql',
+  '20260806_operation_logs_system.sql', '20260808_admin_user_remarks.sql',
+  '20260809_admin_product_insights_indexes.sql', '20260809_ai_feedback_triage_and_api_log_trace.sql',
+  '20260821_agent_runtime_state.sql', '20260921_data_export.sql',
+  '20260923_collection_forms.sql', '20260924_collection_submission_identity.sql',
+  '20261012_extraction_workbench.sql', '20261015_admin_async_job_archives.sql',
+  '20260726_email_delivery_logs.sql', '20261028_signup_source_survey.sql',
+];
 const migrations = [
   '20260708_growth.sql', '20260708_ai_token_usage.sql', '20260719_ai_quota_hardening.sql',
   '20260823_ai_execution_ledger.sql', '20260824_ai_usage_actor_index.sql',
@@ -100,22 +119,39 @@ async function applySql(source) {
   } finally { connection.release(); }
 }
 try {
+  let fromBaseline = false;
   const [tables] = await pool.query('SHOW TABLES');
   if (!tables.length) {
     let source;
     try { source = await fs.readFile(path.join(stateDir, 'schema.sql'), 'utf8'); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
+      fromBaseline = true;
       source = await fs.readFile(new URL('../tag_db.sql', import.meta.url), 'utf8');
-      // 仓库基线只取结构，避免未来 SQL 文件中的种子数据被隐式复制。
-      source = source.split(/;\s*(?:\r?\n|$)/).filter(sql => /^\s*(?:--[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*(?:SET\b|CREATE TABLE\b)/i.test(sql)).join(';\n') + ';\n';
+      // 仓库基线只取结构，排除已退役的旧标签关系表和历史种子数据。
+      source = source.split(/;\s*(?:\r?\n|$)/)
+        .filter(sql => /^\s*(?:--[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*(?:SET\b|CREATE TABLE\b)/i.test(sql))
+        .filter(sql => !/CREATE TABLE (?:IF NOT EXISTS )?`?tag_relations\b/i.test(sql))
+        .join(';\n') + ';\n';
     }
     await applySql(source);
     console.log('[local-bootstrap] installed empty schema; no production rows imported');
   }
   await (await import('../util/aiDocumentSchema.js')).ensureAiDocumentSchema();
   await pool.query('CREATE TABLE IF NOT EXISTS local_test_migrations (name VARCHAR(191) NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-  for (const file of migrations) {
+  // 标记保留到所有前置迁移完成，意外中断后可按原顺序续跑。
+  const baselineKey = 'bootstrap_from_tag_db';
+  if (fromBaseline) await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [baselineKey]);
+  const [baseline] = await pool.query('SELECT name FROM local_test_migrations WHERE name=?', [baselineKey]);
+  if (baseline.length) {
+    await applySql(await fs.readFile(new URL('./localTestBaseline.sql', import.meta.url), 'utf8'));
+    await (await import('../util/notification.js')).ensureNotificationTable();
+  }
+  // 成本与采集奖励索引依赖常规迁移中的供应商用量表和 C5 积分流水。
+  const files = baseline.length
+    ? [...baselineMigrations, ...migrations, '20260901_ai_operations_center.sql', '20260909_ai_cost_unknown.sql', '20261019_collection_member_rewards.sql']
+    : migrations;
+  for (const file of files) {
     const [applied] = await pool.query('SELECT name FROM local_test_migrations WHERE name=?', [file]);
     if (applied.length) continue;
     console.log('[local-bootstrap] applying %s', file);
@@ -132,6 +168,10 @@ try {
       const [[notice]] = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='user_growth' AND column_name='last_notified_level'");
       if (!notice) await applySql(await fs.readFile(new URL('../migrations/20260708_growth_notice.sql', import.meta.url), 'utf8'));
     }
+  }
+  if (baseline.length) {
+    await (await import('../util/services/accountEmailHealthSchema.js')).migrateAccountEmailHealthSchema(pool);
+    await pool.query('UPDATE local_test_migrations SET name=? WHERE name=?', ['tag_db_baseline_ready', baselineKey]);
   }
   for (const [file, name] of ensureModules) {
     const module = await import(`../util/${file}`);

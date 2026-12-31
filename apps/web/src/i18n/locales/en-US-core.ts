@@ -11272,6 +11272,7 @@ export default {
     discardAndLeave: 'Discard and Leave',
   },
   bookmarkMg: {
+    viewMode: 'Bookmark view',
     broken: 'Not opening',
     movedTo: 'Goes to {domain}',
     reviewFields: "Choose the fields to apply",
@@ -11284,8 +11285,6 @@ export default {
     manage: "Manage",
     tools: "Bookmark tools",
     pinned: "Pinned bookmarks",
-    pinHint: 'Hover over a bookmark, click ··· in the top right, then choose “Pin to top”.',
-    pinHintTouch: 'Tap ··· in the top right of a bookmark and choose “Pin to top”.',
     archiveFilterLabel: 'Archive',
     searchShort: 'Search bookmarks',
     searchInTag: "Search in this tag",

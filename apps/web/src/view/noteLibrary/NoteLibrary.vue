@@ -3747,15 +3747,19 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--ui-space-10, 10px);
+    gap: var(--ui-space-2, 2px);
   }
 
   .note-mobile-actions :deep(.noteType-select) {
-    width: 44px;
+    width: var(--ui-control-44, 44px);
     min-width: 0;
     flex-shrink: 0;
     justify-content: center;
     padding-inline: 0;
+  }
+
+  .note-mobile-directory + :deep(.noteType-select) {
+    margin-inline-start: var(--ui-space-8, 8px);
   }
 
   .note-mobile-actions :deep(.noteType-select.has-pending) {

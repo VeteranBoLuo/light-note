@@ -58,6 +58,21 @@ it('正在存网页正文时显示进度', () => {
   expect(mount({ archiveStatus: 'running' }).querySelector('.bookmark-capability--pending')).not.toBeNull();
 });
 
+it('卡片底栏只显示前两个标签，展开后其余标签仍有筛选和详情入口', async () => {
+  const tagList = ['设计', '工具', '阅读', '资料'].map((name, i) => ({ id: String(i), name }));
+  const host = mount({ tagList });
+  const labels = (root: Element) =>
+    [...root.querySelectorAll('.resource-tag-chip__label')].map((label) => label.textContent);
+  expect(labels(host)).toEqual(['设计', '工具']);
+  const more = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  expect(more.textContent?.trim()).toBe('+2');
+  more.click();
+  await nextTick();
+  const panel = document.body.querySelector('.bookmark-extra-tags')!;
+  expect(labels(panel)).toEqual(['阅读', '资料']);
+  expect(panel.querySelectorAll('.resource-tag-chip__detail')).toHaveLength(2);
+});
+
 it('菜单打开期间保持显示菜单按钮，关闭后换回置顶角标', async () => {
   let setOpen!: (open: boolean) => void;
   const host = document.createElement('div');

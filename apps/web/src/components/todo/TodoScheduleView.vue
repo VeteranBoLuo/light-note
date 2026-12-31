@@ -15,9 +15,6 @@
         <BButton class="todo-calendar-today" type="text" size="small" @click="goToday">{{
           t('inbox.todoToday')
         }}</BButton>
-        <small v-if="!busy && !scheduledItems.length" class="todo-calendar-empty-hint">{{
-          t('inbox.todoScheduleEmpty')
-        }}</small>
       </header>
     </Teleport>
 
@@ -46,7 +43,7 @@
           type="text"
           size="small"
           :aria-label="day.date.toLocaleDateString(locale)"
-          :aria-description="t('inbox.todoDayCount', { count: day.items.length })"
+          :aria-description="busy ? undefined : t('inbox.todoDayCount', { count: day.items.length })"
           :aria-pressed="day.key === selectedDayKey"
           @click.stop="selectDay(day)"
           >{{ day.date.getDate() }}</BButton
@@ -82,7 +79,7 @@
       <header>
         <strong>{{ selectedDayLabel }}</strong>
         <span>{{ weekdayLabels[(selectedDay.date.getDay() + 6) % 7] }}</span>
-        <span>{{ t('todoWorkspace.dayCount', { count: selectedDay.items.length }) }}</span>
+        <span v-if="!busy">{{ t('todoWorkspace.dayCount', { count: selectedDay.items.length }) }}</span>
         <BButton
           v-if="!readonly"
           type="text"
@@ -95,8 +92,9 @@
           <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />{{ t('todoWorkspace.quickNew') }}
         </BButton>
       </header>
-      <p v-if="!busy && !selectedDay.items.length" class="todo-calendar-daylist__empty">
-        {{ t('inbox.todoDayEmpty') }}
+      <TodoSkeletonRows v-if="skeleton" view="calendar" :rows="2" />
+      <p v-else-if="!busy && !selectedDay.items.length" class="todo-calendar-daylist__empty">
+        {{ t(scheduledItems.length ? 'inbox.todoDayEmpty' : 'inbox.todoScheduleEmpty') }}
       </p>
       <MobileSwipeDelete
         v-for="item in selectedDay.items"
@@ -142,6 +140,17 @@
     </section>
 
     <div v-if="view === 'agenda'" class="todo-agenda">
+      <template v-if="skeleton">
+        <section v-for="n in 2" :key="n" class="todo-agenda-group" aria-hidden="true">
+          <header class="todo-agenda-group__header">
+            <h3><i class="agenda-placeholder"></i></h3>
+          </header>
+          <article v-for="row in 2" :key="row" class="todo-agenda-item">
+            <time><i class="agenda-placeholder"></i><i class="agenda-placeholder"></i></time>
+            <TodoSkeletonRows view="agenda" :rows="1" />
+          </article>
+        </section>
+      </template>
       <section v-for="group in agendaGroups" :key="group.key" class="todo-agenda-group" :data-agenda-group="group.key">
         <header class="todo-agenda-group__header">
           <BButton
@@ -261,6 +270,7 @@
     todoCalendarAt,
     todoScheduleAt,
   } from '@/utils/todoPlanning';
+  import TodoSkeletonRows from './TodoSkeletonRows.vue';
   import { buildTodoAgendaGroups, todoAgendaAt } from '@/utils/todoSeriesGrouping';
 
   const props = defineProps<{
@@ -269,6 +279,7 @@
     view: 'agenda' | 'calendar';
     initialCalendar?: { month: string; date: string | null };
     busy?: boolean;
+    skeleton?: boolean;
     hasMore?: boolean;
     swipeEnabled?: boolean;
     readonly?: boolean;
@@ -583,7 +594,6 @@
     }
   }
   .todo-schedule-empty,
-  .todo-calendar-empty-hint,
   .todo-calendar-daylist__empty {
     font-size: var(--ui-font-13, 13px);
     color: var(--desc-color);
@@ -787,6 +797,20 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
     gap: var(--ui-space-22, 22px);
   }
+  @import (reference) '@/assets/css/skeleton.less';
+  .agenda-placeholder {
+    .skeleton-fill();
+    width: var(--ui-layout-80, 80px);
+    height: var(--ui-layout-12, 12px);
+    border-radius: 6px;
+  }
+  time .agenda-placeholder {
+    width: 75%;
+    & + i {
+      width: 56%;
+      margin-top: var(--ui-space-8, 8px);
+    }
+  }
   .todo-agenda {
     min-width: 0;
   }
@@ -908,9 +932,6 @@
     height: auto;
   }
   @media (max-width: 767px) {
-    .todo-calendar-empty-hint {
-      flex-basis: 100%;
-    }
     .todo-calendar-head {
       gap: var(--ui-space-5, 5px);
       strong {

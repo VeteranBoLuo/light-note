@@ -3,6 +3,7 @@
     ref="panel"
     v-range-selection-scroll="rangeSelection"
     class="card-panel-wrap"
+    :class="{ 'is-mobile-list': mobileList }"
     :data-mobile-resource-scroll="bookmark.isMobile ? '' : null"
   >
     <TagInfo v-if="!batchMode" @reset="emit('reset')" />
@@ -154,11 +155,6 @@
             />
           </div>
         </VueDraggable>
-        <div v-if="showPinHint" class="pin-hint">
-          <SvgIcon :src="icon.contextMenu.pin" size="15" aria-hidden="true" />
-          <span v-if="bookmark.isDesktop" class="pin-hover">{{ t('bookmarkMg.pinHint') }}</span>
-          <span class="pin-touch">{{ t('bookmarkMg.pinHintTouch') }}</span>
-        </div>
         <div v-if="single && bookmark.isDesktop" class="single-import">
           {{ t('bookmarkMg.moreFromBrowser') }}
           <BButton type="text" @click="emit('import')">{{ t('bookmarkMg.importBrowser') }}</BButton>
@@ -395,10 +391,6 @@
   // 服务端按置顶优先排序后分页，整页沿用同一网格和拖拽顺序。
   const desktopCollection = computed(() => plain.value && !single.value && !bookmark.isMobile);
   const showDemo = computed(() => desktopCollection.value && isGuest.value);
-  const hasPins = computed(() =>
-    skeleton.value ? user.bookmarkPinnedTotal > 0 : getBookList.value.some((item) => item.isTop),
-  );
-  const showPinHint = computed(() => desktopCollection.value && !isGuest.value && !hasPins.value);
   const title = computed(() => {
     if (searchKeyword.value || filteredByArchive.value) {
       return t(resultTag.value ? 'bookmarkMg.tagMatches' : 'bookmarkMg.matches');
@@ -563,6 +555,19 @@
   }
 
   const panel = ref<HTMLElement | null>(null);
+  const mobileList = computed(() => bookmark.isMobile && user.preferences.mobileBookmarkView === 'list');
+  // 切换行高时保留当前可见的第一条书签，避免长列表跳到另一组内容。
+  watch(mobileList, async () => {
+    const root = panel.value;
+    if (!root || !bookmark.isMobile || !root.scrollTop) return;
+    const top = root.getBoundingClientRect().top;
+    const anchor = Array.from(root.querySelectorAll<HTMLElement>('[data-bookmark-id]')).find(
+      (card) => card.getBoundingClientRect().bottom > top,
+    );
+    if (!anchor) return;
+    await nextTick();
+    if (root.contains(anchor)) root.scrollTop += anchor.getBoundingClientRect().top - top;
+  });
 
   function rememberShapes() {
     if (waiting.value || !plain.value || bookmark.type !== 'all' || !getBookList.value.length) return;
@@ -572,7 +577,7 @@
       getBookList.value.slice(0, PLACEHOLDER_LIMIT).map((item, index) => {
         const text = cards[index]?.querySelector('.card-description');
         return {
-          // 手机不显示描述，量不到行数时按两行记。
+          // 屏幕外的卡片可能尚未布局，量不到行数时按两行记。
           lines: text ? Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)) || 2 : 0,
           tags: item.tagList?.map((tag) => tagShape(tag.name)) ?? [],
           archive: !!cards[index]?.querySelector('.card-archive'),
@@ -704,29 +709,6 @@
       height: var(--ui-space-16, 16px);
       margin-inline-end: var(--ui-space-4, 4px);
       border-inline-start: 1px solid var(--workspace-border);
-    }
-  }
-  .pin-hint {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ui-space-6, 6px);
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-12, 12px);
-    text-wrap: balance;
-    > :first-child {
-      flex: none;
-    }
-  }
-  .pin-hover {
-    display: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .pin-hover {
-      display: inline;
-    }
-    .pin-hover + .pin-touch {
-      display: none;
     }
   }
   .welcome,
@@ -871,7 +853,24 @@
   .card-panel > div {
     min-width: 0;
     content-visibility: auto;
-    contain-intrinsic-size: var(--ui-card-164, 164px);
+  }
+  @media (min-width: 768px) {
+    .card-panel {
+      grid-auto-rows: var(--ui-layout-144, 144px);
+    }
+    // 触屏的菜单和存档入口要保留完整的点击区域。
+    .touch-card-grid() {
+      grid-auto-rows: var(--ui-layout-168, 168px);
+      --bookmark-footer-height: var(--ui-control-44, 44px);
+    }
+    html.light-note-mobile-rendering .card-panel {
+      .touch-card-grid();
+    }
+    @media (hover: none) and (pointer: coarse) {
+      .card-panel {
+        .touch-card-grid();
+      }
+    }
   }
   @media (max-width: 767px) {
     .card-panel-wrap {
@@ -899,16 +898,31 @@
     }
     .card-panel {
       grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: var(--ui-layout-112, 112px);
       padding: 0;
-      gap: 0;
       background: transparent;
     }
-    .card-panel > div {
-      contain-intrinsic-size: var(--ui-layout-90, 90px);
-    }
-    // 行高常带半像素，底边会被下一行的底色盖住，分隔线画在下一行顶边。
-    .bookmark-card-wrap + .bookmark-card-wrap:not(.bookmark-card-wrap--selected) :deep(.card-body) {
-      border-top-color: var(--workspace-border);
+    .is-mobile-list .card-panel {
+      grid-auto-rows: auto;
+      gap: 0;
+      .bookmark-card-wrap {
+        contain-intrinsic-size: auto var(--ui-layout-68, 68px);
+      }
+      :deep(.card-body) {
+        padding-inline: var(--ui-space-4, 4px);
+        border-radius: 0;
+        border-color: transparent;
+        box-shadow: none;
+      }
+      :deep(.card-body:not(.is-selection-mode)) {
+        grid-template-rows: auto minmax(var(--ui-layout-22, 22px), auto);
+      }
+      :deep(.card-description) {
+        display: none;
+      }
+      .bookmark-card-wrap + .bookmark-card-wrap:not(.bookmark-card-wrap--selected) :deep(.card-body) {
+        border-top-color: var(--workspace-border);
+      }
     }
     .bookmark-card-wrap--selected {
       z-index: 1;

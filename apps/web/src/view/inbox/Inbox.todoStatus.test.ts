@@ -359,6 +359,32 @@ it.each(['success', 'empty', 'failure'])('慢标签与待办请求持续加载�
   expect(todo.items).toHaveLength(result === 'success' ? 2 : 0);
 });
 
+it.each([
+  ['calendar', 'matrix'],
+  ['matrix', 'agenda'],
+  ['agenda', 'list'],
+  ['list', 'calendar'],
+])('从 %s 切到 %s 时立即清理旧结果，失败后也不回显', async (previous, view) => {
+  const todo = useTodoStore();
+  await pageRefresh(todo, previous!)();
+  if (previous === 'list') await todo.loadGroup('all');
+  expect(todo.items.length).toBeGreaterThan(0);
+  const response = deferred<{ status: number }>();
+  listTodos.mockReturnValueOnce(response.promise);
+  const loading = ref(false);
+  const fetchTags = vi.fn(async () => []);
+  const pending = pageRefresh(todo, view!, loading, fetchTags)(false, true);
+  expect(loading.value).toBe(true);
+  expect(todo.items).toEqual([]);
+  expect(todo.groups).toEqual([]);
+  expect(todo.appliedQuery).toBeNull();
+  response.resolve({ status: 500 });
+  await pending;
+  expect(fetchTags).not.toHaveBeenCalled();
+  expect(todo.loadFailed).toBe(true);
+  expect(todo.items).toEqual([]);
+});
+
 it('已有内容的静默刷新保留列表，不显示首屏加载', async () => {
   const todo = useTodoStore();
   todo.items = items as any;

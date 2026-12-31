@@ -97,6 +97,7 @@
     .workspace-filter-trigger();
   }
   .filter-button--mobile.b_btn {
+    color: var(--desc-color);
     position: relative;
     width: var(--ui-control-44, 44px);
     min-width: 0;

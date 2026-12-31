@@ -11,7 +11,7 @@ const shapeKey = (owner: string) => 'bookmark:cards:' + owner;
 const count = (value: unknown, max: number) =>
   Number.isInteger(value) ? Math.min(Math.max(value as number, 0), max) : 0;
 
-/** 标签宽度折算成汉字个数，让占位标签在相同的位置换行。 */
+/** 标签宽度折算成汉字个数，让占位标签接近真实宽度。 */
 export function tagShape(name = '') {
   return Math.max(1, Math.round([...name].reduce((width, char) => width + (char > '\u00ff' ? 1 : 0.6), 0)));
 }
@@ -21,7 +21,7 @@ export function readCardShapes(user: ResourceReadIdentity): BookmarkCardShape[] 
   try {
     const saved = (owner && JSON.parse(localStorage.getItem(shapeKey(owner)) || '[]')) || [];
     return saved.map((shape: Partial<BookmarkCardShape>) => ({
-      lines: count(shape.lines, 3),
+      lines: count(shape.lines, 2),
       tags: Array.isArray(shape.tags) ? shape.tags.slice(0, 12).map((width) => count(width, 9)) : [],
       archive: shape.archive === true,
       pin: shape.pin === true,

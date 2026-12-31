@@ -174,7 +174,6 @@
             />
           </section>
           <TodoDayOverview
-            :class="{ 'agenda-overview': todoView === 'agenda' }"
             v-if="isTodoFocused && !embedded && !isUnscopedTodoView"
             :ready="todo.overview.allTotal !== undefined && !todo.loadFailed"
             :failed="todo.loadFailed"
@@ -647,6 +646,14 @@
           }"
         >
           <div
+            v-if="skeletonPhase !== 'hidden'"
+            role="status"
+            class="todo-loading-status"
+            :class="{ 'is-slow': skeletonPhase === 'slow' }"
+          >
+            {{ t(skeletonPhase === 'slow' ? 'common.stillLoading' : 'todoWorkspace.loadingTasks') }}
+          </div>
+          <div
             ref="scrollContainer"
             :aria-busy="isTodoFocused ? todoPending : pageLoading"
             class="inbox-scroll"
@@ -671,8 +678,8 @@
                 v-else-if="
                   !pageLoading &&
                   actionItems.length === 0 &&
-                  !(isTodoFocused && displayedTodoView === 'list' && (todo.groups.length || recentCompleted.length)) &&
-                  !(isTodoFocused && displayedTodoView === 'calendar')
+                  !(isTodoFocused && todoView === 'list' && (todo.groups.length || recentCompleted.length)) &&
+                  !(isTodoFocused && todoView === 'calendar')
                 "
                 class="inbox-empty"
                 :class="{ 'inbox-empty--filtered': !isInboxGloballyEmpty || inbox.filterType === 'todo' }"
@@ -683,7 +690,7 @@
                 <BButton type="primary" @click="handleEmptyStateAction">{{ emptyStateAction }}</BButton>
               </div>
               <TodoMatrixView
-                v-else-if="isTodoFocused && displayedTodoView === 'matrix'"
+                v-else-if="isTodoFocused && todoView === 'matrix'"
                 ref="matrixViewRef"
                 :initial-quadrant="createOrigin?.quadrant"
                 :inert="todoResultsStale || undefined"
@@ -694,6 +701,7 @@
                 @create="openTodoEditor(null, undefined, $event)"
                 :mobile="bookmark.isMobile"
                 :loading="pageLoading || todoResultsStale"
+                :skeleton="showTodoSkeleton"
                 :disabled="hasPendingWrite || todoBatchMutating"
                 :deleting-id="deletingTodoId"
                 @preview="openTodoPreview"
@@ -708,15 +716,16 @@
                 @series-action="handleTodoSeriesAction"
               />
               <TodoScheduleView
-                v-else-if="isTodoFocused && (displayedTodoView === 'agenda' || displayedTodoView === 'calendar')"
+                v-else-if="isTodoFocused && (todoView === 'agenda' || todoView === 'calendar')"
                 :key="todo.ownerId"
                 ref="scheduleViewRef"
                 :initial-calendar="createOrigin?.calendar"
                 :toolbar="calendarTools"
-                :items="calendarEntering ? [] : todo.items"
+                :items="todo.items"
                 :has-more="Boolean(todo.nextCursor)"
-                :view="displayedTodoView"
-                :busy="pageLoading || calendarEntering"
+                :view="todoView"
+                :busy="pageLoading"
+                :skeleton="showTodoSkeleton"
                 :inert="(todoResultsStale && (todoView !== 'calendar' || pageLoadFailed)) || undefined"
                 :swipe-enabled="bookmark.isMobile"
                 :readonly="user.adminContext?.mode === 'readonly'"
@@ -752,6 +761,12 @@
                 class="todo-group-list"
                 :inert="todo.refreshing || todoResultsStale || undefined"
               >
+                <template v-if="showTodoSkeleton">
+                  <section v-for="n in 2" :key="n" aria-hidden="true" class="todo-group">
+                    <header><i class="todo-skeleton-heading"></i></header>
+                    <TodoSkeletonRows view="list" :rows="n === 1 ? 2 : 3" />
+                  </section>
+                </template>
                 <small v-if="hasTodoSeries" class="todo-count-hint">{{ t('todoWorkspace.instanceCountHint') }}</small>
                 <section
                   v-for="group in todoGroupLists"
@@ -819,12 +834,17 @@
                         @load-more="todo.loadGroup(group.key)"
                       >
                         <template #default="{ item: node }">
-                          <div v-if="node.kind === 'more'" class="todo-page-tail" role="status">
+                          <TodoSkeletonRows
+                            v-if="node.kind === 'more' && !group.loaded && !group.failed && showGroupSkeleton"
+                            view="list"
+                            :rows="Math.min(group.nodeCount, 4)"
+                          />
+                          <div v-else-if="node.kind === 'more'" class="todo-page-tail" role="status">
                             <BButton v-if="group.failed" @click="todo.loadGroup(group.key, true)">{{
                               t('todoWorkspace.loadFailed')
                             }}</BButton>
                             <BLoading
-                              v-else-if="group.loading && groupHint && !todoHint"
+                              v-else-if="group.loaded && group.loading && groupHint && !todoHint"
                               inline
                               loading
                               :title="groupHint"
@@ -991,7 +1011,7 @@
                 @click="inbox.refreshList({ append: true })"
               >{{ t('inbox.loadMoreResources') }}</BButton>
               <BButton
-                v-if="isTodoFocused && displayedTodoView !== 'list' && todo.nextCursor"
+                v-if="isTodoFocused && todoView !== 'list' && todo.nextCursor"
                 :inert="todoResultsStale || todo.refreshing || undefined"
                 :loading="todo.loadingMore"
                 @click="loadMoreTodos"
@@ -1268,7 +1288,7 @@
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
-  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { useLoadingHint, useLoadingPhase } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { formatFileMeta } from '@/constants/cloudFileCategory';
   import { useRoute, useRouter } from 'vue-router';
@@ -1291,6 +1311,7 @@
   import TodoUndoToast from '@/components/todo/TodoUndoToast.vue';
   import TodoPreviewDrawer from '@/components/todo/TodoPreviewDrawer.vue';
   import TodoCalendarModal from '@/components/todo/TodoCalendarModal.vue';
+  import TodoSkeletonRows from '@/components/todo/TodoSkeletonRows.vue';
   import TodoMatrixView from '@/components/todo/TodoMatrixView.vue';
   import TodoScheduleView from '@/components/todo/TodoScheduleView.vue';
   import { buildIcsFileName, buildTodoCalendarEvent, buildTodoIcs, deliverIcsFile } from '@/utils/ics';
@@ -1637,15 +1658,6 @@
   const todoReturn = createOrigin.value ?? readTodoReturn();
   const todoView = ref<TodoView>(
     todoReturn?.view ?? (fromTodoSearch || requestedTodoScope.value ? 'list' : normalizeTodoView(user.preferences.todoView)),
-  );
-  // 视图切换期间，保留与已返回数据匹配的内容。日历需要先挂载才能报告可见日期范围。
-  const displayedTodoView = computed<TodoView>(() => {
-    const query = todo.appliedQuery;
-    if (!query || todoView.value === 'calendar') return todoView.value;
-    return query.presentation === 'series' ? 'list' : (query.presentation ?? 'matrix');
-  });
-  const calendarEntering = computed(
-    () => todoView.value === 'calendar' && todo.appliedQuery?.presentation !== 'calendar',
   );
   const todoResultsStale = computed(() => !!todo.appliedQuery && !todo.workspaceCurrent);
   let entryViewChange = false;
@@ -2001,9 +2013,25 @@
   const todoPending = computed(
     () => isTodoFocused.value && (pageLoading.value || (todo.refreshing && todoResultsStale.value)),
   );
-  const todoHint = useLoadingHint(() => todoPending.value, 'todoWorkspace.loadingTasks');
+  // 列表先返回分组，再按需请求组内首屏。两段共用等待时间，不在中间闪现遮罩。
+  const initialTodoLoad = computed(() => isTodoFocused.value && pageLoading.value && !todo.items.length && !todo.groups.length);
+  const initialGroupLoad = computed(
+    () =>
+      isTodoFocused.value &&
+      todoView.value === 'list' &&
+      !todoPending.value &&
+      todo.groups.some(
+        (group) => !collapsedGroups.value[group.key] && !group.loaded && !group.failed && (group.loading || !todo.items.length),
+      ),
+  );
+  const skeletonPhase = useLoadingPhase(() =>
+    (initialTodoLoad.value || initialGroupLoad.value) && todoView.value,
+  );
+  const showTodoSkeleton = computed(() => initialTodoLoad.value && skeletonPhase.value !== 'hidden');
+  const showGroupSkeleton = computed(() => initialGroupLoad.value && skeletonPhase.value !== 'hidden');
+  const todoHint = useLoadingHint(() => todoPending.value && !initialTodoLoad.value, 'todoWorkspace.loadingTasks');
   const groupHint = useLoadingHint(
-    () => isTodoFocused.value && todo.groups.some((group) => group.loading),
+    () => isTodoFocused.value && todo.groups.some((group) => group.loaded && group.loading),
     'todoWorkspace.loadingMore',
   );
   const pageLoadFailed = computed(() => {
@@ -2161,17 +2189,17 @@
     {
       key: 'pending',
       label: t('inbox.todoPending'),
-      badge: todo.overview.allTotal === undefined ? undefined : todo.statusTotals.pending,
+      badge: !todo.appliedQuery || todo.overview.allTotal === undefined ? undefined : todo.statusTotals.pending,
     },
     {
       key: 'completed',
       label: t('inbox.todoCompleted'),
-      badge: todo.overview.allTotal === undefined ? undefined : todo.statusTotals.completed,
+      badge: !todo.appliedQuery || todo.overview.allTotal === undefined ? undefined : todo.statusTotals.completed,
     },
     {
       key: 'all',
       label: t('inbox.all'),
-      badge: todo.overview.allTotal === undefined ? undefined : todo.statusTotals.all,
+      badge: !todo.appliedQuery || todo.overview.allTotal === undefined ? undefined : todo.statusTotals.all,
     },
   ]);
   const viewIcons: Record<string, string> = {
@@ -2675,6 +2703,15 @@
   async function refreshList(resetScroll = false, silent = false, rangeOnly = false, entry = false) {
     const generation = ++pageRefreshGeneration;
     preparingTodoQuery = inbox.filterType === 'todo';
+    // 在等待标签或日历范围前卸下旧视图数据。同一视图内刷新仍保留原结果。
+    const switchingView =
+      preparingTodoQuery &&
+      !!todo.appliedQuery &&
+      todo.appliedQuery.presentation !== (todoView.value === 'list' ? 'series' : todoView.value);
+    if (switchingView) {
+      todo.clearWorkspaceResult();
+      recentCompleted.value = [];
+    }
     // 页面还需准备标签与最近完成记录，Store 的 loading 只覆盖主列表请求。
     todoPageLoading.value =
       inbox.filterType === 'todo' &&
@@ -2719,7 +2756,7 @@
             if (generation !== pageRefreshGeneration || owner !== todoCalendarOwnerKey(user)) return false;
           }
         }
-        const freshTags = rangeOnly
+        const freshTags = rangeOnly || (switchingView && silent && !entry && !todo.filters.tagIds?.length)
           ? workspaceTags.value
           : await fetchSelectableTags(entry ? resourceEntryKey(user) : undefined).catch(() => workspaceTags.value);
         if (generation !== pageRefreshGeneration || owner !== todoCalendarOwnerKey(user)) return false;
@@ -2735,6 +2772,8 @@
           preserveStatus: !todoViewUsesStatusFilter(todoView.value),
         });
         if (generation !== pageRefreshGeneration || owner !== todoCalendarOwnerKey(user)) return false;
+        // 只有列表还需要等最近完成记录，其他视图不依赖收件箱计数。
+        if (todoView.value !== 'list') todoPageLoading.value = false;
         if (!rangeOnly) inboxCountsReady = await inbox.refreshCount();
       } else if (inbox.filterType === 'all') {
         const inboxRefreshed = await inbox.refreshList({ silent });
@@ -3587,6 +3626,7 @@
     border-radius: 8px;
   }
 
+  @import (reference) '@/assets/css/skeleton.less';
   @import (reference) '@/assets/css/workspace-surfaces.less';
   @import (reference) '@/assets/css/workspace-header.less';
   .todo-overview-region,
@@ -3808,6 +3848,34 @@
   }
   .todo-sidebar-layout :deep(.todo-undo-toast:not(.is-mobile)) {
     position: absolute;
+  }
+  .todo-skeleton-heading {
+    .skeleton-fill();
+    width: var(--ui-layout-96, 96px);
+    height: var(--ui-layout-14, 14px);
+    border-radius: 6px;
+  }
+  .todo-loading-status {
+    position: absolute;
+    pointer-events: none;
+    &:not(.is-slow) {
+      clip-path: inset(50%);
+    }
+    &.is-slow {
+      width: max-content;
+      max-width: 90%;
+      box-sizing: border-box;
+      z-index: 1;
+      bottom: var(--ui-space-12, 12px);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+      border-radius: 10px;
+      background: var(--workspace-content);
+      border: 1px solid var(--workspace-border);
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+    }
   }
   .todo-page-tail {
     min-height: var(--ui-layout-40, 40px);
@@ -5151,11 +5219,6 @@
     line-height: 1.65;
     white-space: normal;
   }
-  .inbox-page .agenda-overview.todo-day {
-    min-height: var(--ui-layout-65, 65px);
-    padding-block: var(--ui-space-6, 6px);
-    margin-bottom: var(--ui-space-8, 8px);
-  }
   .inbox-page .todo-controls-row.is-agenda {
     margin-bottom: var(--ui-space-8, 8px);
   }
@@ -5414,7 +5477,7 @@
     // 表头和虚拟列表中的普通行、系列行共用列宽，批量选择时一起让出操作列。
     .todo-group {
       --todo-timing-columns: var(--ui-layout-176, 176px) var(--ui-layout-144, 144px);
-      --todo-actions-width: calc(2 * var(--ui-layout-30, 30px) + var(--ui-space-2, 2px));
+      --todo-actions-width: var(--ui-layout-30, 30px);
     }
     .is-selection-mode .todo-group {
       --todo-actions-width: 0px;

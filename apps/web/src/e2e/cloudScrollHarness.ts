@@ -1,4 +1,4 @@
-import { createApp, defineAsyncComponent, h } from 'vue';
+import { createApp, defineAsyncComponent, h, ref } from 'vue';
 import GlobalCloudUploadQueue from '@/components/cloudSpace/GlobalCloudUploadQueue.vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router';
@@ -229,18 +229,32 @@ for (const el of [document.documentElement, document.body, document.getElementBy
 await router.push(scopeFixture ? '/cloudSpace?folderId=1' : '/cloudSpace');
 const QuickCaptureModal = defineAsyncComponent(() => import('@/components/inbox/QuickCaptureModal.vue'));
 const inbox = inboxStore();
+// 让真实设置页与云空间共用账号偏好，保留待测的文件列表、分页和批量操作。
+const settingsOpen = ref(false);
+const GeneralSettings = defineAsyncComponent(() => import('@/view/settings/components/SettingsGeneralSection.vue'));
 const app = createApp({
   setup() {
     useResourceSelectionRuntime();
     return () => [
       h(GlobalCloudUploadQueue),
       h(RouterView),
+      settingsOpen.value &&
+        h(
+          'div',
+          {
+            style: { position: 'fixed', inset: 0, overflow: 'auto', zIndex: 100, background: 'var(--card-background)' },
+          },
+          [h(GeneralSettings)],
+        ),
       h(ResourceBatchTagsHost),
       h(ResourceSelectionDrawer),
-      inbox.quickCaptureVisible && h(QuickCaptureModal, {
-        visible: true,
-        'onUpdate:visible': (visible: boolean) => { inbox.quickCaptureVisible = visible; },
-      }),
+      inbox.quickCaptureVisible &&
+        h(QuickCaptureModal, {
+          visible: true,
+          'onUpdate:visible': (visible: boolean) => {
+            inbox.quickCaptureVisible = visible;
+          },
+        }),
     ];
   },
 });
@@ -265,6 +279,9 @@ Object.assign(window, {
     cloud: cloudSpaceStore(),
     files: items,
     controls: fixture,
+    showSettings: (open: boolean) => {
+      settingsOpen.value = open;
+    },
     openMore: () => getMobileTopBarBinding('cloudSpace')?.onAuxiliaryAction?.(),
     // 夹具只挂载云空间工作区；手机共享导航不在此处加载，直接初始化其既有选择会话。
     enterBatch: () => useResourceSelectionStore().start('files', buildNoteDetailRequestScope(user)),

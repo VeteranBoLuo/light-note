@@ -411,20 +411,38 @@ describe('TodoScheduleView mobile swipe delete', () => {
 describe('日程加载与空状态互斥', () => {
   it.each(['agenda', 'calendar'] as const)('%s 请求中隐藏空提示，完成后才显示', async (view) => {
     const busy = ref(true);
+    const skeleton = ref(false);
     const onRangeChange = vi.fn();
     const host = document.createElement('div');
-    const app = createApp({ render: () => h(TodoScheduleView, { items: [], view, busy: busy.value, onRangeChange }) });
+    const app = createApp({
+      render: () => h(TodoScheduleView, { items: [], view, busy: busy.value, skeleton: skeleton.value, onRangeChange }),
+    });
     app.directive('auto-scrollbar', {});
   app.use(createPinia());
     app.use(createI18n({ legacy: false, locale: 'zh', missingWarn: false, fallbackWarn: false, messages: { zh: {} } }));
     app.mount(host);
     cleanup = () => app.unmount();
-    const empty = '.todo-schedule-empty, .todo-calendar-empty-hint, .todo-calendar-daylist__empty';
+    const empty = view === 'calendar' ? '.todo-calendar-daylist__empty' : '.todo-schedule-empty';
     expect(host.querySelector(empty)).toBeNull();
+    expect(host.querySelector('.todo-skeleton')).toBeNull();
+    const grid = host.querySelector('.todo-calendar-grid');
     if (view === 'calendar') expect(onRangeChange).toHaveBeenCalled();
+    skeleton.value = true;
+    await nextTick();
+    const target = view === 'calendar' ? '.todo-calendar-daylist' : '.todo-agenda-item';
+    expect(host.querySelector(target + ' .todo-skeleton')).not.toBeNull();
+    expect(host.querySelector(empty)).toBeNull();
+    expect(host.querySelector('.b-loading-overlay')).toBeNull();
+    skeleton.value = false;
     busy.value = false;
     await nextTick();
     expect(host.querySelector(empty)).not.toBeNull();
+    expect(host.querySelector('.todo-skeleton')).toBeNull();
+    if (view === 'calendar') {
+      expect(host.querySelector('.todo-calendar-grid')).toBe(grid);
+      expect(host.querySelector('.todo-calendar-head')?.textContent).not.toContain('inbox.todoScheduleEmpty');
+      expect(host.querySelector(empty)?.textContent).toContain('inbox.todoScheduleEmpty');
+    }
     busy.value = true;
     await nextTick();
     expect(host.querySelector(empty)).toBeNull();

@@ -21,6 +21,8 @@ const desktop = {
 describe('设置目录搜索', () => {
   it('访客、手机与代管账号只提供当前可见的入口', () => {
     const visitor = settingsEntries({ ...desktop, guest: true, mobile: true, desktop: false, manor: false });
+    expect(visitor.some((e) => e.focus === 'mobileBookmarkView')).toBe(true);
+    expect(settingsEntries(desktop).some((e) => e.focus === 'mobileBookmarkView')).toBe(false);
     expect(visitor.some((e) => e.section === 'account' || e.section === 'export' || e.panel === 'browser')).toBe(false);
     for (const key of ['density', 'browser', 'quiet-hours', 'chat', 'install', 'daily-brief', 'manor', 'manorEntryDot', 'authorize']) {
       expect(visitor.some((e) => e.focus === key)).toBe(false);

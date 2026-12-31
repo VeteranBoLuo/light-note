@@ -2,7 +2,8 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 /** 只延迟视觉提示。请求、交互保护、aria-busy 和结果提交仍使用真实状态。 */
-export function useLoadingPhase(pending: () => boolean) {
+// 非空字符串可标识当前等待的目标，连续切换目标时重新计时。
+export function useLoadingPhase(pending: () => boolean | string) {
   const phase = ref<'hidden' | 'loading' | 'slow'>('hidden');
   watch(
     pending,

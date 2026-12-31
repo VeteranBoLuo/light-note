@@ -125,7 +125,6 @@ describe('书签浏览页的加载占位', () => {
     });
     expect(layout(root)).toEqual([{ title: 'home.guestDemoTitle', cards: 3 }]);
     expect(root.textContent).toContain('home.guestDemoLink');
-    expect(root.textContent).not.toContain('bookmarkMg.pinHint');
   });
 
   it('标签页不分置顶组，数量取自标签目录', async () => {

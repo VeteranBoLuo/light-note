@@ -181,14 +181,14 @@
       </div>
     </div>
 
-    <!-- 最后一项完成后列表会隐藏，撤销入口仍需保留到超时。 -->
+    <!-- 最后一项完成或删除后列表会隐藏，撤销入口仍需保留到超时。 -->
     <Teleport to="body">
       <TodoUndoToast
         v-if="undoAction"
         :action="undoAction"
         :mobile="bookmark.isMobile"
         :loading="todoBusy"
-        @undo="undoCompletion"
+        @undo="undoTodoAction"
         @dismiss="undoAction = null"
       />
     </Teleport>
@@ -218,14 +218,18 @@
   import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
   import { loadTodayTodoEditor } from './todayTodoEditorLoader';
   import TodoUndoToast from '@/components/todo/TodoUndoToast.vue';
+  import { useTodoDeleteConfirmation } from '@/components/todo/useTodoDeleteConfirmation';
   import TodoSnoozeMenu from '@/components/todo/TodoSnoozeMenu.vue';
   import { bookmarkStore, inboxStore, useUserStore } from '@/store';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
   import icon from '@/config/icon';
   import { completeInbox, type InboxResourceType } from '@/api/inboxApi';
   import {
+    batchRestoreTodos,
     batchSetTodoStatus,
     completeTodo as completeTodoApi,
+    deleteTodo,
+    deleteTodoPlanV2,
     previewTodoPlanUpdateV2,
     snoozeTodo as snoozeTodoApi,
     updateTodoPlanV2,
@@ -288,7 +292,8 @@
   const mutatingTodo = ref(false);
   const undoing = ref(false);
   const todoBusy = computed(() => mutatingTodo.value || undoing.value);
-  const undoAction = ref<{ kind: 'complete'; ids: string[] } | null>(null);
+  const requestTodoDeletion = useTodoDeleteConfirmation();
+  const undoAction = ref<{ kind: 'complete' | 'delete'; ids: string[] } | null>(null);
   const mutatingInboxKey = ref('');
   const user = useUserStore();
   const editorIdentity = computed(() => buildNoteDetailRequestScope(user));
@@ -409,12 +414,15 @@
       ...(canPostpone(item)
         ? [{ key: 'tomorrow', label: t('workbench.today.snoozeTomorrow'), icon: icon.todoWorkspace.calendar }]
         : []),
+      { key: 'delete-divider', divider: true },
+      { key: 'delete', label: t('inbox.deleteTodo'), icon: icon.table_delete, danger: true },
     ];
   }
 
   function selectTodoAction(item: TodayTodoRow, key: string) {
     if (key === 'edit') void editTodo(item);
     if (key === 'tomorrow' && canPostpone(item)) void snoozeTodo(item);
+    if (key === 'delete') confirmDeleteTodo(item);
   }
 
   async function postponeV2SingleTodo(item: TodoItem, targetAt: string) {
@@ -448,6 +456,41 @@
     emit('refresh');
   }
 
+  function rememberUndo(kind: 'complete' | 'delete', id: string) {
+    const previous = undoAction.value?.kind === kind ? undoAction.value.ids : [];
+    undoAction.value = { kind, ids: [...new Set([...previous, id])].slice(-100) };
+  }
+
+  function confirmDeleteTodo(item: TodayTodoRow) {
+    if (!canMutate()) return;
+    const owner = editorIdentity.value;
+    requestTodoDeletion(item, async (scope) => {
+      if (disposed || owner !== editorIdentity.value || !canMutate()) return;
+      mutatingTodo.value = true;
+      try {
+        const res = scope ? await deleteTodoPlanV2(item.id, scope, generateUUID()) : await deleteTodo(item.id);
+        if (disposed || owner !== editorIdentity.value || String(res.status) === 'preview') return;
+        if (res.status !== 200 || (!scope && Number(res.data?.affected) !== 1)) {
+          message.error(res.msg || t('workbench.today.actionFailed'));
+          if (res.status === 200) refreshAfterStatusChange();
+          return;
+        }
+        removedTodoIds.value.add(item.id);
+        if (!scope || scope === 'current') rememberUndo('delete', item.id);
+        else {
+          undoAction.value = null;
+          message.success(t('inbox.todoSeriesChanged'));
+        }
+        recordOperation({ module: '工作台', operation: '今日行动删除待办' });
+        refreshAfterStatusChange();
+      } catch {
+        if (!disposed && owner === editorIdentity.value) message.error(t('workbench.today.actionFailed'));
+      } finally {
+        mutatingTodo.value = false;
+      }
+    });
+  }
+
   async function completeTodo(item: TodayTodoRow) {
     if (!canMutate()) return;
     const owner = editorIdentity.value;
@@ -458,9 +501,7 @@
       if (res.status !== 200) return message.error(t('workbench.today.actionFailed'));
       removedTodoIds.value.add(item.id);
       recordOperation({ module: '工作台', operation: '今日行动完成待办' });
-      const ids = new Set(undoAction.value?.ids);
-      ids.add(item.id);
-      undoAction.value = { kind: 'complete', ids: [...ids] };
+      rememberUndo('complete', item.id);
       refreshAfterStatusChange();
     } catch {
       if (!disposed && owner === editorIdentity.value) message.error(t('workbench.today.actionFailed'));
@@ -469,12 +510,14 @@
     }
   }
 
-  async function undoCompletion() {
+  async function undoTodoAction() {
     const action = undoAction.value;
     if (!action || !canMutate()) return;
     undoing.value = true;
     try {
-      const res = await batchSetTodoStatus(action.ids, 'pending', { undoCompletion: true });
+      const res = action.kind === 'delete'
+        ? await batchRestoreTodos(action.ids)
+        : await batchSetTodoStatus(action.ids, 'pending', { undoCompletion: true });
       if (disposed || action !== undoAction.value || String(res.status) === 'preview') return;
       if (res.status === 200 && Number(res.data?.affected) === action.ids.length) {
         for (const id of action.ids) removedTodoIds.value.delete(id);

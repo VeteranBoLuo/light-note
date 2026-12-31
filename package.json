@@ -34,7 +34,7 @@
       "exceljs>archiver": "7.0.1",
       "exceljs>unzipper": "0.12.5",
       "archiver>readdir-glob": "3.0.0",
-      "glob@>=9.0.0 <14.0.6": "14.0.6",
+      "glob@>=9.0.0 <15.0.14": "15.0.14",
       "minimatch@<11.0.25": "11.0.25",
       "domutils@<4.1.0": "4.1.2",
       "es-toolkit@<1.53.1": "1.53.2",

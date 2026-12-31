@@ -16,7 +16,7 @@
       <div
         v-show="visible"
         class="b-tooltip-popup"
-        :class="{ 'has-shortcut': shortcut }"
+        :class="{ 'has-shortcut': shortcut, 'is-inverse': inverse }"
         ref="popupRef"
         :style="resolvedPopupStyle"
       >
@@ -38,6 +38,8 @@
     disabled?: boolean;
     delay?: number;
     followCursor?: boolean;
+    placement?: 'top' | 'bottom';
+    inverse?: boolean;
     keyboard?: boolean;
     zIndex?: number;
   }>();
@@ -89,9 +91,9 @@
       return;
     }
     const rect = wrap.getBoundingClientRect();
-    const top = rect.top;
+    const preferBelow = props.placement === 'bottom' && rect.bottom + pH + 10 <= viewportHeight;
     const centerX = rect.left + rect.width / 2 - pW / 2;
-    popupStyle.top = `${top > pH + 10 ? top - pH - 6 : rect.bottom + 6}px`;
+    popupStyle.top = `${preferBelow || rect.top <= pH + 10 ? rect.bottom + 6 : rect.top - pH - 6}px`;
     popupStyle.left = `${Math.max(4, Math.min(centerX, viewportWidth - pW - 4))}px`;
   }
 
@@ -202,6 +204,14 @@
     max-width: var(--ui-layout-280, 280px);
     white-space: normal;
     text-align: center;
+  }
+
+  .b-tooltip-popup.is-inverse {
+    padding: var(--ui-space-5, 5px) var(--ui-space-9, 9px);
+    border-radius: 6px;
+    background: var(--pre-text-color);
+    color: var(--background-color);
+    box-shadow: none;
   }
 
   .b-tooltip-popup.has-shortcut {

@@ -19,23 +19,31 @@
       <span class="cloud-folder-row__count">{{ cloud.allFileCount }}</span>
     </BButton>
 
-    <div class="cloud-folder-tools">
+    <div class="cloud-folder-heading">
       <span>{{ t('cloudSpace.folder') }}</span>
-      <slot name="scope" />
-      <BButton
-        class="cloud-folder-create"
-        icon-only
-        :title="t('cloudSpace.newFolder')"
-        :aria-label="t('cloudSpace.newFolder')"
-        @click="openCreateFolder(null)"
-      >
-        <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />
-      </BButton>
+      <BTooltip :title="t('cloudSpace.newFolder')" placement="bottom" inverse keyboard>
+        <BButton
+          class="cloud-folder-create"
+          type="ghost"
+          icon-only
+          :aria-label="t('cloudSpace.newFolder')"
+          @click="openCreateFolder(null)"
+        >
+          <SvgIcon :src="icon.common.plus" size="18" aria-hidden="true" />
+        </BButton>
+      </BTooltip>
     </div>
+
     <div v-if="cloud.folderLoading && !cloud.folderList.length" class="cloud-folder-skeleton" aria-hidden="true">
       <div v-for="index in 6" :key="index" class="cloud-folder-skeleton__row"></div>
     </div>
-    <div v-else v-auto-scrollbar class="cloud-folder-tree" role="tree" :aria-label="t('cloudSpace.folderTree')">
+    <div
+      v-else-if="visibleFolders.length"
+      v-auto-scrollbar
+      class="cloud-folder-tree"
+      role="tree"
+      :aria-label="t('cloudSpace.folderTree')"
+    >
       <DirectoryRows v-slot="{ item: folder, guides }" :branches="folderBranches">
         <BActionMenu
           class="cloud-folder-action-menu"
@@ -92,7 +100,7 @@
                 </span>
               </BButton>
               <span v-else-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"></span>
-              <SvgIcon class="cloud-folder-row__folder-icon" size="17" :src="icon.common.folder" aria-hidden="true" />
+              <SvgIcon class="cloud-folder-row__folder-icon" size="18" :src="icon.common.folder" aria-hidden="true" />
               <span class="cloud-folder-row__name">{{ folder.name }}</span>
               <CloudFolderFileCount
                 :include-descendants="cloud.includeDescendants"
@@ -104,8 +112,6 @@
           </div>
         </BActionMenu>
       </DirectoryRows>
-
-      <p v-if="!visibleFolders.length" class="cloud-folder-empty">{{ t('cloudSpace.noFoldersToManage') }}</p>
     </div>
 
     <p
@@ -171,6 +177,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -669,9 +676,9 @@
   }
 
   .cloud-folder-tree {
+    flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    flex: 1 1 auto;
   }
 
   .cloud-folder-action-menu {
@@ -714,8 +721,11 @@
 
   .cloud-folder-row--all {
     flex: 0 0 var(--ui-control-38, 38px);
-    margin-block: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
-    padding-inline: var(--ui-space-10, 10px);
+  }
+
+  .cloud-folder-row--all,
+  .folder-list:not(.is-tree-mode) .cloud-folder-row {
+    padding: 0 var(--ui-space-10, 10px);
     gap: var(--ui-space-9, 9px);
   }
 
@@ -786,7 +796,7 @@
     background: transparent !important;
   }
 
-  .cloud-folder-item .cloud-folder-row__name {
+  .is-tree-mode .cloud-folder-item .cloud-folder-row__name {
     margin-inline: calc(var(--ui-space-8, 8px) - var(--ui-space-2, 2px));
   }
 
@@ -845,29 +855,32 @@
     color: currentColor;
   }
 
-  .cloud-folder-tools {
+  .cloud-folder-heading {
     display: flex;
+    flex: none;
     align-items: center;
-    min-width: 0;
-    gap: var(--ui-space-4, 4px);
-    padding-left: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    > span {
-      margin-right: auto;
-    }
+    justify-content: space-between;
+    margin: var(--ui-space-6, 6px) var(--ui-space-2, 2px) auto var(--ui-space-10, 10px);
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 550;
   }
+
   .cloud-folder-create.b_btn {
-    flex-shrink: 0;
-    width: var(--ui-control-30, 30px);
-    height: var(--ui-control-30, 30px);
-    min-width: 0;
-    padding: 0;
-    color: var(--desc-color);
-    background: transparent;
-    &:hover {
-      background: var(--workspace-hover);
+    width: var(--ui-control-26, 26px);
+    height: var(--ui-control-26, 26px);
+
+    &:focus-visible,
+    &:enabled:active {
+      background: var(--workspace-file-selected);
       color: var(--workspace-file-text);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:enabled:hover {
+        background: var(--workspace-file-selected);
+        color: var(--workspace-file-text);
+      }
     }
   }
   .cloud-folder-drop-hint {
@@ -935,15 +948,6 @@
     background: rgba(255, 255, 255, 0.16);
     font-weight: 750;
     line-height: 1.2;
-  }
-
-  .cloud-folder-empty {
-    margin: 0;
-    padding: var(--ui-space-24, 24px) var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-    text-align: center;
   }
 
   .cloud-folder-editor {

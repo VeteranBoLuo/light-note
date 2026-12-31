@@ -159,6 +159,14 @@
           kind="switch"
           :default-value="false"
         />
+        <SettingsPreferenceField
+          v-if="bookmark.isMobile"
+          pref-key="mobileBookmarkView"
+          :label="t('generalFields.view')"
+          kind="choice"
+          default-value="card"
+          :options="viewOpts"
+        />
       </SettingsSectionCard>
       <SettingsSectionCard class="general-group-4">
         <template #title>

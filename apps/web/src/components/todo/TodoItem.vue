@@ -346,16 +346,6 @@
             <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
           </BButton>
         </BActionMenu>
-        <BButton
-          v-if="listRow && cardPreviewable"
-          class="todo-item__open"
-          type="text"
-          size="small"
-          :aria-label="t('inbox.todoPreviewTitle') + ' · ' + item.title"
-          @click.stop="emit('preview')"
-        >
-          <SvgIcon :src="icon.arrow_right" size="15" aria-hidden="true" />
-        </BButton>
       </div>
       <div v-if="!listRow || !selectable" class="todo-item__actions todo-item__actions--mobile">
         <template v-if="seriesDetail">

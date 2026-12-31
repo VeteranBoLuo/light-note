@@ -238,7 +238,9 @@
   }
   .community-chat-page {
     --chat-header-height: var(--ui-layout-58, 58px);
-    --chat-composer-height: var(--ui-layout-108, 108px);
+    // 启动占位和空白输入栏共用行高，输入多行、引用消息时仍可自然增高。
+    --chat-input-height: var(--ui-layout-42, 42px);
+    --chat-toolbar-height: var(--ui-layout-50, 50px);
     --chat-history-width: var(--ui-layout-340, 340px);
     // 通道宽度只随视口变化，开合聊天记录时保留桌面消息的折行位置。
     --chat-lane-width: clamp(
@@ -327,7 +329,7 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: var(--chat-header-height) minmax(0, 1fr) var(--chat-composer-height);
+    grid-template-rows: var(--chat-header-height) minmax(0, 1fr) auto;
   }
   .community-chat-bootstrap__header {
     display: flex;
@@ -359,7 +361,6 @@
     position: relative;
     min-height: 0;
   }
-  .community-chat-bootstrap__messages,
   .community-chat-bootstrap__composer {
     width: 100%;
     max-width: var(--chat-lane-width);
@@ -370,7 +371,8 @@
     box-sizing: border-box;
   }
   .community-chat-bootstrap__composer > span {
-    height: 100%;
+    box-sizing: content-box;
+    height: calc(var(--chat-input-height) + var(--chat-toolbar-height));
     border-radius: 14px;
   }
 
@@ -415,7 +417,7 @@
   @media (max-width: 767px) {
     .community-chat-page {
       --chat-header-height: 52px;
-      --chat-composer-height: calc(99px + env(safe-area-inset-bottom));
+      --chat-toolbar-height: var(--ui-layout-49, 49px);
       --chat-lane-gutter: var(--ui-space-8, 8px);
     }
 

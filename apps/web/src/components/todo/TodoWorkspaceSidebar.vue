@@ -311,7 +311,7 @@
     width: 100%;
     min-width: 0;
     min-height: var(--ui-layout-40, 40px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+    padding: 0 var(--ui-space-10, 10px);
     border: 1px solid transparent;
     border-radius: 9px;
     box-shadow: none;
@@ -469,7 +469,6 @@
     > :deep(button),
     .todo-workspace-sidebar__list-title {
       min-height: var(--ui-layout-36, 36px);
-      padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
     }
     .todo-workspace-sidebar__lists-heading {
       margin-top: var(--ui-space-10, 10px);

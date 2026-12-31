@@ -10,6 +10,10 @@ const updateTodoPlanV2 = vi.fn();
 const snoozeTodo = vi.fn();
 const completeTodo = vi.fn();
 const batchSetTodoStatus = vi.fn();
+const deleteTodo = vi.fn();
+const deleteTodoPlanV2 = vi.fn();
+const batchRestoreTodos = vi.fn();
+const alert = vi.fn();
 const completeInbox = vi.fn();
 const success = vi.fn();
 const error = vi.fn();
@@ -22,7 +26,11 @@ vi.mock('@/api/todoApi', () => ({
   snoozeTodo,
   completeTodo,
   batchSetTodoStatus,
+  deleteTodo,
+  deleteTodoPlanV2,
+  batchRestoreTodos,
 }));
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert } }));
 vi.mock('@/api/inboxApi', () => ({ completeInbox }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/utils/common', () => ({ generateUUID: vi.fn(() => 'todo-idempotency-key') }));
@@ -121,6 +129,7 @@ async function clickSnooze(host: HTMLElement) {
 
 afterEach(() => {
   cleanup?.();
+  document.querySelectorAll('.b-action-menu-panel').forEach((panel) => panel.remove());
   cleanup = undefined;
   updateTodo.mockReset();
   previewTodoPlanUpdateV2.mockReset();
@@ -128,6 +137,10 @@ afterEach(() => {
   snoozeTodo.mockReset();
   completeTodo.mockReset();
   batchSetTodoStatus.mockReset();
+  deleteTodo.mockReset();
+  deleteTodoPlanV2.mockReset();
+  batchRestoreTodos.mockReset();
+  alert.mockReset();
   completeInbox.mockReset();
   success.mockReset();
   error.mockReset();
@@ -135,6 +148,55 @@ afterEach(() => {
 });
 
 describe('工作台待办快捷操作', () => {
+  async function requestDelete(host: HTMLElement) {
+    host.querySelector<HTMLButtonElement>('.b-action-menu-anchor button')!.click();
+    const selector = '.b-action-menu-panel .b-action-menu__item.is-danger';
+    await vi.waitFor(() => expect(document.querySelector(selector)?.textContent).toContain('删除待办'));
+    document.querySelector<HTMLButtonElement>(selector)!.click();
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledOnce());
+    return alert.mock.calls[0][0];
+  }
+
+  it('确认后才删除，撤销删除不恢复之前完成的待办', async () => {
+    completeTodo.mockResolvedValue({ status: 200 });
+    deleteTodo.mockResolvedValue({ status: 200, data: { affected: 1 } });
+    batchRestoreTodos.mockResolvedValue({ status: 200, data: { affected: 1 } });
+    const host = await mountSection([OVERDUE, { ...OVERDUE, id: 'second' }], { desk: true });
+    host.querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll('.today-action-row')).toHaveLength(1));
+    const dialog = await requestDelete(host);
+    expect(dialog.okType).toBe('danger');
+    expect(deleteTodo).not.toHaveBeenCalled();
+    await dialog.onOk();
+    expect(deleteTodo).toHaveBeenCalledWith('second');
+    expect(host.querySelectorAll('.today-action-row')).toHaveLength(0);
+    document.querySelector<HTMLButtonElement>('.todo-undo-toast__undo')!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll('.today-action-row')).toHaveLength(1));
+    expect(batchRestoreTodos).toHaveBeenCalledWith(['second']);
+    expect(batchSetTodoStatus).not.toHaveBeenCalled();
+  });
+
+  it.each(['current', 'future', 'series'])('系列删除默认仅本次，按确认范围 %s 提交', async (scope) => {
+    deleteTodoPlanV2.mockResolvedValue({ status: 200 });
+    const host = await mountSection([{ ...OVERDUE, seriesId: 'series-1' }], { desk: true });
+    const dialog = await requestDelete(host);
+    expect(dialog.defaultChoice).toBe('current');
+    await dialog.onOk(scope);
+    expect(deleteTodoPlanV2).toHaveBeenCalledWith(OVERDUE.id, scope, 'todo-idempotency-key');
+    expect(deleteTodo).not.toHaveBeenCalled();
+    expect(!!document.querySelector('.todo-undo-toast')).toBe(scope === 'current');
+  });
+
+  it('没有实际删除时不提供撤销，避免恢复其他窗口删除的待办', async () => {
+    deleteTodo.mockResolvedValue({ status: 200, data: { affected: 0 } });
+    const host = await mountSection([OVERDUE], { desk: true });
+    const dialog = await requestDelete(host);
+    await dialog.onOk();
+    expect(error).toHaveBeenCalled();
+    expect(host.querySelector('.today-action-row')).not.toBeNull();
+    expect(document.querySelector('.todo-undo-toast')).toBeNull();
+  });
+
   it('按智能排序返回的顺序显示前三条，仅标记高优先级', async () => {
     const host = await mountSection(
       [

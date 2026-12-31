@@ -21,15 +21,15 @@ describe('BTooltip 交互状态', () => {
     vi.unstubAllGlobals();
   });
 
-  function mountScrollTooltip(delay = 0, followCursor = false, shortcut?: string) {
+  function mountScrollTooltip(delay = 0, followCursor = false, shortcut?: string, placement?: 'top' | 'bottom') {
     host = document.createElement('div');
     document.body.append(host);
     app = createApp(
       defineComponent({
         components: { BTooltip },
-        setup: () => ({ delay, followCursor, shortcut }),
+        setup: () => ({ delay, followCursor, shortcut, placement }),
         template:
-          '<div id="scroll-container"><BTooltip title="定位提示" :shortcut="shortcut" :delay="delay" :follow-cursor="followCursor"><button>入口</button></BTooltip></div><div id="unrelated-panel"></div>',
+          '<div id="scroll-container"><BTooltip title="定位提示" :shortcut="shortcut" :delay="delay" :follow-cursor="followCursor" :placement="placement"><button>入口</button></BTooltip></div><div id="unrelated-panel"></div>',
       }),
     );
     app.mount(host);
@@ -95,6 +95,22 @@ describe('BTooltip 交互状态', () => {
     document.dispatchEvent(new Event('scroll'));
     await nextTick();
     expect(popup.style.display).toBe('none');
+  });
+
+  it('指定下方时优先显示在入口下方，底部空间不足时翻到上方', async () => {
+    const { trigger, popup } = mountScrollTooltip(0, false, undefined, 'bottom');
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 200, 26, 26));
+    Object.defineProperty(popup, 'offsetHeight', { configurable: true, value: 28 });
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(300);
+    trigger.dispatchEvent(new MouseEvent('mouseenter'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(popup.style.top).toBe('232px');
+
+    height.mockReturnValue(240);
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    height.mockRestore();
+    expect(popup.style.top).toBe('166px');
   });
 
   it('窗口尺寸变化仍重定位，关闭后停止定位', async () => {

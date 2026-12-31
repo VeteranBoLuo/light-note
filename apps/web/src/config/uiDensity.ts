@@ -52,7 +52,7 @@ export function densityDimension(base: number, kind: DensityDimension, density: 
 
 /** Finite shared token range; arbitrary JS row heights use densityDimension directly. */
 export function densityCssVariables(density: UiDensity): Record<string, string> {
-  const result: Record<string, string> = { '--bookmark-description-lines': density === 'compact' ? '2' : '3' };
+  const result: Record<string, string> = {};
   for (let base = 1; base <= 128; base++) {
     result[`--ui-space-${base}`] = `${densityDimension(base, 'space', density)}px`;
     if (base >= 24) result[`--ui-control-${base}`] = `${densityDimension(base, 'control', density)}px`;

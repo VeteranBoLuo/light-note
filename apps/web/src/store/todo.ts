@@ -138,6 +138,15 @@ export default defineStore('todo', {
       this.loadingMore = false;
       for (const group of this.groups) group.loading = false;
     },
+    clearWorkspaceResult() {
+      this.items = [];
+      this.groups = [];
+      this.appliedQuery = null;
+      this.statusTotals = { pending: 0, completed: 0, all: 0 };
+      this.total = 0;
+      this.nextCursor = null;
+      this.selectedSeriesItems = {};
+    },
     focusList(scope: 'attention' | 'all', status: 'pending' | 'all', keyword = '') {
       const filters = { scope, tagIds: [] };
       const retainItems =
@@ -151,14 +160,7 @@ export default defineStore('todo', {
           presentation: 'series',
         });
       // 只有相同查询才能复用旧列表，防止请求失败后展示其他范围的待办。
-      if (!retainItems) {
-        this.items = [];
-        this.groups = [];
-        this.appliedQuery = null;
-        this.statusTotals = { pending: 0, completed: 0, all: 0 };
-        this.total = 0;
-        this.nextCursor = null;
-      }
+      if (!retainItems) this.clearWorkspaceResult();
       this.cancelWorkspaceRequest();
       this.loadFailed = false;
       this.refreshing = true;

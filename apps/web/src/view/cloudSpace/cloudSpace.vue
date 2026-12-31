@@ -10,7 +10,20 @@
     :title-actionable="!bookmark.isMobile"
     @title-click="resetCloudSpace"
   >
-    <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
+    <template #feedback>
+      <InlineReceipt v-model="selection.store.receipt" />
+      <div v-if="!bookmark.isMobile && fileScope.error.value" class="cloud-scope-error" role="alert">
+        {{ t(fileScope.error.value === 'load' ? 'cloudSpace.scopeLoadFailed' : 'cloudSpace.scopeSaveFailed') }}
+        <BButton
+          type="text"
+          size="small"
+          :disabled="scopeDisabled && fileScope.error.value !== 'load'"
+          @click="fileScope.retry"
+        >
+          {{ t('cloudSpace.scopeRetry') }}
+        </BButton>
+      </div>
+    </template>
     <template #title-prefix>
       <SvgIcon class="resource-page-emblem" :src="icon.resource.cloudEmblem" size="40" aria-hidden="true" />
     </template>
@@ -174,14 +187,11 @@
           :sort-options="cloudSortOptions"
           @sort="changeCloudSort"
         />
-        <BButton
-          class="mobile-view-switch"
-          icon-only
-          :aria-label="t(viewMode === 'card' ? 'note.listView' : 'note.cardView')"
-          @click="setViewMode(viewMode === 'card' ? 'table' : 'card')"
-        >
-          <SvgIcon :src="viewMode === 'card' ? icon.filterPanel.list : icon.navigation.portal" size="18" />
-        </BButton>
+        <ViewModeToggle
+          :label="t('cloudSpace.viewMode')"
+          :mode="viewMode === 'table' ? 'list' : 'card'"
+          @choose="setViewMode($event === 'list' ? 'table' : 'card')"
+        />
       </div>
       <div v-if="bookmark.isMobile" ref="receiptHost" class="cloud-upload-feedback"></div>
       <div class="content-area">
@@ -195,19 +205,6 @@
             @uploadFiles="onUploadFiles"
             @manage-tags="openFolderTags"
           >
-            <template #scope>
-              <CloudFileScopeControl
-                compact
-                :include-descendants="cloud.includeDescendants"
-                :all-files="cloud.folder.id === 'all'"
-                :counts="currentFolderCounts"
-                :disabled="scopeDisabled"
-                :local-only="fileScope.localOnly.value"
-                :error="fileScope.error.value"
-                @change="changeFileScope"
-                @retry="fileScope.retry"
-              />
-            </template>
             <template #storage><CloudStorageBar /></template>
           </CloudFolder>
         </CloudFolderSidebar>
@@ -334,7 +331,6 @@
   import HandleBtnGroup from '@/components/cloudSpace/HandleBtnGroup.vue';
   import CloudStorageBar from '@/components/cloudSpace/CloudStorageBar.vue';
   import CloudFileCountSummary from '@/components/cloudSpace/CloudFileCountSummary.vue';
-  import CloudFileScopeControl from '@/components/cloudSpace/CloudFileScopeControl.vue';
   import { useCloudFileScope } from '@/composables/useCloudFileScope';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import CloudFolder from '@/components/cloudSpace/CloudFolder.vue';
@@ -1409,25 +1405,13 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .cloud-space-page--desktop :deep(.cloud-folder-tools .b-popover-trigger),
-  .cloud-space-page--desktop :deep(.cloud-scope-trigger-value) {
-    min-width: 0;
-  }
-  .cloud-space-page--desktop :deep(.cloud-scope-trigger.b_btn) {
-    min-width: 0;
-    height: auto;
-    min-height: var(--ui-control-30, 30px);
-    white-space: normal;
-    word-break: keep-all;
-    border: 0;
-    background: transparent;
-    padding: 0 var(--ui-space-2, 2px);
-    gap: var(--ui-space-4, 4px);
-    color: var(--desc-color);
-  }
-  .cloud-space-page--desktop :deep(.cloud-scope-trigger.b_btn:hover) {
-    background: var(--workspace-hover);
-    color: var(--text-color);
+  .cloud-scope-error {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin-bottom: var(--ui-space-8, 8px);
+    color: var(--danger-color);
+    font-size: var(--ui-font-13, 13px);
   }
   .cloud-sort-control {
     position: relative;
@@ -1584,8 +1568,8 @@
     border: 0;
     background: transparent;
   }
-  .mobile-cloud-search-toggle,
-  .mobile-view-switch {
+  .mobile-cloud-search-toggle {
+    margin-inline-start: auto;
     flex: none;
     width: var(--ui-control-44, 44px);
     height: var(--ui-control-44, 44px);
@@ -1604,10 +1588,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--desc-color);
-    flex: 1 0 auto;
+    flex: none;
     font-size: var(--ui-font-12, 12px);
     white-space: nowrap;
     margin: 0 var(--ui-space-4, 4px);
+    @media (max-width: 375px) {
+      display: none;
+    }
   }
   .content-area :deep(.folder-list) {
     width: 100%;

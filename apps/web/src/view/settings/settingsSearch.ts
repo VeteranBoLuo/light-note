@@ -55,6 +55,7 @@ export function settingsEntries(ctx: Context) {
   pref('openBookmarkIn', 'generalFields.open', 'navigation.bookmark');
   add('general', 'settingsRefine.bookmarkScope', 'bookmark-scope', '#set-bookmark-scope');
   pref('hideEmptyTags', 'settings.hideEmptyTags');
+  if (ctx.mobile) pref('mobileBookmarkView', 'generalFields.view', 'navigation.bookmark');
   pref('noteViewMode', 'generalFields.view', 'navigation.note');
   if (!ctx.mobile) {
     pref('noteDirectEdit', 'settings.noteDirectEdit');
