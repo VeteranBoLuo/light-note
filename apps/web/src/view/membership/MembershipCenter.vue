@@ -590,6 +590,7 @@
       manor.value = null;
       checkout.value = false;
       appearance.value = false;
+      if (!preview.value) void reloadGrowth();
       void readMembership(true);
     },
     { immediate: true },
@@ -777,6 +778,10 @@
     .member-layout.is-active {
       grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
     }
+  }
+  /* 服务概览和执行记录的高度不同，首屏等待期间不让常享权益抢占它们的位置。 */
+  .auto-check[aria-busy='true'] + .member-perks {
+    display: none;
   }
   .member-pass,
   .member-stage,

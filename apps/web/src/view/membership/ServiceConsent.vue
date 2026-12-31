@@ -98,7 +98,7 @@
     <template #footer>
       <BModalActions>
         <BButton :disabled="saving" @click="close(false)">{{ l('cancel') }}</BButton>
-        <BButton type="primary" :loading="saving" :disabled="blocked" @click="submit(false)">
+        <BButton type="primary" :loading="saving" :disabled="blocked" @click="submit">
           {{ submitText }}
         </BButton>
       </BModalActions>
@@ -150,7 +150,7 @@
     <template #footer>
       <BModalActions>
         <BButton :disabled="saving" @click="close(false)">{{ l('cancel') }}</BButton>
-        <BButton type="primary" :loading="saving" @click="submit(false)">
+        <BButton type="primary" :loading="saving" @click="submit">
           {{ active ? l('saveSettings') : l('enable') }}
         </BButton>
       </BModalActions>
@@ -160,24 +160,17 @@
     v-else
     :visible="open"
     @update:visible="close"
-    :title="service === 'setup' ? l('chooseServices') : label(service)"
+    :title="label(service)"
     :show-footer="false"
     :close-disabled="saving"
     width="var(--ui-layout-480,480px)"
   >
     <div class="consent">
       <p>{{ l('lightnoteWillAccessYourBookmarksInThe') }}</p>
-      <template v-if="service === 'setup'">
-        <BCheckbox v-model="health">{{ label('health') }}</BCheckbox>
-        <BCheckbox v-model="archive">{{ l('archiveNewlySavedPages') }}</BCheckbox>
-        <small>{{ l('enableSmartTaggingSeparatelyInMembershipNo') }}</small>
-      </template>
       <div class="actions"
-        ><BButton :disabled="saving" @click="service === 'setup' ? submit(true) : (open = false)">{{
-          service === 'setup' ? l('later') : l('cancel')
-        }}</BButton>
-        <BButton type="primary" :loading="saving" @click="submit(false)">{{
-          service === 'setup' || active ? l('saveSettings') : l('enable')
+        ><BButton :disabled="saving" @click="close(false)">{{ l('cancel') }}</BButton>
+        <BButton type="primary" :loading="saving" @click="submit">{{
+          active ? l('saveSettings') : l('enable')
         }}</BButton></div
       >
     </div>
@@ -194,14 +187,13 @@
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import TagCreationOption from './TagCreationOption.vue';
   import BRadio from '@/components/base/BasicComponents/BRadio.vue';
-  import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import { useServiceText } from './serviceUi';
   import { membershipService as api, type Board, type Service } from '@/api/memberServices';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   const { t, te } = useI18n();
   const { l, label } = useServiceText();
   const props = defineProps<{
-    service: Service | 'setup';
+    service: Service;
     active?: boolean;
     saving: boolean;
     initialScope?: 'new' | 'all';
@@ -214,8 +206,6 @@
   const expanded = ref(false);
   const infoId = useId();
   const create = ref(false),
-    archive = ref(false),
-    health = ref(false),
     scope = ref<'new' | 'all'>('new');
   const board = ref<Board>(),
     initializing = ref(false),
@@ -274,7 +264,6 @@
       expanded.value = false;
       scope.value = props.service === 'archive' ? props.initialScope || 'new' : 'new';
       create.value = !!props.allowCreate;
-      archive.value = health.value = false;
       if (props.service === 'tags' && props.active) void readScope();
     },
     { immediate: true },
@@ -292,10 +281,9 @@
   );
   function close(v: boolean) {
     if (v || props.saving) return;
-    if (props.service === 'setup') submit(true);
-    else open.value = false;
+    open.value = false;
   }
-  function submit(skip: boolean) {
+  function submit() {
     if (props.service === 'tags' && blocked.value) return;
     emit('save', {
       service: props.service,
@@ -308,9 +296,7 @@
             batch: run.value?.batch ?? null,
             historyConsent: scope.value === 'all' && !run.value && total.value > 0,
           }
-        : { scope: props.service === 'setup' ? 'new' : scope.value }),
-      archive: !skip && archive.value,
-      health: !skip && health.value,
+        : { scope: scope.value }),
     });
   }
 </script>
@@ -350,9 +336,6 @@
   }
   .consent p {
     margin: 0;
-  }
-  .consent small {
-    color: var(--sub-text-color);
   }
   .actions {
     display: flex;

@@ -30,7 +30,6 @@ export interface Summary {
   create: boolean;
   activeRules: number;
   broken: number;
-  setup: boolean;
   scope: 'new' | 'all';
   since: string;
   nextAt: string;

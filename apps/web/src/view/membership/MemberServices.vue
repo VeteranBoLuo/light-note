@@ -1,17 +1,23 @@
 <template>
-  <div class="services auto-check">
+  <div class="services auto-check" :aria-busy="!data && !error">
     <BCard v-if="error"
       ><div class="spread"
         >{{ l('servicesUnavailable') }}<BButton @click="load">{{ l('retry') }}</BButton></div
       ></BCard
     >
-    <BLoading v-else-if="!data" inline loading delayed />
     <template v-else>
       <div ref="dock" class="board-tabs" :class="{ joined: currentTab === 'overview' }">
         <div class="spread"
           ><h2><SvgIcon :src="icon.ai.organize" size="21" />{{ l('automation') }}</h2>
-          <small class="count">{{ l('enabledLabel') }} {{ enabledCount }} / {{ keys.length }}</small>
-          <BButton v-if="currentTab === 'overview'" type="text" class="group" :disabled="saving" @click="toggleGroup">
+          <BLoading v-if="!data" inline loading delayed />
+          <small v-else class="count">{{ l('enabledLabel') }} {{ enabledCount }} / {{ keys.length }}</small>
+          <BButton
+            v-if="data && currentTab === 'overview'"
+            type="text"
+            class="group"
+            :disabled="saving"
+            @click="toggleGroup"
+          >
             {{ l(enabledCount === keys.length ? 'groupOff' : 'groupOn') }}
           </BButton>
         </div>
@@ -23,6 +29,20 @@
           @select="navigate"
         />
       </div>
+      <BCard v-if="!data && currentTab === 'overview'" padding="0" class="pending-sheet" aria-hidden="true">
+        <div class="matrix head">
+          <span v-for="key in columns" :key="key">{{ l(key) }}</span>
+        </div>
+        <div v-for="k in keys" :key="k" class="matrix service" :class="k">
+          <div class="name">
+            <span class="tile"><SvgIcon :src="serviceIcon[k]" size="23" /></span>
+            <div><b>{{ label(k) }}</b><small>{{ l(serviceHint[k]) }}</small></div>
+          </div>
+          <span class="pending-line"></span>
+        </div>
+      </BCard>
+    </template>
+    <template v-if="!error && data">
       <div v-show="currentTab === 'overview'" class="overview-pane">
         <HistoryBoard
           :key="data.revision"
@@ -196,7 +216,7 @@
     <ServiceConsent
       v-model:visible="show"
       :service="selected"
-      :active="selected !== 'setup' && data?.[selected]"
+      :active="data?.[selected]"
       :saving="saving"
       :failures="data?.failures"
       :initial-scope="data?.archive ? data.scope : 'new'"
@@ -237,6 +257,7 @@
     device = bookmarkStore();
   const props = defineProps<{ claimed: boolean }>();
   const emit = defineEmits<{ bookmarkRemaining: [number] }>();
+  const data = ref<Summary>();
   const dock = ref<HTMLElement>();
   const tabs = computed(() => [
     { key: 'overview', label: l('board') },
@@ -275,7 +296,7 @@
     { immediate: true },
   );
   watch(
-    dock,
+    () => (data.value ? dock.value : undefined),
     (el, _, cleanup) => {
       const viewport = el?.closest('.commerce-page__scroll');
       if (!el || !viewport) return;
@@ -357,8 +378,7 @@
     archive: icon.bookmarkManage.snapshot,
     tags: icon.resource.tag,
   };
-  const selected = ref<Service | 'setup'>('setup'),
-    data = ref<Summary>(),
+  const selected = ref<Service>('health'),
     all = ref(false),
     error = ref(false),
     saving = ref(false),
@@ -403,8 +423,7 @@
       },
     );
   }
-  let seq = 0,
-    setupSeen = false;
+  let seq = 0;
   function refreshSummary() {
     if (!show.value && !saving.value) void fetchData(undefined, true);
   }
@@ -428,11 +447,6 @@
         show.value = false;
         message.success(l('settingsSaved'));
       }
-      if (!setupSeen && res.setup && !router.currentRoute.value.query.tab) {
-        setupSeen = true;
-        selected.value = 'setup';
-        show.value = true;
-      }
     } catch (reason) {
       if (n !== seq) return;
       if (body && !(reason instanceof Error && reason.message === 'RELOAD_SERVICE')) {
@@ -453,7 +467,6 @@
     () => [user.id, user.adminContext],
     () => {
       data.value = undefined;
-      setupSeen = false;
       filters.value = { service: '', search: '', days: '', result: '' };
       show.value = details.value = false;
       seq++;
@@ -660,6 +673,22 @@
   }
   .overview-pane {
     margin-top: calc(-1 * var(--ui-space-16, 16px));
+  }
+  .pending-sheet {
+    margin-top: calc(-1 * var(--ui-space-16, 16px));
+    border-radius: 0 0 var(--ui-space-14, 14px) var(--ui-space-14, 14px);
+  }
+  .pending-line {
+    grid-column: 2 / -1;
+    height: var(--ui-space-12, 12px);
+    background: var(--surface-panel-bg);
+    border-radius: var(--ui-space-6, 6px);
+  }
+  @media (max-width: 767px) {
+    .pending-line {
+      grid-column: 1 / -1;
+      margin-block: var(--ui-space-20, 20px);
+    }
   }
   .matrix {
     --inset: var(--ui-space-20, 20px);
