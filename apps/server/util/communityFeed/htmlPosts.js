@@ -1,6 +1,7 @@
 import { Parser } from 'htmlparser2';
 import { createHash } from 'node:crypto';
 import { COMMUNITY_FEED_LIMITS, parseCommunityPostDocument } from '@lightnote/shared/community-feed';
+import { cachedReading, warmReading } from './htmlReading.js';
 import pool from '../../db/index.js';
 import { access, authorVisibleSql, fail, publicId, unblockedSql } from './core.js';
 
@@ -73,18 +74,28 @@ export async function readHtmlPost({ user, id, input, db = pool, env = process.e
   const viewer = account?.id || '';
   const revision = Number(input.revision);
   if (!Number.isSafeInteger(revision) || revision < 1) fail('COMMUNITY_INVALID_INPUT');
+  const post = publicId(id);
   const [rows] = await db.query(
-    `SELECT h.document, h.file_name, p.author_id FROM community_posts p
+    `SELECT r.id, h.file_name, p.author_id FROM community_posts p
      JOIN community_post_revisions r ON r.id=p.published_revision_id AND r.post_id=p.id
-     JOIN community_revision_html h ON h.revision_id=r.id
+     JOIN community_revision_html h ON h.revision_id=r.id AND h.chunk_no=0
      WHERE p.public_id=? AND r.revision_no=? AND p.status='published' AND r.status='published'
-       AND ${authorVisibleSql('p')} AND ${unblockedSql('p')} ORDER BY h.chunk_no`,
-    [publicId(id), revision, viewer, viewer],
+       AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`,
+    [post, revision, viewer, viewer],
   );
   const row = rows[0];
   if (!row) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
+  const reading = input.reader === '1' ? await cachedReading(post, row.id) : null;
+  if (reading) return reading;
+  const [chunks] = await db.query(
+    'SELECT document FROM community_revision_html WHERE revision_id=? ORDER BY chunk_no',
+    [row.id],
+  );
+  if (!chunks.length) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
+  const document = new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => chunk.document)));
+  if (input.reader === '1') void warmReading(post, row.id, document);
   return {
-    document: new TextDecoder().decode(Buffer.concat(rows.map((chunk) => chunk.document))),
+    document,
     ...(row.author_id === viewer && account?.role === 'root' ? { fileName: row.file_name } : {}),
   };
 }

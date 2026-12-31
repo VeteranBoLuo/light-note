@@ -131,7 +131,7 @@ export const putObjectToObs = async (objectKey, filePath, contentType = 'applica
     ContentType: contentType,
   });
 
-export const putObjectBodyToObs = async (objectKey, body, contentType = 'application/octet-stream') => {
+export const putObjectBodyToObs = async (objectKey, body, contentType = 'application/octet-stream', { cacheControl } = {}) => {
   const bytes = Buffer.isBuffer(body)
     ? body
     : body instanceof Uint8Array
@@ -142,6 +142,7 @@ export const putObjectBodyToObs = async (objectKey, body, contentType = 'applica
     Bucket: bucketName,
     Key: objectKey,
     Body: Readable.from([bytes]),
+    ...(cacheControl ? { CacheControl: cacheControl } : {}),
     ContentLength: bytes.length,
     ContentMD5: createHash('md5').update(bytes).digest('base64'),
     ContentType: contentType,

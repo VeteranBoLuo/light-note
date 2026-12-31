@@ -157,10 +157,10 @@ export function feedOperation(path: string, body: Record<string, any>, method: '
   };
 }
 
-export function getFeedHtml(post: FeedPost, signal?: AbortSignal) {
-  return feedGet<{ document: string; fileName?: string }>(
+export function getFeedHtml(post: FeedPost, signal?: AbortSignal, reader = false) {
+  return feedGet<{ document: string; fileName?: string; images?: string[] }>(
     'posts/' + post.publicId + '/html',
-    { revision: post.htmlRevision },
+    { revision: post.htmlRevision, ...(reader ? { reader: '1' } : {}) },
     { signal },
   );
 }

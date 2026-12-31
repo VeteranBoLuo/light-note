@@ -1052,16 +1052,40 @@ const FarmUI = (() => {
   }
   // 工具光标由浏览器定位。场景固定 --d=1，热点与浇水、撒肥动效共用同一组 CSS 像素。
   const AUTO_TOOLS = { empty: "seed", dry: "water", ripe: "harvest" };
-  // 普通手形的图心相对点击点右移 4px、下移 13px。种子和手套共用该偏移，横移时不跳高。
-  const TOOL_SIZE = 36, CURSOR_PAD = 4;
+  // 按可见图案对齐 32px 的默认手势。素材各自留白不同，先在离屏画布量一次，移动时不读像素。
+  const TOOL_SIZE = 32, CURSOR_PAD = 6;
   const handAnchor = [TOOL_SIZE / 2 - 4, TOOL_SIZE / 2 - 13];
-  const HOTSPOT = { harvest: handAnchor, seed: handAnchor, water: [6, 13], shovel: [25, 30], fert: [18, 31] };
+  const HOTSPOT = { harvest: handAnchor, seed: handAnchor, water: [3, 9], shovel: [23, 28], fert: [16, 29] };
   function toolOrigin(event, kind) {
     if (!event?.detail || event.pointerType === "touch" || state.casting) return null;
+    if (kind === "water") return { clientX: event.clientX, clientY: event.clientY };
     const [x, y] = HOTSPOT[kind];
     return { left: event.clientX - x, top: event.clientY - y, width: TOOL_SIZE, height: TOOL_SIZE };
   }
-  function cursorBitmap(img, kind, blocked, dot, density) {
+  function toolArtwork(img, kind) {
+    const side = TOOL_SIZE * 4;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = side;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.translate(side / 2, side / 2);
+    const w = img.naturalWidth / (kind === "water" ? 3 : 1);
+    const h = img.naturalHeight / (kind === "water" ? 2 : 1);
+    const k = side / Math.max(w, h) * (kind === "seed" ? .82 : 1);
+    if (kind === "seed") ctx.rotate(-Math.PI / 15);
+    ctx.drawImage(img, 0, 0, w, h, -w*k/2, -h*k/2, w*k, h*k);
+    const pixels = ctx.getImageData(0, 0, side, side).data;
+    let left = side, top = side, right = -1, bottom = -1;
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      if (pixels[(y * side + x) * 4 + 3] < 96) continue;
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    if (right < left) return null;
+    const scale = TOOL_SIZE / Math.max(right - left + 1, bottom - top + 1);
+    return [canvas, -(left + right + 1) * scale / 2, -(top + bottom + 1) * scale / 2, side * scale, side * scale];
+  }
+  function cursorBitmap(art, kind, blocked, dot, density) {
     const canvas = document.createElement("canvas");
     const size = TOOL_SIZE;
     canvas.width = canvas.height = (size + CURSOR_PAD * 2) * density;
@@ -1070,20 +1094,12 @@ const FarmUI = (() => {
     ctx.imageSmoothingQuality = "high";
     ctx.scale(density, density);
     ctx.translate(CURSOR_PAD + size / 2, CURSOR_PAD + size / 2);
-    if (kind === "seed") ctx.rotate(-Math.PI / 15);
     ctx.shadowColor = "#2a1e0e59";
     // Canvas 阴影不跟随变换矩阵，按实际像素单独缩放。
     ctx.shadowBlur = 2 * density;
     ctx.shadowOffsetY = density;
     if (blocked) ctx.filter = kind === "water" ? "grayscale(70%)" : "grayscale(100%) opacity(65%)";
-    if (kind === "water") {
-      // garden-tools-r53 与 .sprite-water 共用左上格。
-      ctx.drawImage(img, 0, 0, img.naturalWidth / 3, img.naturalHeight / 2, -size / 2, -size / 2, size, size);
-    } else {
-      const scale = size / Math.max(img.naturalWidth, img.naturalHeight);
-      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
-      ctx.drawImage(img, -w / 2, -h / 2, w, h);
-    }
+    ctx.drawImage(...art);
     if (dot) {
       ctx.fillStyle = dot;
       ctx.strokeStyle = "#fff9df";
@@ -1096,10 +1112,12 @@ const FarmUI = (() => {
   }
   function nativeCursor(img, kind, blocked = false, dot = "") {
     // 由浏览器按屏幕密度选图，跨屏不重算热点，也不在鼠标移动时绘制。
-    const base = cursorBitmap(img, kind, blocked, dot, 1);
+    const art = toolArtwork(img, kind);
+    if (!art) return "pointer";
+    const base = cursorBitmap(art, kind, blocked, dot, 1);
     if (!base) return "pointer";
     const retina = CSS.supports("cursor", 'image-set(url("cursor.png") 2x) 0 0, pointer') &&
-      cursorBitmap(img, kind, blocked, dot, 2);
+      cursorBitmap(art, kind, blocked, dot, 2);
     const image = retina ? `image-set(${base} 1x, ${retina} 2x)` : base;
     const [x, y] = HOTSPOT[kind];
     return `${image} ${x + CURSOR_PAD} ${y + CURSOR_PAD}, pointer`;

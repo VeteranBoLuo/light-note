@@ -257,7 +257,7 @@ const GardenFX = (() => {
     setTimeout(() => nodes.forEach(p => p.remove()), delay + 1230);
   }
 
-  // 浇水与悬浮工具共用尺寸：鼠标下原位倾倒一次；触屏和批量操作在土面上方播放。
+  // 浇水时壶嘴锚定点击点，使用与触屏、批量浇水一致的场景尺寸。
   function pour(plot, spriteHTML, { origin = null } = {}) {
     if (!plot || reduced()) return Promise.resolve();
     const r = plot.getBoundingClientRect();
@@ -265,10 +265,9 @@ const GardenFX = (() => {
     can.className = "fx-can";
     can.innerHTML = spriteHTML;
     fxLayer().append(can);
-    const size = origin?.width || can.getBoundingClientRect().width;
-    if (origin) { can.style.width = size + "px"; can.style.height = origin.height + "px"; }
-    const x = origin?.left ?? r.left + r.width * .5 - size * .18;
-    const y = origin?.top ?? r.top + r.height * .25 - size * .36;
+    const size = can.offsetWidth;
+    const x = (origin?.clientX ?? r.left + r.width * .5) - size * .18;
+    const y = (origin?.clientY ?? r.top + r.height * .25) - size * .36;
     can.style.left = x + "px";
     can.style.top = y + "px";
     const drops = document.createElement("div");

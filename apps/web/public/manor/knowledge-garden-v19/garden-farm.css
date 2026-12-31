@@ -1198,8 +1198,8 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
   /* 空地没有高出木框的植株。自动播种的悬停和点击共用土面轮廓，触屏保留大热区。 */
   html:not(.light-note-mobile-rendering) .garden-scene:not(.farm-tool-selected) .farm-plot[data-cursor="seed"] { pointer-events: none; }
   html:not(.light-note-mobile-rendering) .garden-scene:not(.farm-tool-selected) .farm-plot[data-cursor="seed"] .soil-hl polygon { pointer-events: fill; }
-  html,body,#app,#modal { cursor:url("cursors/arrow-r57.svg") 4 3,default; }
-  #app :is(button,a,[role="button"]):not(:disabled),#modal :is(button,a,[role="button"]):not(:disabled),#app .garden-scene.critter-hover:not(.farm-tool-selected) { cursor:url("cursors/hand-r57.svg") 14 3,pointer; }
+  html,body,#app,#modal { cursor:url("cursors/arrow-r57.svg?v=2") 5 4,default; }
+  #app :is(button,a,[role="button"]):not(:disabled),#modal :is(button,a,[role="button"]):not(:disabled),#app .garden-scene.critter-hover:not(.farm-tool-selected) { cursor:url("cursors/hand-r57.svg?v=2") 15 3,pointer; }
   #app button:disabled,#modal button:disabled { cursor:not-allowed; }
 }
 @media (any-hover:hover) and (any-pointer:fine) {

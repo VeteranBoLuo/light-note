@@ -24,7 +24,13 @@
   );
 
   async function load(signal: AbortSignal) {
-    const source = props.file ? await props.file.text() : (await getFeedHtml(props.post!, signal)).document;
-    return buildCommunityHtmlDocument(source);
+    if (props.file) return buildCommunityHtmlDocument(await props.file.text());
+    const { document, images } = await getFeedHtml(props.post!, signal, true);
+    try {
+      return buildCommunityHtmlDocument(document, images);
+    } catch (error) {
+      if (!images?.length || signal.aborted) throw error;
+      return buildCommunityHtmlDocument((await getFeedHtml(props.post!, signal)).document);
+    }
   }
 </script>

@@ -58,3 +58,17 @@ describe('HTML feed posts', () => {
     expect((requests[0].get('file') as File).size).toBe(source.size);
   });
 });
+
+it('limits reading images to the exact OBS object, without changing the script policy', () => {
+  const path = 'https://test.obs.cn-south-1.myhuaweicloud.com/community/html-reader/v1/' + 'a'.repeat(64) + '.avif';
+  const source = '<img src="data:,ln-reader-0">'.repeat(4);
+  const result = new DOMParser().parseFromString(buildCommunityHtmlDocument(source, [path + '?signed']), 'text/html');
+  const policy = result.head.firstElementChild?.getAttribute('content');
+  expect(policy).toContain('img-src data: ' + path + ';');
+  expect(policy).not.toContain('?signed');
+  expect(result.images[0].src).toBe(path + '?signed');
+  expect(result.images[3].getAttribute('loading')).toBe('lazy');
+  expect(result.images[3].getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(() => buildCommunityHtmlDocument(source, ['https://example.org/img'])).toThrow();
+  expect(() => buildCommunityHtmlDocument(source, [path.replace('/community/', '/files/')])).toThrow();
+});

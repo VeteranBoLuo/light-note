@@ -1,4 +1,5 @@
 import { discoveryEnabled, discoveryCursor, discoveryPage, discoveryRows, discoveryTime, postBoundary } from './discovery.js';
+import { warmReading } from './htmlReading.js';
 import { insertHtmlPost, prepareHtmlPost } from './htmlPosts.js';
 import { enqueuePostReview, reviewSchemaReady } from './reviewQueue.js';
 import { recordTaskAwards } from './taskRewards.js';
@@ -141,7 +142,8 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
   if (htmlFile && user?.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
   const html = htmlFile && prepareHtmlPost(htmlFile, input, content);
   const receiptInput = html ? { ...input, documentHash: html.hash } : input;
-  return transaction({ user, requestId: input.requestId, action: 'submitPost', input: receiptInput, env, db }, async (c, account) => {
+  let htmlRevision;
+  const result = await transaction({ user, requestId: input.requestId, action: 'submitPost', input: receiptInput, env, db }, async (c, account) => {
     if (html && account.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
     await identity(c, user.id);
     await ensureProfile(c, user.id);
@@ -188,6 +190,7 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
     const { revisionId, hasCopy } = await insertRevision(c, post, content, user, env);
     const publishNow = account.role === 'root' && !hasCopy;
     if (html) {
+      if (publishNow) htmlRevision = revisionId;
       await insertHtmlPost(c, revisionId, input.fileName, html.bytes);
       await updatePin(c, account, post, input.pinned);
     }
@@ -222,6 +225,8 @@ export async function submitPost({ user, input, htmlFile, env = process.env, db 
       revision: Number(post.row_revision) + (publishNow ? 1 : 0),
     };
   });
+  if (htmlRevision && result.status === 'published') void warmReading(result.publicId, htmlRevision, html.bytes.toString('utf8'));
+  return result;
 }
 export async function withdrawPost({ user, input, env = process.env, db = pool }) {
   strictFields(input, ['requestId', 'postId', 'expectedRevision']);

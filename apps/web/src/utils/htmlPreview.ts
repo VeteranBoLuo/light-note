@@ -112,20 +112,48 @@ function prependHtmlMarkup(source: string, markup: string) {
   return `${markup}${source}`;
 }
 
-/** 广场的原文在无同源身份的 srcdoc 中打开。仅允许本次文档内的脚本和内嵌资源。 */
-export function buildCommunityHtmlDocument(source: string) {
+// 只许可该修订签出的独立图片路径。签名参数只写入 img，不加入 CSP。
+function readingSources(doc: Document, images: readonly string[]) {
+  if (!images.length) return [];
+  const allowed = new Set<string>();
+  let position = 0;
+  for (const el of doc.querySelectorAll<HTMLImageElement>('img[src^="data:,ln-reader-"]')) {
+    const index = Number(el.getAttribute('src')!.slice('data:,ln-reader-'.length));
+    const url = new URL(images[index]);
+    const production = /^https:\/\/[a-z0-9-]+\.obs\.[a-z0-9-]+\.myhuaweicloud\.com$/.test(url.origin);
+    const local = import.meta.env.DEV && /^http:\/\/127\.0\.0\.1:\d+$/.test(url.origin);
+    const path = local ? url.pathname.replace(/^\/[\w-]+\//, '/') : url.pathname;
+    if (
+      !(production || local) ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      !/^\/community\/html-reader\/v1\/[a-f0-9]{64}\.(?:jpg|png|gif|avif|webp)$/.test(path)
+    )
+      throw new Error('Invalid reading image');
+    allowed.add(url.origin + url.pathname);
+    el.setAttribute('referrerpolicy', 'no-referrer');
+    el.setAttribute('loading', position++ < 3 ? 'eager' : 'lazy');
+    el.setAttribute('decoding', 'async');
+    el.src = url.href;
+  }
+  return [...allowed];
+}
+
+export function buildCommunityHtmlDocument(source: string, images: readonly string[] = []) {
+  const doc = new DOMParser().parseFromString(source, 'text/html');
+  const sources = readingSources(doc, images);
   const nonce = requestUuid().replaceAll('-', '');
   const policy = [
     "default-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    "img-src data:",
-    "media-src data:",
-    "font-src data:",
+    ['img-src data:', ...sources].join(' '),
+    'media-src data:',
+    'font-src data:',
     "style-src 'unsafe-inline'",
     "script-src 'nonce-" + nonce + "'",
   ].join('; ');
-  const doc = new DOMParser().parseFromString(source, 'text/html');
   doc.querySelectorAll('base,meta[http-equiv],link,iframe,object,embed,script[src]').forEach((el) => el.remove());
   for (const link of doc.querySelectorAll('[href]')) {
     if (!link.getAttribute('href')?.startsWith('#')) link.removeAttribute('href');
