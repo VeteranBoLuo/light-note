@@ -216,15 +216,6 @@
       return props.mobile ? t('growth.leaderboard.rowRewardProjected', { n: number(row.rewardPoints) })
         : number(row.rewardPoints) + ' ' + t('growth.leaderboard.rewardPointUnit');
     }
-    if (monthlyRewards.value && !row.qualified && props.data) {
-      const { minimumDays, minimumScore } = props.data.rules;
-      const days = minimumDays - row.activeDays;
-      const score = minimumScore - row.score;
-      const missing = [];
-      if (days > 0) missing.push(t('growth.leaderboard.rowDaysShort', { n: number(days) }, days));
-      if (score > 0) missing.push(t('growth.leaderboard.rowScoreShort', { n: number(score) }));
-      if (missing.length) return missing.join('\n');
-    }
     return t(row.qualified ? 'growth.leaderboard.qualified' : 'growth.leaderboard.notQualified');
   }
 
@@ -354,7 +345,7 @@
   }
   .rank-score { font-size: .ui-font(16px)[]; font-weight: 700; }
   .muted, .unqualified { color: var(--desc-color); }
-  .unqualified { text-align: right; white-space: pre-line; }
+  .unqualified { text-align: right; white-space: nowrap; }
   .qualified, .row-reward { color: var(--chip-success-fg); font-weight: 600; }
   .leaderboard-list--mobile {
     border-radius: 16px;

@@ -450,7 +450,7 @@ it.each([
       expect(row.textContent).toContain('榜分 250');
       expect(row.textContent).toContain('预计 150 积分');
       expect(Array.from(row.querySelectorAll('.unqualified'), el => el.textContent?.trim())).toEqual([
-        '还差 2 天', '还差 5 天\n还差 40 分',
+        '未达标', '未达标',
       ]);
       expect(row.textContent?.includes('永久 +128 MB')).toBe(Boolean(storage));
       expect(host.querySelector('.previous-week-title')?.textContent).toContain('上月冠军');

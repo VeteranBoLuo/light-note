@@ -9403,8 +9403,6 @@ export default {
       ownProjected: '预计获得 {n} 积分',
       monthRewardLine: '当前奖励线 {n} 榜分',
       qualifiedOutsideTop: '当前排名在前三名之外',
-      rowDaysShort: '还差 {n} 天',
-      rowScoreShort: '还差 {n} 分',
       rowStorage: '永久 +{n} MB',
       rowRewardProjected: '预计 {n} 积分',
       thisRewards: '本周奖励',

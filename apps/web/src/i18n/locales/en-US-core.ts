@@ -9728,8 +9728,6 @@ export default {
       ownProjected: 'Estimated {n} pts',
       monthRewardLine: 'Current cutoff {n} pts',
       qualifiedOutsideTop: 'Outside the top three',
-      rowDaysShort: '{n} day short | {n} days short',
-      rowScoreShort: '{n} pts short',
       rowStorage: '+{n} MB permanent',
       rowRewardProjected: 'Est. {n} pts',
       thisRewards: 'Weekly prizes',
