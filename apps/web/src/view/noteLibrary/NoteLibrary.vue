@@ -1,7 +1,6 @@
 <template>
   <ResourcePageShell
     class="note-library-shell"
-    :class="{ 'note-library-shell--desktop': bookmark.isDesktop }"
     :title="$t('note.title')"
     :compact-header="!bookmark.isMobile"
     accent="note"
@@ -3699,6 +3698,7 @@
   }
 
   .note-library-shell :deep(.resource-page-header.is-compact) {
+    border: 0;
     flex-wrap: wrap;
     row-gap: var(--ui-space-8, 8px);
   }
@@ -3827,18 +3827,9 @@
     font-weight: 650;
   }
 
-  .note-library-shell :deep(.resource-page-header.is-compact) {
-    padding-inline: var(--ui-space-24, 24px);
-    border: 0;
-  }
-
-  .note-library-shell--desktop :deep(.resource-page-header.is-compact) {
-    padding-inline-end: var(--workspace-gutter);
-  }
-
   .note-library-shell :deep(.resource-page-body) {
     box-sizing: border-box;
-    padding: 0 var(--ui-space-24, 24px) var(--ui-space-20, 20px);
+    padding: 0 var(--workspace-gutter) var(--ui-space-20, 20px);
   }
 
   .note-action-button.note-create-button {
@@ -3873,6 +3864,7 @@
     /* ui-density-fixed: 分隔线在侧栏内侧占 1px，把手中心内移半个线宽。 */
     --workspace-splitter-gap: -1px;
 
+    box-sizing: border-box;
     width: 100%;
     height: 100%;
     min-height: 0;
