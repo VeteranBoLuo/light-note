@@ -321,6 +321,13 @@ html.light-note-mobile-rendering #modal #dialog.machine-dialog {
   height:44em;
 }
 html.light-note-mobile-rendering #modal #dialog.machine-dialog .paper {flex:1}
+/* 授粉页随作物列表撑开，矮屏沿用工坊的视口上限。 */
+html #modal #dialog.machine-dialog.beehive-dialog {
+  height:auto;min-height:min(32em,calc(var(--manor-viewport-height) - 4em));
+}
+html.light-note-mobile-rendering #modal #dialog.machine-dialog.beehive-dialog {
+  min-height:min(44em,calc(var(--manor-viewport-height) - 4em));
+}
 @media(max-height:605px) {
   html.light-note-mobile-rendering #modal #dialog.machine-dialog .vista {display:grid;height:6em}
 }

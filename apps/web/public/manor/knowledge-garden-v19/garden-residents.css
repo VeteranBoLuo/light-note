@@ -33,7 +33,7 @@
 .farm-dialog .actions .mainact:first-child,.farm-dialog .actions button:only-child {grid-column:1/-1}
 .farm-dialog .actions .mainact:first-child:nth-last-child(2) {grid-column:auto;order:2}
 #modal .farm-dialog *{box-sizing:border-box}
-#modal .farm-dialog :where(.dialog-body button),#modal .farm-dialog :where(.dialog-body input),#modal .farm-dialog :where(.dialog-body select){font:inherit;color:inherit;border:none;margin:0;padding:0;background:none;text-decoration:none;min-width:0}
+#modal .farm-dialog :where(.dialog-body button),#modal .farm-dialog :where(.dialog-body input){font:inherit;color:inherit;border:none;margin:0;padding:0;background:none;text-decoration:none;min-width:0}
 #modal .farm-dialog :where(.dialog-body button){display:inline-flex;align-items:center;justify-content:center;gap:calc(5px * var(--d));position:relative;transition:transform .12s,filter .12s;white-space:nowrap;font-weight:800}
 #modal .farm-dialog :where(.dialog-body button):hover{filter:brightness(1.05)}
 #modal .farm-dialog :where(.dialog-body button):active{transform:translateY(.12em)}
@@ -88,10 +88,24 @@
 #modal .farm-dialog .actions .game-icon{width:1.22em;height:1.22em}
 #modal .farm-dialog .listbox{display:grid;height:100%;grid-template-rows:auto minmax(0,1fr);gap:calc(9px * var(--d))}
 #modal .farm-dialog .fields{flex-wrap:wrap;gap:calc(6px * var(--d))}
-#modal .farm-dialog .fields button:not(.goBack),#modal .farm-dialog .fields input,#modal .farm-dialog .fields select{padding:0 calc(8px * var(--d));min-height:calc(32px * var(--d));background:#fffdf5;border:1px solid #dcb378;border-radius:calc(9px * var(--d));color:#785427;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .fields > button:not(.goBack),#modal .farm-dialog .fields input{padding:0 calc(8px * var(--d));min-height:calc(32px * var(--d));background:#fffdf5;border:1px solid #dcb378;border-radius:calc(9px * var(--d));color:#785427;font-size:calc(13px * var(--d))}
 #modal .farm-dialog .fields [aria-pressed=true]{background:#6a972d;color:white;border-color:#527622}
 #modal .farm-dialog .fields input{width:100%;flex:1 1 calc(93px * var(--d));font-weight:500}
-#modal .farm-dialog .fields select{max-width:calc(112px * var(--d))}
+#modal .farm-dialog .resident-sort{position:relative;flex:none;font-size:calc(13px * var(--d))}
+#modal .farm-dialog .resident-sort .sort-toggle{height:calc(32px * var(--d));gap:.7em;padding:0 .84em;border-radius:.7em}
+#modal .farm-dialog .sort-toggle::after{content:"";width:.46em;height:.46em;border:solid currentColor;border-width:0 .16em .16em 0;transform:translateY(-.12em) rotate(45deg)}
+#modal .farm-dialog .sort-toggle[aria-expanded=true]::after{transform:translateY(.12em) rotate(225deg)}
+#modal .farm-dialog .sort-menu:not([hidden]){
+  position:absolute;z-index:8;top:calc(100% + .5em);right:0;display:grid;gap:.22em;
+  min-width:100%;width:max-content;padding:.35em;border:.15em solid #b67a35;border-radius:.95em;
+  background:var(--cream);box-shadow:var(--sh),0 .4em .9em #60360d44;
+}
+#modal .farm-dialog .sort-option{justify-content:flex-start;gap:.6em;min-height:2.55em;padding:0 .7em;color:var(--ink);border-radius:.56em}
+#modal .farm-dialog .sort-option::before{content:"";width:.38em;height:.76em;border:solid transparent;border-width:0 .18em .18em 0;transform:translateY(-.08em) rotate(45deg)}
+#modal .farm-dialog .sort-option:hover{background:#ffe5a3}
+#modal .farm-dialog .sort-option[aria-checked=true]{background:var(--green);box-shadow:inset 0 0 0 .1em #5c8825;color:white;text-shadow:0 1px 2px #365c14}
+#modal .farm-dialog .sort-option[aria-checked=true]::before{border-color:currentColor}
+#modal .farm-dialog .resident-sort button:focus-visible{outline:.15em solid #824509;outline-offset:.04em}
 #modal .farm-dialog .scroll{overflow:auto;min-height:0;padding:3px calc(4px * var(--d)) calc(6px * var(--d));scrollbar-width:thin;scrollbar-color:#dfa85e transparent;overscroll-behavior:contain}
 #modal .farm-dialog .scroll .slots{grid-auto-rows:calc(111px * var(--d));gap:calc(9px * var(--d))}
 #modal .farm-dialog .goBack{color:#794513;flex:1 0 calc(126px * var(--d));justify-content:flex-start;font-size:calc(15px * var(--d))}
@@ -150,8 +164,8 @@
  #modal .farm-dialog .actions .mainact{font-size:calc(14px * var(--d));flex:1.25;order:3}
  #modal .farm-dialog .scroll .slots{grid-auto-rows:calc(106px * var(--d))}
  #modal .farm-dialog .fields input{flex:1 1 100%;font-size:calc(16px * var(--d));height:calc(37px * var(--d))}
- #modal .farm-dialog .fields select{margin-left:auto}
- #modal .farm-dialog .fields button,#modal .farm-dialog .fields select{height:calc(41px * var(--d));font-size:calc(13px * var(--d))}
+ #modal .farm-dialog .resident-sort{margin-left:auto}
+ #modal .farm-dialog .fields button,#modal .farm-dialog .resident-sort .sort-toggle{height:calc(41px * var(--d));font-size:calc(13px * var(--d))}
  #modal .farm-dialog .comparetitle,#modal .farm-dialog .summary{display:none}
  #modal .farm-dialog .resident-detail .duo{grid-column:1/-1;grid-row:1/3;align-self:start;height:calc(64px * var(--d));padding:2px}
  #modal .farm-dialog .duo>div{display:grid;grid-template-columns:42% 58%;grid-template-rows:1fr 1fr;font-size:calc(12px * var(--d));gap:1px;width:45%}

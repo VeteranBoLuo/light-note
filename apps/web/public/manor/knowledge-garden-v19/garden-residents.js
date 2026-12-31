@@ -18,7 +18,9 @@ const GardenResidents = (() => {
   const byOp = op => $('#dialog [data-op="' + op + '"]');
   const message = text => { toast(text); announce(text); };
 
+  let closeSort = null;
   function dismiss() {
+    closeSort?.();
     disposeImages();
     disposeImages = () => {};
     panel = null;
@@ -99,9 +101,16 @@ const GardenResidents = (() => {
     const filter = pick ? button("cancel", `‹ ${resident(i) ? "更换" : "入住"} · ${label(i)} ${index(i)+1}`, "goBack") :
       [["all","全部"],["fish","鱼类"],["show","水族"]].map(([key,text]) =>
         button("filter-"+key,text,"",`aria-pressed="${panel.filter===key}"`)).join("");
+    const sorts = {best:pick && !show(i) ? "肥效优先" : "品质优先", recent:"最近钓获", price:"售价优先"};
     return `<div class="listbox"><div class="fields">${filter}
-      <select aria-label="待养区排序"><option value="best">${pick && !show(i) ? "肥效优先" : "品质优先"}</option>
-      <option value="recent">最近钓获</option><option value="price">售价优先</option></select>
+      <div class="resident-sort">
+        ${button("sort", sorts[panel.sort], "wood sort-toggle",
+          `aria-label="待养区排序，${sorts[panel.sort]}" aria-haspopup="menu" aria-expanded="false" aria-controls="residentSortMenu"`)}
+        <div id="residentSortMenu" class="sort-menu" role="menu" aria-label="待养区排序" hidden>
+          ${Object.entries(sorts).map(([key,text]) => button("sort-"+key,text,"sort-option",
+            `role="menuitemradio" aria-checked="${panel.sort===key}" tabindex="-1"`)).join("")}
+        </div>
+      </div>
       <input type="search" aria-label="搜索待养住客" placeholder="搜索名称" maxlength="40" autocomplete="off"></div>
       <div class="scroll manor-scrollbar"></div></div>`;
   }
@@ -183,13 +192,41 @@ const GardenResidents = (() => {
   function search() {
     if (!panel || panel.busy) return;
     panel.query = $("#dialog .fields input").value;
-    panel.sort = $("#dialog .fields select").value;
     panel.confirm = "";
     panel.scroll = 0;
     refreshList();
   }
 
+  function toggleSort() {
+    if (closeSort) return closeSort(true);
+    const toggle = byOp("sort"), root = toggle.parentElement, menu = $("#residentSortMenu");
+    const outside = e => { if (!root.contains(e.target)) closeSort?.(); };
+    closeSort = restore => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+      closeSort = null;
+      menu.hidden = true;
+      toggle.setAttribute("aria-expanded","false");
+      if (restore) toggle.focus({preventScroll:true});
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    toggle.setAttribute("aria-expanded","true");
+    menu.hidden = false;
+    menu.querySelector('[aria-checked="true"]').focus({preventScroll:true});
+  }
+
+  function sortKeys(e) {
+    if (!["ArrowDown","ArrowUp","Home","End"].includes(e.key) || panel.busy) return;
+    e.preventDefault();
+    if (!closeSort) return toggleSort();
+    const options = [...$("#residentSortMenu").children], n = options.length;
+    const next = options.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+    options[e.key === "Home" ? 0 : e.key === "End" ? n-1 : (next+n)%n].focus();
+  }
+
   function paint(focus) {
+    closeSort?.();
     disposeImages();
     disposeImages = () => {};
     const home = ["home","target"].includes(panel.view), n = farmReady();
@@ -208,10 +245,10 @@ const GardenResidents = (() => {
       <div class="resident-case">${home ? berths() : waiting()}</div><div class="resident-detail" aria-live="polite"></div></div>`,"",true,"farm-dialog");
     if (home) refreshDetail();
     else {
-      const input = $("#dialog .fields input"), sort = $("#dialog .fields select");
+      const input = $("#dialog .fields input");
       input.value = panel.query;
-      sort.value = panel.sort;
-      input.oninput = sort.onchange = search;
+      input.oninput = search;
+      $("#dialog .resident-sort").onkeydown = sortKeys;
       refreshList();
     }
     byOp(focus)?.focus({preventScroll:true});
@@ -249,6 +286,7 @@ const GardenResidents = (() => {
   }
 
   function back() {
+    if (closeSort) { closeSort(true); return true; }
     if (!panel) return false;
     if (panel.busy) return true;
     if (panel.confirm) {
@@ -360,6 +398,13 @@ const GardenResidents = (() => {
   async function handle(button) {
     if (!panel || panel.busy || !button.isConnected) return;
     const op = button.dataset.op;
+    if (op === "sort") return toggleSort();
+    if (op.startsWith("sort-")) {
+      panel.sort = op.slice(5);
+      panel.confirm = "";
+      panel.scroll = 0;
+      return paint("sort");
+    }
     if (panel.view === "wait" || panel.view === "pick") panel.scroll = $("#dialog .scroll").scrollTop;
     if (op === "cancel" || op === "undo") return back();
     if (op === "assign" && !selected()) return sync();
