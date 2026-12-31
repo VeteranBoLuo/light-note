@@ -56,11 +56,11 @@ async function migrate() {
     conn.release();
   }
 }
-async function message({ sender = 'alice', mentions = [], reply, content = '测试新消息', kind = 'text' } = {}) {
+async function message({ sender = 'alice', mentions = [], everyone = false, reply, content = '测试新消息', kind = 'text' } = {}) {
   const id = randomUUID();
   const [row] = await db.query(
-    'INSERT INTO community_chat_messages(public_id,room_id,user_id,client_request_id,content,reply_to_id,message_kind) VALUES (?,?,?,?,?,?,?)',
-    [id, room, sender, randomUUID(), content, reply || null, kind],
+    'INSERT INTO community_chat_messages(public_id,room_id,user_id,client_request_id,content,reply_to_id,message_kind,mention_everyone) VALUES (?,?,?,?,?,?,?,?)',
+    [id, room, sender, randomUUID(), content, reply || null, kind, everyone],
   );
   for (const recipient of mentions)
     await db.query('INSERT INTO community_chat_message_mentions(message_id,mentioned_user_id) VALUES (?,?)', [
@@ -205,6 +205,36 @@ describe.skipIf(!socketPath)('root chat subscription real SQL', () => {
     expect(ordinary.total).toBe(2);
   });
 
+  it('全员提及覆盖未保存设置的默认用户，与明确开启的用户一样只通知一次', async () => {
+    await db.query("INSERT INTO community_chat_user_settings(user_id,default_room_level) VALUES ('bob','official')");
+    const msg = await message({ sender: 'root', everyone: true });
+    expect((await deliver(msg)).delivered).toBe(2);
+    expect((await deliver(msg)).delivered).toBe(0);
+    const [notifications] = await db.query(
+      'SELECT user_id, meta, browser_push_pending FROM notification WHERE source_id=? ORDER BY user_id',
+      [msg.publicId],
+    );
+    expect(notifications.map((n) => n.user_id)).toEqual(['alice', 'bob']);
+    for (const n of notifications) {
+      expect(n.meta).toMatchObject({ kind: 'mention', mentionEveryone: 1, messagePublicId: msg.publicId });
+      expect(n.browser_push_pending).toBe(1);
+    }
+  });
+  it.each([
+    ['关闭聊天室提醒', "INSERT INTO community_chat_user_settings(user_id,global_notification_enabled) VALUES ('alice',0)"],
+    ['仅普通成员提及', "INSERT INTO community_chat_user_settings(user_id,default_room_level) VALUES ('alice','mentions_only')"],
+    ['关闭站内通知', "UPDATE user SET preferences=JSON_OBJECT('notificationsInApp',false) WHERE id='alice'"],
+    ['没有社区身份', "DELETE FROM community_chat_user_identities WHERE user_id='alice'"],
+    ['被封禁', "INSERT INTO community_chat_members(user_id,status) VALUES ('alice','banned')"],
+    ['已屏蔽发送人', "INSERT INTO community_chat_blocks(id,user_id,blocked_user_id) VALUES (UUID(),'alice','root')"],
+    ['被发送人屏蔽', "INSERT INTO community_chat_blocks(id,user_id,blocked_user_id) VALUES (UUID(),'root','alice')"],
+  ])('全员提及仍排除%s的用户', async (_, setup) => {
+    await db.query(setup);
+    const msg = await message({ sender: 'root', everyone: true });
+    await deliver(msg);
+    const [notifications] = await db.query('SELECT user_id FROM notification WHERE source_id=?', [msg.publicId]);
+    expect(notifications).toEqual([{ user_id: 'bob' }]);
+  });
   it('rechecks reply/mention source visibility after hiding, blocking, deletion and account suspension', async () => {
     const msg = await message({ mentions: ['root','bob'] });
     await deliver(msg);

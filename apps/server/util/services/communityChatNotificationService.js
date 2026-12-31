@@ -216,6 +216,7 @@ export async function deliverCommunityChatMessageNotifications({
       : `LEFT(?, ${CHAT_TEXT_PREVIEW_LIMIT})`;
   const previewParams = normalizedMessagePreview === null ? [] : [normalizedMessagePreview, normalizedMessagePreview];
 
+  // 未保存提醒设置时沿用默认开启和 mentions 档，全员提及也遵循同一规则。
   const recipientsSql = `FROM community_chat_messages message
        JOIN community_chat_rooms room ON room.id = message.room_id AND room.status = 'active'
        JOIN user sender ON sender.id = message.user_id AND sender.del_flag = 0
@@ -233,8 +234,6 @@ export async function deliverCommunityChatMessageNotifications({
       WHERE message.public_id = ?
         AND message.status = 'active'
         AND (recipient.role = 'root' OR recipient_identity.user_id IS NOT NULL)
-        AND (message.mention_everyone = 0 OR settings.user_id IS NOT NULL
-             OR (recipient.role = 'root' AND COALESCE(settings.root_all_messages_enabled, 1) = 1))
         AND COALESCE(settings.global_notification_enabled, 1) = 1
         AND (
           (recipient.role = 'root' AND COALESCE(settings.root_all_messages_enabled, 1) = 1)
