@@ -136,13 +136,7 @@
         <div v-show="expanded" :id="infoId">
           <small v-for="failure in failures" :key="failure.reason">
             {{ failure.count }} ×
-            {{
-              t(
-                te('bookmarkMg.archiveFailure.' + failure.reason)
-                  ? 'bookmarkMg.archiveFailure.' + failure.reason
-                  : 'bookmarkMg.archiveFailureUnknown',
-              )
-            }}
+            {{ reason(failure.reason) }}
           </small>
         </div>
       </div>
@@ -178,7 +172,7 @@
 </template>
 <script setup lang="ts">
   import { computed, ref, useId, watch } from 'vue';
-  import { useI18n } from 'vue-i18n';
+  import { useArchiveUi } from './archiveUi';
   import BModalActions from '@/components/base/BasicComponents/BModal/BModalActions.vue';
   import BModalSheet from '@/components/base/BasicComponents/BModal/BModalSheet.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -190,7 +184,7 @@
   import { useServiceText } from './serviceUi';
   import { membershipService as api, type Board, type Service } from '@/api/memberServices';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  const { t, te } = useI18n();
+  const { reason } = useArchiveUi();
   const { l, label } = useServiceText();
   const props = defineProps<{
     service: Service;

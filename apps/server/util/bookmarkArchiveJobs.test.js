@@ -77,8 +77,8 @@ describe('批量补存档', () => {
     const result = await enqueueArchiveBatch('u', ids, { fingerprint: plan.fingerprint, retryFailed });
     expect(result.ids).toEqual(retryFailed ? ['a', 'b'] : ['a']);
     const values = mocks.connectionQuery.mock.calls[3][1][0];
-    expect(values).toEqual([['a', 'u', rows[0].url, 'pending'],
-      ...(retryFailed ? [['b', 'u', rows[1].url, 'batch_wait']] : [])]);
+    expect(values).toEqual([['a', 'u', rows[0].url, 'pending', null],
+      ...(retryFailed ? [['b', 'u', rows[1].url, 'batch_wait', null]] : [])]);
     expect(mocks.commit).toHaveBeenCalledTimes(1);
     expect(mocks.archive).not.toHaveBeenCalled();
   });
@@ -194,7 +194,8 @@ describe('persistent bookmark archives', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([[]]);
     expect(await claimBookmarkArchive()).toBeNull();
-    expect(mocks.query.mock.calls[1][0]).toMatch(/^\s*UPDATE bookmark_archive_jobs SET status = IF\(source = 'auto', 'auto_failed', 'failed'\)/u);
+    expect(mocks.query.mock.calls[1][0]).toContain("reason_code = 'INTERRUPTED'");
+    expect(mocks.archive).not.toHaveBeenCalled();
   });
   it('claims with a unique token and includes expired leases for restart recovery', async () => {
     mocks.query

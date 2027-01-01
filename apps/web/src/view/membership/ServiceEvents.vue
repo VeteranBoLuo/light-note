@@ -37,7 +37,7 @@
         <span v-for="k in columns" :key="k">{{ l(k) }}</span>
       </div>
       <article v-for="r in rows" :key="r.batch + r.outcome">
-        <div class="event">
+        <div class="event" :class="{ 'archive-event': r.service === 'archive' }">
           <small>{{ date(r.atTime) }}</small>
           <strong
             >{{ r.title || l('unavailable')
@@ -53,9 +53,18 @@
               }}</span>
             </div>
           </div>
-          <span>{{ label(r.service) }}</span>
+          <span>{{ r.service === 'archive' && r.textOnly ? l('archiveRetryService') : label(r.service) }}</span>
           <small>{{ fees(r) }}</small>
           <div class="actions">
+            <small v-if="r.queued">{{ l('archiveQueue') }}</small>
+            <BButton
+              v-else-if="r.retry"
+              type="text"
+              :disabled="busy || sending"
+              :title="l('archiveRetryFree')"
+              @click="retryEvent(r)"
+              >{{ l('retry') }}</BButton
+            >
             <BButton
               v-if="r.count > 1 || r.service === 'tags' || (r.service === 'archive' && r.outcome === 'saved')"
               type="text"
@@ -137,6 +146,7 @@
     type EventDetail,
   } from '@/api/memberServices';
   import { parseServerTime } from '@/utils/publicResourceTime';
+  import { useArchiveUi } from './archiveUi';
   import { useServiceText } from './serviceUi';
   const BookmarkSnapshotModal = defineAsyncComponent(
     () => import('@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue'),
@@ -180,19 +190,28 @@
     current = ref<ServiceEvent>(),
     settings = ref<Settings>();
   let seq = 0;
+  let refreshing = false;
   const date = (s: string) => parseServerTime(s).toLocaleString();
   const tags = computed(() => new Map(settings.value?.tags.map((t) => [t.id, t])));
   const tag = (id: string) => tags.value.get(id)?.path;
   const hasParent = (id: string) => tag(id) !== tags.value.get(id)?.name;
   const name = (id: string) =>
     id === 'smart' ? l('smartRecognition') : settings.value?.rules.find((r) => r.id === id)?.name || l('deletedRule');
+  const { reason, sending, retry } = useArchiveUi();
+  async function retryEvent(row: ServiceEvent) {
+    if (!row.retry || !(await retry([row.retry]))) return;
+    emit('changed');
+    if (!pending.value) await load(true);
+  }
   function fees(r: ServiceEvent) {
+    if (r.service === 'archive' && r.outcome === 'saved') return l('archiveTextFree');
     if (r.service !== 'tags') return l('noModel');
     if (Number(r.freeUses) > 0) return l('runFree', { n: Number(r.freeUses) });
     if (r.paidUses != null) return l('runCredits', { n: Number(r.paidUses) });
     return '—';
   }
   function resultText(r: ServiceEvent) {
+    if (r.service === 'archive' && r.outcome !== 'saved') return reason(r.outcome);
     const results: Record<string, string> = {
       added: l('tagged'),
       skipped: l('skipped'),
@@ -242,7 +261,20 @@
       if (visible && !pending.value && !busy.value) void load(true);
     },
   );
+  // 仅在当前页存在重试中的书签时更新回执，展开详情时保留阅读位置。
+  watch(
+    () => props.visible && !current.value && rows.value.some((row) => row.queued),
+    (queued, _, cleanup) => {
+      if (!queued) return;
+      const poll = setInterval(() => {
+        if (!document.hidden && !pending.value && !busy.value && !sending.value && !failed.value && !refreshing)
+          void load(true);
+      }, 10000);
+      cleanup(() => clearInterval(poll));
+    },
+  );
   async function load(silent = false) {
+    refreshing = true;
     const n = ++seq;
     pending.value = !silent;
     failed.value = false;
@@ -270,6 +302,7 @@
     } catch {
       if (n === seq) failed.value = true;
     } finally {
+      refreshing = false;
       if (n === seq) pending.value = false;
     }
   }
@@ -382,6 +415,13 @@
       grid-column: 1/-1;
       grid-row: 1;
     }
+    .archive-event .actions {
+      grid-area: 4/2;
+      justify-self: end;
+    }
+    .event.archive-event small:first-child {
+      grid-column: 1;
+    }
     .event small:first-child {
       grid-row: 4;
       grid-column: 1/-1;
@@ -404,6 +444,13 @@
     .event strong {
       grid-column: 1/-1;
       grid-row: 1;
+    }
+    .archive-event .actions {
+      grid-area: 4/2;
+      justify-self: end;
+    }
+    .event.archive-event small:first-child {
+      grid-column: 1;
     }
     .event small:first-child {
       grid-row: 4;

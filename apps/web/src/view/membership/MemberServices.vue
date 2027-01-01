@@ -36,7 +36,10 @@
         <div v-for="k in keys" :key="k" class="matrix service" :class="k">
           <div class="name">
             <span class="tile"><SvgIcon :src="serviceIcon[k]" size="23" /></span>
-            <div><b>{{ label(k) }}</b><small>{{ l(serviceHint[k]) }}</small></div>
+            <div
+              ><b>{{ label(k) }}</b
+              ><small>{{ l(serviceHint[k]) }}</small></div
+            >
           </div>
           <span class="pending-line"></span>
         </div>
@@ -76,6 +79,16 @@
                           : 'newBookmarksOnly',
                       )
               }}</span>
+              <small
+                v-if="
+                  k === 'archive' &&
+                  data.archive &&
+                  data.counts.archiveTotal &&
+                  !data.counts.archiveActive &&
+                  !data.counts.archiveWaiting
+                "
+                >{{ l('archiveFuture') }}</small
+              >
               <small v-if="k === 'tags' && queue && data.tags">
                 {{
                   queue.waiting
@@ -94,16 +107,7 @@
                 l('suspectCount', { n: data.counts.suspect })
               }}</span>
               <template v-else-if="k === 'archive'">
-                <template v-if="data.counts.archiveTotal">
-                  <span class="status"
-                    >{{ l('saved') }} <b>{{ data.counts.archiveSaved }} / {{ data.counts.archiveTotal }}</b></span
-                  >
-                  <BProgress
-                    size="small"
-                    :percent="(100 * data.counts.archiveSaved) / data.counts.archiveTotal"
-                    :aria-label="label(k)"
-                  />
-                </template>
+                <ArchiveDistribution v-if="data.counts.archiveTotal" :summary="data" @explain="issuesOpen = true" />
                 <span v-else class="muted">{{ l('waitingForNew') }}</span>
               </template>
               <template v-else-if="run && (run.state !== 'completed' || run.discovered)">
@@ -213,6 +217,12 @@
         </BCard>
       </div>
     </template>
+    <ArchiveIssues
+      v-if="data?.archive"
+      v-model:visible="issuesOpen"
+      :failures="data.failures"
+      :refresh="refreshSummary"
+    />
     <ServiceConsent
       v-model:visible="show"
       :service="selected"
@@ -250,6 +260,8 @@
   import MembershipAutoCheck from './MembershipAutoCheck.vue';
   import ServiceConsent from './ServiceConsent.vue';
   import HistoryBoard from './HistoryBoard.vue';
+  import ArchiveDistribution from './ArchiveDistribution.vue';
+  import ArchiveIssues from './ArchiveIssues.vue';
   import ServiceEvents from './ServiceEvents.vue';
   const { l, label, confirm } = useServiceText(),
     router = useRouter(),
@@ -378,6 +390,7 @@
     archive: icon.bookmarkManage.snapshot,
     tags: icon.resource.tag,
   };
+  const issuesOpen = ref(false);
   const selected = ref<Service>('health'),
     all = ref(false),
     error = ref(false),
@@ -424,8 +437,8 @@
     );
   }
   let seq = 0;
-  function refreshSummary() {
-    if (!show.value && !saving.value) void fetchData(undefined, true);
+  async function refreshSummary() {
+    if (!show.value && !saving.value) await fetchData(undefined, true);
   }
   async function fetchData(body?: Record<string, unknown>, background = false) {
     const n = ++seq;
@@ -468,7 +481,7 @@
     () => {
       data.value = undefined;
       filters.value = { service: '', search: '', days: '', result: '' };
-      show.value = details.value = false;
+      show.value = details.value = issuesOpen.value = false;
       seq++;
       saving.value = false;
       all.value = false;
@@ -713,6 +726,7 @@
     font-size: var(--ui-font-13, 13px);
   }
   .head :last-child {
+    white-space: nowrap;
     text-align: center;
   }
   .service + .service {
@@ -740,6 +754,18 @@
     display: block;
     margin-top: var(--ui-space-4, 4px);
     font-size: var(--ui-font-12, 12px);
+  }
+  .matrix.archive .result {
+    margin: 0;
+  }
+  @media (min-width: 1041px) {
+    .matrix {
+      grid-template-columns: 1.33fr 0.84fr 1.63fr 1.07fr 0.88fr var(--ui-control-44, 44px);
+      column-gap: var(--ui-space-22, 22px);
+    }
+    .matrix.archive {
+      padding-block: var(--ui-space-14, 14px);
+    }
   }
   .archive .tile {
     color: var(--success-color);

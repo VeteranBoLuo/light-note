@@ -35,7 +35,7 @@ export async function ensureBookmarkArchiveSchema() {
 const activeStatuses = ['pending', 'running', 'retry_wait', 'batch_wait'];
 const MAX_ACTIVE = 100;
 // 会员自动存档用 source='auto' 标记，每个账号同时最多几条，让用户自己点的先处理。
-// 没存成时记为 auto_failed：不再自动重试，对外等同于没存过，不给用户看没有要求过的失败提示。
+// 自动失败保留在会员中心，书签管理仍按未存档展示，不在后台反复补排。
 const AUTO_ACTIVE = 5;
 const publicStatus = (status) => status === 'batch_wait' ? 'pending' : status;
 export function archiveRetryDelay(reason, attempts) {
@@ -145,6 +145,17 @@ export async function listBookmarkArchiveStates(userId, ids, db = pool) {
   }));
 }
 
+export function canQueueArchive(url) {
+  try {
+    const input = String(url || '').trim();
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input);
+    validatePublicWebUrl(withScheme ? input : 'https://' + input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // 预览不发出网络请求。提交时在用户锁下重读，只有用户确认的当前网址才能入队。
 async function readBatch(userId, ids, db, lock = false) {
   const [rows] = await db.query(
@@ -160,11 +171,7 @@ async function readBatch(userId, ids, db, lock = false) {
   for (const row of rows) {
     if (Number(row.hasSnapshot)) { counts.saved++; continue; }
     if (activeStatuses.includes(row.status)) { counts.active++; continue; }
-    try {
-      const input = String(row.url || '').trim();
-      const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input);
-      validatePublicWebUrl(withScheme ? input : 'https://' + input);
-    } catch {
+    if (!canQueueArchive(row.url)) {
       counts.blocked++;
       continue;
     }
@@ -200,22 +207,27 @@ export async function enqueueArchiveBatch(userId, ids, { fingerprint, retryFaile
     const current = await readBatch(userId, ids, connection, true);
     if (fingerprint !== current.fingerprint) return { reason: 'SELECTION_CHANGED' };
     const selected = current.candidates.filter(item => !item.retry || retryFailed === true);
-    if (!selected.length) return { ids: [] };
-    const [[load]] = await connection.query(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(status <> 'batch_wait'), 0) AS active
-       FROM bookmark_archive_jobs WHERE user_id = ? AND status IN (?)`, [userId, activeStatuses],
-    );
-    if (Number(load.total) + selected.length > MAX_EXPLICIT_RESOURCE_SELECTION) return { reason: 'QUEUE_FULL' };
-    const free = MAX_ACTIVE - Number(load.active);
-    const values = selected.map(({ id, url }, index) => [id, userId, url, index < free ? 'pending' : 'batch_wait']);
-    await connection.query(
-      `INSERT INTO bookmark_archive_jobs (bookmark_id, user_id, url, status) VALUES ?
-       ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), url = VALUES(url), status = VALUES(status),
-       reason_code = NULL, attempts = 0, next_attempt_at = CURRENT_TIMESTAMP, lease_token = NULL,
-       lease_expires_at = NULL, source = NULL, char_count = 0`, [values],
-    );
-    return { ids: selected.map(item => item.id) };
+    return queueArchiveSelection(connection, userId, selected, null);
   });
+}
+
+// 调用方已锁定账号，并复核当前网址、正文及任务状态。
+export async function queueArchiveSelection(connection, userId, selected, source) {
+  if (!selected.length) return { ids: [] };
+  const [[load]] = await connection.query(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(status <> 'batch_wait'), 0) AS active
+     FROM bookmark_archive_jobs WHERE user_id = ? AND status IN (?)`, [userId, activeStatuses],
+  );
+  if (Number(load.total) + selected.length > MAX_EXPLICIT_RESOURCE_SELECTION) return { reason: 'QUEUE_FULL' };
+  const free = MAX_ACTIVE - Number(load.active);
+  const values = selected.map(({ id, url }, index) => [id, userId, url, index < free ? 'pending' : 'batch_wait', source]);
+  await connection.query(
+    `INSERT INTO bookmark_archive_jobs (bookmark_id, user_id, url, status, source) VALUES ?
+     ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), url = VALUES(url), status = VALUES(status),
+     reason_code = NULL, attempts = 0, next_attempt_at = CURRENT_TIMESTAMP, lease_token = NULL,
+     lease_expires_at = NULL, source = VALUES(source), char_count = 0`, [values],
+  );
+  return { ids: selected.map(item => item.id) };
 }
 
 /** 给能打开、还没有存档也没试过的书签补排存档，返回正在处理的数量。跳到别处的等用户决定换不换网址后再存。 */
@@ -304,13 +316,17 @@ export async function getBookmarkArchiveStatus(userId, bookmarkId, { db = pool }
 // 两条 UPDATE 前都先只读确认有活可干：空闲时每 1.5 秒的零行 UPDATE 也会写入 binlog 并刷盘。
 export async function claimBookmarkArchive() {
   const [[exhausted]] = await pool.query(
-    `SELECT bookmark_id FROM bookmark_archive_jobs
+    `SELECT * FROM bookmark_archive_jobs
      WHERE status = 'running' AND lease_expires_at < NOW() AND attempts >= 3 LIMIT 1`,
   );
-  if (exhausted) {
-    await pool.query(`UPDATE bookmark_archive_jobs SET status = IF(source = 'auto', 'auto_failed', 'failed'),
+  if (exhausted?.source === 'auto' || exhausted?.source === 'member_retry') {
+    // 仍须复核租约与当前网址，终态和会员中心的执行记录一起落库。
+    await finishBookmarkArchive(exhausted, archiveFailure('INTERRUPTED'));
+  } else if (exhausted) {
+    await pool.query(`UPDATE bookmark_archive_jobs SET status = 'failed',
       reason_code = 'INTERRUPTED', lease_token = NULL,
-      lease_expires_at = NULL WHERE status = 'running' AND lease_expires_at < NOW() AND attempts >= 3`);
+      lease_expires_at = NULL WHERE status = 'running' AND lease_expires_at < NOW() AND attempts >= 3
+      AND COALESCE(source,'') NOT IN ('auto','member_retry')`);
   }
   const [[due]] = await pool.query(
     `(SELECT bookmark_id, NULL AS waitingOwner FROM bookmark_archive_jobs
@@ -356,10 +372,11 @@ export async function finishBookmarkArchive(job, result) {
       result = archiveFailure('RESOURCE_CHANGED');
     }
     const auto = jobs[0].source === 'auto';
-    if (auto) {
+    const memberRetry = jobs[0].source === 'member_retry';
+    if (auto || memberRetry) {
       const [[member]] = await connection.query(
-        'SELECT user_id FROM lifetime_memberships WHERE user_id=? AND COALESCE(auto_archive_enabled,auto_check_enabled)=1 FOR UPDATE',
-        [job.user_id],
+        'SELECT user_id FROM lifetime_memberships WHERE user_id=? AND (? OR COALESCE(auto_archive_enabled,auto_check_enabled)=1) FOR UPDATE',
+        [job.user_id, memberRetry],
       );
       const [[target]] = await connection.query(
         `SELECT ${archiveSavedCondition} AS saved,h.redirect_kept AS kept,h.redirect_url AS moved FROM bookmark b LEFT JOIN bookmark_health h ON h.bookmark_id=b.id AND h.user_id=b.user_id AND h.checked_url_hash=b.url_exact_hash WHERE b.id=? AND b.user_id=? AND b.del_flag=0`,
@@ -375,15 +392,22 @@ export async function finishBookmarkArchive(job, result) {
         result = archiveFailure('RESOURCE_CHANGED');
     }
     if (result.ok) {
-      await saveBookmarkSnapshotInTransaction(connection, job.user_id, job.bookmark_id, result);
+      await saveBookmarkSnapshotInTransaction(connection, job.user_id, job.bookmark_id, {
+        ...result, textOnly: memberRetry,
+      });
       saved = true;
     }
     const delay = result.ok ? null : archiveRetryDelay(result.reason, job.attempts);
     // 处理期间用户可能自己点了存档，来源以锁内的当前任务为准。
-    if (auto && (saved || delay === null)) {
-      // 失败回执不占用该网址版本成功后的去重键。
-      const batch = saved ? createHash('sha256').update(job.bookmark_id).update(':').update(job.url).digest('hex').slice(0, 32) : randomUUID();
-      await effect(connection, job.user_id, 'archive', batch, job.bookmark_id, saved ? 'saved' : archiveFailure(result.reason).reason);
+    if ((auto || memberRetry) && (saved || delay === null)) {
+      // 仅自动成功按网址去重。用户再次重试应保留独立回执，旧租约不能重复落库。
+      const batch = auto && saved
+        ? createHash('sha256').update(job.bookmark_id).update(':').update(job.url).digest('hex').slice(0, 32)
+        : randomUUID();
+      await effect(
+        connection, job.user_id, 'archive', batch, job.bookmark_id,
+        saved ? 'saved' : archiveFailure(result.reason).reason, memberRetry ? { retry: true } : null,
+      );
     }
     await connection.query(
       `UPDATE bookmark_archive_jobs SET status = ?, reason_code = ?, source = ?, char_count = ?,
@@ -392,7 +416,7 @@ export async function finishBookmarkArchive(job, result) {
       [
         result.ok ? 'succeeded' : delay !== null ? 'retry_wait' : auto ? 'auto_failed' : 'failed',
         result.ok ? null : archiveFailure(result.reason).reason,
-        result.ok ? result.source || 'static_html' : auto ? 'auto' : null,
+        result.ok ? result.source || 'static_html' : jobs[0].source ?? null,
         result.ok ? result.charCount : 0,
         delay || 0,
         job.bookmark_id,

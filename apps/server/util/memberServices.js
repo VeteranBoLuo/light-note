@@ -1,7 +1,8 @@
 import { readBudget, setBudget } from './memberBudget.js';
 import { configureTagScope, historyAction } from './memberHistory.js';
 import { getGrowthCalendarContext } from './growthPreferences.js';
-import { archiveSavedCondition, anyTaskJoin } from './bookmarkArchiveJobs.js';
+import { archiveSavedCondition } from './bookmarkArchiveJobs.js';
+import { archiveSummary, archiveIssues, attachArchiveRetries, retryArchives } from './memberArchive.js';
 import { config, personalBookmarks, tagAction } from './memberTags.js';
 import { invalid, updateServices } from './memberEvents.js';
 
@@ -10,31 +11,26 @@ export async function serviceSummary(db, user, all = false) {
     'SELECT *,COALESCE(auto_archive_enabled,auto_check_enabled) AS archive FROM lifetime_memberships WHERE user_id=?',
     [user],
   );
-  const since = m?.auto_archive_since ?? null;
   const [[stats]] = await db.query(
     `SELECT COUNT(*) AS total,
  SUM(NOT ${archiveSavedCondition}) AS missing,
- ${since ? `COUNT(IF(b.create_time>=?,1,NULL)) AS archiveTotal,
- COUNT(IF(b.create_time>=? AND ${archiveSavedCondition},1,NULL)) AS archiveSaved,` : ''}
  SUM(NOT EXISTS(SELECT 1 FROM resource_tag_relations r WHERE r.user_id=b.user_id AND r.resource_id=b.id AND r.resource_type='bookmark')) AS untagged,
  SUM(h.observed_status='suspect' AND h.user_override IS NULL AND ${archiveSavedCondition}) AS protectedCount,
  SUM(h.observed_status='suspect' AND h.user_override IS NULL) AS suspect
  FROM bookmark b LEFT JOIN bookmark_health h ON h.bookmark_id=b.id AND h.user_id=b.user_id AND h.checked_url_hash=b.url_exact_hash WHERE ${personalBookmarks}`,
-    since ? [since, since, user] : [user],
+    [user],
   );
   const counts = Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, Number(v || 0)]));
   if (!m) return { active: false, counts };
-  if (!since) {
-    counts.archiveTotal = counts.total;
-    counts.archiveSaved = counts.total - counts.missing;
-  }
+  const { counts: archiveCounts, failures } = await archiveSummary(db, user);
+  Object.assign(counts, archiveCounts);
   const { dayKey, shiftMinutes } = await getGrowthCalendarContext(user, { db });
   const month = dayKey.slice(0, 6) + '01';
   const [tags] = await db.query('SELECT id FROM tag WHERE user_id=? AND del_flag=0', [user]);
   const rules = config(m, tags).rules;
   const [[changes]] = await db.query(
     `SELECT COUNT(IF(service='health',1,NULL)) AS health,
- COUNT(IF(service='archive' AND outcome='saved',1,NULL)) AS archive,
+ COUNT(IF(service='archive' AND outcome='saved' AND JSON_EXTRACT(details,'$.retry') IS NULL,1,NULL)) AS archive,
  COUNT(DISTINCT IF(service='tags' AND outcome='added',bookmark_id,NULL)) AS tags,
  COUNT(DISTINCT IF(undone_at IS NOT NULL,batch_id,NULL)) AS undone
  FROM membership_service_events WHERE user_id=? ${all ? '' : "AND happened_at>=DATE_SUB(STR_TO_DATE(?, '%Y%m%d'), INTERVAL ? MINUTE)"}`,
@@ -47,11 +43,6 @@ export async function serviceSummary(db, user, all = false) {
   const [[credits]] = await db.query(
     `SELECT COALESCE(SUM(amount_tokens),0) AS credits FROM ai_bonus_ledger WHERE user_id=? AND source_type='membership_checkin' ${all ? '' : 'AND source_ref>=?'}`,
     all ? [user] : [user, month],
-  );
-  const [failures] = await db.query(
-    `SELECT j.reason_code AS reason, COUNT(*) AS count FROM bookmark b JOIN bookmark_archive_jobs j ON ${anyTaskJoin}
-    WHERE ${personalBookmarks} AND j.status='auto_failed' AND NOT ${archiveSavedCondition} GROUP BY j.reason_code`,
-    [user],
   );
   const [latest] = await db.query(
     'SELECT service,MAX(happened_at) AS lastAt FROM membership_service_events WHERE user_id=? GROUP BY service',
@@ -115,6 +106,7 @@ async function recentEvents(db, user, body) {
     ${
       paged
         ? `, MIN(b.name) AS title,
+      MAX(IF(e.service='archive' AND JSON_EXTRACT(e.details,'$.retry')=TRUE,1,0)) AS textOnly,
       SUM(IF(JSON_UNQUOTE(JSON_EXTRACT(e.details,'$.usage.billing'))='free',1,0)) AS freeUses,
       SUM(CAST(JSON_UNQUOTE(NULLIF(JSON_EXTRACT(e.details,'$.usage.cost'),CAST('null' AS JSON))) AS UNSIGNED)) AS paidUses`
         : ''
@@ -130,7 +122,11 @@ async function recentEvents(db, user, body) {
       !paged && Number.isSafeInteger(body.offset) && body.offset > 0 ? body.offset : 0,
     ],
   );
-  if (paged) await attachAddedTags(db, user, rows.slice(0, 30));
+  if (paged) {
+    const page = rows.slice(0, 30);
+    await attachAddedTags(db, user, page);
+    await attachArchiveRetries(db, user, page);
+  }
   return rows;
 }
 
@@ -139,7 +135,7 @@ async function attachAddedTags(db, user, rows) {
   const singles = rows.filter((row) => row.service === 'tags' && row.outcome === 'added' && row.count === 1);
   if (!singles.length) return;
   const [events] = await db.query(
-    "SELECT CAST(id AS CHAR) AS id,details FROM membership_service_events WHERE user_id=? AND id IN (?)",
+    'SELECT CAST(id AS CHAR) AS id,details FROM membership_service_events WHERE user_id=? AND id IN (?)',
     [user, singles.map((row) => row.cursorId)],
   );
   const additions = new Map(events.map(({ id, details }) => [id, Array.isArray(details?.added) ? details.added : []]));
@@ -160,8 +156,12 @@ export async function memberRequest(db, user, body) {
     else await updateServices(db, user, body);
     return serviceSummary(db, user, body.all === true);
   }
-  const [[member]] = await db.query('SELECT user_id,auto_ai_remaining FROM lifetime_memberships WHERE user_id=?', [user]);
+  const [[member]] = await db.query('SELECT user_id,auto_ai_remaining FROM lifetime_memberships WHERE user_id=?', [
+    user,
+  ]);
   if (!member) invalid('MEMBERSHIP_REQUIRED', 403);
+  if (body.action === 'archiveIssues') return archiveIssues(db, user, body);
+  if (body.action === 'retryArchives') return retryArchives(db, user, body.targets);
   if (body.action === 'budget' || body.action === 'setBudget') {
     if (body.action === 'setBudget') await setBudget(db, user, body);
     return readBudget(db, user);

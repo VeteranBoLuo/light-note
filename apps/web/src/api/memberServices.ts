@@ -1,7 +1,36 @@
 import type { TagRule } from '@lightnote/shared/auto-tags';
 import { apiBasePost } from '@/http/request';
 export type Service = 'health' | 'archive' | 'tags';
+export interface ArchiveTarget {
+  id: string;
+  version: string;
+}
+export type ArchiveGroup = 'network' | 'access' | 'content' | 'other';
+export interface ArchiveFailure {
+  reason: string;
+  group: ArchiveGroup;
+  count: number;
+  automatic: number;
+  skipped: boolean;
+}
+export interface ArchiveIssue {
+  id: string;
+  title: string;
+  reason: string;
+  group: ArchiveGroup;
+  attempts: number | null;
+  atTime: string | null;
+  retry: ArchiveTarget | null;
+}
+export interface ArchivePage {
+  items: ArchiveIssue[];
+  batch: ArchiveTarget[];
+  more: boolean;
+}
 export interface ServiceEvent {
+  retry?: ArchiveTarget | null;
+  queued?: boolean;
+  textOnly?: number;
   cursorId?: string;
   addedTags?: (string | null)[];
   title?: string | null;
@@ -36,6 +65,8 @@ export interface Summary {
   counts: {
     archiveTotal: number;
     archiveSaved: number;
+    archiveActive: number;
+    archiveWaiting: number;
     total: number;
     missing: number;
     untagged: number;
@@ -44,7 +75,7 @@ export interface Summary {
   };
   metrics: Record<Service | 'credits' | 'uses' | 'undone', number>;
   events: ServiceEvent[];
-  failures: { reason: string; count: number }[];
+  failures: ArchiveFailure[];
   latest: { service: Service; lastAt: string }[];
 }
 export interface Settings {

@@ -10,7 +10,14 @@ vi.mock('../db/index.js', () => ({
     getConnection: () => state.pool.getConnection(),
   },
 }));
-vi.mock('./snapshot.js', async (original) => ({ ...(await original()), archiveBookmark: state.archive }));
+vi.mock('./snapshot.js', async (original) => {
+  const snapshot = await original();
+  return {
+    ...snapshot,
+    archiveBookmark: state.archive,
+    saveBookmarkSnapshotInTransaction: vi.fn(snapshot.saveBookmarkSnapshotInTransaction),
+  };
+});
 vi.mock('./personalKnowledgeSearch.js', () => ({ invalidatePersonalKnowledgeCache: vi.fn(async () => {}) }));
 
 const { createBookmarkAutoCheckPoller, getBookmarkAutoCheck, setBookmarkAutoCheck } =
@@ -194,6 +201,166 @@ describe.skipIf(!socketPath)('会员书签自动检测（隔离 MySQL）', () =>
       .toEqual([{auto_tag_enabled:1,auto_tag_create:1}]);
   });
 
+  it('会员按范围查看失败，按当前网址重试并记录终态，不触发摘要', async () => {
+    const { memberRequest } = await import('./memberServices.js');
+    const db = state.pool;
+    await addMember('m');
+    await addMember('other');
+    const ids = await addBookmarks('m', 6);
+    await db.query(
+      'UPDATE lifetime_memberships SET auto_archive_enabled=1,auto_check_enabled=0,auto_archive_since=NOW()-INTERVAL 1 HOUR',
+    );
+    await db.query('UPDATE bookmark SET create_time=NOW()-INTERVAL 2 DAY WHERE id=?', [ids[5]]);
+    await db.query(
+      `INSERT INTO bookmark_archive_jobs(bookmark_id,user_id,url,status,source,reason_code,attempts)
+          SELECT id,user_id,url,IF(id=?,'failed','auto_failed'),'auto',IF(id=?,'AUTH_REQUIRED','TIMEOUT'),3
+          FROM bookmark WHERE id<>?`,
+      [ids[2], ids[1], ids[4]],
+    );
+    await db.query("UPDATE bookmark SET url='https://example.com/changed' WHERE id=?", [ids[3]]);
+    const request = (action, body = {}, user = 'm') => memberRequest(db, user, { action, ...body });
+    const { archiveSummary } = await import('./memberArchive.js');
+    const summary = await archiveSummary(db, 'm');
+    expect(summary.counts).toMatchObject({
+      archiveTotal: 5,
+      archiveSaved: 0,
+      archiveWaiting: 2,
+      archiveActive: 0,
+    });
+    expect(summary.failures).toContainEqual(expect.objectContaining({ reason: 'TIMEOUT', count: 2, automatic: 1 }));
+    const filters = { reasons: ['TIMEOUT', 'AUTH_REQUIRED'] };
+    const issues = await request('archiveIssues', filters);
+    expect(issues.items).toHaveLength(3);
+    expect(issues.batch).toHaveLength(2);
+    expect(JSON.stringify(issues)).not.toContain('https://');
+    const search = await request('archiveIssues', { ...filters, search: ids[0] });
+    expect(search.batch).toHaveLength(1);
+    const login = issues.items.find((x) => x.id === ids[1]).retry;
+    expect(await request('retryArchives', { targets: [login, ...issues.batch] })).toMatchObject({
+      reason: 'SELECTION_CHANGED',
+    });
+    expect(await request('retryArchives', { targets: issues.batch }, 'other')).toMatchObject({
+      reason: 'SELECTION_CHANGED',
+    });
+    expect(await request('retryArchives', { targets: issues.batch })).toEqual({
+      ids: [ids[0], ids[2]],
+    });
+    expect(await request('retryArchives', { targets: issues.batch })).toMatchObject({ reason: 'SELECTION_CHANGED' });
+    expect((await archiveSummary(db, 'm')).counts.archiveActive).toBe(2);
+    state.archive.mockImplementation(async (_user, id, { expectedUrl }) =>
+      id === ids[0]
+        ? {
+            ok: true,
+            url: expectedUrl,
+            title: '文章',
+            content: '正文',
+            charCount: 2,
+            source: 'static_html',
+          }
+        : { ok: false, reason: 'ACCESS_DENIED' },
+    );
+    await processBookmarkArchive();
+    await processBookmarkArchive();
+    const { saveBookmarkSnapshotInTransaction } = await import('./snapshot.js');
+    expect(saveBookmarkSnapshotInTransaction).toHaveBeenLastCalledWith(
+      expect.anything(), 'm', ids[0], expect.objectContaining({ textOnly: true }),
+    );
+    const [[saved]] = await db.query('SELECT content,summary FROM bookmark_snapshot WHERE bookmark_id=?', [ids[0]]);
+    expect(saved).toEqual({ content: '正文', summary: null });
+    const events = await request('events', {
+      paginate: true,
+      service: 'archive',
+    });
+    expect(events).toHaveLength(2);
+    expect(events.every((e) => e.textOnly === 1)).toBe(true);
+    const denied = events.find((e) => e.outcome === 'ACCESS_DENIED');
+    expect(denied.retry.id).toBe(ids[2]);
+    expect((await archiveSummary(db, 'm')).counts.archiveSaved).toBe(1);
+    expect(await request('retryArchives', { targets: [denied.retry] })).toEqual({
+      ids: [ids[2]],
+    });
+    expect((await request('events', { paginate: true })).find((e) => e.target === ids[2]).queued).toBe(true);
+    await db.query(
+      `UPDATE bookmark_archive_jobs SET status='running',attempts=3,lease_token='lost',
+          lease_expires_at=NOW()-INTERVAL 1 MINUTE WHERE bookmark_id=?`,
+      [ids[2]],
+    );
+    expect(await claimBookmarkArchive()).toBeNull();
+    const [interrupted, old] = await request('events', { paginate: true, result: 'issues' });
+    expect(interrupted).toMatchObject({ outcome: 'INTERRUPTED', retry: { id: ids[2] } });
+    expect(old.retry).toBeUndefined();
+    expect(old.queued).toBeUndefined();
+    await db.query("UPDATE bookmark SET url='https://example.com/new' WHERE id=?", [ids[1]]);
+    expect(await request('retryArchives', { targets: [login] })).toMatchObject({
+      reason: 'SELECTION_CHANGED',
+    });
+  });
+
+  it('会员重试拒绝跨站跳转，换网址后旧记录不再显示排队或重试', async () => {
+    const { memberRequest } = await import('./memberServices.js');
+    const db = state.pool;
+    await addMember('m');
+    const [id] = await addBookmarks('m', 1);
+    await db.query('UPDATE lifetime_memberships SET auto_archive_enabled=1');
+    await db.query(`INSERT INTO bookmark_archive_jobs(bookmark_id,user_id,url,status,source,reason_code,attempts)
+      SELECT id,user_id,url,'auto_failed','auto','TIMEOUT',3 FROM bookmark`);
+    const { batch } = await memberRequest(db, 'm', { action: 'archiveIssues', reasons: ['TIMEOUT'] });
+    await memberRequest(db, 'm', { action: 'retryArchives', targets: batch });
+    state.archive.mockImplementation(async (_user, _id, { expectedUrl }) => ({
+      ok: true, url: expectedUrl, finalUrl: 'https://different.example.org/', content: '其他站点', charCount: 4,
+    }));
+    await processBookmarkArchive();
+    const records = () => memberRequest(db, 'm', { action: 'events', service: 'archive', paginate: true });
+    expect((await records())[0]).toMatchObject({ outcome: 'RESOURCE_CHANGED', retry: { id } });
+    expect((await db.query('SELECT bookmark_id FROM bookmark_snapshot'))[0]).toHaveLength(0);
+    await db.query("UPDATE bookmark SET url='https://example.com/new'");
+    await db.query("UPDATE bookmark_archive_jobs SET url='https://example.com/new',status='pending',source='auto'");
+    const [old] = await records();
+    expect(old.retry).toBeUndefined();
+    expect(old.queued).toBeUndefined();
+  });
+
+  it('原因搜索可跨页预览，批量重试只覆盖当前筛选且关闭后不能提交', async () => {
+    const { memberRequest } = await import('./memberServices.js');
+    const db = state.pool;
+    await addMember('m');
+    const ids = await addBookmarks('m', 55);
+    await db.query('UPDATE lifetime_memberships SET auto_archive_enabled=1');
+    await db.query(
+      `INSERT INTO bookmark_archive_jobs(bookmark_id,user_id,url,status,source,reason_code,attempts)
+          SELECT id,user_id,url,'auto_failed','auto',IF(id=?,'AUTH_REQUIRED','TIMEOUT'),3 FROM bookmark`,
+      [ids[54]],
+    );
+    const query = {
+      action: 'archiveIssues',
+      reasons: ['TIMEOUT', 'AUTH_REQUIRED'],
+      search: '超时',
+      matches: ['TIMEOUT'],
+    };
+    const page = await memberRequest(db, 'm', query);
+    expect(page.items).toHaveLength(50);
+    expect(page.more).toBe(true);
+    expect(page.batch).toHaveLength(54);
+    expect(page.batch.map((t) => t.id)).not.toContain(ids[54]);
+    const next = await memberRequest(db, 'm', { ...query, offset: 50 });
+    expect(next.items).toHaveLength(4);
+    expect(next.more).toBe(false);
+    expect(next.batch).toEqual([]);
+    const filtered = await memberRequest(db, 'm', {
+      ...query,
+      search: 'm-b05',
+      matches: [],
+    });
+    expect(filtered.items).toHaveLength(5);
+    expect(filtered.batch).toHaveLength(4);
+    await db.query('UPDATE lifetime_memberships SET auto_archive_enabled=0');
+    expect(
+      await memberRequest(db, 'm', {
+        action: 'retryArchives',
+        targets: filtered.batch,
+      }),
+    ).toEqual({ reason: 'SELECTION_CHANGED' });
+  });
 
   it('会员中心按当前存档范围统计，配置标签范围不会改变存档或自动重启批次',async()=>{
     const {memberRequest}=await import('./memberServices.js');

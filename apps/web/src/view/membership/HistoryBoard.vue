@@ -29,11 +29,13 @@
   let timer: ReturnType<typeof setTimeout> | undefined,
     seq = 0,
     lastSummary = Date.now();
+  const archiving = computed(() => props.summary.archive && props.summary.counts.archiveActive > 0);
+  watch(archiving, () => schedule());
   function schedule() {
     clearTimeout(timer);
     if (!props.visible || document.hidden) return;
     const working = (run.value?.state === 'running' && !waiting.value) || board.value?.queue.fresh;
-    timer = setTimeout(refresh, working ? 5000 : 45000);
+    timer = setTimeout(refresh, working ? 5000 : archiving.value ? 10000 : 45000);
   }
   function accept(data: Board) {
     const prior = board.value;
@@ -45,7 +47,7 @@
     emit('bookmarkRemaining', data.allowance.remaining);
     if (
       prior &&
-      (Date.now() - lastSummary >= 45000 ||
+      (Date.now() - lastSummary >= (archiving.value ? 10000 : 45000) ||
         prior.run?.discovered !== next?.discovered ||
         prior.run?.state !== next?.state ||
         (prior.queue.fresh && !data.queue.fresh))
